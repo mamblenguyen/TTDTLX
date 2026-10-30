@@ -86,7 +86,7 @@ export function Board() {
       {data && (
         <div className="dtlx-qldt-table-wrap" style={{ overflow: 'auto' }}>
           <div style={{ display: 'grid', gridTemplateColumns: `60px repeat(${data.teachers.length},minmax(140px,1fr))`, minWidth: 60 + data.teachers.length * 140 }}>
-            <div />{data.teachers.map((t: any) => <div key={t.id} style={{ textAlign: 'center', fontWeight: 600, padding: 6 }}>{t.fullName}</div>)}
+            <div />{data.teachers.map((t: any) => <div key={t.id} style={{ textAlign: 'center', fontWeight: 600, padding: 6 }}>{t.name ?? t.fullName}</div>)}
             <div style={{ position: 'relative', height: (END - START) * PX }}>{hours.map((h) => <small key={h} style={{ position: 'absolute', top: (h * 60 - START) * PX - 6 }}>{String(h).padStart(2, '0')}:00</small>)}</div>
             {data.teachers.map((t: any) => (
               <div key={t.id} style={{ position: 'relative', height: (END - START) * PX, borderLeft: '1px solid #ddd', background: `repeating-linear-gradient(#fff 0 ${60 * PX - 1}px,#eee ${60 * PX - 1}px ${60 * PX}px)` }}>

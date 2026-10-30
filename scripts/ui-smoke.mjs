@@ -51,6 +51,24 @@ for (const username of USERS) {
     await page.setViewportSize(VIEWPORTS.desktop);
     report.push({ user: username, slug, placeholder, chars: text.length, issues: issues.length - before });
   }
+  // Tương tác menu
+  current = 'menu';
+  await page.goto(BASE + '/');
+  await page.waitForSelector('.dtlx-qldt-shell');
+  const trigger = page.locator('.dtlx-qldt-mega-trigger').first();
+  if (await trigger.count()) {
+    await trigger.click();
+    if (!(await page.locator('.dtlx-qldt-mega-panel').first().isVisible())) issues.push({ page: 'menu', kind: 'menu', text: 'menu mega không mở trên desktop' });
+  }
+  await page.setViewportSize(VIEWPORTS.mobile);
+  await page.reload(); await page.waitForSelector('.dtlx-qldt-shell');
+  const box = await page.locator('.dtlx-qldt-sidebar').boundingBox();
+  if (box && box.x + box.width > 1) issues.push({ page: 'menu', kind: 'mobile-menu', text: 'menu bên trái đang mở sẵn trên di động' });
+  await page.click('.dtlx-qldt-menu-toggle');
+  await page.waitForTimeout(400);
+  const box2 = await page.locator('.dtlx-qldt-sidebar').boundingBox();
+  if (!box2 || box2.x < -1) issues.push({ page: 'menu', kind: 'mobile-menu', text: 'nút ☰ không mở được menu' });
+  await page.screenshot({ path: `${OUT}/${username}/menu-open.mobile.png` });
   report.push({ user: username, summary: true, issues });
   await ctx.close();
 }

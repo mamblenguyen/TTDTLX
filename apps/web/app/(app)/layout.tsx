@@ -11,6 +11,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const slug = path.split('/')[1] || 'dashboard';
   useEffect(() => { api<Me>('/auth/me').then(setMe).catch(() => router.replace('/login')); }, [router]);
   useEffect(() => { setOpen(false); setMega(null); }, [path]);
+  useEffect(() => { document.body.classList.toggle('dtlx-qldt-menu-open', open); return () => document.body.classList.remove('dtlx-qldt-menu-open'); }, [open]);
   if (!me) return <p style={{ padding: 24 }}>Đang tải…</p>;
   const hubOf = Object.entries(me.tabs).find(([, tabs]) => tabs.some((t) => t.pages.some((p) => p.slug === slug)))?.[0];
   const sub = hubOf ? me.tabs[hubOf] : [];
@@ -18,14 +19,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={me}>
       <div className="dtlx-qldt-shell">
-        <header className="dtlx-qldt-sidebar dtlx-qldt-mega">
+        <button className="dtlx-qldt-menu-toggle" onClick={() => setOpen(!open)} aria-label="Menu" aria-expanded={open}><span /><span /><span /><b>Quản lý đào tạo</b></button>
+        <div className="dtlx-qldt-sidebar-backdrop" hidden={!open} onClick={() => setOpen(false)} />
+        <header className={`dtlx-qldt-sidebar dtlx-qldt-mega is-enhanced${open ? ' is-open' : ''}`}>
           <Link href="/" className="dtlx-qldt-brand">Quản lý đào tạo</Link>
-          <button className="dtlx-qldt-menu-toggle" onClick={() => setOpen(!open)} aria-label="Menu">☰</button>
-          <nav className={`dtlx-qldt-nav${open ? ' is-open' : ''}`}>
+          <nav className="dtlx-qldt-nav">
             {me.menu.map((g, i) => g.label ? (
-              <div key={i} className={`dtlx-qldt-mega-group${g.items.some((it) => it.slug === slug || (hubOf && it.hub === hubOf)) ? ' is-current' : ''}`}>
-                <button className="dtlx-qldt-mega-trigger" onClick={() => setMega(mega === g.id ? null : g.id!)}>{g.label}</button>
-                {mega === g.id && (
+              <div key={i} className={`dtlx-qldt-mega-group${mega === g.id ? ' is-open' : ''}`}>
+                <button className={`dtlx-qldt-mega-trigger${g.items.some((it) => it.slug === slug || (hubOf && it.hub === hubOf)) ? ' is-active' : ''}`} aria-expanded={mega === g.id} onClick={() => setMega(mega === g.id ? null : g.id!)}>{g.label}</button>
+                {(
                   <div className="dtlx-qldt-mega-panel"><div className="dtlx-qldt-mega-inner">
                     <div className="dtlx-qldt-mega-intro"><b className="dtlx-qldt-mega-label">{g.label}</b><p className="dtlx-qldt-mega-desc">{g.desc}</p></div>
                     <div className="dtlx-qldt-mega-links">{g.items.map((it) => <Link key={it.slug} href={link(it.slug)} className={it.slug === slug ? 'is-active' : ''}><b>{it.label}</b><small>{it.desc}</small></Link>)}</div>
