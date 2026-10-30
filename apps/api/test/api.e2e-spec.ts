@@ -708,18 +708,24 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     await bad({ trang_thai: 'Đang học' }, 'Chuyển trạng thái không đúng trình tự. Hãy tiếp nhận, duyệt hồ sơ rồi mới chuyển sang đang học.');
   });
   it('sửa: revision cũ bị từ chối; đổi lớp/trạng thái cần lý do; duyệt cần đủ checklist', async () => {
-    const upd = (over: Record<string, any>, a: Agent = admin, rv = rev) => a.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rv, cccd: '079198000111', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Mới tiếp nhận', lop_id: ids.class2, ...over });
+    const upd = (over: Record<string, any>, a: Agent = admin, rv = rev) => a.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rv, cccd: '079198000111', cccd_ngay_cap: '2021-05-06', cccd_noi_cap: 'Cục CSQLHC', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Mới tiếp nhận', lop_id: ids.class2, ...over });
     expect((await upd({}, admin, 'sai')).body.message).toBe('Hồ sơ đã được người khác cập nhật. Vui lòng mở lại để đối chiếu trước khi lưu.');
     expect((await upd({ trang_thai: 'Đã duyệt hồ sơ' })).body.message).toBe('Cần ghi lý do thay đổi trạng thái, lớp hoặc hạng đăng ký.');
     // thiếu ảnh thẻ → chưa đủ điều kiện duyệt
     const r = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }); expect(r.status).toBe(400); expect(r.body.message).toMatch(/^Cần đủ CCCD \(hoặc giấy tờ cư trú với người nước ngoài\), ngày sinh, liên hệ, địa chỉ, hạng đăng ký và ảnh thẻ/);
-    await prisma.student.update({ where: { id }, data: { photoFileId: 1 } }); const rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    await prisma.student.update({ where: { id }, data: { photoFileId: 1 } }); let rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    // điều kiện theo quy định (legal_intake_reasons): thiếu đơn Phụ lục X, bản photo CCCD → chặn đúng câu chữ gốc
+    const legal = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }, admin, rv2);
+    expect(legal.body.message).toBe('Hồ sơ học chưa đủ theo quy định: Đã nộp: Đơn đề nghị học lái xe; Đã nộp: Bản photo CCCD.');
+    const cur = await prisma.student.findUniqueOrThrow({ where: { id } });
+    await prisma.student.update({ where: { id }, data: { data: { ...(cur.data as any), nhan_truc_tiep: { 'Đơn đề nghị học lái xe': { date: d(0), verified: 1 }, 'CCCD': { date: d(0), verified: 1 } } } } });
+    rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
     const ok = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }, admin, rv2); expect(ok.status).toBe(201); expect(ok.body.message).toBe('Đã cập nhật học viên.');
     const f = (await admin.get(`/api/students/${id}`).expect(200)).body; expect(f.status).toBe('Đã duyệt hồ sơ'); expect(f.events.at(-1)).toMatchObject({ reason: 'Đủ giấy tờ', changes: { 'Trạng thái': { from: 'Mới tiếp nhận', to: 'Đã duyệt hồ sơ' } } });
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision; expect(rev).not.toBe(rv2);
   });
   it('đã duyệt rồi không được xóa thông tin bắt buộc; Đang học cần lớp; kết quả thi / GPLX', async () => {
-    const upd = (over: Record<string, any>) => admin.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rev, cccd: '079198000111', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Đã duyệt hồ sơ', lop_id: ids.class2, change_reason: 'x', ...over });
+    const upd = (over: Record<string, any>) => admin.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rev, cccd: '079198000111', cccd_ngay_cap: '2021-05-06', cccd_noi_cap: 'Cục CSQLHC', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Đã duyệt hồ sơ', lop_id: ids.class2, change_reason: 'x', ...over });
     expect((await upd({ dia_chi: '' })).body.message).toBe('Không được xóa thông tin bắt buộc của hồ sơ đã duyệt. Hãy chuyển sang chờ bổ sung và ghi lý do nếu cần rà soát lại.');
     expect((await upd({ trang_thai: 'Đang học', lop_id: 0 })).body.message).toBe('Cần xếp lớp trước khi chuyển sang đang học.');
     const ok = await upd({ trang_thai: 'Đang học' }); expect(ok.status).toBe(201);
@@ -744,3 +750,46 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     await prisma.session.delete({ where: { id: se.id } });
   });
 });
+
+
+describe('Học viên: chi tiết hồ sơ, điều kiện theo quy định, dữ liệu in đơn', () => {
+  it('chi tiết: checklist 6 mục, điều kiện theo quy định nhóm hoc/thi, lịch sử hồ sơ đọc được', async () => {
+    const sid = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Nguyễn Văn Mới' } })).id;
+    const r = (await admin.get(`/api/students/${sid}/detail`).expect(200)).body;
+    expect(r).toMatchObject({ name: 'Nguyễn Văn Mới', status: 'Chờ thi' }); expect(Object.keys(r.checklist)).toEqual(['CCCD / giấy tờ cư trú', 'Ngày sinh', 'Số điện thoại', 'Địa chỉ', 'Hạng đăng ký', 'Ảnh thẻ']);
+    expect(r.checklist['Ảnh thẻ']).toBe(true); expect(r.upgrade).toBe(false); expect(r.isNew).toBe(true);
+    expect(r.items.map((i: any) => i.group)).toContain('thi'); expect(r.items.find((i: any) => i.label.startsWith('Đủ 18 tuổi')).ok).toBe(true);
+    expect(r.approver).toBe('Quản trị'); expect(r.approvedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(r.events[0].lines.join(' ')).toMatch(/Trạng thái: Đang học → Chờ thi/); expect(r.events.at(-1).lines.join(' ')).toMatch(/Lớp: Chưa xếp lớp → B-02/);
+    await teacher.get(`/api/students/${sid}/detail`).expect(404); // ngoài phạm vi lớp phụ trách
+    await admin.get('/api/students/999999/detail').expect(404);
+  });
+  it('dữ liệu in đơn Phụ lục X/XI trả đúng tên trường gốc', async () => {
+    const sid = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Nguyễn Văn Mới' } })).id;
+    const r = (await admin.get(`/api/students/${sid}/print`).expect(200)).body; expect(r.name).toBe('Nguyễn Văn Mới'); expect(r.meta).toMatchObject({ cccd: '079198000111', ngay_sinh: '1998-03-04', hang_dang_ky: 'B', cccd_noi_cap: 'Cục CSQLHC' });
+    await sched.get(`/api/students/${sid}/print`).expect(200); await student.get(`/api/students/${sid}/print`).expect(403);
+  });
+  it('cài đặt giấy tờ theo hạng lưu bằng kho cài đặt: đổi cấu hình thì điều kiện đổi theo', async () => {
+    const sid = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Nguyễn Văn Mới' } })).id;
+    const has = (r: any, l: string) => r.items.some((i: any) => i.label === l);
+    expect(has((await admin.get(`/api/students/${sid}/detail`)).body, 'Đã nộp: Hộ chiếu')).toBe(false);
+    const { SettingsService } = await import('../src/common/settings.service'); const svc = new SettingsService(prisma as any);
+    await svc.set(null, 'dtlx_qldt_document_requirements', { 'Hộ chiếu': ['B'], 'Ảnh 3×4': [] });
+    try {
+      const r = (await admin.get(`/api/students/${sid}/detail`)).body;
+      expect(has(r, 'Đã nộp: Hộ chiếu')).toBe(false); // Hộ chiếu chỉ hiện với người nước ngoài (scope=foreign)
+      expect(has(r, 'Đã nộp: Ảnh 3×4')).toBe(false); expect(has(r, 'Đã nộp: Bản photo CCCD')).toBe(true);
+    } finally { await svc.set(null, 'dtlx_qldt_document_requirements', {}); }
+    expect(has((await admin.get(`/api/students/${sid}/detail`)).body, 'Đã nộp: Ảnh 3×4')).toBe(true);
+  });
+});
+
+
+describe('Học viên chỉ đọc được hồ sơ của chính mình', () => {
+  it('không xem được bạn cùng lớp qua GET /students/:id, /detail, /print', async () => {
+    const other = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Học Viên B' } })).id; // cùng lớp B-01 với hv_a
+    await student.get(`/api/students/${other}`).expect(403); await student.get(`/api/students/${other}/detail`).expect(403); await student.get(`/api/students/${other}/print`).expect(403);
+    await student.get(`/api/students/${ids.studentA}`).expect(403); // học viên dùng cổng học viên, không dùng API nhân viên
+  });
+});
+

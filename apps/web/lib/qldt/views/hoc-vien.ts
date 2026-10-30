@@ -1,10 +1,11 @@
 /** views/hoc-vien.php – điều hướng theo ?action=danh-sach|them|sua|xem|xoa|in-don. (Bước 1a: danh sách + gán phụ trách + lưu trữ.) */
 import { esc, numberFormat, url } from '../html';
 import { Ctx, api, isAdmin, isOffice, isScheduler } from '../session';
-import { flash, layoutEnd, layoutStart, notPorted } from '../layout';
+import { flash, layoutEnd, layoutStart } from '../layout';
 import { STUDENT_STATUS as STUDENT_STATUSES } from '../../constants';
 import type { View } from '../router';
 import { render as renderForm, saveDraft } from './hoc-vien-form';
+import { detail as renderDetail, printForm } from './hoc-vien-detail';
 
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
@@ -121,7 +122,10 @@ export const view: View = {
       const form = await renderForm(c, action, id, layoutStart as any, flash(c));
       return (form ?? layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + '<p>Không tìm thấy học viên.</p>\n') + layoutEnd();
     }
-    if (['xem', 'in-don'].includes(action)) return layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + notPorted('Chi tiết hồ sơ học viên') + layoutEnd(); // TODO Bước 1c
+    if (action === 'xem' || action === 'in-don') {
+      const body = action === 'xem' ? await renderDetail(c, id) : await printForm(c, id, c.q.get('mau') === 'xi' ? 'xi' : 'x');
+      return layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + (body ?? '') + layoutEnd();
+    }
     return list(c);
   },
   async post(c, form) {

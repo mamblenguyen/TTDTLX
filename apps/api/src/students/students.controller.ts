@@ -9,6 +9,8 @@ export class StudentFormController {
   constructor(private f: StudentFormService) {}
   @Post('operation-token') @OfficeOnly() token(@CurrentUser() u: AuthUser) { return this.f.operationToken(u); }
   @Get(':id/form') @OfficeOnly() form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.formValues(u, id); }
+  @Get(':id/detail') @StaffOnly() detail(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.detail(u, id); }
+  @Get(':id/print') @StaffOnly() print(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.printData(u, id); }
   @Post('save') @OfficeOnly() create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.save(u, null, b); }
   @Post(':id/save') @OfficeOnly() update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.save(u, id, b); }
 }

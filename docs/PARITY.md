@@ -8,7 +8,8 @@
 > | 0b. Tổng quan nhân viên (thẻ số, 2 biểu đồ, lớp mở, bộ lọc doanh thu) | 🟡 thiếu: tóm tắt tài chính, thẻ đơn cần xử lý, việc của Sắp lịch, thẻ giáo viên rảnh, `home_tasks` (làm cùng các mô-đun liên quan) |
 > | 1a. Học viên: danh sách, lọc, gán phụ trách hàng loạt, lưu trữ có lý do + `revision` + lịch sử | ✅ xong (7 bước DOM + 5 e2e mới + 11 jest mới) |
 > | 1b. Học viên: form thêm/sửa (~45 trường), 40 kiểm tra đúng thứ tự/câu chữ gốc, đúng trình tự trạng thái, học phí chia đợt (JS gốc), GKSK, tài khoản, nháp khi lỗi, `revision`, mã chống gửi hai lần | ✅ xong, **trừ** các phần gắn 1c: card Giấy tờ (tick/tải tệp), khoản phí khác, tải ảnh thẻ, kiểm tra Kho hồ sơ số + điều kiện theo quy định khi duyệt, điều kiện `Chờ thi` (eligibility) |
-> | 1c. Học viên: trang chi tiết, điều kiện theo quy định (có chặn), giấy tờ, in Phụ lục X/XI, ghi danh | ⏳ |
+> | 1c. Học viên: trang chi tiết (thông tin, checklist, **điều kiện theo quy định có chặn khi duyệt**, lịch sử), in Phụ lục X/XI, kho cài đặt (get_option) | ✅ xong (14 jest + 4 e2e + 6 bước DOM). **Đã thay thế** phần giấy tờ/cảnh báo luật tôi làm trước đó bằng thiết kế gốc (loại giấy tờ theo tên, ma trận theo hạng, ô nhận trực tiếp) |
+> | 1d. Học viên: card Giấy tờ (tick nhận trực tiếp + tải tệp + duyệt) ở form và chi tiết, khoản phí khác, tải ảnh thẻ, Kho hồ sơ số (kiểm tra khi duyệt), điều kiện `Chờ thi` (eligibility), card Nội dung học/tiến độ, card Học phí, trang **Cài đặt → Giấy tờ theo hạng** | ⏳ tiếp theo |
 > | 2–10 (Lớp/Khóa/Nhân viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 

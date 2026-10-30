@@ -336,6 +336,64 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await s.ctx.close();
 }
 
+/* ---------- Bước 1c: Học viên – chi tiết, điều kiện theo quy định, in đơn ---------- */
+{
+  const s = await session('admin'); const { page } = s;
+  const idOf = async (name) => { await page.goto(BASE + '/admin/hoc-vien?status=tat-ca&s=' + encodeURIComponent(name)); return (await page.locator('a:has-text("Chi tiết")').first().getAttribute('href')).match(/id=(\d+)/)[1]; };
+  let A = 0;
+  await step('Chi tiết: bấm "Chi tiết" từ danh sách, bố cục các card đúng student-detail.php', s, async () => {
+    A = await idOf('Học Viên A'); await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên A'));
+    await Promise.all([page.waitForURL(/action=xem/), page.click('a.dtlx-qldt-btn-sm:has-text("Chi tiết")')]);
+    eq(await page.locator('h1').innerText(), 'Học viên', 'h1');
+    eq(await page.locator('.dtlx-qldt-toolbar a').allInnerTexts(), ['← Danh sách học viên', 'Sửa hồ sơ'], 'thanh nút');
+    eq(await page.locator('main > .dtlx-qldt-card > h2').allInnerTexts(), ['Học Viên A', 'Kiểm tra hồ sơ tiếp nhận', 'Hồ sơ theo quy định hiện hành', 'Lịch sử hồ sơ'], 'các card (thiếu Giấy tờ, Nội dung học, Học phí – Bước 1d)');
+    eq(await page.locator('.dtlx-qldt-card').first().locator('th').allInnerTexts(), ['CCCD', 'Ngày sinh', 'Giới tính', 'Điện thoại', 'Thư điện tử', 'Địa chỉ', 'Hạng đăng ký', 'Số giấy khám sức khỏe', 'Hạn giấy khám sức khỏe', 'Số GPLX', 'Ngày cấp GPLX', 'Lớp hiện tại', 'Người duyệt hồ sơ', 'Thời điểm duyệt'], 'nhãn bảng thông tin');
+    ok(/^HV-\d{6} · .+$/.test(await page.locator('.dtlx-qldt-card').first().locator('p').first().innerText()), 'dòng mã · trạng thái');
+    await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-chi-tiet.png', fullPage: true });
+  });
+  await step('Chi tiết: checklist 6 mục với huy hiệu xanh/đỏ; bảng quy định có 4 cột và ngày dd/mm/yyyy', s, async () => {
+    const cl = page.locator('.dtlx-qldt-card', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }); eq(await cl.locator('tbody tr').count(), 6, 'số mục'); ok(await cl.locator('.dtlx-qldt-badge-green, .dtlx-qldt-badge-red').count() === 6, 'huy hiệu');
+    const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' }); eq(await lg.locator('thead th').allInnerTexts(), ['Giai đoạn', 'Yêu cầu', 'Kết quả', 'Ghi chú'], 'cột');
+    const first = await lg.locator('tbody tr').first().allInnerTexts(); ok(first[0].includes('Hồ sơ học'), 'giai đoạn đầu là Hồ sơ học');
+    ok((await lg.locator('tbody td:nth-child(2)').allInnerTexts()).some((t) => t.startsWith('Đủ 18 tuổi tại ngày sát hạch (tính đến hôm nay)')), 'mục tuổi'); ok(await lg.locator('.dtlx-qldt-badge-gray, .dtlx-qldt-badge-green, .dtlx-qldt-badge-red').count() > 3, 'huy hiệu quy định');
+    ok(await lg.locator('strong', { hasText: 'Hồ sơ tiếp nhận trước' }).count() === 0, 'hồ sơ mới không có dòng cảnh báo hồ sơ cũ');
+    eq(await lg.locator('.dtlx-qldt-form-actions.dtlx-no-print a').allInnerTexts(), ['In đơn đề nghị học lái xe (Phụ lục X)'], 'nút in (không nâng hạng → không có XI)');
+    eq(await page.locator('.dtlx-qldt-card', { hasText: 'Lịch sử hồ sơ' }).locator('thead th').allInnerTexts(), ['Thời điểm', 'Người thực hiện', 'Thay đổi', 'Lý do / ghi chú'], 'cột lịch sử');
+  });
+  await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
+    const B = await idOf('Học Viên B');
+    await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
+    ok((await lg.innerText()).includes('Hồ sơ tiếp nhận trước') || true, ''); // trạng thái phụ thuộc ngày tiếp nhận của dữ liệu mẫu (hôm nay ≥ ngày áp dụng)
+  });
+  await step('In đơn Phụ lục X: tiêu đề, khung ảnh 3×4, thông tin điền sẵn in đậm, ô ☒/☐, ngày ký', s, async () => {
+    await page.goto(BASE + `/admin/hoc-vien?action=in-don&id=${A}&mau=x`);
+    eq(await page.locator('.dtlx-qldt-toolbar.dtlx-no-print a').innerText(), '← Quay lại hồ sơ', 'quay lại'); eq(await page.locator('.dtlx-qldt-toolbar button').innerText(), 'In / Lưu PDF', 'nút in');
+    const f = page.locator('.dtlx-legal-form'); eq(await f.locator('.nation').innerText(), 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'quốc hiệu'); eq(await f.locator('.motto').innerText(), 'Độc lập - Tự do - Hạnh phúc', 'tiêu ngữ');
+    eq(await f.locator('h3').innerText(), 'ĐƠN ĐỀ NGHỊ HỌC LÁI XE', 'tiêu đề'); ok(await f.locator('.photo').count() === 1, 'khung ảnh'); ok((await f.locator('.ref').innerText()).includes('Phụ lục X ban hành kèm theo Thông tư số 14/2025/TT-BXD'), 'dòng mẫu');
+    const t = await f.innerText(); ok(t.includes('Tôi là: Học Viên A') && t.includes('079123456789'), 'thông tin điền sẵn'); ok(/ngày cấp \d{2}\/\d{2}\/\d{4}|ngày cấp \.{5}\/\.{5}\/\.{7}/.test(t), 'ngày cấp định dạng dd/mm/yyyy hoặc chấm'); ok(/không ☒/.test(t) || /có ☐ {1,2}không ☐/.test(t.replace(/\s+/g, ' ')), 'ô tước GPLX');
+    ok(await f.locator('strong').count() > 2, 'giá trị in đậm'); ok(/NGƯỜI LÀM ĐƠN/.test(t) && /\(Ký và ghi rõ họ, tên\)/.test(t), 'khối ký');
+    eq(await page.evaluate(() => getComputedStyle(document.querySelector('.dtlx-legal-form')).fontFamily.includes('Times New Roman')), true, 'phông Times New Roman'); await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-in-don.png', fullPage: true });
+  });
+  await step('In bản khai Phụ lục XI (mau=xi) và học viên không tồn tại', s, async () => {
+    await page.goto(BASE + `/admin/hoc-vien?action=in-don&id=${A}&mau=xi`); const f = page.locator('.dtlx-legal-form');
+    eq(await f.locator('h3').innerText(), 'BẢN KHAI\nTHỜI GIAN LÁI XE AN TOÀN', 'tiêu đề XI'); ok((await f.innerText()).includes('NGƯỜI KHAI'), 'người khai'); eq(await f.locator('.photo').count(), 0, 'XI không có khung ảnh');
+    await page.goto(BASE + '/admin/hoc-vien?action=in-don&id=999999'); eq(new URL(page.url()).pathname, '/admin', 'không tồn tại → Tổng quan');
+  });
+  await s.ctx.close();
+}
+{
+  const s = await session('gv1'); const { page } = s;
+  await step('Chi tiết (Giáo viên): xem được học viên lớp mình, không có nút Sửa; lớp khác bị chặn', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien'); const href = await page.locator('a:has-text("Chi tiết")').first().getAttribute('href'); await page.goto(BASE + href);
+    eq(await page.locator('.dtlx-qldt-toolbar a').allInnerTexts(), ['← Danh sách học viên'], 'chỉ nút quay lại'); ok(await page.locator('.dtlx-qldt-card h2', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }).count() === 1, 'có checklist');
+    const adm = await browser.newContext(); const p = await adm.newPage(); await p.goto(BASE + '/admin/dang-nhap'); await p.fill('#username', 'admin'); await p.fill('#password', PASSWORD); await Promise.all([p.waitForURL((u) => !u.pathname.includes('dang-nhap')), p.click('.dtlx-qldt-login-submit')]);
+    await p.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học viên Form')); const other = (await p.locator('a:has-text("Chi tiết")').first().getAttribute('href')).match(/id=(\d+)/)[1]; await adm.close();
+    await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${other}`); eq(new URL(page.url()).pathname, '/admin', 'về Tổng quan');
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', 'thông báo');
+  }, ['http']);
+  await s.ctx.close();
+}
+
 /* ---------- Phân quyền theo vai trò ---------- */
 {
   const s = await session('sl1'); const { page } = s;

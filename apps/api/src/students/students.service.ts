@@ -53,7 +53,8 @@ export class StudentsService {
   async get(u: AuthUser, id: number) {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: true, course: { select: { id: true, title: true } }, owner: { select: { id: true, fullName: true } } } });
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
-    if (!(await this.scope.canSeeClass(u, s.classId)) && !(u.role === 'hoc_vien' && u.entityId === id)) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
+    // Học viên chỉ xem hồ sơ của chính mình (không xem bạn cùng lớp); nhân viên theo phạm vi lớp.
+    if (u.role === 'hoc_vien' ? u.entityId !== id : !(await this.scope.canSeeClass(u, s.classId))) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
     const { tuitionTotal, feeSchedule, extraFees, ...rest } = s;
     const base: any = { ...rest, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
     if (!isScheduler(u)) {

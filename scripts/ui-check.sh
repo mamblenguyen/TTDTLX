@@ -4,6 +4,7 @@
 set -e
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
+for port in 3100 4100; do curl -s -o /dev/null --max-time 2 localhost:$port && { echo "Cổng $port đang bận (tiến trình thử cũ?). Hãy tắt rồi chạy lại."; exit 1; }; done
 : "${UI_PASSWORD:?đặt UI_PASSWORD}"
 (cd apps/api && npx nest build)
 # dựng lại dữ liệu mẫu (e2e luôn kết thúc với database _test đầy đủ) để kịch bản giao diện lặp lại được

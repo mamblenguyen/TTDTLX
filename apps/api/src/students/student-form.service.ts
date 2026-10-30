@@ -13,6 +13,8 @@ import { isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, 
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
+import { SettingsService } from '../common/settings.service';
+import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
@@ -22,7 +24,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -162,8 +164,11 @@ export class StudentFormService {
       if (from === status && ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX'].includes(status) && prevOk && !propOk) fail('Không được xóa thông tin bắt buộc của hồ sơ đã duyệt. Hãy chuyển sang chờ bổ sung và ghi lý do nếu cần rà soát lại.');
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) {
         if (!isOffice(u)) fail('Chỉ quản trị viên hoặc Sắp lịch được duyệt hồ sơ.');
-        // TODO(Bước 1c): biz_document_checklist (Kho hồ sơ số) và legal_intake_reasons (điều kiện theo quy định).
+        // TODO(Bước 1d): biz_document_checklist (Kho hồ sơ số).
         if (!propOk) fail('Cần đủ CCCD (hoặc giấy tờ cư trú với người nước ngoài), ngày sinh, liên hệ, địa chỉ, hạng đăng ký và ảnh thẻ đã lưu trước khi duyệt. Hãy lưu hồ sơ tiếp nhận trước.');
+        const meta = this.metaOf({ ...before, fullName: name, cccd, phone: phone || '', address: sanitizeText(b.dia_chi), licenseClass: license, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null, cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap), currentLicense: sanitizeText(b.gplx_cu_hang), data: { ...bd, gks_so: sanitizeText(b.gks_so), gks_han: sanitizeText(b.gks_han), ...Object.fromEntries(LEGAL_FIELDS.filter((k) => k in b && k !== 'gplx_cu_hang').map((k) => [k, sanitizeText(b[k])])) } });
+        const reasons = intakeReasons(await this.itemsOf(tx, id ?? 0, meta, before?.createdAt ? before.createdAt.toISOString().slice(0, 10) : ''));
+        if (reasons.length) fail('Hồ sơ học chưa đủ theo quy định: ' + reasons.join('; ') + '.');
         if (status === 'Đang học' && !classId) fail('Cần xếp lớp trước khi chuyển sang đang học.');
       }
       // TODO(Bước 1c): 'Chờ thi' cần eligibility() (tiến độ + điều kiện sát hạch).
@@ -209,6 +214,66 @@ export class StudentFormService {
     });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
     return { id: result.id, message: id ? 'Đã cập nhật học viên.' : 'Đã thêm học viên.' };
+  }
+
+  /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
+  metaOf(s: any): Meta {
+    const d = dataOf(s);
+    return { ...d, cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
+  }
+
+  /** legal_document_status(...)['ok'] cho từng loại giấy tờ của hồ sơ (id=0: hồ sơ chưa lưu). */
+  async submittedMap(db: any, id: number, m: Meta, types: string[]): Promise<Record<string, boolean>> {
+    const today = nowVN().date, direct = m.nhan_truc_tiep ?? {};
+    const directOk = (r: any) => !!r && typeof r === 'object' && Object.keys(r).length > 0 && !('verified' in r && !r.verified) && (!r.expiry_date || r.expiry_date >= today);
+    const latest = async (docType: string) => (id ? (await db.document.findMany({ where: { ownerType: 'student', ownerId: id, documentType: docType, status: { in: ['valid', 'pending'] } }, orderBy: { id: 'desc' } })).sort((a: any, b: any) => Number(b.status === 'valid') - Number(a.status === 'valid'))[0] ?? null : null);
+    const valid = (r: any) => !!r && r.status === 'valid' && (!r.expiryDate || dbToDate(r.expiryDate) >= today);
+    const out: Record<string, boolean> = {};
+    for (const type of types) {
+      const online = await latest(type);
+      let ok = directOk(direct[type]) || valid(online);
+      if (type === 'CCCD') ok = ok || (valid(await latest('CCCD - mặt trước')) && valid(await latest('CCCD - mặt sau')));
+      if (type === 'Ảnh 3×4' && !online && (m.anh_the_private || m.anh_the_id)) ok = true;
+      out[type] = ok;
+    }
+    return out;
+  }
+
+  /** Điều kiện theo quy định của hồ sơ (legal_student_items) với cấu hình giấy tờ hiện hành. */
+  async itemsOf(db: any, id: number, m: Meta, createdDate = '', examDate: string | null = null) {
+    const cfg = docRequirements(await this.settings.get<Record<string, string[]>>('dtlx_qldt_document_requirements'));
+    const required = documentList(m, cfg).filter((d) => d.required).map((d) => d.type);
+    const sub = await this.submittedMap(db, id, m, required);
+    return studentItems(m, { today: nowVN().date, createdDate, examDate, cfg, submitted: (t) => !!sub[t] });
+  }
+
+  /** Dữ liệu trang chi tiết học viên (views/student-detail.php + legal_render_student). */
+  async detail(u: AuthUser, id: number) {
+    const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
+    if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const d = dataOf(s), m = this.metaOf(s), created = dbToDate(s.createdAt as any);
+    const items = await this.itemsOf(this.prisma, id, m, created);
+    const photo = !!s.photoFileId || !!d.anh_the_private || !!(d.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in d.nhan_truc_tiep['Ảnh 3×4']) || d.nhan_truc_tiep['Ảnh 3×4'].verified));
+    const checklist = studentChecklist({ cccd: s.cccd, dob: dbToDate(s.dob), phone: s.phone, address: s.address, licenseClass: s.licenseClass, foreign: m.quoc_tich === 'Nước ngoài', residenceNo: m.cu_tru_so, hasPhoto: photo }, nowVN().date);
+    const events = Array.isArray(d.events) ? d.events : [];
+    const staffIds = [...new Set<number>([...events.map((e: any) => Number(e.actor) || 0), Number(d.duyet_boi) || 0].filter((x) => x > 0))];
+    const names = new Map((await this.prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const classIds = [...new Set<number>(events.flatMap((e: any) => ['from', 'to'].map((k) => Number(e.changes?.['Lớp']?.[k]) || 0)).filter((x: number) => x > 0))];
+    const cls = new Map((await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
+    const vn = (iso?: string) => (iso ? new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }) : '');
+    return {
+      id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
+      meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '' },
+      checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null,
+      events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
+    };
+  }
+
+  /** Dữ liệu để in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
+  async printData(u: AuthUser, id: number) {
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    return { name: s.fullName, meta: this.metaOf(s) };
   }
 
   private async paidOf(db: any, s: any) {
