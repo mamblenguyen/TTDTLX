@@ -247,6 +247,95 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await s.ctx.close();
 }
 
+/* ---------- Bước 1b: Học viên – form thêm/sửa ---------- */
+{
+  const s = await session('admin'); const { page } = s;
+  const uniq = String(Date.now()); const NAME = 'Học viên Form ' + uniq.slice(-6); const CCCD = '079' + uniq.slice(-9);
+  await step('Form thêm: cấu trúc card, trường ẩn, ô theo vai trò', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=them');
+    eq(await page.locator('.dtlx-qldt-student-form form.dtlx-qldt-form[enctype="multipart/form-data"]').count(), 1, 'form');
+    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm học viên', 'tiêu đề card');
+    ok(/^[a-f0-9]{32}$/.test(await page.getAttribute('input[name=operation_token]', 'value')), 'operation_token'); eq(await page.getAttribute('input[name=revision]', 'value'), '', 'revision rỗng khi thêm');
+    eq(await page.locator('.dtlx-qldt-student-form > form > .dtlx-qldt-card > h2').allInnerTexts(), ['Thêm học viên', 'Giấy khám sức khỏe', 'Tài khoản đăng nhập học viên', 'Học phí và khoản phí khác', ''].slice(0, 4), 'các card (thiếu card Giấy tờ – Bước 1c)');
+    ok(await page.locator('details.dtlx-qldt-more select[name=trang_thai]').count() === 1, 'trạng thái nằm trong "Thông tin khác" khi thêm'); eq(await page.locator('.dtlx-qldt-student-form > form > div.dtlx-qldt-card > .dtlx-qldt-field-row select[name=trang_thai]').count(), 0, 'không có ở card chính');
+    eq(await page.locator('input[disabled][readonly]').count(), 0, 'không có "Đã đóng" khi thêm'); ok(await page.locator('select[name=nguoi_phu_trach]').count() === 1, 'admin thấy người phụ trách');
+    eq(await page.locator('#dtlx-fee-count option').count(), 101, '100 đợt + "Chưa lập"'); eq(await page.inputValue('input[name=don_ngay]') !== '', true, 'ngày đơn mặc định hôm nay'); eq(await page.inputValue('select[name=tuoc_gplx]'), 'khong', 'tước GPLX mặc định Không');
+    await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-form.png', fullPage: true });
+  });
+  await step('JS gốc: người nước ngoài hiện ô cư trú; nâng hạng chỉ hiện khi chọn hạng nâng; ẩn mặc định', s, async () => {
+    ok(await page.locator('[data-dtlx-foreign]').first().isHidden(), 'ô cư trú phải ẩn'); ok(await page.locator('[data-dtlx-hang]').first().isHidden(), 'khối nâng hạng phải ẩn với hạng B/trống');
+    await page.selectOption('select[name=quoc_tich]', 'Nước ngoài'); ok(await page.locator('[data-dtlx-foreign]').first().isVisible(), 'ô cư trú phải hiện');
+    await page.selectOption('select[name=quoc_tich]', '');
+  });
+  await step('JS gốc: chọn hạng tự điền học phí và mã khóa; Giấy khám sức khỏe +12 tháng; tên đăng nhập theo SĐT; sinh mật khẩu', s, async () => {
+    await page.selectOption('#dtlx-qldt-hang-dang-ky', { label: 'Hạng B (B)' });
+    ok(Number(await page.inputValue('#dtlx-qldt-hocphi-tong')) > 0, 'học phí tự điền'); ok(Number(await page.inputValue('#dtlx-hv-course-id')) > 0, 'mã khóa');
+    await page.fill('#dtlx-gks-cap', '2026-03-15'); eq(await page.inputValue('#dtlx-gks-han'), '2027-03-15', 'hạn +12 tháng'); await page.fill('#dtlx-gks-cap', '2028-02-29'); eq(await page.inputValue('#dtlx-gks-han'), '2029-02-28', 'năm nhuận → 28/02');
+    await page.fill('#dtlx-hv-sdt', '0911 222 333'); eq(await page.inputValue('#dtlx-hv-username'), '0911222333', 'tên đăng nhập');
+    await page.click('#dtlx-hv-genpass'); const pw = await page.inputValue('#dtlx-hv-password'); ok(/^[a-z2-9]{8}$/.test(pw), 'mật khẩu sinh ra: ' + pw); eq(await page.getAttribute('#dtlx-hv-password', 'type'), 'text', 'hiện mật khẩu');
+  });
+  await step('JS gốc chia đợt: 3 đợt đều; có đóng trước thì thêm dòng đầu; tổng khớp báo "khớp"', s, async () => {
+    await page.fill('#dtlx-qldt-hocphi-tong', '10000000'); await page.selectOption('#dtlx-fee-count', '3');
+    eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').evaluateAll((l) => l.map((e) => e.value)), ['3333333', '3333333', '3333334'], 'chia đều, dư vào đợt cuối');
+    ok((await page.locator('#dtlx-fee-summary').innerText()).includes('khớp tổng học phí'), 'tóm tắt khớp');
+    await page.fill('#dtlx-fee-deposit', '1000000');
+    eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').evaluateAll((l) => l.map((e) => e.value)), ['1000000', '3000000', '3000000', '3000000'], 'có đóng trước');
+    ok((await page.locator('#dtlx-fee-summary').innerText()).includes('Gồm đóng trước'), 'tóm tắt đóng trước');
+    await page.fill('#dtlx-fee-deposit', ''); await page.selectOption('#dtlx-fee-count', '0'); eq(await page.locator('#dtlx-fee-schedule input').count(), 0, 'bỏ lịch');
+  });
+  await step('Thêm học viên thành công → về danh sách với "Đã thêm học viên." và có trong danh sách', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=them');
+    await page.fill('input[name=ho_ten]', NAME); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=ngay_sinh]', '1997-07-07'); await page.fill('input[name=sdt]', '0988 123 456'); await page.fill('#dtlx-hv-username', ''); /* JS gốc tự điền tên đăng nhập theo SĐT; không dùng tài khoản thì xóa */ await page.fill('input[name=dia_chi]', 'Q.7, TP.HCM');
+    await page.selectOption('#dtlx-qldt-hang-dang-ky', { label: 'Hạng B (B)' }); await page.selectOption('select[name=lop_id]', { label: 'B-02' });
+    await page.fill('#dtlx-qldt-hocphi-tong', '6000000'); await page.selectOption('#dtlx-fee-count', '2');
+    const dates = page.locator('#dtlx-fee-schedule input[name="fee_dates[]"]'); await dates.nth(0).fill('2027-02-01'); await dates.nth(1).fill('2027-03-01');
+    await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(new URL(page.url()).pathname, '/admin/hoc-vien', 'về danh sách'); eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã thêm học viên.', 'flash');
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); const row = await page.locator('.dtlx-qldt-table tbody tr').innerText(); ok(row.includes('B-02') && row.includes('Mới tiếp nhận') && row.includes('0 / 6,000,000'), 'dòng: ' + row);
+  });
+  await step('Lỗi khi lưu: về lại form, thông báo gốc, nháp được giữ (mật khẩu thì không)', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=them');
+    await page.fill('input[name=ho_ten]', 'Nháp ' + uniq.slice(-4)); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=sdt]', '0900000999'); await page.fill('input[name=username]', 'nhap_' + uniq.slice(-5)); await page.fill('input[name=password]', 'matkhau123');
+    await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(new URL(page.url()).searchParams.get('action'), 'them', 'quay lại form thêm'); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'CCCD đã có hồ sơ học viên. Vui lòng tìm hồ sơ hiện có để tránh ghi trùng.', 'thông báo');
+    eq(await page.inputValue('input[name=ho_ten]'), 'Nháp ' + uniq.slice(-4), 'giữ họ tên'); eq(await page.inputValue('input[name=sdt]'), '0900000999', 'giữ SĐT'); eq(await page.inputValue('input[name=password]'), '', 'mật khẩu không được giữ');
+    await page.goto(BASE + '/admin/hoc-vien?action=them'); eq(await page.inputValue('input[name=ho_ten]'), '', 'nháp chỉ dùng một lần');
+  }, ['http']);
+  await step('Sửa: form có Đã đóng (chỉ đọc), trạng thái ở card chính; đổi SĐT lưu được; đổi trạng thái thiếu lý do bị chặn', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
+    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Sửa thông tin học viên', 'tiêu đề'); ok((await page.getAttribute('input[name=revision]', 'value')).length === 64, 'revision');
+    eq(await page.locator('input[name=operation_token]').count(), 0, 'không có token khi sửa'); eq(await page.inputValue('input[name=ho_ten]'), NAME, 'điền sẵn'); eq(await page.inputValue('input[name=sdt]'), '0988123456', 'SĐT đã chuẩn hóa');
+    eq(await page.locator('input[disabled][readonly]').inputValue(), '0', 'Đã đóng'); eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').count(), 2, 'lịch đóng đã lưu'); eq(await page.inputValue('#dtlx-fee-count'), 'existing', 'chọn "Lịch đã lưu"');
+    await page.fill('input[name=sdt]', '0977 654 321'); await page.fill('#dtlx-hv-username', ''); /* JS gốc tự điền tên đăng nhập khi đổi SĐT */ await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật học viên.', 'flash');
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
+    await page.selectOption('select[name=trang_thai]', 'Chờ bổ sung'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Cần ghi lý do thay đổi trạng thái, lớp hoặc hạng đăng ký.', 'thiếu lý do'); eq(new URL(page.url()).searchParams.get('action'), 'sua', 'ở lại form sửa');
+    await page.fill('textarea[name=change_reason]', 'Cần bổ sung ảnh'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật học viên.', 'đổi trạng thái có lý do');
+  }, ['http']);
+  await step('Hai người cùng sửa một hồ sơ: người lưu sau bị báo đã có người cập nhật', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
+    const other = await browser.newContext(); const p2 = await other.newPage(); await p2.goto(BASE + '/admin/dang-nhap'); await p2.fill('#username', 'admin'); await p2.fill('#password', PASSWORD); await Promise.all([p2.waitForURL((u) => !u.pathname.includes('dang-nhap')), p2.click('.dtlx-qldt-login-submit')]);
+    await p2.goto(page.url()); await p2.fill('input[name=email]', 'nguoi.hai@example.vn'); await Promise.all([p2.waitForURL(/msg=/), p2.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]); await other.close();
+    await page.fill('input[name=email]', 'nguoi.mot@example.vn'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Hồ sơ đã được người khác cập nhật. Vui lòng mở lại để đối chiếu trước khi lưu.', 'thông báo');
+  }, ['http']);
+  await s.ctx.close();
+}
+{
+  const s = await session('sl1'); const { page } = s;
+  await step('Form (Sắp lịch): không có chọn người phụ trách; hồ sơ mới thuộc người đó', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=them'); eq(await page.locator('select[name=nguoi_phu_trach]').count(), 0, 'không có ô phụ trách');
+    const nm = 'Sắp lịch tạo ' + String(Date.now()).slice(-6); await page.fill('input[name=ho_ten]', nm); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(nm)); ok((await page.locator('.dtlx-qldt-table tbody tr').innerText()).includes('Sắp lịch Một'), 'người phụ trách là Sắp lịch Một');
+  });
+  await step('Form: giáo viên không vào được (về Tổng quan)', s, async () => {
+    const t = await session('gv1'); await t.page.goto(BASE + '/admin/hoc-vien?action=them'); eq(new URL(t.page.url()).pathname, '/admin', 'về Tổng quan'); await t.ctx.close();
+  });
+  await s.ctx.close();
+}
+
 /* ---------- Phân quyền theo vai trò ---------- */
 {
   const s = await session('sl1'); const { page } = s;

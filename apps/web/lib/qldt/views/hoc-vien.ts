@@ -4,6 +4,7 @@ import { Ctx, api, isAdmin, isOffice, isScheduler } from '../session';
 import { flash, layoutEnd, layoutStart, notPorted } from '../layout';
 import { STUDENT_STATUS as STUDENT_STATUSES } from '../../constants';
 import type { View } from '../router';
+import { render as renderForm, saveDraft } from './hoc-vien-form';
 
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
@@ -116,7 +117,11 @@ export const view: View = {
     }
     if (['them', 'sua'].includes(action) && !isOffice(c.me)) return redirect(url('dashboard'));
     if (action === 'xoa') return archivePage(c, id);
-    if (['them', 'sua', 'xem', 'in-don'].includes(action)) return layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + notPorted('Hồ sơ học viên (thêm / sửa / chi tiết)') + layoutEnd(); // TODO Bước 1b–1c
+    if (action === 'them' || action === 'sua') {
+      const form = await renderForm(c, action, id, layoutStart as any, flash(c));
+      return (form ?? layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + '<p>Không tìm thấy học viên.</p>\n') + layoutEnd();
+    }
+    if (['xem', 'in-don'].includes(action)) return layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + notPorted('Chi tiết hồ sơ học viên') + layoutEnd(); // TODO Bước 1c
     return list(c);
   },
   async post(c, form) {
@@ -139,8 +144,21 @@ export const view: View = {
       if (r.status >= 400) return redirect(url('hoc-vien', { action: 'xoa', id, msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
       return redirect(url('hoc-vien', { msg: 'Đã lưu trữ hồ sơ; lịch sử được giữ lại.' }));
     }
+    if ((action === 'them' || action === 'sua') && isOffice(c.me)) {
+      if (action === 'sua') { const chk = await api(c, `/students/${id}`); if (chk.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' })); }
+      const body: Record<string, any> = {};
+      for (const [k, v] of form.entries()) {
+        if (typeof v !== 'string' || k === 'dtlx_qldt_csrf') continue;
+        if (k.endsWith('[]')) (body[k.slice(0, -2)] ??= []).push(v); else body[k] = v;
+      }
+      const r = await api<any>(c, action === 'sua' ? `/students/${id}/save` : '/students/save', { body });
+      if (r.status < 400) return redirect(url('hoc-vien', { msg: r.data.message }));
+      const draft = { ...body }; for (const k of ['password', 'operation_token', 'csrf', 'revision']) delete draft[k];
+      saveDraft(c, id, action, draft);
+      return redirect(url('hoc-vien', { action, id, msg: r.data?.message || 'Không thể lưu hồ sơ học viên.', type: 'error' }));
+    }
     return redirect(url('hoc-vien', { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));
   },
   /** Bản gốc: bulk → "Phiên làm việc hết hạn." về danh sách; lưu trữ → quay lại trang lưu trữ. */
-  csrfFail: (c) => (c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
+  csrfFail: (c) => (['them', 'sua'].includes(c.q.get('action') ?? '') ? url('hoc-vien', { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }) : c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
 };

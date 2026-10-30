@@ -1,7 +1,17 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { StudentsService } from './students.service';
+import { StudentFormService } from './student-form.service';
 import { CurrentUser, OfficeOnly, StaffOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
+
+@Controller('students')
+export class StudentFormController {
+  constructor(private f: StudentFormService) {}
+  @Post('operation-token') @OfficeOnly() token(@CurrentUser() u: AuthUser) { return this.f.operationToken(u); }
+  @Get(':id/form') @OfficeOnly() form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.formValues(u, id); }
+  @Post('save') @OfficeOnly() create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.save(u, null, b); }
+  @Post(':id/save') @OfficeOnly() update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.save(u, id, b); }
+}
 
 @Controller('students')
 @StaffOnly()

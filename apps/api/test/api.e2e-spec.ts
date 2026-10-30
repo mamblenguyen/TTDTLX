@@ -40,6 +40,7 @@ beforeAll(async () => {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(mod.createNestApplication());
   await app.init();
+  await app.listen(0); // luôn lắng nghe: supertest không tự đóng/mở máy chủ giữa các request
 
   const mk = async (fullName: string, role: string, username: string, extra: any = {}) => {
     const s = await prisma.staff.create({ data: { fullName, role, teacherType: role === 'giao_vien' ? 'Cả hai' : null, specialty: role === 'giao_vien' ? 'B' : null, ...extra } });
@@ -648,5 +649,98 @@ describe('Học viên: danh sách theo quy tắc gốc, tiền đã đóng, lưu
     expect((await admin.get('/api/students?license=A1&status=tat-ca').expect(200)).body.items.every((x: any) => x.licenseClass === 'A1')).toBe(true);
     const mine = (await sched.get('/api/students?owner=me&status=tat-ca').expect(200)).body.items;
     expect(mine.length).toBeGreaterThan(0); expect(mine.every((x: any) => x.owner?.id === ids.sched)).toBe(true);
+  });
+});
+
+describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra theo thứ tự)', () => {
+  const tok = async (a: Agent = admin) => (await a.post('/api/students/operation-token').expect(201)).body.token as string;
+  const create = async (over: Record<string, any> = {}, a: Agent = admin) => a.post('/api/students/save').send({ ho_ten: 'Hồ sơ Thử', operation_token: await tok(a), ...over });
+  const bad = async (over: Record<string, any>, msg: string | RegExp, a: Agent = admin) => { const r = await create(over, a).then((x) => x); expect([r.status, r.body.message]).toEqual([400, typeof msg === 'string' ? msg : expect.stringMatching(msg)]); };
+  let id = 0, rev = '';
+
+  it('chỉ Quản trị / Sắp lịch được lưu; giáo viên và học viên bị chặn', async () => {
+    await teacher.post('/api/students/save').send({ ho_ten: 'x' }).expect(403); await student.post('/api/students/save').send({ ho_ten: 'x' }).expect(403);
+    await teacher.post('/api/students/operation-token').expect(403);
+  });
+  it('thêm hồ sơ đủ trường: mã tự sinh, ngày tiếp nhận, tài khoản học viên, mã thao tác dùng một lần', async () => {
+    const t = await tok();
+    const body = { ho_ten: '  Nguyễn <b>Văn</b> Mới ', operation_token: t, sdt: '(090) 111-2233', ngay_sinh: '1998-03-04', gioi_tinh: 'Nam', cccd: '079 198 000 111', cccd_ngay_cap: '2021-05-06', cccd_noi_cap: 'Cục CSQLHC', dia_chi: 'Q1, TP.HCM', email: 'a@b.vn',
+      hang_dang_ky: 'B', course_id: ids.course, lop_id: ids.class2, hocphi_tong: 9000000, fee_installments: '3', fee_deposit: '', fee_dates: ['2027-01-10', '2027-02-10', '2027-03-10'], fee_amounts: [3000000, 3000000, 3000000],
+      quoc_tich: '', tuoc_gplx: 'khong', gplx_cu_hang: '', nam_lai_xe_an_toan: '', gks_so: 'KS9', gks_ngay_cap: '2026-10-01', gks_han: '2027-10-01', source: 'Facebook', emergency_name: 'Mẹ', emergency_phone: '0912345678', username: 'hv_moi', password: 'matkhau1', ma_ho_so: '' };
+    const r = await admin.post('/api/students/save').send(body).expect(201); id = r.body.id; expect(r.body.message).toBe('Đã thêm học viên.');
+    const f = (await admin.get(`/api/students/${id}/form`).expect(200)).body; rev = f.revision;
+    expect(f.values).toMatchObject({ ho_ten: 'Nguyễn Văn Mới', sdt: '0901112233', cccd: '079198000111', ngay_sinh: '1998-03-04', hang_dang_ky: 'B', lop_id: ids.class2, trang_thai: 'Mới tiếp nhận', hocphi_tong: 9000000, username: 'hv_moi', gks_han: '2027-10-01', source: 'Facebook', emergency_phone: '0912345678' });
+    expect(f.values.ma_ho_so).toBe('HV-' + String(id).padStart(6, '0')); expect(f.values.fee_schedule).toEqual([{ date: '2027-01-10', amount: 3000000 }, { date: '2027-02-10', amount: 3000000 }, { date: '2027-03-10', amount: 3000000 }]); expect(f.hasPassword).toBe(true);
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'hv_moi', password: 'matkhau1' }).expect(200);
+    const again = await admin.post('/api/students/save').send(body).expect(400); expect(again.body.message).toBe('Biểu mẫu đã được xử lý hoặc hết hạn. Vui lòng mở lại trang.');
+    expect((await prisma.student.findUniqueOrThrow({ where: { id } })).intakeDate).not.toBeNull();
+  });
+  it('thông báo lỗi đúng câu chữ và thứ tự gốc', async () => {
+    await bad({ ho_ten: '  ' }, 'Vui lòng nhập Họ tên.');
+    await bad({ cccd: '079198000111' }, 'CCCD đã có hồ sơ học viên. Vui lòng tìm hồ sơ hiện có để tránh ghi trùng.');
+    await bad({ cccd: '12345678901' }, 'CCCD phải gồm 12 chữ số.');
+    await bad({ ngay_sinh: '2026-02-30' }, 'Ngày trong hồ sơ không hợp lệ.');
+    await bad({ gks_ngay_cap: '2026-10-05', gks_han: '2026-10-01' }, 'Hạn giấy khám sức khỏe phải sau ngày cấp.');
+    await bad({ ngay_sinh: d(0) }, 'Ngày sinh không hợp lệ.');
+    await bad({ sdt: '12345' }, 'Số điện thoại không hợp lệ.');
+    await bad({ email: 'khong-hop-le' }, 'Thư điện tử không hợp lệ.');
+    await bad({ cccd_ngay_cap: d(3) }, 'Ngày cấp CCCD không được ở tương lai.');
+    await bad({ don_ngay: d(3) }, 'Ngày trong hồ sơ theo quy định không hợp lệ hoặc ở tương lai.');
+    await bad({ quoc_tich: 'Hỏa tinh' }, 'Lựa chọn trong hồ sơ theo quy định không hợp lệ.');
+    await bad({ gplx_cu_hang: 'Z' }, 'Hạng GPLX đang có không hợp lệ.');
+    await bad({ nam_lai_xe_an_toan: '81' }, 'Số năm lái xe an toàn không hợp lệ.');
+    await bad({ ma_ho_so: 'HV-' + String(id).padStart(6, '0') }, 'Mã hồ sơ đã tồn tại.');
+  });
+  it('lớp, học phí, lịch đóng, tài khoản, trạng thái', async () => {
+    await bad({ lop_id: ids.class2, hang_dang_ky: 'A1' }, 'Hạng đăng ký không khớp hạng đào tạo của lớp.');
+    await bad({ lop_id: 999999, hang_dang_ky: 'B' }, 'Lớp không hợp lệ hoặc ngoài phạm vi quản lý.');
+    await bad({ hocphi_tong: -1 }, 'Tổng học phí không hợp lệ.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: '1000', fee_dates: ['2027-01-01'], fee_amounts: [1] }, 'Số tiền đóng trước phải nhỏ hơn tổng học phí.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: 'abc' }, 'Số tiền đóng trước không hợp lệ.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2000' }, 'Học phí phải là số nguyên VNĐ dương và đủ để chia số đợt đã chọn.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_dates: ['2027-01-01'], fee_amounts: [1000] }, 'Vui lòng nhập hạn đóng cho đủ số đợt đã chọn.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_dates: ['2027-01-01', '2027-02-01'], fee_amounts: [500] }, 'Vui lòng nhập số tiền cho đủ số đợt đã chọn.');
+    await bad({ hocphi_tong: 1000, fee_dates: ['2027-01-01', '2027-02-01'], fee_amounts: [600, 600] }, 'Tổng các đợt phải bằng tổng học phí.');
+    await bad({ password: 'matkhau1' }, 'Cần tên đăng nhập khi tạo hoặc đổi mật khẩu học viên.');
+    await bad({ username: 'hv_moi', password: 'matkhau1' }, 'Tên đăng nhập đã tồn tại.');
+    await bad({ username: 'ten_moi_chua_co', password: '123' }, 'Mật khẩu phải có ít nhất 6 ký tự.');
+    await bad({ trang_thai: 'Không có' }, 'Trạng thái hồ sơ không hợp lệ.');
+    await bad({ trang_thai: 'Đang học' }, 'Chuyển trạng thái không đúng trình tự. Hãy tiếp nhận, duyệt hồ sơ rồi mới chuyển sang đang học.');
+  });
+  it('sửa: revision cũ bị từ chối; đổi lớp/trạng thái cần lý do; duyệt cần đủ checklist', async () => {
+    const upd = (over: Record<string, any>, a: Agent = admin, rv = rev) => a.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rv, cccd: '079198000111', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Mới tiếp nhận', lop_id: ids.class2, ...over });
+    expect((await upd({}, admin, 'sai')).body.message).toBe('Hồ sơ đã được người khác cập nhật. Vui lòng mở lại để đối chiếu trước khi lưu.');
+    expect((await upd({ trang_thai: 'Đã duyệt hồ sơ' })).body.message).toBe('Cần ghi lý do thay đổi trạng thái, lớp hoặc hạng đăng ký.');
+    // thiếu ảnh thẻ → chưa đủ điều kiện duyệt
+    const r = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }); expect(r.status).toBe(400); expect(r.body.message).toMatch(/^Cần đủ CCCD \(hoặc giấy tờ cư trú với người nước ngoài\), ngày sinh, liên hệ, địa chỉ, hạng đăng ký và ảnh thẻ/);
+    await prisma.student.update({ where: { id }, data: { photoFileId: 1 } }); const rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    const ok = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }, admin, rv2); expect(ok.status).toBe(201); expect(ok.body.message).toBe('Đã cập nhật học viên.');
+    const f = (await admin.get(`/api/students/${id}`).expect(200)).body; expect(f.status).toBe('Đã duyệt hồ sơ'); expect(f.events.at(-1)).toMatchObject({ reason: 'Đủ giấy tờ', changes: { 'Trạng thái': { from: 'Mới tiếp nhận', to: 'Đã duyệt hồ sơ' } } });
+    rev = (await admin.get(`/api/students/${id}/form`)).body.revision; expect(rev).not.toBe(rv2);
+  });
+  it('đã duyệt rồi không được xóa thông tin bắt buộc; Đang học cần lớp; kết quả thi / GPLX', async () => {
+    const upd = (over: Record<string, any>) => admin.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rev, cccd: '079198000111', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Đã duyệt hồ sơ', lop_id: ids.class2, change_reason: 'x', ...over });
+    expect((await upd({ dia_chi: '' })).body.message).toBe('Không được xóa thông tin bắt buộc của hồ sơ đã duyệt. Hãy chuyển sang chờ bổ sung và ghi lý do nếu cần rà soát lại.');
+    expect((await upd({ trang_thai: 'Đang học', lop_id: 0 })).body.message).toBe('Cần xếp lớp trước khi chuyển sang đang học.');
+    const ok = await upd({ trang_thai: 'Đang học' }); expect(ok.status).toBe(201);
+    const snap = await prisma.student.findUniqueOrThrow({ where: { id } }); expect(snap.curriculumSnapshot).not.toBeNull(); // chốt lộ trình khi bắt đầu học
+    rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    expect((await upd({ trang_thai: 'Chờ thi' })).status).toBe(201); rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    expect((await upd({ trang_thai: 'Đã thi đạt' })).body.message).toBe('Chưa có kết quả sát hạch đạt.');
+  });
+  it('Sắp lịch: tạo hồ sơ thì là người phụ trách; không đổi được học phí hồ sơ có sẵn', async () => {
+    const r = await sched.post('/api/students/save').send({ ho_ten: 'Do Sắp lịch tạo', operation_token: await tok(sched), sdt: '0933445566', hocphi_tong: 5000000 }).expect(201);
+    expect((await admin.get(`/api/students/${r.body.id}/form`)).body.values.nguoi_phu_trach).toBe(ids.sched);
+    const f = (await sched.get(`/api/students/${r.body.id}/form`)).body;
+    const fee = await sched.post(`/api/students/${r.body.id}/save`).send({ ho_ten: 'Do Sắp lịch tạo', revision: f.revision, hocphi_tong: 6000000, fee_installments: 'existing' }).expect(400);
+    expect(fee.body.message).toBe('Bạn không có quyền thay đổi học phí.');
+  });
+  it('đổi lớp bị chặn khi còn buổi đã xếp riêng sắp tới', async () => {
+    const r = await admin.post('/api/students/save').send({ ho_ten: 'Có buổi sắp tới', operation_token: await tok(), hang_dang_ky: 'B', lop_id: ids.class2 }).expect(201);
+    const se = await prisma.session.create({ data: { classId: ids.class2, teacherId: ids.teacher2, date: new Date(d(40) + 'T00:00:00Z'), startTime: '08:00', endTime: '09:00', type: 'Lý thuyết', category: 'ly_thuyet', participants: { create: [{ studentId: r.body.id, kind: 'participant' }] } } });
+    const f = (await admin.get(`/api/students/${r.body.id}/form`)).body;
+    const m = await admin.post(`/api/students/${r.body.id}/save`).send({ ho_ten: 'Có buổi sắp tới', revision: f.revision, hang_dang_ky: 'B', lop_id: ids.class, change_reason: 'Đổi lớp', fee_installments: 'existing' }).expect(400);
+    expect(m.body.message).toMatch(/^Học viên còn 1 buổi đã xếp riêng sắp tới \(\d{2}\/\d{2}\/\d{4}\)\. Hãy hủy hoặc bỏ học viên khỏi các buổi này trước khi đổi lớp, bảo lưu hoặc cho nghỉ\.$/);
+    await prisma.session.delete({ where: { id: se.id } });
   });
 });
