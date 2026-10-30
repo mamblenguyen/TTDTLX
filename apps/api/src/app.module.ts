@@ -4,6 +4,7 @@ import { CommonModule } from './common/common.module';
 import { AuthModule } from './auth/auth.module';
 import { StudentsController } from './students/students.controller';
 import { StudentsService } from './students/students.service';
+import { StudentExtraController, StudentExtraService } from './students/students-extra';
 import { ClassesModule } from './classes/classes.module';
 import { CoursesModule } from './courses/courses.module';
 import { StaffModule } from './staff/staff.module';
@@ -16,7 +17,7 @@ import { MiscModule } from './misc/misc.module';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [StudentsController],
-  providers: [StudentsService],
+  controllers: [StudentsController, StudentExtraController],
+  providers: [StudentsService, StudentExtraService],
 })
 export class AppModule {}

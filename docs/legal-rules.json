@@ -1,0 +1,9 @@
+{
+  "_meta": {
+    "status": "TRỐNG – chưa có số liệu pháp lý. Cần người có thẩm quyền điền theo văn bản hiện hành (vd. Luật 14/2025).",
+    "source": ""
+  },
+  "rules": {
+    "B": { "minAge": null, "requiresCurrentLicense": [], "requiredDocuments": [] }
+  }
+}

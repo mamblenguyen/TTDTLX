@@ -5,6 +5,8 @@ import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { money, reqStr, str } from '../common/util';
 import { LICENSE_CLASSES } from '../common/constants';
+import { Prisma } from '@prisma/client';
+import { cleanDocRequirements } from '../common/documents';
 
 const LOAI = ['ly_thuyet', 'ly_thuyet_online', 'sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'cam_ung_duong_truong', 'thi_thu', 'thi', 'khac'];
 const DON_VI = ['buoi', 'gio', 'km', 'ngay'];
@@ -28,7 +30,8 @@ export class CoursesService {
     if ('status' in b) d.status = str(b.status, 20) ?? 'publish';
     if ('featured' in b) d.featured = !!b.featured;
     if ('curriculum' in b) d.curriculum = (Array.isArray(b.curriculum) ? b.curriculum : []).map(cleanCurriculumRow).filter(Boolean);
-    if ('documentRequirements' in b) d.documentRequirements = b.documentRequirements ?? null;
+    // null = dùng giấy tờ mặc định; mảng (kể cả rỗng) = cấu hình riêng của khóa.
+    if ('documentRequirements' in b) d.documentRequirements = b.documentRequirements === null ? Prisma.DbNull : cleanDocRequirements(b.documentRequirements);
     return d;
   }
   async create(u: AuthUser, b: any) { const c = await this.prisma.course.create({ data: this.data(b, true) }); await this.audit.log(u, 'create', 'noi-dung-website', c.id, c.title); return c; }

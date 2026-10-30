@@ -3,12 +3,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { api, money, vnDate } from '@/lib/api';
 import { useMe } from '@/lib/me';
+import { LICENSES, STUDENT_STATUS } from '@/lib/constants';
 import { Badge, Card, Dialog, Field, Flash, Table, useLoad } from './ui';
 import Resource from './Resource';
 
-const HANG = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D', 'D2', 'E'];
-// Giữ khớp STUDENT_STATUSES của apps/api/src/common/constants.ts
-const STUDENT_STATUS = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ', 'Đang học', 'Bảo lưu', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX', 'Nghỉ', 'Lưu trữ'];
+const HANG = LICENSES;
 
 export function Dashboard() {
   const me = useMe();
@@ -65,7 +64,7 @@ export function Students() {
         {office && <button className="dtlx-qldt-btn dtlx-qldt-btn-primary" onClick={() => { setErr(''); setEdit({ status: 'Mới tiếp nhận' }); }}>+ Thêm học viên</button>}
         {me.role === 'admin' && sel.length > 0 && <select onChange={(e) => e.target.value !== '__' && bulk(e.target.value)} defaultValue="__"><option value="__">Phân công {sel.length} HV cho…</option><option value="">(Bỏ phụ trách)</option>{staff.map((s: any) => <option key={s.id} value={s.id}>{s.fullName ?? s.name}</option>)}</select>}
       </div>
-      <Table rows={data?.items ?? []} onRow={(r) => open(r.id)} cols={[
+      <Table rows={data?.items ?? []} onRow={(r) => { location.href = `/hoc-vien/${r.id}`; }} cols={[
         ...(me.role === 'admin' ? [{ key: 'sel', label: '', render: (r: any) => <input type="checkbox" checked={sel.includes(r.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} /> }] : []),
         { key: 'profileCode', label: 'Mã HS' }, { key: 'fullName', label: 'Họ tên' }, { key: 'licenseClass', label: 'Hạng' }, { key: 'phone', label: 'SĐT' }, { key: 'class', label: 'Lớp', render: (r) => r.class?.name ?? '' },
         { key: 'owner', label: 'Phụ trách', render: (r) => r.owner?.name ?? '' }, { key: 'status', label: 'Trạng thái', render: (r) => <Badge tone={r.status === 'Đang học' ? 'green' : r.status === 'Nghỉ' ? 'red' : 'gray'}>{r.status}</Badge> },

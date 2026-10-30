@@ -366,3 +366,125 @@ describe('Học phí, sát hạch, thông báo, nhật ký', () => {
     const s = await student.get('/api/dashboard').expect(200); expect(s.body.kind).toBe('student');
   });
 });
+
+describe('Giấy tờ học viên và cảnh báo pháp lý', () => {
+  const pdf = (extra = '') => Buffer.from('%PDF-1.4\n% e2e ' + extra + '\n%%EOF');
+  let docId = 0;
+  const upload = (a: Agent, id: number, fields: Record<string, string>, buf: Buffer | null = pdf(), name = 'gksk.pdf') => {
+    let r = a.post(`/api/students/${id}/documents`);
+    for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+    return buf ? r.attach('file', buf, name) : r;
+  };
+  it('cấu hình giấy tờ của khóa được chuẩn hóa; quản trị tải lên PDF → hợp lệ ngay', async () => {
+    const c = await admin.patch(`/api/courses/${ids.course}`).send({ documentRequirements: [{ type: 'GKSK', required: true, maxAgeMonths: 6 }, { type: 'cccd' }, { type: 'gksk' }] }).expect(200);
+    expect(c.body.documentRequirements.map((x: any) => x.type)).toEqual(['gksk', 'cccd']);
+    const r = await upload(admin, ids.studentA, { type: 'gksk', issueDate: d(-10), expiryDate: d(300), documentNo: 'KS-1' }).expect(201);
+    docId = r.body.documents[0].id;
+    expect(r.body.documents[0]).toMatchObject({ type: 'gksk', status: 'valid', hasFile: true, issueDate: d(-10) });
+    expect(r.body.checklist.find((x: any) => x.type === 'gksk').status).toBe('ok');
+    expect(r.body.checklist.find((x: any) => x.type === 'cccd').status).toBe('missing');
+    expect(r.body.warnings.map((w: any) => w.code)).toContain('doc_missing');
+  });
+  it('từ chối tệp sai định dạng, thiếu tệp, thiếu loại, ngày hết hạn trước ngày cấp', async () => {
+    await upload(admin, ids.studentA, { type: 'cccd' }, Buffer.from('MZ not a pdf'), 'virus.pdf').expect(400);
+    await upload(admin, ids.studentA, { type: 'cccd' }, null).expect(400);
+    await upload(admin, ids.studentA, {}).expect(400);
+    await upload(admin, ids.studentA, { type: 'cccd', issueDate: d(-1), expiryDate: d(-5) }).expect(400);
+  });
+  it('tải lên cùng loại thay thế bản cũ; tải xuống đúng nội dung', async () => {
+    const r = await upload(admin, ids.studentA, { type: 'gksk', issueDate: d(-5) }, pdf('bản mới')).expect(201);
+    expect(r.body.documents.find((x: any) => x.id === docId).status).toBe('superseded');
+    const cur = r.body.documents.find((x: any) => x.status === 'valid');
+    const f = await admin.get(`/api/documents/${cur.id}/file`).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (k: Buffer) => c.push(k)); res.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+    expect(f.headers['content-type']).toBe('application/pdf'); expect(f.headers['x-content-type-options']).toBe('nosniff');
+    expect((f.body as Buffer).toString()).toContain('bản mới');
+    docId = cur.id;
+  });
+  it('phân quyền giấy tờ: học viên đọc của mình, giáo viên/admin thiếu module bị chặn', async () => {
+    await student.get(`/api/students/${ids.studentA}/documents`).expect(200);
+    await student.post(`/api/students/${ids.studentA}/documents`).field('type', 'cccd').attach('file', pdf(), 'a.pdf').expect(403);
+    await student.get(`/api/students/${ids.studentB}/documents`).expect(403);
+    await teacher.get(`/api/students/${ids.studentA}/documents`).expect(403);
+    await restrictedAdmin.get(`/api/students/${ids.studentA}/documents`).expect(403);
+    await restrictedAdmin.get(`/api/documents/${docId}/file`).expect(403);
+    await teacher2.delete(`/api/documents/${docId}`).expect(403);
+  });
+  it('Sắp lịch phụ trách nộp → chờ duyệt; không phải người phụ trách bị chặn; quản trị duyệt/từ chối', async () => {
+    const r = await upload(sched, ids.studentA, { type: 'cccd', issueDate: d(-30) }).expect(201);
+    const doc = r.body.documents.find((x: any) => x.type === 'cccd');
+    expect(doc.status).toBe('pending');
+    await upload(sched, ids.studentB, { type: 'cccd' }).expect(403); // studentB không do sched phụ trách
+    await sched.patch(`/api/documents/${doc.id}`).send({ status: 'valid' }).expect(403);
+    await admin.patch(`/api/documents/${doc.id}`).send({ status: 'rejected' }).expect(400); // thiếu lý do
+    const rej = await admin.patch(`/api/documents/${doc.id}`).send({ status: 'rejected', note: 'Ảnh mờ' }).expect(200);
+    expect(rej.body.checklist.find((x: any) => x.type === 'cccd').status).toBe('rejected');
+    const ok = await upload(sched, ids.studentA, { type: 'cccd', issueDate: d(-30) }).expect(201);
+    const doc2 = ok.body.documents.find((x: any) => x.type === 'cccd' && x.status === 'pending');
+    const v = await admin.patch(`/api/documents/${doc2.id}`).send({ status: 'valid' }).expect(200);
+    expect(v.body.checklist.find((x: any) => x.type === 'cccd').status).toBe('ok');
+  });
+  it('gỡ giấy tờ: chỉ quản trị; mục trở lại "thiếu"', async () => {
+    await sched.delete(`/api/documents/${docId}`).expect(403);
+    const r = await admin.delete(`/api/documents/${docId}`).expect(200);
+    expect(r.body.checklist.find((x: any) => x.type === 'gksk').status).toBe('missing');
+  });
+  it('cảnh báo pháp lý đọc từ file cấu hình (tuổi tối thiểu, bằng cũ); file trống thì không cảnh báo luật', async () => {
+    const before = (await admin.get(`/api/students/${ids.studentA}/documents`).expect(200)).body;
+    expect(before.warnings.map((w: any) => w.code)).not.toContain('min_age');
+    const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+    const f = path.join(os.tmpdir(), `legal-${Date.now()}.json`);
+    fs.writeFileSync(f, JSON.stringify({ _meta: { status: 'test' }, rules: { B: { minAge: 60, requiresCurrentLicense: ['C'], requiredDocuments: [{ type: 'don_dang_ky' }] } } }));
+    process.env.LEGAL_RULES_PATH = f;
+    try {
+      const r = (await admin.get(`/api/students/${ids.studentA}/documents`).expect(200)).body;
+      const codes = r.warnings.map((w: any) => w.code);
+      expect(codes).toEqual(expect.arrayContaining(['min_age', 'current_license', 'doc_missing']));
+      expect(r.checklist.find((x: any) => x.type === 'don_dang_ky').required).toBe(true);
+      expect(r.rules.configured).toBe(true);
+    } finally { delete process.env.LEGAL_RULES_PATH; fs.unlinkSync(f); }
+  });
+});
+
+describe('Ghi danh, chuyển lớp, snapshot lộ trình (chỉ quản trị)', () => {
+  let sid = 0;
+  it('Sắp lịch không đổi được lớp (PATCH hay enroll); admin ghi danh → có snapshot + lịch sử', async () => {
+    sid = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Chưa đủ' } })).id;
+    await sched.patch(`/api/students/${sid}`).send({ classId: ids.class2 }).expect(403);
+    await sched.post(`/api/students/${sid}/enroll`).send({ classId: ids.class2 }).expect(403);
+    const r = await admin.post(`/api/students/${sid}/enroll`).send({ classId: ids.class2 }).expect(201);
+    expect(r.body).toMatchObject({ classId: ids.class2, courseId: ids.course, hasSnapshot: true });
+    expect(r.body.enrollments).toHaveLength(1); expect(r.body.enrollments[0]).toMatchObject({ from: null, to: ids.class2 });
+    await admin.post(`/api/students/${sid}/enroll`).send({ classId: ids.class2 }).expect(400); // cùng lớp
+  });
+  it('chuyển lớp cần lý do; lớp đủ sĩ số / sai hạng bị từ chối', async () => {
+    await admin.post(`/api/students/${sid}/enroll`).send({ classId: ids.class }).expect(400); // thiếu lý do
+    const full = await admin.post(`/api/students/${sid}/enroll`).send({ classId: ids.class, reason: 'Đổi ca' }).expect(400);
+    expect(full.body.message).toMatch(/sĩ số/);
+    const c3 = await admin.post('/api/classes').send({ name: 'A1-01', licenseClass: 'A1', status: 'Đang mở', capacity: 5 }).expect(201);
+    const bad = await admin.post(`/api/students/${sid}/enroll`).send({ classId: c3.body.id, reason: 'x' }).expect(400);
+    expect(bad.body.message).toMatch(/Hạng/);
+    const c4 = await admin.post('/api/classes').send({ name: 'B-03', licenseClass: 'B', status: 'Đang mở', capacity: 5, courseId: ids.course }).expect(201);
+    const ok = await admin.post(`/api/students/${sid}/enroll`).send({ classId: c4.body.id, reason: 'Đổi ca' }).expect(201);
+    expect(ok.body.classId).toBe(c4.body.id); expect(ok.body.enrollments).toHaveLength(2);
+  });
+  it('rút khỏi lớp cần lý do và bị chặn khi còn buổi học sắp tới', async () => {
+    const cls = (await prisma.student.findUniqueOrThrow({ where: { id: sid } })).classId!;
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Đang học' } });
+    const se = await admin.post('/api/sessions').send({ classId: cls, teacherId: ids.teacher, date: d(50), startTime: '08:00', endTime: '09:00', type: 'Lý thuyết', category: 'ly_thuyet', participantIds: [sid] }).expect(201);
+    const blocked = await admin.post(`/api/students/${sid}/enroll`).send({ classId: null, reason: 'Nghỉ học' }).expect(400);
+    expect(blocked.body.message).toMatch(/buổi học sắp tới/);
+    await admin.delete(`/api/sessions/${se.body.id}`).expect(200);
+    await admin.post(`/api/students/${sid}/enroll`).send({ classId: null }).expect(400);
+    const out = await admin.post(`/api/students/${sid}/enroll`).send({ classId: null, reason: 'Nghỉ học' }).expect(201);
+    expect(out.body.classId).toBeNull();
+  });
+  it('snapshot: chốt/bỏ chốt lộ trình, tiến độ dùng bản chốt kể cả khi khóa đổi', async () => {
+    await sched.post(`/api/students/${ids.studentB}/snapshot`).send({}).expect(403);
+    const s = await admin.post(`/api/students/${ids.studentB}/snapshot`).send({}).expect(201);
+    expect(s.body.snapshot.rows).toHaveLength(2);
+    await admin.patch(`/api/courses/${ids.course}`).send({ curriculum: [{ ten: 'Chỉ còn một', loai: 'sa_hinh', so_luong: 1, don_vi: 'buoi' }] }).expect(200);
+    expect((await admin.get(`/api/students/${ids.studentB}`).expect(200)).body.progress.rows).toHaveLength(2);
+    await admin.post(`/api/students/${ids.studentB}/snapshot`).send({ clear: true }).expect(201);
+    expect((await admin.get(`/api/students/${ids.studentB}`).expect(200)).body.progress.rows).toHaveLength(1);
+  });
+});

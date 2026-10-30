@@ -8,6 +8,14 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   return data as T;
 }
 
+/** Gửi multipart (tải tệp). Không tự đặt Content-Type để trình duyệt thêm boundary. */
+export async function apiForm<T = any>(path: string, form: FormData, method = 'POST'): Promise<T> {
+  const res = await fetch(`/api${path}`, { method, credentials: 'include', body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.message || 'Có lỗi xảy ra.', res.status);
+  return data as T;
+}
+
 export const money = (n: number | null | undefined) => (Number(n) || 0).toLocaleString('vi-VN') + ' đ';
 export const vnDate = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 export const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);

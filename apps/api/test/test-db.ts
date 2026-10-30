@@ -12,5 +12,7 @@ if (!/_test$/.test(dbName(test))) throw new Error('DATABASE_URL_TEST phải tr�
 if (process.env.DATABASE_URL && dbName(process.env.DATABASE_URL) === dbName(test)) throw new Error('DATABASE_URL_TEST trùng database chính.');
 process.env.DATABASE_URL = test;
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-secret';
+// File giấy tờ do test tải lên nằm ngoài thư mục dự án.
+process.env.UPLOAD_DIR = require('path').join(require('os').tmpdir(), 'ttdtlx-e2e-uploads');
 
 export const TEST_DB = dbName(test);

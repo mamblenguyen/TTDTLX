@@ -11,8 +11,8 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 | Đăng nhập, khóa 5 lần/15 phút, hash `$2y$` | ✅ | ✅ | JWT cookie httpOnly |
 | Menu mega + tab theo vai trò/quyền module | ✅ | ✅ | `auth/menu.ts` |
 | Tổng quan (dashboard, việc cần làm) | ✅ | 🟡 | Thẻ số liệu + đơn chờ; thiếu biểu đồ |
-| Học viên (danh sách, lọc, phụ trách, tạo/sửa, tiến độ) | ✅ | 🟡 | Form rút gọn: thiếu tải giấy tờ, cảnh báo luật 14/2025, snapshot lộ trình trên UI, phân trang đủ |
-| Ghi danh / chuyển lớp (`ghi-danh`) | 🟡 | ❌ | Làm qua form học viên (đổi lớp) |
+| Học viên (danh sách, lọc, phụ trách, tạo/sửa, tiến độ) | ✅ | ✅ | Trang chi tiết 4 tab (hồ sơ đủ trường, tiến độ + chốt lộ trình, giấy tờ, ghi danh); e2e + luồng UI đã chạy. Cảnh báo luật: **cơ chế xong, số liệu pháp lý trống** (`docs/legal-rules.json`) – chờ người có thẩm quyền điền |
+| Ghi danh / chuyển lớp (`ghi-danh`) | ✅ | ✅ | Chỉ quản trị; lý do bắt buộc khi chuyển/rút; chặn khi còn buổi sắp tới / đủ sĩ số / sai hạng; lịch sử + snapshot lộ trình |
 | Lớp học, Khóa học (+ lộ trình `curriculum`) | ✅ | 🟡 | Chưa có tab "Nội dung học" để sửa lộ trình |
 | Nhân viên / Giáo viên, tài khoản, phân quyền module | ✅ | 🟡 | Chưa có màn chọn module cho từng người |
 | Xe tập lái | ✅ | ✅ | |
@@ -25,7 +25,8 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 | Học phí / phiếu thu | 🟡 | 🟡 | Chưa có công nợ, in phiếu |
 | Sát hạch (kiểm tra đủ tiến độ) | 🟡 | 🟡 | Chưa nhập kết quả thi |
 | Thông báo nội bộ, Nhật ký | ✅ | ✅ | |
-| Hợp đồng + ký số, Hồ sơ số/giấy tờ, Luật (`legal-rules.php`) | ❌ | ❌ | Bảng đã có trong schema |
+| Hồ sơ số/giấy tờ học viên + cấu hình giấy tờ theo khóa (`cai-dat-giay-to`) | ✅ | ✅ | Tải PDF/JPG/PNG (kiểm tra chữ ký tệp), thay thế bản cũ, duyệt/từ chối, gỡ; Sắp lịch chỉ với HV mình phụ trách (chờ duyệt) |
+| Hợp đồng + ký số, Kho hồ sơ số (tài liệu ngoài học viên) | ❌ | ❌ | Bảng đã có trong schema |
 | Thu chi, tài sản/công nợ, lương, chi phí xe, bảo dưỡng | ❌ | ❌ | Bảng đã có trong schema |
 | Thuê xe, QR điểm danh, sao lưu/khôi phục, báo cáo, cài đặt | ❌ | ❌ | |
 | Cổng học viên: hợp đồng, đóng học phí, đơn trực tuyến | ❌ | ❌ | |
@@ -34,8 +35,8 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 **Giao diện:** dùng lại CSS cũ (`apps/web/public/legacy`) và các class `dtlx-qldt-*`, nhưng bố cục từng trang được viết lại bằng React nên chưa thể gọi là "giống 100%". Cần so sánh từng màn hình cạnh nhau.
 
 ## Lỗi còn lại sau giai đoạn 1 (đã quan sát, chưa sửa)
-- **Di động (390px):** thanh menu bên trái mở sẵn và che nội dung (ảnh `docs/screenshots/*/*.mobile.png`).
-- **Lịch tổng:** không hiện tiêu đề cột giáo viên khi không có buổi trong ngày; chưa kiểm tra hiển thị khi có buổi.
+- ~~Di động: menu mở sẵn~~ và ~~Lịch tổng thiếu tiêu đề cột~~ – đã sửa (kiểm bằng `scripts/ui-smoke.mjs`).
+- Trang **Khóa học** của web còn dùng tên trường cũ (`tuition`, `description`) trong khi API là `price`, `hoursTheory`… → sẽ sửa ở mô-đun Lớp/Khóa học.
 - **20 trang quản trị** (admin) còn là màn "Chưa chuyển sang bản mới": dieu-chinh-dao-tao, tien-do, nhan-xet, ho-so-so, giao-vien-nghiep-vu, hop-dong, thu-chi, tai-san-cong-no, thue-xe, bao-cao, cong-cu, cai-dat, ghi-danh, gio-day, yeu-cau, chi-phi-xe, bao-duong-xe, don-thue-xe, cai-dat-giay-to, bao-cao-quan-tri; học viên: hop-dong, thanh-toan.
 - `GET /api/todo` trả thân rỗng (200) cho quản trị/giáo viên.
 - Module Prisma/Nest cũ dùng khóa JWT mặc định khi thiếu `JWT_SECRET` (nay production sẽ từ chối khởi động).

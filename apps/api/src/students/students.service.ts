@@ -28,7 +28,7 @@ export class StudentsService {
     const and: any[] = [];
     const status = String(q.status ?? '');
     if (!status) and.push({ status: { not: 'Lưu trữ' } }); else if (status !== 'tat-ca') and.push({ status });
-    if (q.classId) and.push({ classId: Number(q.classId) });
+    if (q.classId === 'none') and.push({ classId: null }); else if (q.classId) and.push({ classId: Number(q.classId) });
     if (q.license) and.push({ licenseClass: String(q.license) });
     if (q.owner === 'me' && isOffice(u)) and.push({ ownerId: u.entityId });
     if (q.q) { const t = String(q.q).trim(); and.push({ OR: [{ fullName: { contains: t } }, { profileCode: { contains: t } }, { phone: { contains: t } }, { cccd: { contains: t } }] }); }
@@ -57,6 +57,8 @@ export class StudentsService {
       Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: Number(paid._sum.amount ?? 0) });
     }
     base.progress = await this.progress.forStudent(id);
+    base.enrollments = Array.isArray((s.data as any)?.enrollments) ? (s.data as any).enrollments : [];
+    base.hasSnapshot = !!s.curriculumSnapshot;
     return base;
   }
 
@@ -75,6 +77,7 @@ export class StudentsService {
     if ('classId' in body) {
       const classId = intOrNull(body.classId);
       if (classId !== (before?.classId ?? null)) {
+        if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được ghi danh hoặc chuyển lớp.');
         if (classId) {
           const c = await this.prisma.class.findUnique({ where: { id: classId } });
           if (!c) throw new BadRequestException('Lớp không hợp lệ.');

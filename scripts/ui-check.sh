@@ -8,7 +8,8 @@ set -a; . ./.env; set +a
 (cd apps/api && npx nest build)
 (cd apps/web && API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui npx next build >/dev/null)
 DATABASE_URL="$DATABASE_URL_TEST" PORT=4100 node apps/api/dist/main.js >/tmp/ui-api.log 2>&1 & API=$!
-(cd apps/web && NEXT_DIST_DIR=.next-ui node ../../node_modules/next/dist/bin/next start -p 3100 >/tmp/ui-web.log 2>&1) & WEB=$!
+pushd apps/web >/dev/null; NEXT_DIST_DIR=.next-ui node ../../node_modules/next/dist/bin/next start -p 3100 >/tmp/ui-web.log 2>&1 & WEB=$!; popd >/dev/null
 trap 'kill $API $WEB 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do curl -s -o /dev/null localhost:3100/login && curl -s -o /dev/null localhost:4100/api/auth/me && break; sleep 1; done
 UI_BASE=http://localhost:3100 node scripts/ui-smoke.mjs
+UI_BASE=http://localhost:3100 node scripts/ui-flows.mjs

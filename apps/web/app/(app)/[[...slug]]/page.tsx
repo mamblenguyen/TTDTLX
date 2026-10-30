@@ -2,6 +2,7 @@
 import { Attendance, Board, BookingReview, Leave, WeekCalendar } from '@/components/pages-schedule';
 import { Classes, Courses, Dashboard, StaffPage, Students, Vehicles } from '@/components/pages-core';
 import { AuditLogs, Exams, NotYet, Notifications, Payments } from '@/components/pages-misc';
+import { DocSettings, Enrollment, StudentDetail } from '@/components/pages-students';
 import { useMe } from '@/lib/me';
 
 /** slug trang (giữ nguyên slug của bản PHP cũ) → màn hình. */
@@ -10,7 +11,9 @@ export default function Page({ params }: { params: { slug?: string[] } }) {
   const slug = params.slug?.[0] ?? 'dashboard';
   switch (slug) {
     case 'dashboard': return <Dashboard />;
-    case 'hoc-vien': return <Students />;
+    case 'hoc-vien': return Number(params.slug?.[1]) > 0 ? <StudentDetail id={Number(params.slug![1])} /> : <Students />;
+    case 'ghi-danh': return <Enrollment />;
+    case 'cai-dat-giay-to': return <DocSettings />;
     case 'lop-hoc': return <Classes />;
     case 'noi-dung-website': return <Courses />;
     case 'nhan-vien': return <StaffPage />;

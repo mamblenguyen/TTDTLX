@@ -22,7 +22,7 @@ for (const username of USERS) {
   page.on('pageerror', (e) => issues.push({ page: current, kind: 'pageerror', text: String(e).slice(0, 300) }));
   page.on('response', (r) => { if (r.status() >= 400 && r.url().includes('/api/')) issues.push({ page: current, kind: 'http' + r.status(), text: r.request().method() + ' ' + r.url().replace(BASE, '') }); });
 
-  await page.goto(BASE + '/login');
+  await page.goto(BASE + '/login'); await page.waitForLoadState('networkidle');
   await page.fill('input[autocomplete=username]', username);
   await page.fill('input[type=password]', PASSWORD);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 }), page.click('button.dtlx-qldt-btn-primary')]);
