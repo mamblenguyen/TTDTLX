@@ -57,6 +57,7 @@ export class StudentsService {
       Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: Number(paid._sum.amount ?? 0) });
     }
     base.progress = await this.progress.forStudent(id);
+    base.safeDrivingYears = (s.data as any)?.safeDrivingYears ?? null;
     base.enrollments = Array.isArray((s.data as any)?.enrollments) ? (s.data as any).enrollments : [];
     base.hasSnapshot = !!s.curriculumSnapshot;
     return base;
@@ -73,6 +74,12 @@ export class StudentsService {
     const today = nowVN().date; if (d.dob && dbToDate(d.dob) >= today) throw new BadRequestException('Ngày sinh không hợp lệ.');
     if ('licenseClass' in body) { d.licenseClass = str(body.licenseClass, 20); if (d.licenseClass && !LICENSE_CLASSES.includes(d.licenseClass)) throw new BadRequestException('Hạng đăng ký không hợp lệ.'); }
     if ('courseId' in body) d.courseId = intOrNull(body.courseId);
+    if ('safeDrivingYears' in body) {
+      const y = body.safeDrivingYears === null || body.safeDrivingYears === '' ? null : Number(body.safeDrivingYears);
+      if (y !== null && (!Number.isFinite(y) || y < 0 || y > 80)) throw new BadRequestException('Thời gian lái xe an toàn không hợp lệ (số năm từ 0 đến 80).');
+      const cur = before?.data && typeof before.data === 'object' && !Array.isArray(before.data) ? { ...(before.data as any) } : {};
+      d.data = { ...cur, safeDrivingYears: y };
+    }
     // lớp
     if ('classId' in body) {
       const classId = intOrNull(body.classId);

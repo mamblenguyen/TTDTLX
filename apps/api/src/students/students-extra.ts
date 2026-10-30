@@ -64,7 +64,7 @@ export class StudentExtraService {
     const docs = await this.prisma.document.findMany({ where: { ownerType: 'student', ownerId: studentId, status: { not: 'removed' } }, orderBy: { id: 'desc' } });
     const { reqs, rules } = await this.requirementsFor(s);
     const items = checklist(reqs, docs.map((d) => ({ id: d.id, type: d.documentType, status: d.status, issueDate: dbToDate(d.issueDate) || null, expiryDate: dbToDate(d.expiryDate) || null }) as DocLite), nowVN().date);
-    const warnings = legalWarnings({ licenseClass: s.licenseClass, dob: dbToDate(s.dob) || null, currentLicense: s.currentLicense }, rules, items, nowVN().date);
+    const warnings = legalWarnings({ licenseClass: s.licenseClass, dob: dbToDate(s.dob) || null, currentLicense: s.currentLicense, safeDrivingYears: (s.data as any)?.safeDrivingYears ?? null }, rules, items, nowVN().date);
     return { checklist: items, documents: docs.map((d) => this.shape(d)), warnings, rules: { configured: !!rules && Object.values(rules.rules).some((r) => r.minAge || r.requiredDocuments?.length || r.requiresCurrentLicense?.length), status: rules?._meta?.status ?? null } };
   }
 

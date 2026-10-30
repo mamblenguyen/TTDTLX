@@ -11,7 +11,7 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 | Đăng nhập, khóa 5 lần/15 phút, hash `$2y$` | ✅ | ✅ | JWT cookie httpOnly |
 | Menu mega + tab theo vai trò/quyền module | ✅ | ✅ | `auth/menu.ts` |
 | Tổng quan (dashboard, việc cần làm) | ✅ | 🟡 | Thẻ số liệu + đơn chờ; thiếu biểu đồ |
-| Học viên (danh sách, lọc, phụ trách, tạo/sửa, tiến độ) | ✅ | ✅ | Trang chi tiết 4 tab (hồ sơ đủ trường, tiến độ + chốt lộ trình, giấy tờ, ghi danh); e2e + luồng UI đã chạy. Cảnh báo luật: **cơ chế xong, số liệu pháp lý trống** (`docs/legal-rules.json`) – chờ người có thẩm quyền điền |
+| Học viên (danh sách, lọc, phụ trách, tạo/sửa, tiến độ) | ✅ | ✅ | Trang chi tiết 4 tab (hồ sơ đủ trường, tiến độ + chốt lộ trình, giấy tờ, ghi danh); e2e + luồng UI đã chạy. Cảnh báo luật: số liệu đã điền từ văn bản gốc (tuổi tối thiểu, thời gian lái xe an toàn khi nâng hạng, giấy tờ, giấy khám sức khỏe 12 tháng) – **cần pháp chế rà soát**, xem `docs/legal-rules.json` → `_meta.sources` |
 | Ghi danh / chuyển lớp (`ghi-danh`) | ✅ | ✅ | Chỉ quản trị; lý do bắt buộc khi chuyển/rút; chặn khi còn buổi sắp tới / đủ sĩ số / sai hạng; lịch sử + snapshot lộ trình |
 | Lớp học, Khóa học (+ lộ trình `curriculum`) | ✅ | 🟡 | Chưa có tab "Nội dung học" để sửa lộ trình |
 | Nhân viên / Giáo viên, tài khoản, phân quyền module | ✅ | 🟡 | Chưa có màn chọn module cho từng người |

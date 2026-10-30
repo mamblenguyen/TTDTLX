@@ -67,3 +67,37 @@ describe('legalWarnings', () => {
     expect(w.map((x) => x.code)).toEqual(['doc_expired']);
   });
 });
+
+describe('legalWarnings – nâng hạng (upgradeFrom)', () => {
+  const rules = { rules: { C: { minAge: 21, upgradeFrom: { B: 2, C1: 2 } } } };
+  const w = (s: any) => legalWarnings({ licenseClass: 'C', dob: '1990-01-01', ...s }, rules, [], T).map((x) => x.code);
+  it('sai hạng đang có / thiếu bằng → current_license', () => { expect(w({ currentLicense: 'A1' })).toEqual(['current_license']); expect(w({})).toEqual(['current_license']); });
+  it('chưa khai năm lái xe an toàn → cảnh báo nhẹ; chưa đủ năm → lỗi; đủ năm → sạch', () => {
+    expect(w({ currentLicense: 'B' })).toEqual(['safe_driving_missing']);
+    expect(w({ currentLicense: 'B', safeDrivingYears: 1.5 })).toEqual(['safe_driving']);
+    expect(w({ currentLicense: 'B', safeDrivingYears: 2 })).toEqual([]);
+  });
+});
+
+describe('docs/legal-rules.json khớp văn bản pháp luật (khóa số liệu)', () => {
+  // Luật 36/2024/QH15 Đ.59 K.1; TT 14/2025/TT-BXD Đ.13 K.2 sửa bởi TT 17/2026/TT-BXD Đ.5.
+  const { loadLegalRules } = require('./legal-rules');
+  const r = loadLegalRules();
+  it('tuổi tối thiểu theo hạng', () => {
+    const age: Record<string, string[]> = { 18: ['A1', 'A', 'B1', 'B', 'C1'], 21: ['C', 'BE'], 24: ['D1', 'D2', 'C1E', 'CE'], 27: ['D', 'D1E', 'D2E', 'DE'] };
+    for (const [a, hs] of Object.entries(age)) for (const h of hs) expect([h, r.rules[h].minAge]).toEqual([h, Number(a)]);
+    expect(Object.keys(r.rules).sort()).toEqual(Object.values(age).flat().sort());
+  });
+  it('thời gian lái xe an toàn khi nâng hạng (2 hoặc 3 năm)', () => {
+    const three = ['D2<-B', 'CE<-D1', 'CE<-D2', 'CE<-C', 'D<-C'];
+    const pairs: string[] = [];
+    for (const [to, rs] of Object.entries<any>(r.rules)) for (const [from, y] of Object.entries<number>(rs.upgradeFrom ?? {})) { pairs.push(`${to}<-${from}`); expect([`${to}<-${from}`, y]).toEqual([`${to}<-${from}`, three.includes(`${to}<-${from}`) ? 3 : 2]); }
+    expect(pairs).toHaveLength(22); // 17 cặp 2 năm + 5 cặp 3 năm
+  });
+  it('giấy khám sức khỏe 12 tháng, THCS cho D1/D2/D, bản khai khi nâng hạng', () => {
+    const types = (h: string) => r.rules[h].requiredDocuments.map((d: any) => d.type);
+    expect(r.rules.B.requiredDocuments.find((d: any) => d.type === 'gksk').maxAgeMonths).toBe(12);
+    for (const h of ['D1', 'D2', 'D']) expect(types(h)).toContain('thcs');
+    expect(types('C')).not.toContain('thcs'); expect(types('C')).toContain('khai_tg_lai_an_toan'); expect(types('B')).not.toContain('khai_tg_lai_an_toan');
+  });
+});

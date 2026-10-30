@@ -488,3 +488,24 @@ describe('Ghi danh, chuyển lớp, snapshot lộ trình (chỉ quản trị)', 
     expect((await admin.get(`/api/students/${ids.studentB}`).expect(200)).body.progress.rows).toHaveLength(1);
   });
 });
+
+describe('Cảnh báo pháp lý với docs/legal-rules.json thật', () => {
+  it('chưa đủ tuổi hạng B; nâng B→C: chưa đủ 2 năm lái xe an toàn rồi đủ', async () => {
+    const dob17 = new Date(Date.now() - 17.5 * 365.25 * 864e5).toISOString().slice(0, 10);
+    const a = await admin.post('/api/students').send({ fullName: 'Trẻ tuổi', licenseClass: 'B', dob: dob17 }).expect(201);
+    const w = (await admin.get(`/api/students/${a.body.id}/documents`).expect(200)).body;
+    expect(w.rules.configured).toBe(true);
+    expect(w.warnings.find((x: any) => x.code === 'min_age').message).toMatch(/18 tuổi/);
+    expect(w.checklist.map((x: any) => x.type)).toEqual(expect.arrayContaining(['gksk', 'don_dang_ky']));
+
+    const c = await admin.post('/api/students').send({ fullName: 'Nâng hạng C', licenseClass: 'C', dob: '1990-05-05', currentLicense: 'B', safeDrivingYears: 1 }).expect(201);
+    expect(c.body.safeDrivingYears).toBe(1);
+    let codes = (await admin.get(`/api/students/${c.body.id}/documents`).expect(200)).body.warnings.map((x: any) => x.code);
+    expect(codes).toContain('safe_driving');
+    await admin.patch(`/api/students/${c.body.id}`).send({ safeDrivingYears: 2 }).expect(200);
+    const after = (await admin.get(`/api/students/${c.body.id}/documents`).expect(200)).body;
+    expect(after.warnings.map((x: any) => x.code)).not.toContain('safe_driving');
+    expect(after.checklist.map((x: any) => x.type)).toContain('khai_tg_lai_an_toan');
+    await admin.patch(`/api/students/${c.body.id}`).send({ safeDrivingYears: -1 }).expect(400);
+  });
+});

@@ -18,7 +18,7 @@ export function loadLegalRules(): LegalRules | null {
       rules = { _meta: j._meta, rules: {} };
       for (const [hang, r] of Object.entries<any>(j.rules)) {
         const age = Number(r?.minAge);
-        rules.rules[hang] = { minAge: Number.isFinite(age) && age > 0 ? age : null, requiresCurrentLicense: Array.isArray(r?.requiresCurrentLicense) ? r.requiresCurrentLicense.map(String) : [], requiredDocuments: Array.isArray(r?.requiredDocuments) ? r.requiredDocuments.filter((d: any) => d?.type).map((d: any) => ({ type: String(d.type), label: d.label ? String(d.label) : undefined, maxAgeMonths: Number(d.maxAgeMonths) > 0 ? Number(d.maxAgeMonths) : null })) : [], note: r?.note ? String(r.note) : undefined };
+        rules.rules[hang] = { minAge: Number.isFinite(age) && age > 0 ? age : null, upgradeFrom: Object.fromEntries(Object.entries<any>(r?.upgradeFrom ?? {}).filter(([, y]) => Number(y) > 0).map(([k, y]) => [k, Number(y)])), legalBasis: r?.legalBasis ? String(r.legalBasis) : undefined, requiresCurrentLicense: Array.isArray(r?.requiresCurrentLicense) ? r.requiresCurrentLicense.map(String) : [], requiredDocuments: Array.isArray(r?.requiredDocuments) ? r.requiredDocuments.filter((d: any) => d?.type).map((d: any) => ({ type: String(d.type), label: d.label ? String(d.label) : undefined, maxAgeMonths: Number(d.maxAgeMonths) > 0 ? Number(d.maxAgeMonths) : null })) : [], note: r?.note ? String(r.note) : undefined };
       }
     }
   } catch { rules = null; }

@@ -7,14 +7,16 @@ import { addDays } from './time';
 
 /** Loại giấy tờ gợi ý (có thể thêm loại khác trong cấu hình). */
 export const DOC_TYPES: Record<string, string> = {
-  cccd: 'CCCD/CMND', anh: 'Ảnh thẻ', gksk: 'Giấy khám sức khỏe', don_dang_ky: 'Đơn đăng ký học', gplx_cu: 'Giấy phép lái xe hiện có', khac: 'Giấy tờ khác',
+  cccd: 'CCCD/CMND', anh: 'Ảnh thẻ', gksk: 'Giấy khám sức khỏe', don_dang_ky: 'Đơn đề nghị học lái xe', gplx_cu: 'Giấy phép lái xe hiện có',
+  thcs: 'Xác nhận/bằng tốt nghiệp THCS trở lên', khai_tg_lai_an_toan: 'Bản khai thời gian lái xe an toàn', khac: 'Giấy tờ khác',
 };
 export const DOC_STATUSES = ['valid', 'pending', 'rejected', 'superseded', 'removed'] as const;
 export const EXPIRY_WARN_DAYS = 30;
 
 export interface DocRequirement { type: string; label: string; required: boolean; maxAgeMonths?: number | null }
-export interface LegalRuleSet { minAge?: number | null; requiresCurrentLicense?: string[]; requiredDocuments?: { type: string; label?: string; maxAgeMonths?: number | null }[]; note?: string }
-export interface LegalRules { _meta?: { status?: string; source?: string }; rules: Record<string, LegalRuleSet> }
+/** upgradeFrom: hạng đang có → số năm lái xe an toàn tối thiểu để học nâng lên hạng này (chỉ học nâng hạng được từ các hạng liệt kê). */
+export interface LegalRuleSet { minAge?: number | null; requiresCurrentLicense?: string[]; upgradeFrom?: Record<string, number>; legalBasis?: string; requiredDocuments?: { type: string; label?: string; maxAgeMonths?: number | null }[]; note?: string }
+export interface LegalRules { _meta?: { status?: string; source?: string; sources?: unknown; retrievedAt?: string }; rules: Record<string, LegalRuleSet> }
 export interface DocLite { id: number; type: string; status: string; issueDate?: string | null; expiryDate?: string | null }
 export interface Warning { level: 'error' | 'warn'; code: string; message: string }
 
@@ -72,7 +74,7 @@ export function ageOn(dob: string, on: string): number {
 }
 
 /** Cảnh báo hồ sơ theo quy tắc cấu hình (rules.rules[hạng]). Quy tắc trống thì không sinh cảnh báo pháp lý. */
-export function legalWarnings(s: { licenseClass?: string | null; dob?: string | null; currentLicense?: string | null }, rules: LegalRules | null, items: ChecklistItem[], today: string): Warning[] {
+export function legalWarnings(s: { licenseClass?: string | null; dob?: string | null; currentLicense?: string | null; safeDrivingYears?: number | null }, rules: LegalRules | null, items: ChecklistItem[], today: string): Warning[] {
   const w: Warning[] = [];
   const hang = s.licenseClass && LICENSE_CLASSES.includes(s.licenseClass) ? s.licenseClass : null;
   const set = hang ? rules?.rules?.[hang] : undefined;
@@ -80,7 +82,16 @@ export function legalWarnings(s: { licenseClass?: string | null; dob?: string | 
     if (!s.dob) w.push({ level: 'warn', code: 'dob_missing', message: `Chưa có ngày sinh để kiểm tra tuổi tối thiểu hạng ${hang}.` });
     else if (ageOn(s.dob, today) < set.minAge) w.push({ level: 'error', code: 'min_age', message: `Chưa đủ ${set.minAge} tuổi theo quy định cho hạng ${hang}.` });
   }
-  if (set?.requiresCurrentLicense?.length && !set.requiresCurrentLicense.includes(s.currentLicense ?? '')) w.push({ level: 'error', code: 'current_license', message: `Hạng ${hang} yêu cầu đang có giấy phép lái xe hạng ${set.requiresCurrentLicense.join(' hoặc ')}.` });
+  const from = set?.upgradeFrom ? Object.keys(set.upgradeFrom) : [];
+  if (from.length) {
+    const cur = s.currentLicense ?? '';
+    if (!from.includes(cur)) w.push({ level: 'error', code: 'current_license', message: `Hạng ${hang} chỉ đào tạo nâng hạng từ giấy phép lái xe hạng ${from.join(', ')}.` });
+    else {
+      const need = set!.upgradeFrom![cur];
+      if (s.safeDrivingYears === null || s.safeDrivingYears === undefined) w.push({ level: 'warn', code: 'safe_driving_missing', message: `Chưa khai thời gian lái xe an toàn (cần từ ${need} năm khi nâng ${cur} lên ${hang}).` });
+      else if (s.safeDrivingYears < need) w.push({ level: 'error', code: 'safe_driving', message: `Thời gian lái xe an toàn ${s.safeDrivingYears} năm, chưa đủ ${need} năm để nâng ${cur} lên ${hang}.` });
+    }
+  } else if (set?.requiresCurrentLicense?.length && !set.requiresCurrentLicense.includes(s.currentLicense ?? '')) w.push({ level: 'error', code: 'current_license', message: `Hạng ${hang} yêu cầu đang có giấy phép lái xe hạng ${set.requiresCurrentLicense.join(' hoặc ')}.` });
   for (const i of items) {
     if (i.status === 'missing' && i.required) w.push({ level: 'warn', code: 'doc_missing', message: `Thiếu giấy tờ bắt buộc: ${i.label}.` });
     if (i.status === 'expired') w.push({ level: 'error', code: 'doc_expired', message: `${i.label} đã hết hạn (${i.expiryDate}).` });

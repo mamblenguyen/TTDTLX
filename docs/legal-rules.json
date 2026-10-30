@@ -1,9 +1,365 @@
 {
   "_meta": {
-    "status": "TRỐNG – chưa có số liệu pháp lý. Cần người có thẩm quyền điền theo văn bản hiện hành (vd. Luật 14/2025).",
-    "source": ""
+    "status": "ĐÃ ĐIỀN từ văn bản gốc ngày 30/10/2026 – cần người phụ trách pháp chế rà soát lại trước khi dùng chính thức và cập nhật khi văn bản thay đổi.",
+    "retrievedAt": "2026-10-30",
+    "sources": [
+      {
+        "doc": "Luật Trật tự, an toàn giao thông đường bộ số 36/2024/QH15 (27/6/2024), bản hợp nhất có hiệu lực Luật 118/2025/QH15 từ 01/7/2026 – Điều 57, 59, 60",
+        "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/3/55-vbhn-vpqh.pdf"
+      },
+      {
+        "doc": "Toàn văn Luật 36/2024/QH15 trên Cổng thông tin Chính phủ (đối chiếu Điều 57, 59, 60)",
+        "url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-trat-tu-an-toan-giao-thong-duong-bo-119240909105718285.htm"
+      },
+      {
+        "doc": "Thông tư 14/2025/TT-BXD (30/6/2025, hiệu lực 01/9/2025) – Điều 13, 14",
+        "url": "https://pbgdpl.quangninh.gov.vn/wp-content/uploads/2025/07/BXD_14-2025-TT-BXD_30062025.pdf"
+      },
+      {
+        "doc": "Thông tư 17/2026/TT-BXD (29/4/2026, hiệu lực 01/7/2026) sửa đổi TT 14/2025/TT-BXD – Điều 5 (sửa Đ.13 K.2), Điều 6 (sửa Đ.14 K.2 điểm b)",
+        "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/17-bxd.pdf"
+      },
+      {
+        "doc": "Thông tư 36/2024/TT-BYT (Bộ Y tế, hiệu lực 01/01/2025) – tiêu chuẩn, khám sức khỏe người lái xe; mẫu giấy khám ghi giá trị 12 tháng",
+        "url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2024/11/36-byt.pdf"
+      }
+    ],
+    "notRepresented": [
+      "Người nước ngoài: thẻ tạm trú/thẻ thường trú/chứng minh thư ngoại giao (TT 14/2025 Đ.14 K.1 điểm b) – hệ thống chưa phân biệt quốc tịch",
+      "Hạng A1/A/B1/B không có điều kiện bằng cũ trong cấu hình này (cấp mới)",
+      "Hạng C1 vừa được đào tạo cấp mới vừa nâng từ B nên không bắt buộc bằng cũ",
+      "Nghị định 94/2026/NĐ-CP (31/3/2026) về đào tạo, sát hạch lái xe chưa được đối chiếu",
+      "Quy định riêng cho quân đội, công an (Đ.59 K.3)"
+    ],
+    "caveat": "Bản PDF TT 14/2025 và TT 36/2024 đọc được là bản đăng kèm chưa điền số/ngày trong phần đầu; số hiệu và ngày ban hành lấy theo tên văn bản trên các trang chính thống."
   },
   "rules": {
-    "B": { "minAge": null, "requiresCurrentLicense": [], "requiredDocuments": [] }
+    "A1": {
+      "minAge": 18,
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận)"
+    },
+    "A": {
+      "minAge": 18,
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận)"
+    },
+    "B1": {
+      "minAge": 18,
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận)"
+    },
+    "B": {
+      "minAge": 18,
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận)"
+    },
+    "C1": {
+      "minAge": 18,
+      "upgradeFrom": {
+        "B": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "C": {
+      "minAge": 21,
+      "upgradeFrom": {
+        "B": 2,
+        "C1": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "BE": {
+      "minAge": 21,
+      "upgradeFrom": {
+        "B": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "D1": {
+      "minAge": 24,
+      "upgradeFrom": {
+        "B": 2,
+        "C1": 2,
+        "C": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        },
+        {
+          "type": "thcs",
+          "label": "Bản sao xác nhận hoàn thành chương trình THCS trở lên hoặc bằng tốt nghiệp THCS"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn; Luật 36/2024/QH15 Đ.60 K.4 và TT 14/2025/TT-BXD Đ.14 K.2 điểm b (sửa bởi TT 17/2026/TT-BXD Đ.6): trình độ THCS trở lên khi nâng lên D1, D2, D"
+    },
+    "D2": {
+      "minAge": 24,
+      "upgradeFrom": {
+        "B": 3,
+        "C1": 2,
+        "C": 2,
+        "D1": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        },
+        {
+          "type": "thcs",
+          "label": "Bản sao xác nhận hoàn thành chương trình THCS trở lên hoặc bằng tốt nghiệp THCS"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn; Luật 36/2024/QH15 Đ.60 K.4 và TT 14/2025/TT-BXD Đ.14 K.2 điểm b (sửa bởi TT 17/2026/TT-BXD Đ.6): trình độ THCS trở lên khi nâng lên D1, D2, D"
+    },
+    "C1E": {
+      "minAge": 24,
+      "upgradeFrom": {
+        "C1": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "CE": {
+      "minAge": 24,
+      "upgradeFrom": {
+        "C": 3,
+        "D1": 3,
+        "D2": 3,
+        "D": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "D": {
+      "minAge": 27,
+      "upgradeFrom": {
+        "C": 3,
+        "D1": 2,
+        "D2": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        },
+        {
+          "type": "thcs",
+          "label": "Bản sao xác nhận hoàn thành chương trình THCS trở lên hoặc bằng tốt nghiệp THCS"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn; Luật 36/2024/QH15 Đ.60 K.4 và TT 14/2025/TT-BXD Đ.14 K.2 điểm b (sửa bởi TT 17/2026/TT-BXD Đ.6): trình độ THCS trở lên khi nâng lên D1, D2, D",
+      "note": "Tuổi tối đa của người lái xe ô tô chở người trên 29 chỗ / giường nằm: đủ 57 tuổi (nam), đủ 55 tuổi (nữ) – Luật 36/2024/QH15 Đ.59 K.1 điểm e (áp dụng khi hành nghề, hệ thống chưa kiểm tra)."
+    },
+    "D1E": {
+      "minAge": 27,
+      "upgradeFrom": {
+        "D1": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "D2E": {
+      "minAge": 27,
+      "upgradeFrom": {
+        "D2": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn"
+    },
+    "DE": {
+      "minAge": 27,
+      "upgradeFrom": {
+        "D": 2
+      },
+      "requiredDocuments": [
+        {
+          "type": "don_dang_ky",
+          "label": "Đơn đề nghị học lái xe (Phụ lục X)"
+        },
+        {
+          "type": "gksk",
+          "label": "Giấy khám sức khỏe của người lái xe",
+          "maxAgeMonths": 12
+        },
+        {
+          "type": "khai_tg_lai_an_toan",
+          "label": "Bản khai thời gian lái xe an toàn (Phụ lục XI)"
+        }
+      ],
+      "legalBasis": "Luật 36/2024/QH15 Đ.59 K.1 (tuổi tối thiểu); TT 14/2025/TT-BXD Đ.14 K.1 (đơn đề nghị học lái xe); TT 36/2024/TT-BYT (khám sức khỏe, giá trị 12 tháng kể từ ngày ký kết luận); Luật 36/2024/QH15 Đ.60 K.3-5 và TT 14/2025/TT-BXD Đ.13 K.2 (sửa bởi TT 17/2026/TT-BXD Đ.5): điều kiện và thời gian lái xe an toàn khi học nâng hạng; Đ.14 K.2 điểm c: bản khai thời gian lái xe an toàn",
+      "note": "Tuổi tối đa của người lái xe ô tô chở người trên 29 chỗ / giường nằm: đủ 57 tuổi (nam), đủ 55 tuổi (nữ) – Luật 36/2024/QH15 Đ.59 K.1 điểm e (áp dụng khi hành nghề, hệ thống chưa kiểm tra)."
+    }
   }
 }

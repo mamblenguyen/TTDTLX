@@ -44,7 +44,7 @@ export function StudentDetail({ id }: { id: number }) {
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setMsg('');
-    const body: any = { status: f.status, courseId: f.courseId || null };
+    const body: any = { status: f.status, courseId: f.courseId || null, safeDrivingYears: f.safeDrivingYears ?? null };
     for (const [k] of PROFILE_FIELDS) body[k] = f[k] ?? '';
     if (admin) body.ownerId = f.owner?.id ?? f.ownerId ?? null;
     if (hasFees) { body.tuitionTotal = Number(f.tuitionTotal) || 0; body.onlineHours = Number(f.onlineHours) || 0; }
@@ -66,6 +66,7 @@ export function StudentDetail({ id }: { id: number }) {
         <form className="dtlx-qldt-form" onSubmit={save}>
           <div className="dtlx-qldt-business-form">
             {PROFILE_FIELDS.map((d) => <FieldInput key={d[0]} def={d} value={f[d[0]]} onChange={(v) => set(d[0], v)} />)}
+            <Field label="Thời gian lái xe an toàn (năm, khi học nâng hạng)"><input type="number" min={0} max={80} step="0.5" value={f.safeDrivingYears ?? ''} onChange={(e) => set('safeDrivingYears', e.target.value === '' ? null : Number(e.target.value))} /></Field>
             <Field label="Khóa học"><select value={f.courseId ?? ''} onChange={(e) => set('courseId', e.target.value ? Number(e.target.value) : null)}><option value="">—</option>{(courses.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.title} ({c.licenseClass})</option>)}</select></Field>
             <Field label="Lớp hiện tại"><input value={st.class?.name ?? 'Chưa xếp lớp'} disabled /></Field>
             <Field label="Trạng thái"><select value={f.status} onChange={(e) => set('status', e.target.value)}>{STUDENT_STATUS.map((s) => <option key={s}>{s}</option>)}</select></Field>
@@ -159,6 +160,7 @@ function Documents({ id, admin }: { id: number; admin: boolean }) {
     <>
       <Flash type="ok">{msg}</Flash><Flash type="error">{err}</Flash>
       {data.warnings.length > 0 && <Card title="Cảnh báo hồ sơ"><ul>{data.warnings.map((w: any, i: number) => <li key={i}><Badge tone={w.level === 'error' ? 'red' : 'blue'}>{w.level === 'error' ? 'Cần xử lý' : 'Lưu ý'}</Badge> {w.message}</li>)}</ul></Card>}
+      {data.rules.configured && <p><small>Quy tắc pháp lý: {data.rules.status ?? 'đã cấu hình'}</small></p>}
       {!data.rules.configured && <p><small>Quy tắc pháp lý (tuổi tối thiểu, giấy tờ theo luật…) chưa được cấu hình trong <code>docs/legal-rules.json</code> nên chưa có cảnh báo theo luật.</small></p>}
       <Card title="Danh sách giấy tờ yêu cầu">
         <Table rows={data.checklist.map((c: any) => ({ id: c.type, ...c }))} empty="Khóa học chưa yêu cầu giấy tờ nào." cols={[
