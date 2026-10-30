@@ -5,10 +5,11 @@ import { Ctx, coQuyenModule, isScheduler, isStudent, makeCtx } from './session';
 import { layoutEnd, layoutStart, notPorted } from './layout';
 import * as login from './views/dang-nhap';
 import * as dashboard from './views/dashboard';
+import { view as hocVien } from './views/hoc-vien';
 
 /** Mỗi view: get trả HTML (hoặc Response), post xử lý biểu mẫu rồi redirect (Post/Redirect/Get kèm ?msg=&type=). */
-export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response> }
-const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get } };
+export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response>; /** Địa chỉ chuyển tới khi mã CSRF sai (mặc định: về chính trang với thông báo lỗi) */ csrfFail?: (c: Ctx) => string }
+const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get }, 'hoc-vien': hocVien };
 
 const titleOf = (slug: string) => {
   for (const g of STAFF_NAV) for (const it of g.items) if (it.slug === slug) return it.label;
@@ -21,7 +22,8 @@ const redirectTo = (to: string) => new Response(null, { status: 303, headers: { 
 /** daotaolaixe_qldt_router(). */
 export async function handle(req: Request, segments: string[] | undefined): Promise<Response> {
   const c = await makeCtx(req);
-  let page = (segments?.[0] ?? 'dashboard').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'dashboard';
+  const legacy = !segments?.length ? c.q.get('dtlx_qldt') : null; // còn hỗ trợ ?dtlx_qldt=trang như bản gốc
+  let page = (segments?.[0] ?? legacy ?? 'dashboard').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'dashboard';
 
   if (page === 'dang-xuat') return login.logout(c);
   if (!ALLOWED_PAGES.includes(page)) page = 'dashboard';
@@ -35,7 +37,7 @@ export async function handle(req: Request, segments: string[] | undefined): Prom
   const view = VIEWS[page];
   if (req.method === 'POST') {
     const form = await req.formData();
-    if (String(form.get('dtlx_qldt_csrf') ?? '') !== c.me.csrf) return redirectTo(url(page, { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }));
+    if (String(form.get('dtlx_qldt_csrf') ?? '') !== c.me.csrf) return redirectTo(view?.csrfFail ? view.csrfFail(c) : url(page, { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }));
     if (view?.post) return view.post(c, form);
     return redirectTo(url(page, { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));
   }

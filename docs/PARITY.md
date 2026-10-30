@@ -6,7 +6,10 @@
 > |---|---|
 > | 0. Nền: `/admin`, layout, menu/tab, flash, ngày dd/mm/yyyy, CSRF, đăng nhập + khởi tạo admin đầu tiên, JS gốc | ✅ xong (17 bước DOM + 62 e2e + 4 test tiện ích) |
 > | 0b. Tổng quan nhân viên (thẻ số, 2 biểu đồ, lớp mở, bộ lọc doanh thu) | 🟡 thiếu: tóm tắt tài chính, thẻ đơn cần xử lý, việc của Sắp lịch, thẻ giáo viên rảnh, `home_tasks` (làm cùng các mô-đun liên quan) |
-> | 1–10 (Học viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
+> | 1a. Học viên: danh sách, lọc, gán phụ trách hàng loạt, lưu trữ có lý do + `revision` + lịch sử | ✅ xong (7 bước DOM + 5 e2e mới + 11 jest mới) |
+> | 1b. Học viên: form thêm/sửa (~40 trường), kiểm tra, chuyển trạng thái đúng trình tự, học phí chia đợt/phí khác, GKSK | ⏳ tiếp theo |
+> | 1c. Học viên: trang chi tiết, điều kiện theo quy định (có chặn), giấy tờ, in Phụ lục X/XI, ghi danh | ⏳ |
+> | 2–10 (Lớp/Khóa/Nhân viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 
 Ký hiệu: ✅ có logic + giao diện **và đã test** · 🟡 có một phần / chưa test đủ · ❌ chưa làm.

@@ -6,7 +6,8 @@ export const esc = (s: unknown): string => String(s ?? '').replace(/&/g, '&amp;'
 /** daotaolaixe_qldt_url(): '/admin' hoặc '/admin/<slug>' kèm tham số. */
 export function url(page = 'dashboard', args: Record<string, string | number | boolean | null | undefined> = {}): string {
   const base = '/admin' + ('dashboard' === page ? '' : '/' + page.toLowerCase().replace(/[^a-z0-9_-]/g, ''));
-  const qs = Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
+  // như add_query_arg: giữ giá trị rỗng, bỏ null/undefined
+  const qs = Object.entries(args).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&');
   return qs ? `${base}?${qs}` : base;
 }
 

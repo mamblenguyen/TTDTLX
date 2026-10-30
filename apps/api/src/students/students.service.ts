@@ -8,6 +8,8 @@ import { dateOrNull, intOrNull, money, page, str, reqStr } from '../common/util'
 import { dbToDate, nowVN } from '../common/time';
 import { INACTIVE_STATUSES, LICENSE_CLASSES, STUDENT_STATUSES } from '../common/constants';
 import { hashPassword } from '../auth/auth.service';
+import { paidAmount, studentChanges, studentFingerprint } from '../common/student-rules';
+import { withNamedLock } from '../common/lock';
 
 const APPROVAL = ['Đã duyệt hồ sơ', 'Đang học'];
 
@@ -26,7 +28,8 @@ export class StudentsService {
 
   private async where(u: AuthUser, q: any) {
     const and: any[] = [];
-    const status = String(q.status ?? '');
+    let status = String(q.status ?? '');
+    if (status && status !== 'tat-ca' && !STUDENT_STATUSES.includes(status)) status = '';
     if (!status) and.push({ status: { not: 'Lưu trữ' } }); else if (status !== 'tat-ca') and.push({ status });
     if (q.classId === 'none') and.push({ classId: null }); else if (q.classId) and.push({ classId: Number(q.classId) });
     if (q.license) and.push({ licenseClass: String(q.license) });
@@ -41,9 +44,10 @@ export class StudentsService {
     const where = await this.where(u, q); const { skip, take, page: pg, limit } = page(q);
     const [total, rows] = await Promise.all([this.prisma.student.count({ where }), this.prisma.student.findMany({ where, orderBy: { id: 'desc' }, skip, take, include: { class: { select: { id: true, name: true } }, owner: { select: { id: true, fullName: true } } } })]);
     const showFees = !isScheduler(u);
-    const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true } }) : [];
-    const paidMap = new Map(paid.map((p) => [p.studentId, Number(p._sum.amount ?? 0)]));
-    return { total, page: pg, limit, items: rows.map((s) => ({ id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidMap.get(s.id) ?? 0 } : {}) })) };
+    const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true }, _count: { _all: true } }) : [];
+    const paidMap = new Map(paid.map((p) => [p.studentId, { sum: Number(p._sum.amount ?? 0), n: p._count._all }]));
+    const paidOf = (s: any) => { const m = paidMap.get(s.id) ?? { sum: 0, n: 0 }; return paidAmount((s.data as any)?.openingPaid, m.sum, m.n, (s.data as any)?.paidLegacy); };
+    return { total, page: pg, limit, items: rows.map((s) => ({ id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
   }
 
   async get(u: AuthUser, id: number) {
@@ -53,13 +57,15 @@ export class StudentsService {
     const { tuitionTotal, feeSchedule, extraFees, ...rest } = s;
     const base: any = { ...rest, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
     if (!isScheduler(u)) {
-      const paid = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true } });
-      Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: Number(paid._sum.amount ?? 0) });
+      const paid = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
+      Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: paidAmount((s.data as any)?.openingPaid, Number(paid._sum.amount ?? 0), paid._count._all, (s.data as any)?.paidLegacy) });
     }
     base.progress = await this.progress.forStudent(id);
     base.safeDrivingYears = (s.data as any)?.safeDrivingYears ?? null;
     base.enrollments = Array.isArray((s.data as any)?.enrollments) ? (s.data as any).enrollments : [];
     base.hasSnapshot = !!s.curriculumSnapshot;
+    base.revision = this.revisionOf(s);
+    base.events = Array.isArray((s.data as any)?.events) ? (s.data as any).events : [];
     return base;
   }
 
@@ -160,6 +166,33 @@ export class StudentsService {
     await this.prisma.student.update({ where: { id }, data: d });
     await this.audit.log(u, 'update', 'hoc-vien', id, d.fullName, { before });
     return this.get(u, id);
+  }
+
+  /** Dấu vân tay hồ sơ: form gửi kèm khi lưu để phát hiện hai người cùng sửa. */
+  revisionOf(s: any): string {
+    const { id, createdAt, updatedAt, data, class: _c, course: _k, owner: _o, ...cols } = s; // chỉ các cột của hồ sơ, không kèm quan hệ
+    const d = (data ?? {}) as any;
+    return studentFingerprint(s.fullName, { ...Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v !== null && typeof v === 'object' ? JSON.stringify(v) : v])), rev: d.studentRevision ?? 0 });
+  }
+
+  /** Lưu trữ hồ sơ có đối chiếu revision và lý do; lịch sử học/hợp đồng/học phí được giữ nguyên. */
+  async archiveWithReason(u: AuthUser, id: number, body: { revision?: string; reason?: string }) {
+    if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được lưu trữ hồ sơ.');
+    const found = await this.prisma.student.findUnique({ where: { id }, select: { id: true, classId: true } });
+    if (!found || !(await this.scope.canSeeClass(u, found.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const reason = str(body.reason, 2000);
+    await withNamedLock(this.prisma, 'student-save', async (tx) => {
+      const before = await tx.student.findUniqueOrThrow({ where: { id } });
+      if (this.revisionOf(before) !== String(body.revision ?? '')) throw new BadRequestException('Hồ sơ đã thay đổi. Vui lòng mở lại trước khi lưu trữ.');
+      if (!reason) throw new BadRequestException('Vui lòng ghi lý do lưu trữ.');
+      const data: any = before.data && typeof before.data === 'object' && !Array.isArray(before.data) ? { ...(before.data as any) } : {};
+      const after = { classId: before.classId, licenseClass: before.licenseClass, status: 'Lưu trữ' };
+      data.events = [...(Array.isArray(data.events) ? data.events : []), { at: new Date().toISOString(), actor: u.entityId, name: before.fullName, reason, changes: studentChanges(before, after) }];
+      data.studentRevision = (Number(data.studentRevision) || 0) + 1;
+      await tx.student.update({ where: { id }, data: { status: 'Lưu trữ', data } });
+    });
+    await this.audit.log(u, 'archive', 'hoc-vien', id, undefined, { reason });
+    return { ok: true };
   }
 
   async archive(u: AuthUser, id: number) {

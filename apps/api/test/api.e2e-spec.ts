@@ -606,3 +606,47 @@ describe('Nền giao diện /admin: phiên, CSRF, quyền, Tổng quan', () => {
     await student.get('/api/dashboard/overview').expect(403);
   });
 });
+
+describe('Học viên: danh sách theo quy tắc gốc, tiền đã đóng, lưu trữ có revision', () => {
+  let sid = 0;
+  it('trạng thái lạ bị bỏ qua; mặc định ẩn Lưu trữ, tat-ca hiện', async () => {
+    const r = await admin.post('/api/students').send({ fullName: 'Hồ sơ sẽ lưu trữ', licenseClass: 'B', phone: '0988777666' }).expect(201); sid = r.body.id;
+    expect(typeof r.body.revision).toBe('string'); expect(r.body.revision).toMatch(/^[0-9a-f]{64}$/); expect(r.body.events).toEqual([]);
+    const all = (await admin.get('/api/students?status=Trạng-thái-lạ&limit=200').expect(200)).body.items.map((x: any) => x.id);
+    expect(all).toContain(sid);
+  });
+  it('tiền đã đóng: số dư đầu kỳ + phiếu thu; chưa có phiếu dùng số cũ', async () => {
+    await prisma.student.update({ where: { id: sid }, data: { tuitionTotal: 5000000, data: { openingPaid: 1000000 } } });
+    const row = async () => (await admin.get(`/api/students?q=${encodeURIComponent('Hồ sơ sẽ lưu trữ')}`).expect(200)).body.items[0];
+    expect((await row()).paid).toBe(1000000);
+    await admin.post('/api/payments').send({ studentId: sid, amount: 250000 }).expect(201);
+    expect((await row()).paid).toBe(1250000); expect((await admin.get(`/api/students/${sid}`).expect(200)).body.paid).toBe(1250000);
+    await prisma.payment.deleteMany({ where: { studentId: sid } }); await prisma.student.update({ where: { id: sid }, data: { data: { paidLegacy: 700000 } } });
+    expect((await row()).paid).toBe(700000);
+  });
+  it('lưu trữ: chỉ quản trị; sai revision, thiếu lý do bị từ chối; thành công ghi lịch sử và đổi revision', async () => {
+    const rev = (await admin.get(`/api/students/${sid}`).expect(200)).body.revision;
+    await sched.post(`/api/students/${sid}/archive`).send({ revision: rev, reason: 'x' }).expect(403);
+    await teacher.post(`/api/students/${sid}/archive`).send({ revision: rev, reason: 'x' }).expect(403);
+    const bad = await admin.post(`/api/students/${sid}/archive`).send({ revision: 'sai', reason: 'x' }).expect(400); expect(bad.body.message).toBe('Hồ sơ đã thay đổi. Vui lòng mở lại trước khi lưu trữ.');
+    const nor = await admin.post(`/api/students/${sid}/archive`).send({ revision: rev }).expect(400); expect(nor.body.message).toBe('Vui lòng ghi lý do lưu trữ.');
+    await admin.post('/api/students/999999/archive').send({ revision: rev, reason: 'x' }).expect(404);
+    await admin.post(`/api/students/${sid}/archive`).send({ revision: rev, reason: 'Học viên chuyển trung tâm khác' }).expect(201);
+    const after = (await admin.get(`/api/students/${sid}`).expect(200)).body;
+    expect(after.status).toBe('Lưu trữ'); expect(after.revision).not.toBe(rev);
+    expect(after.events).toHaveLength(1); expect(after.events[0]).toMatchObject({ reason: 'Học viên chuyển trung tâm khác', changes: { 'Trạng thái': { from: 'Mới tiếp nhận', to: 'Lưu trữ' } } });
+    await admin.post(`/api/students/${sid}/archive`).send({ revision: rev, reason: 'lần hai' }).expect(400); // revision cũ
+  });
+  it('danh sách mặc định ẩn hồ sơ lưu trữ; status=tat-ca và status=Lưu trữ hiện', async () => {
+    const q = encodeURIComponent('Hồ sơ sẽ lưu trữ');
+    expect((await admin.get(`/api/students?q=${q}`).expect(200)).body.items).toHaveLength(0);
+    expect((await admin.get(`/api/students?q=${q}&status=tat-ca`).expect(200)).body.items).toHaveLength(1);
+    expect((await admin.get(`/api/students?q=${q}&status=${encodeURIComponent('Lưu trữ')}`).expect(200)).body.items).toHaveLength(1);
+  });
+  it('tìm theo SĐT; lọc hạng / lớp / "học viên của tôi" (Sắp lịch)', async () => {
+    expect((await admin.get('/api/students?q=0900000001&status=tat-ca').expect(200)).body.items.length).toBeGreaterThan(0);
+    expect((await admin.get('/api/students?license=A1&status=tat-ca').expect(200)).body.items.every((x: any) => x.licenseClass === 'A1')).toBe(true);
+    const mine = (await sched.get('/api/students?owner=me&status=tat-ca').expect(200)).body.items;
+    expect(mine.length).toBeGreaterThan(0); expect(mine.every((x: any) => x.owner?.id === ids.sched)).toBe(true);
+  });
+});

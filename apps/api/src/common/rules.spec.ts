@@ -98,3 +98,11 @@ describe('dateToDb', () => {
     expect(dbToDate(dateToDb('2026-11-04'))).toBe('2026-11-04');
   });
 });
+
+describe('isDate (valid_date của bản gốc)', () => {
+  it('từ chối ngày không tồn tại, chấp nhận năm nhuận', () => {
+    const { isDate } = require('./time');
+    expect(isDate('2026-02-30')).toBe(false); expect(isDate('2026-04-31')).toBe(false); expect(isDate('2026-13-01')).toBe(false); expect(isDate('2025-02-29')).toBe(false);
+    expect(isDate('2024-02-29')).toBe(true); expect(isDate('2026-10-30')).toBe(true); expect(isDate('2026-1-3')).toBe(false); expect(isDate(null)).toBe(false);
+  });
+});

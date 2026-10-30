@@ -158,6 +158,95 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await s.ctx.close();
 }
 
+/* ---------- Bước 1a: Học viên – danh sách, lọc, gán phụ trách, lưu trữ ---------- */
+{
+  const s = await session('admin'); const { page } = s;
+  await step('Học viên: bố cục danh sách đúng views/hoc-vien.php', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien');
+    eq(await page.locator('h1.dtlx-qldt-page-title').innerText(), 'Học viên', 'h1');
+    eq(await page.locator('.dtlx-qldt-toolbar form.dtlx-qldt-inline-filter input[name=dtlx_qldt]').getAttribute('value'), 'hoc-vien', 'trường ẩn');
+    eq(await page.getAttribute('input[name=s]', 'placeholder'), 'Tìm theo tên, mã hồ sơ, SĐT, CCCD...', 'placeholder');
+    const opts = await page.locator('select[name=status] option').allInnerTexts();
+    eq(opts.slice(0, 3), ['Hồ sơ đang quản lý', 'Tất cả, gồm lưu trữ', 'Mới tiếp nhận'], 'tùy chọn trạng thái'); eq(opts.length, 12, 'số trạng thái');
+    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['', 'Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Lớp', 'Trạng thái', 'Phụ trách', 'Học phí', ''], 'cột (admin có cột chọn)');
+    ok(/^\d+ học viên$/.test(await page.locator('.dtlx-qldt-toolbar > span').innerText()), 'đếm học viên');
+    ok(await page.locator('a.dtlx-qldt-btn-primary', { hasText: '+ Thêm học viên' }).count() === 1, 'nút thêm');
+    ok(await page.locator('.dtlx-qldt-avatar-placeholder').count() > 0, 'avatar');
+    await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-danh-sach.png', fullPage: true });
+  });
+  await step('Học viên: tìm kiếm + Xoá lọc + trạng thái giữ lại; không có kết quả → thông báo', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên A'));
+    eq(await page.locator('.dtlx-qldt-table tbody tr').count(), 1, 'số dòng');
+    eq(await page.inputValue('input[name=s]'), 'Học Viên A', 'giữ từ khóa'); ok(await page.locator('a.dtlx-qldt-btn', { hasText: 'Xoá lọc' }).count() === 1, 'nút Xoá lọc');
+    await page.goto(BASE + '/admin/hoc-vien?s=khong-ton-tai-xyz');
+    eq(await page.locator('.dtlx-qldt-table-empty').innerText(), 'Không tìm thấy học viên phù hợp.', 'trống có từ khóa');
+    await page.goto(BASE + '/admin/hoc-vien?status=tat-ca'); eq(await page.inputValue('select[name=status]'), 'tat-ca', 'giữ trạng thái');
+    await page.goto(BASE + '/admin/hoc-vien?status=bậy'); eq(await page.inputValue('select[name=status]'), '', 'trạng thái lạ bị bỏ');
+  });
+  await step('Học viên: gán hàng loạt người phụ trách', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên B'));
+    await page.check('input[name="bulk_ids[]"]'); await page.selectOption('select[name=bulk_owner]', { label: 'Sắp lịch Một' });
+    await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Gán người phụ trách")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật người phụ trách cho 1 học viên.', 'flash');
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên B')); ok((await page.locator('.dtlx-qldt-table tbody tr').innerText()).includes('Sắp lịch Một'), 'phụ trách hiển thị');
+    await page.goto(BASE + '/admin/hoc-vien'); await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Gán người phụ trách")')]);
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Chọn ít nhất một học viên.', 'chưa tick');
+  }, ['http']);
+  await step('Học viên: Lưu trữ – trang xác nhận, bắt buộc lý do, thành công ghi lịch sử', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Nâng hạng C'));
+    await Promise.all([page.waitForURL(/action=xoa/), page.click('a.dtlx-qldt-btn-sm:has-text("Lưu trữ")')]);
+    eq(await page.locator('h1').innerText(), 'Lưu trữ hồ sơ học viên', 'h1');
+    eq(await page.locator('.dtlx-qldt-card h2').innerText(), 'Nâng hạng C', 'tên');
+    ok(await page.locator('textarea[name=change_reason][required]').count() === 1, 'lý do bắt buộc'); ok((await page.getAttribute('input[name=revision]', 'value')).length === 64, 'revision');
+    await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-luu-tru.png' });
+    await page.fill('textarea[name=change_reason]', 'Học viên chuyển trung tâm');
+    await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Lưu trữ hồ sơ")')]);
+    eq(new URL(page.url()).pathname, '/admin/hoc-vien', 'về danh sách'); eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu trữ hồ sơ; lịch sử được giữ lại.', 'flash');
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Nâng hạng C')); eq(await page.locator('.dtlx-qldt-table tbody tr td.dtlx-qldt-table-empty').count(), 1, 'đã ẩn khỏi danh sách mặc định');
+    await page.goto(BASE + '/admin/hoc-vien?status=tat-ca&s=' + encodeURIComponent('Nâng hạng C'));
+    ok((await page.locator('.dtlx-qldt-table tbody tr').innerText()).includes('Lưu trữ'), 'hiện khi chọn Tất cả');
+    eq(await page.locator('a.dtlx-qldt-btn-sm:has-text("Lưu trữ")').count(), 0, 'không còn nút Lưu trữ');
+  });
+  await step('Học viên: hai người cùng sửa – revision cũ bị từ chối với đúng thông báo', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=xoa&id=' + (await (async () => { await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Trẻ tuổi')); return (await page.locator('a:has-text("Chi tiết")').getAttribute('href')).match(/id=(\d+)/)[1]; })()));
+    await page.fill('textarea[name=change_reason]', 'Người thứ nhất');
+    // người thứ hai lưu trữ trước
+    const other = await browser.newContext(); const p2 = await other.newPage();
+    await p2.goto(BASE + '/admin/dang-nhap'); await p2.fill('#username', 'admin'); await p2.fill('#password', PASSWORD); await Promise.all([p2.waitForURL((u) => !u.pathname.includes('dang-nhap')), p2.click('.dtlx-qldt-login-submit')]);
+    await p2.goto(page.url()); await p2.fill('textarea[name=change_reason]', 'Người thứ hai'); await Promise.all([p2.waitForURL(/msg=/), p2.click('button:has-text("Lưu trữ hồ sơ")')]); await other.close();
+    await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Lưu trữ hồ sơ")')]);
+    eq(new URL(page.url()).searchParams.get('action'), 'xoa', 'quay lại trang lưu trữ');
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Hồ sơ đã thay đổi. Vui lòng mở lại trước khi lưu trữ.', 'thông báo');
+  }, ['http']);
+  await step('Học viên: học viên không tồn tại → Tổng quan + thông báo gốc; trang khác của hoc-vien còn tạm', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?action=xoa&id=999999');
+    eq(new URL(page.url()).pathname, '/admin', 'về Tổng quan'); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', 'thông báo');
+  });
+  await s.ctx.close();
+}
+{
+  const s = await session('sl1'); const { page } = s;
+  await step('Học viên (Sắp lịch): không cột học phí/chọn, có Sửa, không có Lưu trữ; lọc "của tôi"', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien');
+    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Lớp', 'Trạng thái', 'Phụ trách', ''], 'cột');
+    eq(await page.locator('form#dtlx-bulk-owner').count(), 0, 'không có form gán'); ok(await page.locator('a.dtlx-qldt-btn-sm:has-text("Sửa")').count() > 0, 'có nút Sửa'); eq(await page.locator('a.dtlx-qldt-btn-sm:has-text("Lưu trữ")').count(), 0, 'không Lưu trữ');
+    await page.selectOption('select[name=owner]', 'me'); await Promise.all([page.waitForURL(/owner=me/), page.click('button:has-text("Tìm")')]);
+    const rows = await page.locator('.dtlx-qldt-table tbody tr').allInnerTexts(); ok(rows.length > 0 && rows.every((r) => r.includes('Sắp lịch Một')), 'chỉ học viên của tôi');
+    await page.goto(BASE + '/admin/hoc-vien?action=xoa&id=1'); eq(new URL(page.url()).pathname, '/admin', 'Sắp lịch không được lưu trữ');
+  });
+  await s.ctx.close();
+}
+{
+  const s = await session('gv1'); const { page } = s;
+  await step('Học viên (Giáo viên): chỉ thấy lớp mình, chỉ có nút Chi tiết', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien');
+    eq(await page.locator('a.dtlx-qldt-btn-primary', { hasText: 'Thêm học viên' }).count(), 0, 'không có nút thêm'); eq(await page.locator('select[name=owner]').count(), 0, 'không lọc phụ trách');
+    ok(await page.locator('a.dtlx-qldt-btn-sm:has-text("Sửa")').count() === 0, 'không có Sửa');
+    const classes = await page.locator('select[name=class_id] option').allInnerTexts(); ok(classes.includes('B-01') && !classes.includes('B-02'), 'lớp lọc theo phạm vi: ' + classes.join('|'));
+  });
+  await s.ctx.close();
+}
+
 /* ---------- Phân quyền theo vai trò ---------- */
 {
   const s = await session('sl1'); const { page } = s;

@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a
 : "${UI_PASSWORD:?đặt UI_PASSWORD}"
 (cd apps/api && npx nest build)
+# dựng lại dữ liệu mẫu (e2e luôn kết thúc với database _test đầy đủ) để kịch bản giao diện lặp lại được
+(cd apps/api && npm run test:e2e >/dev/null 2>&1) || { echo 'e2e thất bại – dừng'; exit 1; }
 (cd apps/web && API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui npx next build >/dev/null)
 DATABASE_URL="$DATABASE_URL_TEST" PORT=4100 node apps/api/dist/main.js >/tmp/ui-api.log 2>&1 & API=$!
 pushd apps/web >/dev/null; API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui node ../../node_modules/next/dist/bin/next start -p 3100 >/tmp/ui-web.log 2>&1 & WEB=$!; popd >/dev/null

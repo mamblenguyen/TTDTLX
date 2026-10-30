@@ -13,5 +13,6 @@ export class StudentsController {
   @Post() create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.create(u, b); }
   @Post('bulk-owner') bulk(@CurrentUser() u: AuthUser, @Body() b: { ids: number[]; ownerId?: number | null }) { return this.s.bulkOwner(u, b.ids ?? [], b.ownerId ?? null); }
   @Patch(':id') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.update(u, id, b); }
+  @Post(':id/archive') archiveWithReason(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.archiveWithReason(u, id, b); }
   @Delete(':id') archive(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.archive(u, id); }
 }

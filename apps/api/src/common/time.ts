@@ -1,7 +1,8 @@
 /** Tiện ích ngày/giờ: giờ 24 (HH:MM), ngày YYYY-MM-DD; mọi phép tính ngày dùng UTC giữa trưa để không lệch múi giờ. */
 export const pad = (n: number) => String(n).padStart(2, '0');
 export const isHM = (t: unknown): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-export const isDate = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T12:00:00Z'));
+/** Ngày hợp lệ dạng YYYY-MM-DD (so khớp ngược như valid_date của bản gốc: từ chối 2026-02-30). */
+export const isDate = (d: unknown): d is string => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const t = Date.parse(d + 'T12:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; };
 export const toMinutes = (t?: string | null): number => { const m = /^(\d{2}):(\d{2})$/.exec(t ?? ''); return m ? +m[1] * 60 + +m[2] : -1; };
 export const toClock = (m: number): string => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 const noon = (d: string) => new Date(d + 'T12:00:00Z');

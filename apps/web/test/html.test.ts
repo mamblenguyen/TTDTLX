@@ -8,9 +8,9 @@ test('esc giống esc_html của WordPress', () => {
   assert.equal(esc(null), ''); assert.equal(esc(0), '0');
 });
 
-test('url(): /admin, /admin/<slug>, tham số bị bỏ nếu rỗng, slug được làm sạch', () => {
+test('url(): /admin, /admin/<slug>, giữ tham số rỗng, bỏ null, slug được làm sạch', () => {
   assert.equal(url('dashboard'), '/admin'); assert.equal(url(), '/admin');
-  assert.equal(url('hoc-vien', { q: 'Nguyễn A', page: 2, x: '', y: null }), '/admin/hoc-vien?q=Nguy%E1%BB%85n%20A&page=2');
+  assert.equal(url('hoc-vien', { q: 'Nguyễn A', page: 2, x: '', y: null, z: undefined, n: 0 }), '/admin/hoc-vien?q=Nguy%E1%BB%85n%20A&page=2&x=&n=0');
   assert.equal(url('Lich-Hoc/../x'), '/admin/lich-hocx');
 });
 
