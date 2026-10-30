@@ -1,10 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser } from './access';
 import { ROLES } from '../common/constants';
 
+/** Khóa ký phiên – dùng chung cho JWT và CSRF. Production bắt buộc đặt JWT_SECRET (xem auth.module). */
+export const jwtSecret = () => process.env.JWT_SECRET || 'dev-only-secret-change-me-please-32chars';
+/** Mã CSRF gắn với phiên đăng nhập (token JWT): form HTML gửi lên phải kèm đúng mã này. */
+export const csrfOf = (token: string) => createHmac('sha256', jwtSecret()).update('dtlx-csrf:' + token).digest('hex');
+export const csrfValid = (token: string, given: unknown) => { const a = Buffer.from(csrfOf(token)), b = Buffer.from(String(given ?? '')); return a.length === b.length && timingSafeEqual(a, b); };
 export const MAX_ATTEMPTS = 5;
 export const LOCK_MINUTES = 15;
 
@@ -36,6 +43,21 @@ export class AuthService {
     const user = await this.loadUser(account.id);
     if (!user) return { error: 'invalid' };
     return { token: this.jwt.sign({ sub: account.id }), user };
+  }
+
+  /** Hệ thống đã có nhân viên chưa (chưa có thì trang đăng nhập hiện form tạo quản trị viên đầu tiên). */
+  async hasStaff(): Promise<boolean> { return (await this.prisma.staff.count()) > 0; }
+
+  /** Tạo quản trị viên cấp cao đầu tiên khi hệ thống chưa có ai, rồi đăng nhập luôn. */
+  async bootstrapAdmin(fullName: string, username: string, password: string) {
+    const name = String(fullName ?? '').trim(), user = String(username ?? '').trim();
+    if (!name || !user || String(password ?? '').length < 6) throw new BadRequestException('Vui lòng nhập đầy đủ Họ tên, Tên đăng nhập, và Mật khẩu tối thiểu 6 ký tự.');
+    const created = await this.prisma.$transaction(async (tx) => {
+      if ((await tx.staff.count()) > 0) throw new BadRequestException('Hệ thống đã có tài khoản. Hãy đăng nhập.');
+      const st = await tx.staff.create({ data: { fullName: name.slice(0, 255), role: ROLES.ADMIN, superAdmin: true } });
+      return tx.account.create({ data: { username: user.slice(0, 100), passwordHash: hashPassword(String(password)), role: ROLES.ADMIN, entityId: st.id } });
+    });
+    return this.login(created.username, String(password));
   }
 
   /** Nạp người dùng hiện tại từ tài khoản (mỗi yêu cầu, để khóa/đổi quyền có hiệu lực ngay). */

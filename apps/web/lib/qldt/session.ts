@@ -1,0 +1,49 @@
+/** Phiên làm việc, gọi API và quyền – phía máy chủ Next (route handler /admin). */
+import { randomBytes } from 'crypto';
+import { MODULE_PAGES, SCHEDULER_PAGES } from './menu-data';
+
+export interface Me {
+  id: number; name: string; username: string; role: 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien'; superAdmin: boolean; isStudent: boolean;
+  access: string[]; csrf: string; schedulerPages?: string[];
+}
+export interface Ctx { req: Request; q: URLSearchParams; me: Me | null; cookie: string; siteName: string }
+export interface ApiResult<T = any> { status: number; data: T; setCookies: string[] }
+
+const API = () => process.env.API_URL || 'http://localhost:4000';
+export const siteName = () => process.env.SITE_NAME || 'Trung tâm đào tạo lái xe';
+
+export async function callApi<T = any>(cookie: string, path: string, init: { method?: string; body?: unknown; query?: Record<string, string | undefined> } = {}): Promise<ApiResult<T>> {
+  const entries = init.query ? Object.entries(init.query).filter(([, v]) => v !== undefined && v !== '') as [string, string][] : [];
+  const qs = entries.length ? '?' + new URLSearchParams(entries).toString() : '';
+  const res = await fetch(`${API()}/api${path}${qs}`, {
+    method: init.method || (init.body ? 'POST' : 'GET'),
+    headers: { ...(cookie ? { cookie } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined, cache: 'no-store',
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data: data as T, setCookies: res.headers.getSetCookie?.() ?? [] };
+}
+
+export async function makeCtx(req: Request): Promise<Ctx> {
+  const cookie = req.headers.get('cookie') ?? '';
+  const q = new URL(req.url).searchParams;
+  const r = cookie ? await callApi<Me>(cookie, '/auth/me').catch(() => null) : null;
+  return { req, q, cookie, siteName: siteName(), me: r && r.status === 200 ? r.data : null };
+}
+
+export const api = <T = any>(c: Ctx, path: string, init: Parameters<typeof callApi>[2] = {}) => callApi<T>(c.cookie, path, init);
+export const newToken = () => randomBytes(16).toString('hex');
+
+/* ----- vai trò / quyền (auth.php) ----- */
+export const isStudent = (m: Me | null) => !!m && m.role === 'hoc_vien';
+export const isAdmin = (m: Me | null) => !!m && m.role === 'admin';
+export const isScheduler = (m: Me | null) => !!m && m.role === 'sap_lich';
+export const isOffice = (m: Me | null) => isAdmin(m) || isScheduler(m);
+export const isSuperAdmin = (m: Me | null) => !!m && m.role === 'admin' && m.superAdmin;
+/** daotaolaixe_qldt_co_quyen_module(): Sắp lịch theo danh sách trang; còn lại theo `access` do API tính. */
+export function coQuyenModule(m: Me | null, slug: string): boolean {
+  if (!m || isStudent(m)) return false;
+  if (isScheduler(m)) return (m.schedulerPages ?? SCHEDULER_PAGES).includes(slug);
+  return m.access.includes(slug);
+}
+export const needsModule = (slug: string) => MODULE_PAGES.includes(slug);

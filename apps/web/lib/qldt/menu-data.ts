@@ -1,0 +1,104 @@
+/** Menu và nhóm tab – chép từ inc/qldt/layout.php (daotaolaixe_qldt_layout_start / daotaolaixe_qldt_tab_groups). */
+
+export interface NavItem { slug?: string; hub?: string; label: string; desc?: string; module?: boolean }
+export interface NavGroup { id?: string; label?: string; desc?: string; items: NavItem[] }
+
+export const STUDENT_NAV: NavGroup[] = [
+  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
+  { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
+  { items: [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }] },
+  { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
+  { items: [{ slug: 'hop-dong', label: 'Hợp đồng của tôi' }] },
+  { items: [{ slug: 'thanh-toan', label: 'Đóng học phí' }] },
+];
+
+export const STAFF_NAV: NavGroup[] = [
+  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
+  { id: 'dao-tao', label: 'Đào tạo', desc: 'Học viên, lớp học, giáo viên, hồ sơ số, tiến độ và kết quả sát hạch.', items: [
+    { hub: 'hoc-vien', label: 'Học viên', desc: 'Hồ sơ học viên · Ghi danh / chuyển lớp' },
+    { slug: 'lop-hoc', label: 'Lớp học', desc: 'Khóa, lớp và sĩ số' },
+    { slug: 'dieu-chinh-dao-tao', label: 'Phụ lục / điều chỉnh', desc: 'Điều chỉnh đào tạo, hoàn tiền', module: true },
+    { slug: 'tien-do', label: 'Tiến độ học', desc: 'Theo dõi giờ học, km DAT' },
+    { slug: 'sat-hach', label: 'Sát hạch', desc: 'Kỳ thi và kết quả', module: true },
+    { slug: 'nhan-xet', label: 'Nhận xét học viên', desc: 'Đánh giá sau buổi học', module: true },
+    { slug: 'noi-dung-website', label: 'Khóa học', desc: 'Nội dung khóa học trên website', module: true },
+    { slug: 'nhan-vien', label: 'Nhân viên / Giáo viên', desc: 'Tài khoản và phân quyền', module: true },
+    { slug: 'ho-so-so', label: 'Kho hồ sơ số', desc: 'Tệp hồ sơ đã số hóa', module: true },
+  ] },
+  { id: 'lich', label: 'Lịch học', desc: 'Lịch tuần, điểm danh, duyệt đơn và lịch rảnh giáo viên.', items: [
+    { hub: 'lich', label: 'Lịch học', desc: 'Lịch tuần · Điểm danh · Duyệt đơn' },
+    { slug: 'giao-vien-nghiep-vu', label: 'Lịch rảnh / giờ dạy', desc: 'Lịch rảnh, đối soát giờ dạy', module: true },
+  ] },
+  { id: 'tai-chinh', label: 'Tài chính', desc: 'Học phí, hợp đồng, thu chi và công nợ.', items: [
+    { slug: 'hoc-phi', label: 'Học phí / Công nợ', desc: 'Thu học phí, phiếu thu', module: true },
+    { slug: 'hop-dong', label: 'Hợp đồng đào tạo', desc: 'Hợp đồng và phụ lục', module: true },
+    { slug: 'thu-chi', label: 'Thu chi', desc: 'Sổ thu chi của trung tâm', module: true },
+    { slug: 'tai-san-cong-no', label: 'Tài sản / công nợ', desc: 'Tài sản, phải thu phải trả', module: true },
+  ] },
+  { id: 'xe', label: 'Xe & thuê xe', desc: 'Xe tập lái, chi phí vận hành và dịch vụ thuê xe.', items: [
+    { hub: 'xe', label: 'Xe tập lái', desc: 'Danh sách xe · Chi phí xe · Bảo dưỡng' },
+    { hub: 'thue-xe', label: 'Thuê xe', desc: 'Dịch vụ thuê xe · Đơn thuê xe' },
+  ] },
+  { id: 'he-thong', label: 'Hệ thống', desc: 'Thông báo, báo cáo, nhật ký và cài đặt.', items: [
+    { slug: 'thong-bao', label: 'Thông báo', desc: 'Thông báo nội bộ' },
+    { hub: 'bao-cao', label: 'Báo cáo', desc: 'Thống kê · Báo cáo quản trị' },
+    { slug: 'nhat-ky', label: 'Nhật ký hệ thống', desc: 'Lịch sử thao tác', module: true },
+    { slug: 'cong-cu', label: 'Xuất dữ liệu / Sao lưu', desc: 'Xuất Excel, sao lưu dữ liệu', module: true },
+    { hub: 'cai-dat', label: 'Cài đặt', desc: 'Thông báo · Giấy tờ theo hạng' },
+  ] },
+];
+
+export interface TabPage { slug: string; label: string; module?: boolean; office?: boolean; perm?: string; args?: Record<string, string | number> }
+export interface Tab { label: string; pages: TabPage[] }
+
+export const TAB_GROUPS: Record<string, Tab[]> = {
+  'hoc-vien': [
+    { label: 'Danh sách học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách học viên' }] },
+    { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
+  ],
+  lich: [
+    { label: 'Lịch tổng', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }] },
+    { label: 'Lịch tuần', pages: [{ slug: 'lich-ca-nhan', label: 'Lịch tuần' }] },
+    { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }] },
+    { label: 'Giờ dạy giáo viên', pages: [{ slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
+    { label: 'Xin nghỉ dạy', pages: [{ slug: 'xin-nghi', label: 'Xin nghỉ dạy' }] },
+    { label: 'Duyệt đơn', pages: [
+      { slug: 'lich-nghiep-vu', label: 'Học bù / đổi lịch / bảo lưu', module: true },
+      { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: true, perm: 'lich-nghiep-vu' },
+      { slug: 'yeu-cau', label: 'Đơn trực tuyến & xác nhận thanh toán' },
+    ] },
+  ],
+  xe: [
+    { label: 'Danh sách xe', pages: [{ slug: 'xe-tap-lai', label: 'Danh sách xe', module: true }] },
+    { label: 'Chi phí xe', pages: [{ slug: 'chi-phi-xe', label: 'Chi phí xe', module: true }] },
+    { label: 'Bảo dưỡng', pages: [{ slug: 'bao-duong-xe', label: 'Bảo dưỡng', module: true }] },
+  ],
+  'thue-xe': [
+    { label: 'Dịch vụ thuê xe', pages: [{ slug: 'thue-xe', label: 'Dịch vụ thuê xe', module: true }] },
+    { label: 'Đơn thuê xe', pages: [{ slug: 'don-thue-xe', label: 'Đơn thuê xe', module: true }] },
+  ],
+  'cai-dat': [
+    { label: 'Thông báo', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }] },
+    { label: 'Giấy tờ theo hạng', pages: [{ slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }] },
+  ],
+  'bao-cao': [
+    { label: 'Thống kê', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: true }] },
+    { label: 'Báo cáo quản trị', pages: [{ slug: 'bao-cao-quan-tri', label: 'Báo cáo quản trị', module: true }] },
+  ],
+};
+
+/** biz_links(): nút phụ dưới tiêu đề trang (business-core.php). */
+export const PAGE_LINKS: Record<string, Record<string, string>> = {
+  'hoc-vien': { 'ghi-danh': 'Lần ghi danh / chuyển lớp' }, 'hoc-phi': { 'dieu-chinh-dao-tao': 'Điều chỉnh / hoàn tiền' }, 'hop-dong': { 'dieu-chinh-dao-tao': 'Phụ lục hợp đồng' },
+  'lich-hoc': { 'lich-nghiep-vu': 'Duyệt lịch / học bù' }, 'nhan-vien': { 'giao-vien-nghiep-vu': 'Lịch rảnh / đối soát giờ dạy' }, 'thue-xe': { 'don-thue-xe': 'Đơn thuê / bàn giao' },
+  'bao-cao': { 'bao-cao-quan-tri': 'Báo cáo quản trị' }, 'xe-tap-lai': { 'tai-san-cong-no': 'Tài sản / công nợ' }, 'thu-chi': { 'tai-san-cong-no': 'Phải thu / phải trả' },
+};
+
+/** router.php: các trang hợp lệ và giới hạn theo vai trò. */
+export const ALLOWED_PAGES = ['dang-nhap', 'dashboard', 'hoc-vien', 'lop-hoc', 'ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'dang-ky-lich', 'lich-tong', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'tep-ho-so', 'chon-ghi-danh',
+  'lich-hoc', 'nhan-vien', 'xe-tap-lai', 'tien-do', 'hoc-phi', 'sat-hach', 'bao-cao', 'nhat-ky', 'hop-dong', 'ho-so-so', 'thong-bao', 'yeu-cau', 'thu-chi', 'chi-phi-xe', 'diem-danh-qr', 'cong-cu',
+  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan'];
+export const SCHEDULER_PAGES = ['dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong'];
+export const STUDENT_PAGES = ['dashboard', 'dang-nhap', 'yeu-cau', 'thong-bao', 'diem-danh-qr', 'hop-dong', 'lich-ca-nhan', 'thanh-toan', 'tep-ho-so', 'chon-ghi-danh'];
+/** daotaolaixe_qldt_module_list(): các trang cần quyền module (nhân viên không phải Sắp lịch). */
+export const MODULE_PAGES = ['ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'nhan-vien', 'xe-tap-lai', 'thue-xe', 'thu-chi', 'chi-phi-xe', 'hoc-phi', 'hop-dong', 'ho-so-so', 'sat-hach', 'bao-cao', 'nhat-ky', 'cong-cu', 'noi-dung-website', 'cai-dat', 'nhan-xet', 'bao-duong-xe'];

@@ -571,3 +571,38 @@ describe('Khóa học, Lớp, Nhân viên: ràng buộc và phân quyền', () =
     await admin.patch(`/api/staff/${ids.teacher2}`).send({ role: 'giao_vien', reason: 'Quay lại' }).expect(200);
   });
 });
+
+describe('Nền giao diện /admin: phiên, CSRF, quyền, Tổng quan', () => {
+  it('/auth/status công khai; /auth/me có csrf theo phiên và danh sách module được vào', async () => {
+    expect((await request(app.getHttpServer()).get('/api/auth/status').expect(200)).body).toEqual({ hasStaff: true });
+    const a = (await admin.get('/api/auth/me').expect(200)).body, t = (await teacher.get('/api/auth/me').expect(200)).body;
+    expect(a.csrf).toMatch(/^[0-9a-f]{64}$/); expect(t.csrf).toMatch(/^[0-9a-f]{64}$/); expect(a.csrf).not.toBe(t.csrf);
+    expect((await admin.get('/api/auth/me').expect(200)).body.csrf).toBe(a.csrf); // ổn định trong cùng phiên
+    expect(a.access).toEqual(expect.arrayContaining(['hoc-phi', 'nhan-vien', 'cai-dat'])); expect(t.access).toEqual(['lich-nghiep-vu']);
+    expect((await sched.get('/api/auth/me').expect(200)).body.access).toEqual([]);
+  });
+  it('bootstrap bị từ chối khi đã có nhân viên', async () => {
+    const r = await request(app.getHttpServer()).post('/api/auth/bootstrap').send({ fullName: 'X', username: 'x', password: '123456' }).expect(400);
+    expect(r.body.message).toMatch(/đã có tài khoản/);
+  });
+  it('Tổng quan quản trị: số đếm khớp CSDL, doanh thu theo bộ lọc, 10 bộ lọc, giá trị lạ → 30 ngày', async () => {
+    const o = (await admin.get('/api/dashboard/overview').expect(200)).body;
+    expect(o.counts.students).toBe(await prisma.student.count()); expect(o.counts.classesAll).toBe(await prisma.class.count());
+    expect(o.counts.teachers).toBe(await prisma.staff.count({ where: { role: 'giao_vien' } }));
+    expect(Object.keys(o.revenue.presets)).toHaveLength(10); expect(o.revenue.preset).toBe('30ngay'); expect(o.revenue.byDay).toBe(true);
+    const sum = (await prisma.payment.aggregate({ where: { paidDate: { gte: new Date(o.revenue.from + 'T00:00:00Z'), lte: new Date(o.revenue.to + 'T00:00:00Z') } }, _sum: { amount: true } }))._sum.amount;
+    expect(o.revenue.total).toBe(Number(sum ?? 0)); expect(o.revenue.labels).toHaveLength(o.revenue.values.length);
+    expect((await admin.get('/api/dashboard/overview?dt=bậy').expect(200)).body.revenue.preset).toBe('30ngay');
+    const y = (await admin.get('/api/dashboard/overview?dt=namnay').expect(200)).body.revenue; expect(y.from).toBe(today.slice(0, 4) + '-01-01');
+    const c = (await admin.get(`/api/dashboard/overview?dt=tuychon&dt_from=${d(-400)}&dt_to=${today}`).expect(200)).body.revenue; expect(c.byDay).toBe(false);
+    expect(Object.keys(o.statusChart)).toEqual(['Đang học', 'Bảo lưu', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX']);
+    expect(o.openClasses.length).toBeLessThanOrEqual(8);
+  });
+  it('Tổng quan giáo viên chỉ tính lớp/học viên mình phụ trách; học viên không dùng được', async () => {
+    const t = (await teacher.get('/api/dashboard/overview').expect(200)).body;
+    const mine = await prisma.student.count({ where: { class: { OR: [{ theoryTeacherId: ids.teacher }, { practiceTeacherId: ids.teacher }, { teachers: { some: { staffId: ids.teacher } } }] } } });
+    expect(t.counts.students).toBe(mine);
+    expect(t.counts.classesAll).toBeLessThan((await admin.get('/api/dashboard/overview').expect(200)).body.counts.classesAll);
+    await student.get('/api/dashboard/overview').expect(403);
+  });
+});

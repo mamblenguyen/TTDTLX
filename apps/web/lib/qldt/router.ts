@@ -1,0 +1,44 @@
+/** Điều hướng /admin/<slug> – port của inc/qldt/router.php: danh sách trang hợp lệ, giới hạn theo vai trò, quyền module. */
+import { url, vnDatesHtml } from './html';
+import { ALLOWED_PAGES, MODULE_PAGES, SCHEDULER_PAGES, STAFF_NAV, STUDENT_PAGES } from './menu-data';
+import { Ctx, coQuyenModule, isScheduler, isStudent, makeCtx } from './session';
+import { layoutEnd, layoutStart, notPorted } from './layout';
+import * as login from './views/dang-nhap';
+import * as dashboard from './views/dashboard';
+
+/** Mỗi view: get trả HTML (hoặc Response), post xử lý biểu mẫu rồi redirect (Post/Redirect/Get kèm ?msg=&type=). */
+export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response> }
+const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get } };
+
+const titleOf = (slug: string) => {
+  for (const g of STAFF_NAV) for (const it of g.items) if (it.slug === slug) return it.label;
+  return slug;
+};
+
+const htmlResponse = (body: string) => new Response(vnDatesHtml(body), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+const redirectTo = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
+
+/** daotaolaixe_qldt_router(). */
+export async function handle(req: Request, segments: string[] | undefined): Promise<Response> {
+  const c = await makeCtx(req);
+  let page = (segments?.[0] ?? 'dashboard').toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'dashboard';
+
+  if (page === 'dang-xuat') return login.logout(c);
+  if (!ALLOWED_PAGES.includes(page)) page = 'dashboard';
+  if (page === 'dang-nhap') return req.method === 'POST' ? login.post(c, await req.formData()) : login.get(c);
+  if (!c.me) return redirectTo(url('dang-nhap'));
+  if (isScheduler(c.me) && !SCHEDULER_PAGES.includes(page)) page = 'dashboard';
+  if (isStudent(c.me) && !STUDENT_PAGES.includes(page)) page = 'dashboard';
+  if (!isStudent(c.me) && MODULE_PAGES.includes(page) && !coQuyenModule(c.me, page))
+    return redirectTo(url('dashboard', { msg: 'Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.', type: 'error' }));
+
+  const view = VIEWS[page];
+  if (req.method === 'POST') {
+    const form = await req.formData();
+    if (String(form.get('dtlx_qldt_csrf') ?? '') !== c.me.csrf) return redirectTo(url(page, { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }));
+    if (view?.post) return view.post(c, form);
+    return redirectTo(url(page, { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));
+  }
+  if (view?.get) { const r = await view.get(c); return typeof r === 'string' ? htmlResponse(r) : r; }
+  return htmlResponse(layoutStart(c, page, titleOf(page)) + notPorted(titleOf(page)) + layoutEnd());
+}

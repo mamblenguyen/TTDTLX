@@ -1,5 +1,14 @@
 # Mức độ tương đương với bản WordPress (QLDT)
 
+> **Đang chuyển sang cách làm "A" (giống 100% bản gốc)** – xem [GAP-ANALYSIS.md](GAP-ANALYSIS.md). Giao diện mới nằm ở `/admin/<slug>` (route handler Next dựng HTML như tệp PHP gốc, dùng nguyên 8 JS + 7 CSS gốc; mã trong `apps/web/lib/qldt/`). Các trang React cũ ở gốc `/` được thay dần và sẽ xóa khi mô-đun tương ứng xong.
+>
+> | Bước | Trạng thái |
+> |---|---|
+> | 0. Nền: `/admin`, layout, menu/tab, flash, ngày dd/mm/yyyy, CSRF, đăng nhập + khởi tạo admin đầu tiên, JS gốc | ✅ xong (17 bước DOM + 62 e2e + 4 test tiện ích) |
+> | 0b. Tổng quan nhân viên (thẻ số, 2 biểu đồ, lớp mở, bộ lọc doanh thu) | 🟡 thiếu: tóm tắt tài chính, thẻ đơn cần xử lý, việc của Sắp lịch, thẻ giáo viên rảnh, `home_tasks` (làm cùng các mô-đun liên quan) |
+> | 1–10 (Học viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
+> | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
+
 Ký hiệu: ✅ có logic + giao diện **và đã test** · 🟡 có một phần / chưa test đủ · ❌ chưa làm.
 
 **Kiểm chứng (giai đoạn 1, MySQL 8 thật qua DBngin):** 37 test e2e (`apps/api/test`) phủ đăng nhập/khóa, phân quyền vai trò + module, CRUD khóa/xe/lớp/học viên/nhân sự, lịch (xung đột, khóa `GET_LOCK` đồng thời, điểm danh, khung nghỉ thay GV/dời giờ), đặt/đổi/rút giờ của học viên, học phí, sát hạch, thông báo, Lịch tổng + xuất Excel. Giao diện: `scripts/ui-smoke.mjs` mở mọi trang của 4 vai trò (admin, giáo viên, sắp lịch, học viên) – 0 lỗi console/HTTP; ảnh ở `docs/screenshots/`. **Chưa kiểm chứng:** thao tác nhấp từng nút/biểu mẫu trên UI (script mới chỉ mở trang), hiển thị di động (đã phát hiện lỗi, xem dưới), so sánh giao diện với bản WordPress.

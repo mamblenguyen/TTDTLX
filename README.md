@@ -21,6 +21,7 @@ npm run dev:api                 # http://localhost:4000/api
 npm run dev:web                 # http://localhost:3000
 npm test -w apps/api            # kiểm thử quy tắc nghiệp vụ (35 test)
 ```
+Giao diện quản trị: **http://localhost:3000/admin** (giống bản WordPress gốc). Cấu hình `API_URL`, `SITE_NAME` trong `.env` (xem `.env.example`).
 Đăng nhập bằng tài khoản seed (`SEED_ADMIN_USER`, mặc định `admin`).
 
 ## Dữ liệu mẫu để thao tác thử (database chính)

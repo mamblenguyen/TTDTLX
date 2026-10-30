@@ -1,11 +1,11 @@
-import { Body, Controller, Get, HttpCode, Post, Res } from '@nestjs/common';
-import { Response } from 'express';
-import { AuthService } from './auth.service';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Request, Response } from 'express';
+import { AuthService, csrfOf } from './auth.service';
 import { COOKIE } from './auth.guard';
 import { CurrentUser, Public } from './decorators';
-import { AuthUser, isStudent } from './access';
+import { AuthUser, canAccess, isStudent } from './access';
 import { buildMenu, tabsFor, TAB_GROUPS } from './menu';
-import { SCHEDULER_PAGES } from '../common/constants';
+import { MODULES, SCHEDULER_PAGES } from '../common/constants';
 
 @Controller('auth')
 export class AuthController {
@@ -16,21 +16,39 @@ export class AuthController {
     const r = await this.auth.login(body?.username, body?.password);
     if (r.error === 'locked') { res.status(423); return { message: 'Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.' }; }
     if (!r.token) { res.status(401); return { message: 'Sai tên đăng nhập hoặc mật khẩu.' }; }
-    res.cookie(COOKIE, r.token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600_000, path: '/' });
-    return this.profile(r.user!);
+    this.setCookie(res, r.token);
+    return this.profile(r.user!, r.token);
+  }
+
+  private setCookie(res: Response, token: string) { res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600_000, path: '/' }); }
+
+  @Public() @Get('status')
+  async status() { return { hasStaff: await this.auth.hasStaff() }; }
+
+  /** Lần đầu cài đặt: tạo quản trị viên cấp cao đầu tiên rồi đăng nhập. */
+  @Public() @Post('bootstrap') @HttpCode(200)
+  async bootstrap(@Body() b: { fullName: string; username: string; password: string }, @Res({ passthrough: true }) res: Response) {
+    const r = await this.auth.bootstrapAdmin(b?.fullName, b?.username, b?.password);
+    this.setCookie(res, r.token!);
+    return this.profile(r.user!, r.token!);
   }
 
   @Public() @Post('logout') @HttpCode(200)
   logout(@Res({ passthrough: true }) res: Response) { res.clearCookie(COOKIE, { path: '/' }); return { ok: true }; }
 
   @Get('me')
-  me(@CurrentUser() u: AuthUser) { return this.profile(u); }
+  me(@CurrentUser() u: AuthUser, @Req() req: Request) {
+    const h = String(req.headers?.authorization ?? '');
+    return this.profile(u, (req as any).cookies?.[COOKIE] ?? (h.startsWith('Bearer ') ? h.slice(7) : ''));
+  }
 
-  private profile(u: AuthUser) {
+  private profile(u: AuthUser, token: string) {
     const tabs: Record<string, ReturnType<typeof tabsFor>> = {};
     for (const g of Object.keys(TAB_GROUPS)) tabs[g] = tabsFor(u, g);
     return { id: u.entityId, name: u.name, username: u.username, role: u.role, superAdmin: u.superAdmin, isStudent: isStudent(u),
       roleLabel: { admin: u.superAdmin ? 'Quản trị viên cấp cao' : 'Quản trị viên', giao_vien: 'Giáo viên', sap_lich: 'Sắp lịch', hoc_vien: 'Học viên' }[u.role] ?? u.role,
-      menu: buildMenu(u), tabs, schedulerPages: u.role === 'sap_lich' ? SCHEDULER_PAGES : undefined };
+      menu: buildMenu(u), tabs, schedulerPages: u.role === 'sap_lich' ? SCHEDULER_PAGES : undefined,
+      /** Các module (slug) tài khoản này được vào – dùng để dựng menu/tab phía giao diện. */
+      access: Object.keys(MODULES).filter((m) => canAccess(u, m)), csrf: csrfOf(token) };
   }
 }
