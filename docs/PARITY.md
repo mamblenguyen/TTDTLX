@@ -13,8 +13,8 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 | Tổng quan (dashboard, việc cần làm) | ✅ | 🟡 | Thẻ số liệu + đơn chờ; thiếu biểu đồ |
 | Học viên (danh sách, lọc, phụ trách, tạo/sửa, tiến độ) | ✅ | ✅ | Trang chi tiết 4 tab (hồ sơ đủ trường, tiến độ + chốt lộ trình, giấy tờ, ghi danh); e2e + luồng UI đã chạy. Cảnh báo luật: số liệu đã điền từ văn bản gốc (tuổi tối thiểu, thời gian lái xe an toàn khi nâng hạng, giấy tờ, giấy khám sức khỏe 12 tháng) – **cần pháp chế rà soát**, xem `docs/legal-rules.json` → `_meta.sources` |
 | Ghi danh / chuyển lớp (`ghi-danh`) | ✅ | ✅ | Chỉ quản trị; lý do bắt buộc khi chuyển/rút; chặn khi còn buổi sắp tới / đủ sĩ số / sai hạng; lịch sử + snapshot lộ trình |
-| Lớp học, Khóa học (+ lộ trình `curriculum`) | ✅ | 🟡 | Chưa có tab "Nội dung học" để sửa lộ trình |
-| Nhân viên / Giáo viên, tài khoản, phân quyền module | ✅ | 🟡 | Chưa có màn chọn module cho từng người |
+| Lớp học, Khóa học (+ lộ trình `curriculum`) | ✅ | ✅ | Khóa: trang chi tiết + tab "Nội dung học" (thêm/sửa/xóa/đổi thứ tự); Lớp: khóa học, GV chính + nhóm GV, sĩ số, ngày, danh sách học viên; ràng buộc hạng/ngày/sĩ số; e2e + luồng UI |
+| Nhân viên / Giáo viên, tài khoản, phân quyền module | ✅ | ✅ | Đủ trường + tài khoản; màn chọn module (chỉ quản trị cấp cao); luôn còn ≥1 quản trị cấp cao; danh sách rút gọn cho người không có quyền `nhan-vien`. Chưa làm: tải ảnh đại diện nhân sự |
 | Xe tập lái | ✅ | ✅ | |
 | Lịch tuần, thêm/sửa/xóa buổi, kiểm tra xung đột | ✅ | 🟡 | Chưa có chế độ ngày/tháng, chọn học viên/participants/loại trừ trên UI |
 | Lịch tổng (cột giáo viên) + popup + xuất Excel | ✅ | 🟡 | Popup chỉ xem; chưa kéo-thả |
@@ -36,7 +36,8 @@ Các bảng dưới đây chưa được cập nhật dấu theo kết quả gia
 
 ## Lỗi còn lại sau giai đoạn 1 (đã quan sát, chưa sửa)
 - ~~Di động: menu mở sẵn~~ và ~~Lịch tổng thiếu tiêu đề cột~~ – đã sửa (kiểm bằng `scripts/ui-smoke.mjs`).
-- Trang **Khóa học** của web còn dùng tên trường cũ (`tuition`, `description`) trong khi API là `price`, `hoursTheory`… → sẽ sửa ở mô-đun Lớp/Khóa học.
+- ~~Trang Khóa học dùng tên trường cũ~~ – đã sửa.
+- Nhân sự có nhiều tài khoản cùng `entityId` (do dữ liệu cũ) chỉ hiện một tên đăng nhập trong danh sách; sửa tên đăng nhập có thể báo trùng. Sẽ xử lý khi viết script nhập WordPress.
 - **20 trang quản trị** (admin) còn là màn "Chưa chuyển sang bản mới": dieu-chinh-dao-tao, tien-do, nhan-xet, ho-so-so, giao-vien-nghiep-vu, hop-dong, thu-chi, tai-san-cong-no, thue-xe, bao-cao, cong-cu, cai-dat, ghi-danh, gio-day, yeu-cau, chi-phi-xe, bao-duong-xe, don-thue-xe, cai-dat-giay-to, bao-cao-quan-tri; học viên: hop-dong, thanh-toan.
 - `GET /api/todo` trả thân rỗng (200) cho quản trị/giáo viên.
 - Module Prisma/Nest cũ dùng khóa JWT mặc định khi thiếu `JWT_SECRET` (nay production sẽ từ chối khởi động).

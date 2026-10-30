@@ -2,7 +2,8 @@ import { BadRequestException, Body, Controller, ForbiddenException, Get, Injecta
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, isAdmin } from '../auth/access';
+import { AuthUser, canAccess, isAdmin } from '../auth/access';
+import { Prisma } from '@prisma/client';
 import { dateOrNull, reqStr, str } from '../common/util';
 import { dbToDate } from '../common/time';
 import { MODULES } from '../common/constants';
@@ -16,12 +17,16 @@ const out = (s: any, username?: string | null) => ({ ...s, permitExpiry: dbToDat
 export class StaffService {
   constructor(private prisma: PrismaService, private audit: AuditService) {}
   /** Danh sách nhân sự (chọn giáo viên, người sắp lịch…). */
-  async list(q: any) {
+  async list(u: AuthUser, q: any) {
+    const full = canAccess(u, 'nhan-vien');
     const rows = await this.prisma.staff.findMany({ where: { ...(q.role ? { role: String(q.role) } : {}), ...(q.active === '1' ? { workStatus: 'Đang làm việc' } : {}) }, orderBy: { fullName: 'asc' } });
     const acc = await this.prisma.account.findMany({ where: { role: { in: ROLES_OK }, entityId: { in: rows.map((r) => r.id) } }, select: { entityId: true, username: true } });
     const m = new Map(acc.map((a) => [a.entityId, a.username]));
+    if (!full) return rows.map((s) => ({ id: s.id, fullName: s.fullName, role: s.role, teacherType: s.teacherType, specialty: s.specialty, licenseClasses: s.licenseClasses, workStatus: s.workStatus }));
     return rows.map((s) => out(s, m.get(s.id)));
   }
+  /** Danh mục module để cấp quyền (chỉ quản trị cấp cao). */
+  modules(u: AuthUser) { if (!u.superAdmin) throw new ForbiddenException('Chỉ quản trị viên cấp cao được xem danh mục quyền module.'); return Object.entries(MODULES).map(([slug, label]) => ({ slug, label })); }
   async get(id: number) { const s = await this.prisma.staff.findUnique({ where: { id } }); if (!s) throw new NotFoundException('Không tìm thấy nhân sự.'); const a = await this.prisma.account.findFirst({ where: { entityId: id, role: { in: ROLES_OK } } }); return out(s, a?.username); }
   async save(u: AuthUser, id: number | null, b: any) {
     const before = id ? await this.prisma.staff.findUnique({ where: { id } }) : null;
@@ -45,9 +50,14 @@ export class StaffService {
     if (d.staffCode && (await this.prisma.staff.count({ where: { staffCode: d.staffCode, id: { not: id ?? undefined } } }))) throw new BadRequestException('Mã nhân sự đã tồn tại.');
     if ('modulePermissions' in b) {
       if (!(u.superAdmin)) throw new ForbiddenException('Chỉ quản trị viên cấp cao được cấp quyền module.');
-      d.modulePermissions = role === 'admin' && Array.isArray(b.modulePermissions) ? b.modulePermissions.filter((m: string) => m in MODULES) : null;
+      d.modulePermissions = role === 'admin' && Array.isArray(b.modulePermissions) ? [...new Set<string>(b.modulePermissions.filter((m: string) => m in MODULES))] : Prisma.DbNull;
     }
     if ('superAdmin' in b && u.superAdmin) d.superAdmin = !!b.superAdmin;
+    // Luôn còn ít nhất một quản trị cấp cao đang làm việc (tránh tự khóa toàn hệ thống).
+    if (before?.superAdmin && (role !== 'admin' || work !== 'Đang làm việc' || d.superAdmin === false)) {
+      const others = await this.prisma.staff.count({ where: { id: { not: before.id }, superAdmin: true, role: 'admin', workStatus: 'Đang làm việc' } });
+      if (!others) throw new BadRequestException('Phải còn ít nhất một quản trị viên cấp cao đang làm việc.');
+    }
     const username = str(b.username, 100); const password = str(b.password, 200);
     if (password && password.length < 6) throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự.');
     if (!id && username && !password) throw new BadRequestException('Cần mật khẩu khi cấp tên đăng nhập.');
@@ -66,7 +76,8 @@ export class StaffService {
 @Controller('staff') @StaffOnly()
 export class StaffController {
   constructor(private s: StaffService) {}
-  @Get() list(@Query() q: any) { return this.s.list(q); }
+  @Get() list(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
+  @Get('modules') modules(@CurrentUser() u: AuthUser) { return this.s.modules(u); }
   @Get(':id') @Access('nhan-vien') get(@Param('id', ParseIntPipe) id: number) { return this.s.get(id); }
   @Post() @Access('nhan-vien') create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.save(u, null, b); }
   @Patch(':id') @Access('nhan-vien') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.save(u, id, b); }

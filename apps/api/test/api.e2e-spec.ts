@@ -509,3 +509,65 @@ describe('Cảnh báo pháp lý với docs/legal-rules.json thật', () => {
     await admin.patch(`/api/students/${c.body.id}`).send({ safeDrivingYears: -1 }).expect(400);
   });
 });
+
+describe('Khóa học, Lớp, Nhân viên: ràng buộc và phân quyền', () => {
+  it('khóa học: trả số (không phải chuỗi), kiểm tra trạng thái / giá khuyến mãi / xóa khi còn lớp', async () => {
+    const c = await admin.post('/api/courses').send({ title: 'Hạng C1', licenseClass: 'C1', price: 15000000, salePrice: 14000000, hoursTheory: 60.5, kmPractice: 500, status: 'draft' }).expect(201);
+    expect(c.body).toMatchObject({ price: 15000000, salePrice: 14000000, hoursTheory: 60.5, kmPractice: 500, status: 'draft' });
+    expect(typeof c.body.price).toBe('number');
+    await admin.patch(`/api/courses/${c.body.id}`).send({ status: 'xyz' }).expect(400);
+    await admin.patch(`/api/courses/${c.body.id}`).send({ salePrice: 16000000 }).expect(400);
+    const list = await admin.get('/api/courses').expect(200);
+    expect(list.body.find((x: any) => x.id === ids.course)._count.classes).toBeGreaterThan(0);
+    await admin.delete(`/api/courses/${ids.course}`).expect(400); // còn lớp
+    await admin.delete(`/api/courses/${c.body.id}`).expect(200);
+  });
+  it('khóa học: lộ trình được chuẩn hóa (loại lạ → khac, bỏ dòng không tên, toi_da ≤ so_luong → 0)', async () => {
+    const c = await admin.post('/api/courses').send({ title: 'Test lộ trình', licenseClass: 'B', curriculum: [{ ten: 'A', loai: 'lạ', so_luong: '5', toi_da: 3, don_vi: 'x', ap_dung_tu: ['B', 'ZZ'] }, { ten: '  ' }] }).expect(201);
+    expect(c.body.curriculum).toHaveLength(1);
+    expect(c.body.curriculum[0]).toMatchObject({ loai: 'khac', so_luong: 5, toi_da: 0, don_vi: 'buoi', ap_dung_tu: ['B'], bat_buoc: false });
+  });
+  it('lớp: ngày đảo ngược, hạng không khớp khóa, giáo viên sai vai trò, hạ sĩ số thấp hơn số học viên', async () => {
+    await admin.post('/api/classes').send({ name: 'X', licenseClass: 'B', startDate: d(10), endDate: d(5) }).expect(400);
+    const mis = await admin.post('/api/classes').send({ name: 'X', licenseClass: 'C', courseId: ids.course }).expect(400);
+    expect(mis.body.message).toMatch(/không khớp/);
+    await admin.post('/api/classes').send({ name: 'X', licenseClass: 'B', practiceTeacherId: ids.sched }).expect(400);
+    await admin.post('/api/classes').send({ name: 'X', licenseClass: 'B', status: 'Lạ' }).expect(400);
+    await admin.patch(`/api/classes/${ids.class}`).send({ capacity: 1 }).expect(400); // lớp có 2 học viên
+    await admin.patch(`/api/classes/${ids.class}`).send({ capacity: 5 }).expect(200);
+  });
+  it('lớp: giáo viên chỉ đổi được địa điểm/trạng thái, các trường khác bị bỏ qua', async () => {
+    const r = await teacher.patch(`/api/classes/${ids.class}`).send({ location: 'Sân tập Z', capacity: 99, name: 'Hack' }).expect(200);
+    expect(r.body).toMatchObject({ location: 'Sân tập Z', capacity: 5, name: 'B-01' });
+    await teacher.patch(`/api/classes/${ids.class2}`).send({ location: 'x' }).expect(403); // lớp B-02 do GV Hai phụ trách
+  });
+  it('nhân viên: giáo viên chỉ thấy danh sách rút gọn; quản trị có quyền thấy đủ', async () => {
+    const t = await teacher.get('/api/staff').expect(200);
+    expect(t.body.length).toBeGreaterThan(2);
+    for (const s of t.body) { expect(s).not.toHaveProperty('phone'); expect(s).not.toHaveProperty('username'); expect(s).not.toHaveProperty('email'); }
+    await restrictedAdmin.get('/api/staff').expect(200).then((r) => expect(r.body[0]).not.toHaveProperty('username'));
+    const a = await admin.get('/api/staff').expect(200);
+    expect(a.body.find((x: any) => x.id === ids.admin)).toHaveProperty('username', 'admin');
+  });
+  it('quyền module: danh mục chỉ cho quản trị cấp cao; cấp rồi trả về "chưa cấu hình" (null)', async () => {
+    await restrictedAdmin.get('/api/staff/modules').expect(403);
+    await teacher.get('/api/staff/modules').expect(403);
+    const m = await admin.get('/api/staff/modules').expect(200);
+    expect(m.body.map((x: any) => x.slug)).toEqual(expect.arrayContaining(['hoc-phi', 'nhan-vien', 'xe-tap-lai']));
+    const set = await admin.patch(`/api/staff/${ids.restricted}`).send({ modulePermissions: ['hoc-phi', 'hoc-phi', 'sai'] }).expect(200);
+    expect(set.body.modulePermissions).toEqual(['hoc-phi']);
+    await restrictedAdmin.get('/api/payments').expect(200);
+    await restrictedAdmin.post('/api/vehicles').send({ plateNumber: 'Q-1' }).expect(403);
+    const cleared = await admin.patch(`/api/staff/${ids.restricted}`).send({ modulePermissions: null }).expect(200);
+    expect(cleared.body.modulePermissions).toBeNull();
+    await restrictedAdmin.post('/api/vehicles').send({ plateNumber: 'Q-2' }).expect(201); // chưa cấu hình = toàn quyền như bản cũ
+  });
+  it('luôn còn một quản trị cấp cao; đổi vai trò/ngừng công tác cần lý do', async () => {
+    const r = await admin.patch(`/api/staff/${ids.admin}`).send({ superAdmin: false }).expect(400);
+    expect(r.body.message).toMatch(/ít nhất một quản trị viên cấp cao/);
+    await admin.patch(`/api/staff/${ids.teacher2}`).send({ role: 'sap_lich' }).expect(400); // thiếu lý do
+    const ok = await admin.patch(`/api/staff/${ids.teacher2}`).send({ role: 'sap_lich', reason: 'Chuyển bộ phận' }).expect(200);
+    expect(ok.body.role).toBe('sap_lich');
+    await admin.patch(`/api/staff/${ids.teacher2}`).send({ role: 'giao_vien', reason: 'Quay lại' }).expect(200);
+  });
+});

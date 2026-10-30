@@ -48,12 +48,13 @@ const flash = (page, text) => page.locator('.dtlx-qldt-flash', { hasText: text }
     await page.screenshot({ path: `${OUT}/hoc-vien-ho-so.png`, fullPage: true });
   });
   await step('Học viên: sửa hồ sơ và lưu', s, async () => {
-    await page.fill('label:has-text("Số điện thoại") input', '0911222333');
+    const phone = '09' + String(Date.now()).slice(-8); // đổi mỗi lần chạy để kịch bản lặp lại được
+    await page.fill('label:has-text("Số điện thoại") input', phone);
     await page.fill('label:has-text("Người liên hệ khẩn cấp") input', 'Nguyễn Văn B');
     await page.click('button:has-text("Lưu hồ sơ")');
     await flash(page, 'Đã lưu hồ sơ');
     await page.reload(); await page.waitForSelector('label:has-text("Số điện thoại") input');
-    if ((await page.inputValue('label:has-text("Số điện thoại") input')) !== '0911222333') throw new Error('SĐT không được lưu');
+    if ((await page.inputValue('label:has-text("Số điện thoại") input')) !== phone) throw new Error('SĐT không được lưu');
   });
   await step('Học viên: lưu hồ sơ báo lỗi CCCD sai định dạng', s, async () => {
     await page.fill('label:has-text("CCCD") input', '123');
@@ -116,6 +117,119 @@ const flash = (page, text) => page.locator('.dtlx-qldt-flash', { hasText: text }
     await page.waitForURL(/\/hoc-vien\/\d+$/);
     await page.waitForSelector('h2.dtlx-qldt-page-title');
     if (await page.locator('button:has-text("Lưu trữ hồ sơ")').count()) throw new Error('Sắp lịch thấy nút lưu trữ');
+  });
+  await s.ctx.close();
+}
+
+/* ============ Khóa học / Lớp / Nhân viên ============ */
+{
+  const s = await session('admin'); const { page } = s;
+  await step('Khóa học: tạo mới → chuyển sang trang chi tiết', s, async () => {
+    await page.goto(BASE + '/noi-dung-website'); await page.waitForSelector('.dtlx-qldt-table');
+    await page.click('button:has-text("+ Thêm khóa học")');
+    await page.fill('label:has-text("Tên khóa học") input', 'Khóa UI test');
+    await page.fill('label:has-text("Học phí") input', '9000000');
+    await Promise.all([page.waitForURL(/\/noi-dung-website\/\d+$/), page.click('button:has-text("Tạo và nhập chi tiết")')]);
+    await page.locator('h2.dtlx-qldt-page-title', { hasText: 'Khóa UI test' }).waitFor();
+  });
+  await step('Khóa học: sửa thông tin (giá, giờ) và lưu', s, async () => {
+    await page.fill('label:has-text("Giờ lý thuyết") input', '20');
+    await page.fill('label:has-text("Giá khuyến mãi") input', '8500000');
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Đã lưu thông tin khóa học');
+    await page.reload(); await page.waitForSelector('label:has-text("Giờ lý thuyết") input');
+    if ((await page.inputValue('label:has-text("Giờ lý thuyết") input')) !== '20') throw new Error('giờ không được lưu');
+  });
+  await step('Khóa học: giá khuyến mãi cao hơn học phí bị từ chối', s, async () => {
+    await page.fill('label:has-text("Giá khuyến mãi") input', '99000000');
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Giá khuyến mãi không được cao hơn');
+  }, { allowHttp: ['http400', 'Failed to load resource'] });
+  await step('Khóa học: tab Nội dung học – thêm 2 mục, đổi thứ tự, lưu', s, async () => {
+    await page.reload(); await page.click('.dtlx-qldt-subtabs a:has-text("Nội dung học")');
+    await page.click('button:has-text("+ Thêm mục")'); await page.click('button:has-text("+ Thêm mục")');
+    const names = page.locator('.dtlx-qldt-table tbody tr td:first-child input');
+    await names.nth(0).fill('Sa hình'); await names.nth(1).fill('Đường trường');
+    await page.locator('.dtlx-qldt-table tbody tr').nth(1).locator('button[title="Lên"]').click();
+    if ((await names.nth(0).inputValue()) !== 'Đường trường') throw new Error('đổi thứ tự không chạy');
+    await page.click('button:has-text("Lưu nội dung học")'); await flash(page, 'Đã lưu nội dung học');
+    await page.reload(); await page.click('.dtlx-qldt-subtabs a:has-text("Nội dung học")');
+    await page.waitForFunction(() => document.querySelectorAll('.dtlx-qldt-table tbody tr').length === 2);
+    await page.screenshot({ path: `${OUT}/khoa-hoc-noi-dung-hoc.png`, fullPage: true });
+  });
+  await step('Khóa học: xóa khóa vừa tạo', s, async () => {
+    await page.goto(BASE + '/noi-dung-website'); await page.waitForSelector('.dtlx-qldt-table');
+    page.once('dialog', (d) => d.accept());
+    await page.locator('.dtlx-qldt-table tbody tr', { hasText: 'Khóa UI test' }).locator('button:has-text("Xóa")').click();
+    await flash(page, 'Đã xóa khóa học');
+  });
+  await step('Lớp: mở lớp, thấy học viên, đổi địa điểm', s, async () => {
+    await page.goto(BASE + '/lop-hoc'); await page.waitForSelector('.dtlx-qldt-table tbody tr');
+    await page.locator('.dtlx-qldt-table tbody tr', { hasText: 'B-01' }).first().click();
+    await page.locator('.dtlx-qldt-card-heading', { hasText: 'Học viên trong lớp' }).waitFor();
+    await page.fill('label:has-text("Địa điểm học") input', 'Sân UI test');
+    await page.screenshot({ path: `${OUT}/lop-hoc-chi-tiet.png`, fullPage: true });
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Đã lưu lớp');
+  });
+  await step('Lớp: tạo lớp mới với khóa học và giáo viên', s, async () => {
+    await page.click('button:has-text("+ Thêm lớp")');
+    await page.fill('label:has-text("Tên lớp") input', 'B-UI');
+    await page.selectOption('label:has-text("Khóa học") select', { index: 1 });
+    await page.selectOption('label:has-text("Giáo viên thực hành chính") select', { index: 1 });
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Đã lưu lớp');
+    await page.locator('.dtlx-qldt-table tbody tr', { hasText: 'B-UI' }).waitFor();
+  });
+  await step('Lớp: ngày bế giảng trước khai giảng bị từ chối', s, async () => {
+    await page.locator('.dtlx-qldt-table tbody tr', { hasText: 'B-UI' }).click();
+    await page.fill('label:has-text("Khai giảng") input', '2026-12-10'); await page.fill('label:has-text("Bế giảng") input', '2026-12-01');
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Ngày bế giảng phải sau');
+    await page.click('button:has-text("Đóng")');
+  }, { allowHttp: ['http400', 'Failed to load resource'] });
+  await step('Lớp: xóa lớp trống vừa tạo', s, async () => {
+    page.once('dialog', (d) => d.accept());
+    await page.locator('.dtlx-qldt-table tbody tr', { hasText: 'B-UI' }).locator('button:has-text("Xóa")').click();
+    await flash(page, 'Đã xóa lớp');
+  });
+  await step('Nhân viên: tìm kiếm, sửa chức danh', s, async () => {
+    await page.goto(BASE + '/nhan-vien'); await page.waitForSelector('.dtlx-qldt-table tbody tr');
+    await page.fill('input[placeholder^="Tìm tên"]', 'Sắp lịch Một');
+    await page.waitForFunction(() => document.querySelectorAll('.dtlx-qldt-table tbody tr').length === 1);
+    await page.click('button:has-text("Sửa")');
+    await page.fill('label:has-text("Chức danh") input', 'Giáo viên thực hành');
+    await page.click('button:has-text("Lưu")'); await flash(page, 'Đã lưu nhân sự');
+  });
+  await step('Nhân viên: đổi vai trò hiện ô lý do bắt buộc', s, async () => {
+    await page.click('button:has-text("Sửa")');
+    await page.selectOption('label:has-text("Vai trò") select', 'giao_vien');
+    await page.locator('label:has-text("Lý do đổi vai trò")').waitFor();
+    await page.click('button:has-text("Hủy")');
+  });
+  await step('Nhân viên: phân quyền module cho quản trị (chỉ cấp cao)', s, async () => {
+    await page.fill('input[placeholder^="Tìm tên"]', 'hạn chế');
+    await page.waitForFunction(() => document.querySelectorAll('.dtlx-qldt-table tbody tr').length === 1);
+    await page.click('button:has-text("Quyền module")');
+    await page.locator('label', { hasText: 'Xe tập lái' }).first().waitFor();
+    await page.screenshot({ path: `${OUT}/nhan-vien-quyen-module.png`, fullPage: true });
+    await page.click('button:has-text("Bỏ chọn hết")'); await page.locator('label', { hasText: 'Học phí / Công nợ' }).locator('input').check();
+    await page.click('button:has-text("Lưu quyền")'); await flash(page, 'Đã lưu quyền module');
+    await page.click('button:has-text("Quyền module")');
+    await page.locator('.dtlx-dialog-backdrop', { hasText: 'Đã giới hạn 1/' }).waitFor();
+    page.once('dialog', (d) => d.accept());
+    await page.click('button:has-text("Đặt về chưa cấu hình")'); await flash(page, 'toàn quyền');
+  });
+  await s.ctx.close();
+}
+{
+  const s = await session('gv1'); const { page } = s;
+  await step('Giáo viên: thấy lớp của mình, chỉ sửa địa điểm/trạng thái', s, async () => {
+    await page.goto(BASE + '/lop-hoc'); await page.waitForSelector('.dtlx-qldt-table tbody tr');
+    await page.locator('.dtlx-qldt-table tbody tr').first().click();
+    if (await page.locator('label:has-text("Tên lớp") input').isEnabled()) throw new Error('giáo viên sửa được tên lớp');
+    if (await page.locator('button:has-text("+ Thêm lớp")').count()) throw new Error('giáo viên thấy nút thêm lớp');
+    await page.click('button:has-text("Đóng")');
+  });
+  await step('Giáo viên: trang Nhân viên chỉ có danh sách rút gọn (không SĐT/tài khoản)', s, async () => {
+    await page.goto(BASE + '/nhan-vien'); await page.waitForSelector('.dtlx-qldt-table tbody tr');
+    const heads = await page.locator('.dtlx-qldt-table thead th').allInnerTexts();
+    if (heads.some((h) => /SĐT|Tài khoản/.test(h))) throw new Error('lộ cột ' + heads.join('|'));
   });
   await s.ctx.close();
 }
