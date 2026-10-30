@@ -1,0 +1,49 @@
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../common/audit.service';
+import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
+import { AuthUser } from '../auth/access';
+import { money, reqStr, str } from '../common/util';
+import { LICENSE_CLASSES } from '../common/constants';
+
+const LOAI = ['ly_thuyet', 'ly_thuyet_online', 'sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'cam_ung_duong_truong', 'thi_thu', 'thi', 'khac'];
+const DON_VI = ['buoi', 'gio', 'km', 'ngay'];
+/** Chuẩn hóa 1 dòng nội dung học (tên, loại, số lượng, đơn vị…). */
+export function cleanCurriculumRow(r: any, i: number) {
+  const ten = str(r?.ten, 150); if (!ten) return null;
+  const so = Math.max(0, Number(r.so_luong) || 0), max = Math.max(0, Number(r.toi_da) || 0);
+  return { id: str(r.id, 40) ?? `nd_${i}_${Date.now().toString(36)}`, ten, loai: LOAI.includes(r.loai) ? r.loai : 'khac', so_luong: so, toi_da: max > so ? max : 0, don_vi: DON_VI.includes(r.don_vi) ? r.don_vi : 'buoi', gio_kem: Math.max(0, Number(r.gio_kem) || 0), ap_dung_tu: (Array.isArray(r.ap_dung_tu) ? r.ap_dung_tu : []).filter((h: string) => LICENSE_CLASSES.includes(h)), bat_buoc: !!r.bat_buoc, ghi_chu: str(r.ghi_chu, 300) ?? '' };
+}
+
+@Injectable()
+export class CoursesService {
+  constructor(private prisma: PrismaService, private audit: AuditService) {}
+  list() { return this.prisma.course.findMany({ orderBy: { id: 'desc' } }); }
+  async get(id: number) { const c = await this.prisma.course.findUnique({ where: { id } }); if (!c) throw new NotFoundException('Không tìm thấy khóa học.'); return c; }
+  private data(b: any, isNew: boolean) {
+    const d: any = {};
+    if (isNew || 'title' in b) d.title = reqStr(b.title, 'tên khóa học');
+    if (isNew || 'licenseClass' in b) { d.licenseClass = reqStr(b.licenseClass, 'hạng'); if (!LICENSE_CLASSES.includes(d.licenseClass)) throw new BadRequestException('Hạng không hợp lệ.'); }
+    for (const [k, l] of [['price', 'Học phí'], ['salePrice', 'Giá khuyến mãi'], ['hoursTheory', 'Giờ lý thuyết'], ['hoursPractice', 'Giờ thực hành'], ['hoursSimulation', 'Giờ mô phỏng'], ['kmPractice', 'Km thực hành']] as const) if (k in b) d[k] = b[k] === null || b[k] === '' ? (k === 'salePrice' ? null : 0) : money(b[k], l);
+    if ('status' in b) d.status = str(b.status, 20) ?? 'publish';
+    if ('featured' in b) d.featured = !!b.featured;
+    if ('curriculum' in b) d.curriculum = (Array.isArray(b.curriculum) ? b.curriculum : []).map(cleanCurriculumRow).filter(Boolean);
+    if ('documentRequirements' in b) d.documentRequirements = b.documentRequirements ?? null;
+    return d;
+  }
+  async create(u: AuthUser, b: any) { const c = await this.prisma.course.create({ data: this.data(b, true) }); await this.audit.log(u, 'create', 'noi-dung-website', c.id, c.title); return c; }
+  async update(u: AuthUser, id: number, b: any) { const c = await this.prisma.course.update({ where: { id }, data: this.data(b, false) }); await this.audit.log(u, 'update', 'noi-dung-website', id, c.title); return c; }
+  async remove(u: AuthUser, id: number) { if (await this.prisma.class.count({ where: { courseId: id } })) throw new BadRequestException('Khóa còn lớp, không thể xóa.'); await this.prisma.course.delete({ where: { id } }); await this.audit.log(u, 'delete', 'noi-dung-website', id); return { ok: true }; }
+}
+
+@Controller('courses') @StaffOnly()
+export class CoursesController {
+  constructor(private s: CoursesService) {}
+  @Get() list() { return this.s.list(); }
+  @Get(':id') get(@Param('id', ParseIntPipe) id: number) { return this.s.get(id); }
+  @Post() @Access('noi-dung-website') create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.create(u, b); }
+  @Patch(':id') @Access('noi-dung-website') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.update(u, id, b); }
+  @Delete(':id') @Access('noi-dung-website') remove(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remove(u, id); }
+}
+@Module({ controllers: [CoursesController], providers: [CoursesService], exports: [CoursesService] })
+export class CoursesModule {}

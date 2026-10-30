@@ -1,0 +1,216 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { ScopeService } from '../common/scope.service';
+import { AuditService } from '../common/audit.service';
+import { NotifyService } from '../common/notify.service';
+import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
+import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
+import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, categoryOf, sessionConflicts, simulationCategory, teacherIssues, vehicleErrors } from '../common/rules';
+import { dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
+import { intOrNull, str } from '../common/util';
+import { norm } from '../common/time';
+
+type Db = any;
+
+export interface SessionInput {
+  classId?: number | null; teacherId?: number | null; vehicleId?: number | null; date: string; startTime: string; endTime: string; type: string;
+  category?: string | null; content?: string | null; location?: string | null; room?: string | null; km?: number;
+  studentId?: number | null; participantIds?: number[]; excludedIds?: number[]; guestIds?: number[]; requestId?: number | null; allocationMode?: string | null;
+}
+
+@Injectable()
+export class SessionsService {
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService) {}
+
+  /** Chạy trong giao dịch có khóa toàn cục để hai người không xếp trùng cùng lúc (tương đương GET_LOCK của bản cũ). */
+  async withLock<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const got = (await tx.$queryRaw<{ l: number | bigint | null }[]>`SELECT GET_LOCK(${SESSION_LOCK}, 5) AS l`)[0]?.l;
+      if (Number(got) !== 1) throw new BadRequestException('Lịch đang được xử lý. Vui lòng thử lại.');
+      try { return await fn(tx); } finally { await tx.$queryRaw`SELECT RELEASE_LOCK(${SESSION_LOCK}) AS l`; }
+    }, { timeout: 20000, maxWait: 8000 });
+  }
+
+  slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
+    return db.teacherSlot.findMany({ where: { teacherId, status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) } } })
+      .then((rows: any[]) => rows.map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })));
+  }
+
+  /** Các buổi trong ngày dưới dạng RowSession (để kiểm tra xung đột). */
+  async dayRows(db: Db, date: string, excludeId = 0): Promise<RowSession[]> {
+    const rows = await db.session.findMany({ where: { date: dateToDb(date), ...(excludeId ? { id: { not: excludeId } } : {}) }, include: { participants: true, attendance: { select: { studentId: true } }, class: { select: { name: true } } } });
+    return rows.map((r: any) => ({
+      id: r.id, label: `${r.class?.name ?? 'buổi #' + r.id} ${r.startTime}–${r.endTime}`, date, classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, start: r.startTime, end: r.endTime, room: r.room,
+      studentId: r.studentId, participants: r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId), excluded: r.participants.filter((p: any) => p.kind === 'excluded').map((p: any) => p.studentId),
+      guests: r.participants.filter((p: any) => p.kind === 'guest').map((p: any) => p.studentId), attended: r.attendance.map((a: any) => a.studentId),
+    }));
+  }
+
+  async studentsCtx(db: Db, ids: number[]): Promise<Map<number, StudentCtx>> {
+    const rows = ids.length ? await db.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, classId: true, classJoinedAt: true } }) : [];
+    return new Map(rows.map((s: any) => [s.id, { id: s.id, name: s.fullName, classId: s.classId, joinedAt: dbToDate(s.classJoinedAt) || null }]));
+  }
+
+  /** Kiểm tra toàn bộ quy tắc rồi trả về dữ liệu đã chuẩn hóa (hoặc ném lỗi tiếng Việt). */
+  async validate(db: Db, u: AuthUser, input: SessionInput, existingId = 0) {
+    if (isStudent(u)) throw new ForbiddenException('Bạn không có quyền xếp lịch.');
+    const date = input.date, start = input.startTime, end = input.endTime, type = input.type;
+    if (!isDate(date)) throw new BadRequestException('Ngày học không hợp lệ.');
+    if (!isHM(start) || !isHM(end)) throw new BadRequestException('Cần nhập đầy đủ giờ bắt đầu và kết thúc hợp lệ (24 giờ, HH:MM).');
+    if (start >= end) throw new BadRequestException('Giờ kết thúc phải sau giờ bắt đầu, trong cùng ngày.');
+    if (!(SESSION_TYPES as readonly string[]).includes(type)) throw new BadRequestException('Loại buổi học không hợp lệ.');
+    const classId = intOrNull(input.classId);
+    const cls = classId ? await db.class.findUnique({ where: { id: classId } }) : null;
+    if (!cls) throw new BadRequestException('Lớp không hợp lệ hoặc ngoài phạm vi phụ trách.');
+    if (!(await this.scope.canSeeClass(u, classId))) throw new ForbiddenException('Lớp không hợp lệ hoặc ngoài phạm vi phụ trách.');
+    const teacherId = intOrNull(input.teacherId);
+    if (!teacherId) throw new BadRequestException('Cần chọn giáo viên hợp lệ.');
+    if (!isOffice(u) && teacherId !== u.entityId) throw new ForbiddenException('Giáo viên chỉ được xếp lịch dạy của chính mình trong lớp phụ trách.');
+    const t = await db.staff.findUnique({ where: { id: teacherId } });
+    const kind = type === 'Thực hành' ? 'Thực hành' : 'Lý thuyết';
+    const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, kind, cls.licenseClass, date);
+    if (issues.length) throw new BadRequestException(issues.join(' '));
+    const av = availabilityErrors(await this.slotsOf(db, teacherId, date), date, start, end);
+    if (av.length) throw new BadRequestException(av.join(' '));
+    // học viên / hạng mục
+    let studentIds = [...new Set([...(input.participantIds ?? []), ...(input.studentId ? [input.studentId] : [])].map(Number).filter((n) => n > 0))];
+    const excluded = (input.excludedIds ?? []).map(Number).filter((n) => n > 0), guests = (input.guestIds ?? []).map(Number).filter((n) => n > 0);
+    let category = str(input.category, 40) ?? '';
+    let vehicleId = intOrNull(input.vehicleId);
+    if (type === 'Thực hành') {
+      if (!studentIds.length) throw new BadRequestException('Buổi thực hành cần chọn ít nhất một học viên.');
+      if (!category) throw new BadRequestException('Chọn hạng mục thực hành (sa hình, đường trường DAT hoặc thi thử).');
+      if (!(PRACTICE_CATEGORIES as readonly string[]).includes(category)) throw new BadRequestException('Buổi thực hành chỉ thuộc sa hình, đường trường (DAT) hoặc thi thử.');
+      if (!vehicleId) throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
+      const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
+      const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null }, cls.licenseClass, date);
+      if (ve.length) throw new BadRequestException(ve.join(' '));
+    } else {
+      if (category && SESSION_CATEGORIES[category]?.[1] !== type) throw new BadRequestException('Hạng mục không phù hợp loại buổi học.');
+      category = category || (type === 'Mô phỏng' ? simulationCategory(input.content) : type === 'Lý thuyết' ? 'ly_thuyet' : 'thi');
+      if (type !== 'Thực hành' && vehicleId) vehicleId = vehicleId; // xe không bắt buộc
+    }
+    if (category && SESSION_CATEGORIES[category]?.[1] !== type) throw new BadRequestException('Hạng mục không phù hợp loại buổi học.');
+    const students = await this.studentsCtx(db, [...studentIds, ...excluded, ...guests]);
+    for (const id of studentIds) {
+      const s = await db.student.findUnique({ where: { id }, select: { fullName: true, classId: true, status: true } });
+      if (!s) throw new BadRequestException('Học viên không hợp lệ.');
+      if (!guests.includes(id) && s.classId !== classId) throw new BadRequestException(`Học viên ${s.fullName} không thuộc lớp đã chọn.`);
+      if (INACTIVE_STATUSES.includes(s.status)) throw new BadRequestException(`Học viên ${s.fullName} đang bảo lưu/nghỉ/đã lưu trữ.`);
+    }
+    const cand: Candidate = { classId, teacherId, vehicleId, date, start, end, room: type === 'Thực hành' ? '' : str(input.room, 100), studentIds: type === 'Thực hành' ? studentIds : studentIds };
+    const conflicts = sessionConflicts(cand, await this.dayRows(db, date, existingId), students);
+    if (conflicts.length) throw new BadRequestException(conflicts.join(' '));
+    return {
+      data: { classId, teacherId, vehicleId, studentId: type === 'Thực hành' && studentIds.length === 1 ? studentIds[0] : null, date: dateToDb(date), startTime: start, endTime: end, type, category: category || null,
+        content: str(input.content, 1000), location: str(input.location, 1000) ?? cls.location, room: cand.room || null, km: Number(input.km ?? 0) || 0, allocationMode: input.allocationMode ?? (type === 'Thực hành' ? 'individual' : null), requestId: input.requestId ?? null },
+      participants: [...studentIds.map((id) => ({ studentId: id, kind: 'participant' })), ...excluded.map((id) => ({ studentId: id, kind: 'excluded' })), ...guests.map((id) => ({ studentId: id, kind: 'guest' }))],
+    };
+  }
+
+  private async hasAttendance(db: Db, id: number) { return (await db.attendance.count({ where: { sessionId: id } })) > 0; }
+
+  async create(u: AuthUser, input: SessionInput) {
+    const id = await this.withLock(async (tx) => {
+      const v = await this.validate(tx, u, input);
+      const s = await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } });
+      return s.id;
+    });
+    await this.audit.log(u, 'create', 'lich-hoc', id);
+    await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}`, `ses-${id}-new`);
+    return this.get(u, id);
+  }
+
+  async update(u: AuthUser, id: number, input: SessionInput) {
+    await this.withLock(async (tx) => {
+      const cur = await tx.session.findUnique({ where: { id } });
+      if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
+      if (!isOffice(u) && cur.teacherId !== u.entityId) throw new ForbiddenException('Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.');
+      if (await this.hasAttendance(tx, id)) throw new BadRequestException('Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ.');
+      const v = await this.validate(tx, u, input, id);
+      await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
+      await tx.session.update({ where: { id }, data: { ...v.data, participants: { create: v.participants } } });
+    });
+    await this.audit.log(u, 'update', 'lich-hoc', id);
+    return this.get(u, id);
+  }
+
+  async remove(u: AuthUser, id: number) {
+    await this.withLock(async (tx) => {
+      const cur = await tx.session.findUnique({ where: { id } });
+      if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
+      if (!isOffice(u) && cur.teacherId !== u.entityId) throw new ForbiddenException('Không có quyền hủy buổi này.');
+      if (await this.hasAttendance(tx, id)) throw new BadRequestException('Buổi đã điểm danh không thể hủy.');
+      await tx.session.delete({ where: { id } });
+    });
+    await this.audit.log(u, 'delete', 'lich-hoc', id);
+    return { ok: true };
+  }
+
+  private async notifyTeacher(teacherId: number, title: string, msg: string, key: string) { await this.notify.send('giao_vien', teacherId, 'schedule', title, msg, key); }
+
+  /** Sự kiện cho lịch: lọc theo vai trò (văn phòng tất cả, giáo viên buổi của mình/lớp mình, học viên buổi của mình). */
+  async list(u: AuthUser, q: { from: string; to: string; teacherId?: string; classId?: string; vehicleId?: string; type?: string }) {
+    if (!isDate(q.from) || !isDate(q.to)) throw new BadRequestException('Khoảng ngày không hợp lệ.');
+    const where: any = { date: { gte: dateToDb(q.from), lte: dateToDb(q.to) } };
+    if (q.teacherId) where.teacherId = Number(q.teacherId); if (q.classId) where.classId = Number(q.classId); if (q.vehicleId) where.vehicleId = Number(q.vehicleId); if (q.type) where.type = q.type;
+    const and: any[] = [];
+    if (isStudent(u)) {
+      const me = await this.prisma.student.findUnique({ where: { id: u.entityId }, select: { classId: true } });
+      and.push({ OR: [{ studentId: u.entityId }, { participants: { some: { studentId: u.entityId, kind: { in: ['participant', 'guest'] } } } }, { classId: me?.classId ?? -1, studentId: null, participants: { none: { kind: 'participant' } } }] });
+      and.push({ participants: { none: { studentId: u.entityId, kind: 'excluded' } } });
+    } else if (!isOffice(u)) {
+      const vis = (await this.scope.visibleClassIds(u)) ?? [];
+      and.push({ OR: [{ teacherId: u.entityId }, { classId: { in: vis.length ? vis : [-1] } }] });
+    }
+    const rows = await this.prisma.session.findMany({ where: { ...where, ...(and.length ? { AND: and } : {}) }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+      include: { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { include: { student: { select: { fullName: true } } } }, attendance: { select: { id: true } } } });
+    return rows.map((r) => ({
+      id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, category: r.category, content: r.content ?? '', location: r.location ?? '', room: r.room ?? '', km: Number(r.km),
+      classId: r.classId, className: r.class?.name ?? '', teacherId: r.teacherId, teacherName: r.teacher?.fullName ?? '', vehicleId: r.vehicleId, vehicleName: r.vehicle ? r.vehicle.plateNumber : '',
+      studentId: r.studentId, studentName: r.student?.fullName ?? '', participants: r.participants.filter((p) => p.kind === 'participant').map((p) => ({ id: p.studentId, name: p.student.fullName })),
+      locked: r.attendance.length > 0, editable: isOffice(u) || r.teacherId === u.entityId,
+    }));
+  }
+  async get(u: AuthUser, id: number) {
+    const s = await this.prisma.session.findUnique({ where: { id }, select: { date: true } });
+    if (!s) throw new NotFoundException('Không tìm thấy buổi học.');
+    const d = dbToDate(s.date);
+    const ev = (await this.list(u, { from: d, to: d })).find((e) => e.id === id);
+    if (!ev) throw new ForbiddenException('Không có quyền xem buổi này.');
+    return ev;
+  }
+
+  /** Điểm danh: giáo viên của buổi hoặc văn phòng. status: co_mat | vang | tre …; giờ tính theo thời lượng buổi khi có mặt. */
+  async attendance(u: AuthUser, id: number, entries: { studentId: number; status: string; km?: number; result?: string; note?: string }[]) {
+    const s = await this.prisma.session.findUnique({ where: { id }, include: { participants: true, class: { include: { students: { select: { id: true, status: true } } } } } });
+    if (!s) throw new NotFoundException('Không tìm thấy buổi học.');
+    if (!isOffice(u) && s.teacherId !== u.entityId) throw new ForbiddenException('Không có quyền điểm danh buổi này.');
+    const nowD = nowVN();
+    if (isDate(dbToDate(s.date)) && dbToDate(s.date) > nowD.date) throw new BadRequestException('Chưa đến ngày học, chưa điểm danh được.');
+    const hours = Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60);
+    const allowed = new Set([...s.participants.filter((p) => p.kind !== 'excluded').map((p) => p.studentId), ...(s.studentId ? [s.studentId] : []), ...(!s.studentId && !s.participants.some((p) => p.kind === 'participant') ? s.class?.students.map((x) => x.id) ?? [] : [])]);
+    const STATUS = ['co_mat', 'vang', 'vang_co_phep', 'tre'];
+    for (const e of entries) {
+      if (!allowed.has(e.studentId)) throw new BadRequestException('Học viên không thuộc buổi học này.');
+      if (!STATUS.includes(e.status)) throw new BadRequestException('Trạng thái điểm danh không hợp lệ.');
+      const present = e.status === 'co_mat';
+      await this.prisma.attendance.upsert({ where: { sessionId_studentId: { sessionId: id, studentId: e.studentId } },
+        create: { sessionId: id, studentId: e.studentId, attendanceStatus: e.status, hours: present ? hours : 0, distanceKm: present ? Math.max(0, Number(e.km ?? s.km ?? 0)) : 0, result: str(e.result, 30), note: str(e.note, 2000), checkedAt: new Date() },
+        update: { attendanceStatus: e.status, hours: present ? hours : 0, distanceKm: present ? Math.max(0, Number(e.km ?? s.km ?? 0)) : 0, result: str(e.result, 30), note: str(e.note, 2000), checkedAt: new Date() } });
+    }
+    await this.audit.log(u, 'attendance', 'diem-danh', id);
+    return this.prisma.attendance.findMany({ where: { sessionId: id } });
+  }
+  async attendanceOf(u: AuthUser, id: number) {
+    const s = await this.prisma.session.findUnique({ where: { id }, select: { teacherId: true, studentId: true, classId: true, participants: true, startTime: true, endTime: true } });
+    if (!s) throw new NotFoundException('Không tìm thấy buổi học.');
+    if (!isOffice(u) && s.teacherId !== u.entityId) throw new ForbiddenException('Không có quyền xem điểm danh buổi này.');
+    const ids = new Set<number>([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]);
+    let roster = ids.size ? await this.prisma.student.findMany({ where: { id: { in: [...ids] } }, select: { id: true, fullName: true } })
+      : await this.prisma.student.findMany({ where: { classId: s.classId ?? -1, status: { notIn: INACTIVE_STATUSES } }, select: { id: true, fullName: true } });
+    const ex = new Set(s.participants.filter((p) => p.kind === 'excluded').map((p) => p.studentId)); roster = roster.filter((r) => !ex.has(r.id));
+    const att = await this.prisma.attendance.findMany({ where: { sessionId: id } });
+    return roster.map((r) => ({ studentId: r.id, name: r.fullName, attendance: att.find((a) => a.studentId === r.id) ?? null }));
+  }
+}

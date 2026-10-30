@@ -1,0 +1,194 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { ScopeService } from '../common/scope.service';
+import { AuditService } from '../common/audit.service';
+import { ProgressService } from '../common/progress.service';
+import { AuthUser, canAccess, feeEditor, isAdmin, isOffice, isScheduler } from '../auth/access';
+import { dateOrNull, intOrNull, money, page, str, reqStr } from '../common/util';
+import { dbToDate, nowVN } from '../common/time';
+import { INACTIVE_STATUSES, LICENSE_CLASSES, STUDENT_STATUSES } from '../common/constants';
+import { hashPassword } from '../auth/auth.service';
+
+const APPROVAL = ['Đã duyệt hồ sơ', 'Đang học'];
+
+/** Hồ sơ đủ điều kiện duyệt: CCCD, ngày sinh, liên hệ, địa chỉ, hạng đăng ký (+ lớp khi chuyển sang đang học). */
+export function approvalMissing(s: { cccd?: string | null; dob?: Date | null; phone?: string | null; email?: string | null; address?: string | null; licenseClass?: string | null; classId?: number | null }, status: string): string[] {
+  const m: string[] = [];
+  if (!s.cccd) m.push('CCCD'); if (!s.dob) m.push('ngày sinh'); if (!s.phone && !s.email) m.push('số điện thoại hoặc email');
+  if (!s.address) m.push('địa chỉ'); if (!s.licenseClass) m.push('hạng đăng ký');
+  if (status === 'Đang học' && !s.classId) m.push('lớp');
+  return m;
+}
+
+@Injectable()
+export class StudentsService {
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService) {}
+
+  private async where(u: AuthUser, q: any) {
+    const and: any[] = [];
+    const status = String(q.status ?? '');
+    if (!status) and.push({ status: { not: 'Lưu trữ' } }); else if (status !== 'tat-ca') and.push({ status });
+    if (q.classId) and.push({ classId: Number(q.classId) });
+    if (q.license) and.push({ licenseClass: String(q.license) });
+    if (q.owner === 'me' && isOffice(u)) and.push({ ownerId: u.entityId });
+    if (q.q) { const t = String(q.q).trim(); and.push({ OR: [{ fullName: { contains: t } }, { profileCode: { contains: t } }, { phone: { contains: t } }, { cccd: { contains: t } }] }); }
+    const vis = await this.scope.visibleClassIds(u);
+    if (vis !== null) and.push({ classId: { in: vis.length ? vis : [0] } });
+    return { AND: and };
+  }
+
+  async list(u: AuthUser, q: any) {
+    const where = await this.where(u, q); const { skip, take, page: pg, limit } = page(q);
+    const [total, rows] = await Promise.all([this.prisma.student.count({ where }), this.prisma.student.findMany({ where, orderBy: { id: 'desc' }, skip, take, include: { class: { select: { id: true, name: true } }, owner: { select: { id: true, fullName: true } } } })]);
+    const showFees = !isScheduler(u);
+    const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true } }) : [];
+    const paidMap = new Map(paid.map((p) => [p.studentId, Number(p._sum.amount ?? 0)]));
+    return { total, page: pg, limit, items: rows.map((s) => ({ id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidMap.get(s.id) ?? 0 } : {}) })) };
+  }
+
+  async get(u: AuthUser, id: number) {
+    const s = await this.prisma.student.findUnique({ where: { id }, include: { class: true, course: { select: { id: true, title: true } }, owner: { select: { id: true, fullName: true } } } });
+    if (!s) throw new NotFoundException('Không tìm thấy học viên.');
+    if (!(await this.scope.canSeeClass(u, s.classId)) && !(u.role === 'hoc_vien' && u.entityId === id)) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
+    const { tuitionTotal, feeSchedule, extraFees, ...rest } = s;
+    const base: any = { ...rest, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
+    if (!isScheduler(u)) {
+      const paid = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true } });
+      Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: Number(paid._sum.amount ?? 0) });
+    }
+    base.progress = await this.progress.forStudent(id);
+    return base;
+  }
+
+  private async build(u: AuthUser, body: any, before: any | null) {
+    const d: any = {};
+    const id = before?.id ?? 0;
+    d.fullName = reqStr(body.fullName ?? before?.fullName, 'họ tên');
+    for (const k of ['phone', 'email', 'address', 'gender', 'cccd', 'cccdIssuedPlace', 'emergencyName', 'emergencyPhone', 'currentLicense']) if (k in body) d[k] = str(body[k], k === 'address' ? 500 : 190);
+    if (d.cccd && !/^\d{9,12}$/.test(d.cccd)) throw new BadRequestException('CCCD phải gồm 9–12 chữ số.');
+    if (d.email && !/^\S+@\S+\.\S+$/.test(d.email)) throw new BadRequestException('Email không hợp lệ.');
+    for (const [k, label] of [['dob', 'Ngày sinh'], ['cccdIssuedAt', 'Ngày cấp CCCD'], ['intakeDate', 'Ngày tiếp nhận']] as const) if (k in body) d[k] = dateOrNull(body[k], label);
+    const today = nowVN().date; if (d.dob && dbToDate(d.dob) >= today) throw new BadRequestException('Ngày sinh không hợp lệ.');
+    if ('licenseClass' in body) { d.licenseClass = str(body.licenseClass, 20); if (d.licenseClass && !LICENSE_CLASSES.includes(d.licenseClass)) throw new BadRequestException('Hạng đăng ký không hợp lệ.'); }
+    if ('courseId' in body) d.courseId = intOrNull(body.courseId);
+    // lớp
+    if ('classId' in body) {
+      const classId = intOrNull(body.classId);
+      if (classId !== (before?.classId ?? null)) {
+        if (classId) {
+          const c = await this.prisma.class.findUnique({ where: { id: classId } });
+          if (!c) throw new BadRequestException('Lớp không hợp lệ.');
+          if (!(await this.scope.canSeeClass(u, classId))) throw new BadRequestException('Lớp ngoài phạm vi quản lý.');
+          const lic = d.licenseClass ?? before?.licenseClass;
+          if (!lic || lic !== c.licenseClass) throw new BadRequestException('Hạng đăng ký không khớp hạng đào tạo của lớp.');
+          if (c.status !== 'Đang mở') throw new BadRequestException('Không thể xếp mới vào lớp đã kết thúc.');
+          if (c.capacity > 0 && (await this.prisma.student.count({ where: { classId, id: { not: id || undefined }, status: { notIn: ['Nghỉ', 'Lưu trữ'] } } })) >= c.capacity) throw new BadRequestException('Lớp đã đủ sĩ số.');
+          d.classJoinedAt = dateOrNull(today);
+        }
+        if (id) {
+          const future = await this.prisma.session.count({ where: { date: { gte: dateOrNull(today)! }, OR: [{ studentId: id }, { participants: { some: { studentId: id } } }] } });
+          if (future) throw new BadRequestException(`Học viên còn ${future} buổi học sắp tới. Hãy hủy hoặc chuyển các buổi đó trước khi đổi lớp.`);
+        }
+        d.classId = classId;
+      }
+    }
+    // học phí
+    const feeKeys = ['tuitionTotal', 'feeSchedule', 'extraFees', 'onlineHours'];
+    if (feeKeys.some((k) => k in body)) {
+      if (!feeEditor(u, id)) { if (feeKeys.some((k) => k in body && JSON.stringify(body[k]) !== JSON.stringify(before?.[k] ?? undefined) && !(k === 'tuitionTotal' && Number(body[k]) === Number(before?.[k] ?? 0)))) throw new ForbiddenException('Bạn không có quyền thay đổi học phí.'); }
+      else {
+        if ('tuitionTotal' in body) d.tuitionTotal = money(body.tuitionTotal, 'Tổng học phí');
+        if ('feeSchedule' in body) d.feeSchedule = body.feeSchedule ?? null;
+        if ('extraFees' in body) d.extraFees = body.extraFees ?? null;
+      }
+      if ('onlineHours' in body && isOffice(u)) d.onlineHours = money(body.onlineHours, 'Giờ lý thuyết online');
+    }
+    // trạng thái
+    if ('status' in body && body.status !== before?.status) {
+      const status = String(body.status);
+      if (!STUDENT_STATUSES.includes(status)) throw new BadRequestException('Trạng thái không hợp lệ.');
+      if ((APPROVAL.includes(status) || status === 'Lưu trữ') && !isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được duyệt hồ sơ.');
+      if (status === 'Lưu trữ' && !isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được lưu trữ hồ sơ.');
+      if (APPROVAL.includes(status)) {
+        const miss = approvalMissing({ cccd: d.cccd ?? before?.cccd, dob: d.dob ?? before?.dob, phone: d.phone ?? before?.phone, email: d.email ?? before?.email, address: d.address ?? before?.address, licenseClass: d.licenseClass ?? before?.licenseClass, classId: 'classId' in d ? d.classId : before?.classId }, status);
+        if (miss.length) throw new BadRequestException('Hồ sơ chưa đủ để duyệt: cần ' + miss.join(', ') + '.');
+      }
+      d.status = status;
+    }
+    // người phụ trách
+    if (!before && isScheduler(u)) d.ownerId = u.entityId;
+    else if ('ownerId' in body && isAdmin(u)) {
+      const owner = intOrNull(body.ownerId);
+      if (owner && (await this.prisma.staff.count({ where: { id: owner, role: 'sap_lich' } })) === 0) throw new BadRequestException('Người phụ trách phải là tài khoản Sắp lịch.');
+      d.ownerId = owner;
+    }
+    return d;
+  }
+
+  async create(u: AuthUser, body: any) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền thêm học viên.');
+    const d = await this.build(u, body, null);
+    const code = str(body.profileCode, 100);
+    if (code && (await this.prisma.student.count({ where: { profileCode: code } }))) throw new BadRequestException('Mã hồ sơ đã tồn tại.');
+    const created = await this.prisma.student.create({ data: { ...d, profileCode: code, status: d.status ?? 'Mới tiếp nhận', intakeDate: d.intakeDate ?? dateOrNull(nowVN().date) } });
+    if (!code) await this.prisma.student.update({ where: { id: created.id }, data: { profileCode: 'HV-' + String(created.id).padStart(6, '0') } });
+    if (body.username && body.password) await this.createAccount(created.id, String(body.username), String(body.password));
+    await this.audit.log(u, 'create', 'hoc-vien', created.id, created.fullName);
+    return this.get(u, created.id);
+  }
+
+  async update(u: AuthUser, id: number, body: any) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền sửa học viên.');
+    const before = await this.prisma.student.findUnique({ where: { id } });
+    if (!before) throw new NotFoundException('Không tìm thấy học viên.');
+    const d = await this.build(u, { fullName: before.fullName, ...body }, before);
+    if ('profileCode' in body) {
+      const code = str(body.profileCode, 100);
+      if (code && (await this.prisma.student.count({ where: { profileCode: code, id: { not: id } } }))) throw new BadRequestException('Mã hồ sơ đã tồn tại.');
+      d.profileCode = code;
+    }
+    await this.prisma.student.update({ where: { id }, data: d });
+    await this.audit.log(u, 'update', 'hoc-vien', id, d.fullName, { before });
+    return this.get(u, id);
+  }
+
+  async archive(u: AuthUser, id: number) {
+    if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được lưu trữ hồ sơ.');
+    const s = await this.prisma.student.update({ where: { id }, data: { status: 'Lưu trữ' } });
+    await this.audit.log(u, 'archive', 'hoc-vien', id, s.fullName);
+    return { ok: true };
+  }
+
+  /** Gán hàng loạt người phụ trách (chỉ quản trị viên). */
+  async bulkOwner(u: AuthUser, ids: number[], ownerId: number | null) {
+    if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên.');
+    if (ownerId && (await this.prisma.staff.count({ where: { id: ownerId, role: 'sap_lich' } })) === 0) throw new BadRequestException('Người phụ trách phải là tài khoản Sắp lịch.');
+    const clean = [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+    if (!clean.length) throw new BadRequestException('Chọn ít nhất một học viên.');
+    const r = await this.prisma.student.updateMany({ where: { id: { in: clean } }, data: { ownerId } });
+    await this.audit.log(u, 'bulk-owner', 'hoc-vien', 0, `${r.count} học viên`);
+    return { updated: r.count };
+  }
+
+  async createAccount(studentId: number, username: string, password: string) {
+    if (password.length < 6) throw new BadRequestException('Mật khẩu tối thiểu 6 ký tự.');
+    if (await this.prisma.account.count({ where: { username } })) throw new BadRequestException('Tên đăng nhập đã tồn tại.');
+    await this.prisma.account.create({ data: { username, passwordHash: hashPassword(password), role: 'hoc_vien', entityId: studentId } });
+  }
+
+  /** Danh sách học viên rút gọn kèm tiến độ thực hành (dùng cho Lịch tổng). */
+  async options(u: AuthUser) {
+    const vis = await this.scope.visibleClassIds(u);
+    const rows = await this.prisma.student.findMany({ where: { status: { notIn: INACTIVE_STATUSES }, classId: vis === null ? { not: null } : { in: vis } }, orderBy: { fullName: 'asc' }, take: 1000, select: { id: true, fullName: true, classId: true, status: true, ownerId: true } });
+    const out = [];
+    for (const [i, s] of rows.entries()) {
+      const prog: Record<string, any> = {};
+      if (i < 400) {
+        const p = await this.progress.forStudent(s.id);
+        for (const it of p?.items ?? []) if (['sa_hinh', 'duong_truong', 'thi_thu'].includes(it.row.loai)) prog[it.row.loai] = { have: it.value, need: it.row.so_luong, unit: it.row.don_vi === 'gio' ? 'giờ' : it.row.don_vi === 'km' ? 'km' : 'buổi' };
+      }
+      out.push({ id: s.id, name: s.fullName, classId: s.classId, active: ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi'].includes(s.status), ownerId: s.ownerId, prog });
+    }
+    return out;
+  }
+}

@@ -1,0 +1,368 @@
+import { TEST_DB } from './test-db'; // phải import đầu tiên: đổi DATABASE_URL sang database _test
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.config';
+import { hashPassword } from '../src/auth/auth.service';
+import { addDays, nowVN } from '../src/common/time';
+
+const PW = 'Mat-khau-test-1';
+const prisma = new PrismaClient();
+let app: INestApplication;
+const today = nowVN().date;
+const d = (n: number) => addDays(today, n);
+
+/** Đăng nhập và trả về agent giữ cookie. */
+async function login(username: string, password = PW) {
+  const a = request.agent(app.getHttpServer());
+  const r = await a.post('/api/auth/login').send({ username, password });
+  if (r.status !== 200) throw new Error(`Đăng nhập ${username} lỗi ${r.status}: ${JSON.stringify(r.body)}`);
+  return a;
+}
+type Agent = Awaited<ReturnType<typeof login>>;
+
+async function truncateAll() {
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
+  if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
+  const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
+  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+  for (const { t } of tables) await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``);
+  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+}
+
+const ids: Record<string, number> = {};
+let admin: Agent, teacher: Agent, teacher2: Agent, sched: Agent, student: Agent, restrictedAdmin: Agent;
+
+beforeAll(async () => {
+  await truncateAll();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = configureApp(mod.createNestApplication());
+  await app.init();
+
+  const mk = async (fullName: string, role: string, username: string, extra: any = {}) => {
+    const s = await prisma.staff.create({ data: { fullName, role, teacherType: role === 'giao_vien' ? 'Cả hai' : null, specialty: role === 'giao_vien' ? 'B' : null, ...extra } });
+    await prisma.account.create({ data: { username, passwordHash: hashPassword(PW), role, entityId: s.id } });
+    return s.id;
+  };
+  ids.admin = await mk('Quản trị', 'admin', 'admin', { superAdmin: true });
+  ids.restricted = await mk('Admin hạn chế', 'admin', 'restricted', { modulePermissions: ['xe-tap-lai'] });
+  ids.teacher = await mk('GV Một', 'giao_vien', 'gv1');
+  ids.teacher2 = await mk('GV Hai', 'giao_vien', 'gv2');
+  ids.sched = await mk('Sắp lịch Một', 'sap_lich', 'sl1');
+  admin = await login('admin'); restrictedAdmin = await login('restricted'); teacher = await login('gv1'); teacher2 = await login('gv2'); sched = await login('sl1');
+});
+
+afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
+
+describe('Đăng nhập', () => {
+  it('sai mật khẩu → 401, thiếu cookie → 401', async () => {
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'admin', password: 'sai' }).expect(401);
+    await request(app.getHttpServer()).get('/api/auth/me').expect(401);
+  });
+  it('đăng nhập đặt cookie httpOnly và /auth/me trả menu', async () => {
+    const r = await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    expect(String(r.headers['set-cookie'])).toMatch(/dtlx_token=.*HttpOnly/i);
+    const me = await admin.get('/api/auth/me').expect(200);
+    expect(me.body.superAdmin).toBe(true);
+    expect(me.body.menu.length).toBeGreaterThan(1);
+  });
+  it('khóa tài khoản sau 5 lần sai (423)', async () => {
+    await prisma.account.create({ data: { username: 'khoa', passwordHash: hashPassword(PW), role: 'giao_vien', entityId: ids.teacher } });
+    for (let i = 0; i < 4; i++) await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'khoa', password: 'x' }).expect(401);
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'khoa', password: 'x' }).expect(423);
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'khoa', password: PW }).expect(423);
+  });
+  it('chấp nhận hash $2y$ của PHP', async () => {
+    const h = hashPassword(PW).replace(/^\$2a\$/, '$2y$');
+    await prisma.account.create({ data: { username: 'php', passwordHash: h, role: 'giao_vien', entityId: ids.teacher } });
+    await login('php');
+  });
+});
+
+describe('Dữ liệu nền: khóa học, xe, lớp, học viên', () => {
+  it('tạo khóa học với lộ trình (JSON) và Decimal', async () => {
+    const r = await admin.post('/api/courses').send({ title: 'Hạng B', licenseClass: 'B', price: 12500000.5, curriculum: [
+      { ten: 'Sa hình', loai: 'sa_hinh', so_luong: 10, don_vi: 'buoi', bat_buoc: true },
+      { ten: 'Đường trường', loai: 'duong_truong', so_luong: 2, don_vi: 'buoi', bat_buoc: true },
+    ] }).expect(201);
+    ids.course = r.body.id;
+    const g = await admin.get(`/api/courses/${ids.course}`).expect(200);
+    expect(Number(g.body.price)).toBe(12500000.5);
+    expect(g.body.curriculum).toHaveLength(2);
+    expect(g.body.curriculum[0]).toMatchObject({ loai: 'sa_hinh', so_luong: 10, bat_buoc: true });
+  });
+  it('xe: biển số viết hoa, ngày hết hạn là chuỗi YYYY-MM-DD, trùng biển → 400', async () => {
+    const r = await admin.post('/api/vehicles').send({ plateNumber: '51a-123.45', name: 'Xe 1', licenseClass: 'B', inspectionExpiry: d(365) }).expect(201);
+    expect(r.body.plateNumber).toBe('51A-123.45'); expect(r.body.inspectionExpiry).toBe(d(365));
+    ids.vehicle = r.body.id;
+    const r2 = await admin.post('/api/vehicles').send({ plateNumber: '51A-999.99', name: 'Xe 2', licenseClass: 'B' }).expect(201); ids.vehicle2 = r2.body.id;
+    await admin.post('/api/vehicles').send({ plateNumber: '51A-123.45' }).expect(400);
+  });
+  it('lớp: tạo, gán giáo viên, danh sách', async () => {
+    const r = await admin.post('/api/classes').send({ name: 'B-01', licenseClass: 'B', courseId: ids.course, practiceTeacherId: ids.teacher, theoryTeacherId: ids.teacher, capacity: 2, status: 'Đang mở', startDate: today, practiceTeacherIds: [ids.teacher], theoryTeacherIds: [ids.teacher] }).expect(201);
+    ids.class = r.body.id; expect(r.body.practiceTeacherIds).toEqual([ids.teacher]);
+    const r2 = await admin.post('/api/classes').send({ name: 'B-02', licenseClass: 'B', courseId: ids.course, practiceTeacherId: ids.teacher2, capacity: 0, status: 'Đang mở' }).expect(201); ids.class2 = r2.body.id;
+    await admin.post('/api/classes').send({ licenseClass: 'B' }).expect(400);
+  });
+  it('học viên: tạo đủ hồ sơ + tài khoản, Decimal/JSON, sĩ số lớp', async () => {
+    const base = { cccd: '079123456789', dob: '2000-01-01', phone: '0900000001', address: 'TP.HCM', licenseClass: 'B', classId: ids.class, courseId: ids.course, status: 'Đang học' };
+    const r = await admin.post('/api/students').send({ ...base, fullName: 'Học Viên A', username: 'hv_a', password: PW, tuitionTotal: 10000000, feeSchedule: [{ dot: 1, so_tien: 5000000 }] }).expect(201);
+    ids.studentA = r.body.id;
+    expect(r.body.profileCode).toBe('HV-' + String(r.body.id).padStart(6, '0'));
+    expect(r.body.tuitionTotal).toBe(10000000); expect(r.body.dob).toBe('2000-01-01'); expect(r.body.feeSchedule).toEqual([{ dot: 1, so_tien: 5000000 }]);
+    const b = await admin.post('/api/students').send({ ...base, fullName: 'Học Viên B', cccd: '079123456780' }).expect(201); ids.studentB = b.body.id;
+    await admin.post('/api/students').send({ ...base, fullName: 'Học Viên C' }).expect(400); // lớp đã đủ sĩ số 2
+  });
+  it('học viên: duyệt hồ sơ thiếu CCCD bị từ chối; phân trang & tìm kiếm', async () => {
+    const r = await admin.post('/api/students').send({ fullName: 'Chưa đủ', licenseClass: 'B' }).expect(201);
+    await admin.patch(`/api/students/${r.body.id}`).send({ status: 'Đã duyệt hồ sơ' }).expect(400);
+    const p1 = await admin.get('/api/students?limit=2&page=1&status=tat-ca').expect(200);
+    const p2 = await admin.get('/api/students?limit=2&page=2&status=tat-ca').expect(200);
+    expect(p1.body.total).toBe(3); expect(p1.body.items).toHaveLength(2); expect(p2.body.items).toHaveLength(1);
+    const q = await admin.get('/api/students?q=' + encodeURIComponent('Học Viên A')).expect(200);
+    expect(q.body.items.map((x: any) => x.fullName)).toEqual(['Học Viên A']);
+  });
+  it('học viên: lưu trữ chỉ admin; hạng không khớp lớp bị từ chối', async () => {
+    const r = await admin.post('/api/students').send({ fullName: 'Hạng A1', licenseClass: 'A1' }).expect(201);
+    await admin.patch(`/api/students/${r.body.id}`).send({ classId: ids.class2 }).expect(400);
+    await sched.delete(`/api/students/${r.body.id}`).expect(403);
+    await admin.delete(`/api/students/${r.body.id}`).expect(200);
+  });
+  it('nhân sự: tạo giáo viên kèm tài khoản; cấp quyền module chỉ siêu quản trị', async () => {
+    const r = await admin.post('/api/staff').send({ fullName: 'GV Ba', role: 'giao_vien', username: 'gv3', password: PW, teacherType: 'Thực hành', specialty: 'B,C' }).expect(201);
+    expect(r.body.username).toBe('gv3');
+    await restrictedAdmin.patch(`/api/staff/${r.body.id}`).send({ modulePermissions: [] }).expect(403);
+    await admin.patch(`/api/staff/${ids.restricted}`).send({ modulePermissions: ['xe-tap-lai', 'khong-co-that'] }).expect(200);
+    const g = await admin.get(`/api/staff/${ids.restricted}`).expect(200);
+    expect(g.body.modulePermissions).toEqual(['xe-tap-lai']);
+  });
+});
+
+describe('Phân quyền theo vai trò và module', () => {
+  it('học viên không vào được API nhân viên', async () => {
+    student = await login('hv_a');
+    for (const p of ['/api/staff', '/api/students/options', '/api/classes', '/api/vehicles', '/api/board', '/api/payments']) await student.get(p).expect(403);
+    await student.get('/api/booking/staff?from=' + today + '&to=' + d(1)).expect(403);
+  });
+  it('giáo viên không thêm học viên/xe/thu tiền, chỉ thấy lớp của mình', async () => {
+    await teacher.post('/api/students').send({ fullName: 'X' }).expect(403);
+    await teacher.post('/api/vehicles').send({ plateNumber: 'Z' }).expect(403);
+    await teacher.get('/api/payments').expect(403);
+    await teacher.post('/api/classes').send({ name: 'x' }).expect(403);
+    const c = await teacher.get('/api/classes').expect(200);
+    expect(c.body.map((x: any) => x.id)).toEqual([ids.class]);
+    await teacher2.get(`/api/classes/${ids.class}`).expect(403);
+    const s = await teacher.get('/api/students?status=tat-ca').expect(200);
+    expect(s.body.items.every((x: any) => x.class?.id === ids.class)).toBe(true);
+  });
+  it('sắp lịch: không thấy học phí, không vào học phí/nhân viên, xem được mọi lớp', async () => {
+    const l = await sched.get('/api/students?status=tat-ca').expect(200);
+    expect(l.body.items[0]).not.toHaveProperty('tuitionTotal');
+    const one = await sched.get(`/api/students/${ids.studentA}`).expect(200);
+    expect(one.body).not.toHaveProperty('tuitionTotal');
+    await sched.get('/api/payments').expect(403);
+    await sched.get(`/api/staff/${ids.teacher}`).expect(403);
+    await sched.post('/api/classes').send({ name: 'x' }).expect(403);
+  });
+  it('quản trị có quyền module hạn chế: chỉ xe, không học phí/khóa học', async () => {
+    await restrictedAdmin.post('/api/vehicles').send({ plateNumber: '51B-111.11' }).expect(201);
+    await restrictedAdmin.get('/api/payments').expect(403);
+    await restrictedAdmin.post('/api/courses').send({ title: 't', licenseClass: 'B' }).expect(403);
+    await restrictedAdmin.get('/api/audit-logs').expect(403);
+  });
+  it('quản trị cấp cao vào được mọi module', async () => {
+    for (const p of ['/api/payments', '/api/exams', '/api/audit-logs', '/api/board', '/api/dashboard']) await admin.get(p).expect(200);
+  });
+});
+
+describe('Lịch học: ghi, xung đột, khóa GET_LOCK, điểm danh', () => {
+  const sess = (o: any = {}) => ({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(5), startTime: '08:00', endTime: '10:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA], ...o });
+
+  it('giờ không hợp lệ / thiếu hạng mục / thiếu xe → 400', async () => {
+    await admin.post('/api/sessions').send(sess({ startTime: '10:00', endTime: '09:00' })).expect(400);
+    await admin.post('/api/sessions').send(sess({ startTime: '8:00' })).expect(400);
+    await admin.post('/api/sessions').send(sess({ category: null })).expect(400);
+    await admin.post('/api/sessions').send(sess({ vehicleId: null })).expect(400);
+  });
+  it('tạo buổi thực hành, đọc lại đúng kiểu dữ liệu', async () => {
+    const r = await admin.post('/api/sessions').send(sess()).expect(201);
+    ids.session = r.body.id;
+    expect(r.body).toMatchObject({ date: d(5), start: '08:00', end: '10:00', type: 'Thực hành', category: 'sa_hinh', teacherId: ids.teacher, studentId: ids.studentA, locked: false, editable: true });
+  });
+  it('trùng giáo viên, trùng xe, trùng học viên → 400', async () => {
+    const r1 = await admin.post('/api/sessions').send(sess({ startTime: '09:00', endTime: '11:00', vehicleId: ids.vehicle2, studentId: ids.studentB, participantIds: [ids.studentB] })).expect(400);
+    expect(r1.body.message).toMatch(/Giáo viên/);
+    const r2 = await admin.post('/api/sessions').send(sess({ teacherId: ids.teacher2, startTime: '09:00', endTime: '11:00', studentId: ids.studentB, participantIds: [ids.studentB] })).expect(400);
+    expect(r2.body.message).toMatch(/Xe/);
+  });
+  it('liền kề (10:00–11:00) thì được; sửa buổi chính nó không tự xung đột', async () => {
+    await admin.post('/api/sessions').send(sess({ startTime: '10:00', endTime: '11:00', studentId: ids.studentB, participantIds: [ids.studentB] })).expect(201);
+    await admin.patch(`/api/sessions/${ids.session}`).send(sess({ startTime: '08:00', endTime: '09:30' })).expect(200);
+  });
+  it('đồng thời: 6 yêu cầu cùng giờ/giáo viên → đúng 1 thành công (GET_LOCK)', async () => {
+    const results = await Promise.all(Array.from({ length: 6 }, () => admin.post('/api/sessions').send(sess({ date: d(8), startTime: '13:00', endTime: '14:00' }))));
+    const codes = results.map((r) => r.status).sort();
+    expect(codes.filter((c) => c === 201)).toHaveLength(1);
+    expect(codes.filter((c) => c === 400)).toHaveLength(5);
+    expect(await prisma.session.count({ where: { startTime: '13:00' } })).toBe(1);
+  });
+  it('giáo viên khác không sửa/xóa/điểm danh buổi của người khác; giáo viên thấy buổi của mình', async () => {
+    await teacher2.patch(`/api/sessions/${ids.session}`).send(sess()).expect(403);
+    await teacher2.delete(`/api/sessions/${ids.session}`).expect(403);
+    const own = await teacher.get(`/api/sessions?from=${today}&to=${d(10)}`).expect(200);
+    expect(own.body.length).toBeGreaterThan(0);
+    const other = await teacher2.get(`/api/sessions?from=${today}&to=${d(10)}`).expect(200);
+    expect(other.body).toHaveLength(0);
+  });
+  it('điểm danh: chưa đến ngày bị từ chối; buổi quá khứ ghi giờ + km; buổi đã điểm danh bị khóa', async () => {
+    await admin.post(`/api/sessions/${ids.session}/attendance`).send({ entries: [{ studentId: ids.studentA, status: 'co_mat' }] }).expect(400);
+    const past = await admin.post('/api/sessions').send(sess({ date: d(-2), startTime: '08:00', endTime: '10:00', km: 12.5 })).expect(201);
+    const a = await admin.post(`/api/sessions/${past.body.id}/attendance`).send({ entries: [{ studentId: ids.studentA, status: 'co_mat', km: 12.5 }] }).expect(201);
+    expect(Number(a.body[0].hours)).toBe(2); expect(Number(a.body[0].distanceKm)).toBe(12.5);
+    await admin.post(`/api/sessions/${past.body.id}/attendance`).send({ entries: [{ studentId: ids.studentB, status: 'co_mat' }] }).expect(400); // không thuộc buổi
+    await admin.patch(`/api/sessions/${past.body.id}`).send(sess({ date: d(-2) })).expect(400);
+    await admin.delete(`/api/sessions/${past.body.id}`).expect(400);
+    const g = await admin.get(`/api/students/${ids.studentA}`).expect(200);
+    const sh = g.body.progress.items.find((i: any) => i.row.loai === 'sa_hinh');
+    expect(sh.value).toBe(1);
+  });
+  it('danh sách điểm danh theo buổi', async () => {
+    const r = await admin.get(`/api/sessions/${ids.session}/attendance`).expect(200);
+    expect(r.body.map((x: any) => x.studentId)).toEqual([ids.studentA]);
+  });
+});
+
+describe('Lịch tổng và xuất Excel', () => {
+  it('board theo ngày và xlsx', async () => {
+    const b = await admin.get(`/api/board?date=${d(5)}`).expect(200);
+    expect(b.body.sessions.length).toBeGreaterThan(0);
+    await teacher.get('/api/board').expect(403);
+    const x = await admin.get(`/api/board/export.xlsx?from=${d(4)}&to=${d(6)}`).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (k: Buffer) => c.push(k)); res.on('end', () => cb(null, Buffer.concat(c))); }).expect(200);
+    expect(x.headers['content-type']).toMatch(/spreadsheetml/);
+    expect((x.body as Buffer).subarray(0, 2).toString()).toBe('PK');
+  });
+});
+
+describe('Lịch nghỉ giáo viên (xin nghỉ, thay GV / dời giờ)', () => {
+  it('giáo viên xin nghỉ trùng buổi → chờ duyệt; sắp lịch xử lý bằng thay GV và dời giờ', async () => {
+    // 2 buổi cần xử lý cùng ngày d(20) của GV Một
+    const a = await admin.post('/api/sessions').send({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(20), startTime: '08:00', endTime: '09:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA] }).expect(201);
+    const b = await admin.post('/api/sessions').send({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(20), startTime: '09:00', endTime: '10:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentB, participantIds: [ids.studentB] }).expect(201);
+    const s = await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(20), dateTo: d(20), timeFrom: '08:00', timeTo: '10:00', reason: 'Việc gia đình' }).expect(201);
+    expect(s.body.status).toBe('pending');
+    const det = await sched.get(`/api/teacher-slots/${s.body.id}`).expect(200);
+    expect(det.body.conflicts).toHaveLength(2);
+    await sched.post(`/api/teacher-slots/${s.body.id}/resolve`).send({ acts: {} }).expect(400); // chưa chọn cách xử lý
+    // GV Hai chưa thuộc nhóm giáo viên của lớp B-01 → thêm vào để thay được
+    await admin.patch(`/api/classes/${ids.class}`).send({ practiceTeacherIds: [ids.teacher, ids.teacher2] }).expect(200);
+    const det2 = await sched.get(`/api/teacher-slots/${s.body.id}`).expect(200);
+    expect(det2.body.conflicts[0].substitutes.map((x: any) => x.id)).toContain(ids.teacher2);
+    await sched.post(`/api/teacher-slots/${s.body.id}/resolve`).send({ acts: {
+      [a.body.id]: { act: 'sub', teacherId: ids.teacher2 },
+      [b.body.id]: { act: 'move', date: d(21), from: '09:00', to: '10:00' },
+    } }).expect(201);
+    const after = await prisma.session.findMany({ where: { id: { in: [a.body.id, b.body.id] } }, orderBy: { id: 'asc' } });
+    expect(after[0].teacherId).toBe(ids.teacher2);
+    expect(after[1].startTime).toBe('09:00'); expect(after[1].date.toISOString().slice(0, 10)).toBe(d(21));
+    // khung nghỉ đã duyệt → xếp buổi mới vào giờ nghỉ bị chặn
+    await admin.post('/api/sessions').send({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle2, date: d(20), startTime: '08:30', endTime: '09:30', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA] }).expect(400);
+  });
+  it('giáo viên khác không xem/duyệt khung nghỉ', async () => {
+    const s = await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(30), dateTo: d(30), timeFrom: '08:00', timeTo: '09:00', reason: 'x' }).expect(201);
+    await teacher2.get(`/api/teacher-slots/${s.body.id}`).expect(403);
+    await teacher2.post(`/api/teacher-slots/${s.body.id}/cancel`).expect(403);
+    await teacher.post(`/api/teacher-slots/${s.body.id}/cancel`).expect(201);
+  });
+  it('khung nghỉ có ngày quá khứ / thiếu lý do → 400', async () => {
+    await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(-1), dateTo: d(1), timeFrom: '08:00', timeTo: '09:00', reason: 'x' }).expect(400);
+    await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(3), dateTo: d(3), timeFrom: '08:00', timeTo: '09:00' }).expect(400);
+  });
+});
+
+describe('Học viên tự đặt giờ / đổi giờ / rút đơn', () => {
+  let bookId = 0;
+  it('học viên xem hạng mục còn đặt được và bảng giờ', async () => {
+    const it = await student.get('/api/booking/items').expect(200);
+    expect(it.body.error).toBe('');
+    expect(it.body.items.sa_hinh.status).toBe('open');
+    const sl = await student.get(`/api/booking/slots?date=${d(3)}&duration=60`).expect(200);
+    expect(sl.body.slots.length).toBeGreaterThan(0);
+    ids.slot = sl.body.slots.find((s: any) => s.start === '15:00')?.teacher ? 1 : 0;
+  });
+  it('đặt giờ → sắp lịch (chưa phụ trách) → giáo viên duyệt → quản lý duyệt → có buổi chính thức', async () => {
+    const slot = `${ids.teacher}|${ids.vehicle}|${d(3)}|15:00|16:00`;
+    await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot: `${ids.teacher}|${ids.vehicle}|${today}|00:00|01:00` }).expect(400); // quá gần
+    const r = await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot }).expect(201);
+    bookId = r.body.id;
+    const mine = await student.get('/api/booking/mine').expect(200);
+    expect(mine.body[0]).toMatchObject({ id: bookId, status: 'pending', stage: 'teacher', canReview: false });
+    await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot }).expect(400); // khung giờ đã được giữ
+    await teacher2.post(`/api/booking/${bookId}/review`).send({ approve: true, stage: 'teacher' }).expect(403);
+    await teacher.post(`/api/booking/${bookId}/review`).send({ approve: false, stage: 'teacher' }).expect(400); // từ chối cần ý kiến
+    const w = await teacher.get('/api/booking/waiting').expect(200); expect(w.body.map((x: any) => x.id)).toContain(bookId);
+    await teacher.post(`/api/booking/${bookId}/review`).send({ approve: true, stage: 'teacher' }).expect(201);
+    const done = await admin.post(`/api/booking/${bookId}/review`).send({ approve: true, stage: 'manager' }).expect(201);
+    expect(done.body.result).toBe('done');
+    const m2 = await student.get('/api/booking/mine').expect(200);
+    expect(m2.body.find((x: any) => x.id === bookId)).toMatchObject({ status: 'approved' });
+    expect(await prisma.session.count({ where: { requestId: bookId, date: new Date(d(3) + 'T00:00:00Z') } })).toBe(1);
+  });
+  it('đổi giờ (move): đề nghị → duyệt → buổi gốc được dời; đơn trùng bị chặn; rút đơn', async () => {
+    const src = (await prisma.session.findFirstOrThrow({ where: { requestId: bookId } })).id;
+    const mv = await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|15:00|16:00` }).expect(201);
+    await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|18:00` }).expect(400); // đã có đơn đổi đang chờ
+    await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|17:30` }).expect(400); // sai thời lượng
+    await teacher.post(`/api/booking/${mv.body.id}/review`).send({ approve: true, stage: 'teacher_source' }).expect(201);
+    await admin.post(`/api/booking/${mv.body.id}/review`).send({ approve: true, stage: 'manager' }).expect(201);
+    const cur = await prisma.session.findUniqueOrThrow({ where: { id: src } });
+    expect(cur.date.toISOString().slice(0, 10)).toBe(d(4)); expect(cur.startTime).toBe('15:00');
+    const w = await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot: `${ids.teacher}|${ids.vehicle}|${d(6)}|15:00|16:00` }).expect(201);
+    await student.post(`/api/booking/${w.body.id}/withdraw`).expect(201);
+    await student.post(`/api/booking/${w.body.id}/withdraw`).expect(400);
+  });
+  it('người sắp lịch phụ trách duyệt một bước', async () => {
+    await admin.post('/api/students/bulk-owner').send({ ids: [ids.studentA], ownerId: ids.sched }).expect(201);
+    const r = await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot: `${ids.teacher}|${ids.vehicle}|${d(7)}|15:00|16:00` }).expect(201);
+    await teacher.post(`/api/booking/${r.body.id}/review`).send({ approve: true, stage: 'teacher' }).expect(403);
+    const other = await login('sl1');
+    const done = await other.post(`/api/booking/${r.body.id}/review`).send({ approve: true, stage: 'scheduler' }).expect(201);
+    expect(done.body.result).toBe('done');
+    const todo = await sched.get('/api/todo').expect(200);
+    expect(todo.body.mine).toBe(1);
+  });
+});
+
+describe('Học phí, sát hạch, thông báo, nhật ký', () => {
+  it('phiếu thu: Decimal, mã phiếu tự sinh, vượt học phí bị chặn', async () => {
+    const p = await admin.post('/api/payments').send({ studentId: ids.studentA, amount: 4000000.5 }).expect(201);
+    expect(p.body.receiptCode).toMatch(/^PT-\d{8}-0001$/);
+    await admin.post('/api/payments').send({ studentId: ids.studentA, amount: 7000000 }).expect(400);
+    await admin.post('/api/payments').send({ studentId: ids.studentA, amount: 0 }).expect(400);
+    const l = await admin.get(`/api/payments?studentId=${ids.studentA}`).expect(200);
+    expect(l.body[0].amount).toBe(4000000.5);
+    const s = await admin.get(`/api/students/${ids.studentA}`).expect(200); expect(s.body.paid).toBe(4000000.5);
+  });
+  it('sát hạch: học viên chưa đủ nội dung bắt buộc bị từ chối', async () => {
+    const r = await admin.post('/api/exams').send({ examDate: d(40), location: 'Trường thi', studentIds: [ids.studentA] }).expect(400);
+    expect(r.body.message).toMatch(/chưa hoàn thành/);
+    await admin.post('/api/exams').send({ examDate: d(40), location: 'Trường thi', studentIds: [] }).expect(201);
+  });
+  it('thông báo: học viên nhận, đánh dấu đã đọc, xóa', async () => {
+    const l = await student.get('/api/notifications').expect(200);
+    expect(l.body.length).toBeGreaterThan(0);
+    await student.post(`/api/notifications/${l.body[0].id}/read`).expect(201);
+    expect((await student.get('/api/notifications?unread=1').expect(200)).body.find((n: any) => n.id === l.body[0].id)).toBeUndefined();
+    await student.delete(`/api/notifications/${l.body[0].id}`).expect(200);
+    await teacher2.post(`/api/notifications/${l.body[1]?.id ?? 1}/read`).expect(201); // không đọc được của người khác nhưng không lỗi
+  });
+  it('nhật ký có ghi hành động', async () => {
+    const l = await admin.get('/api/audit-logs').expect(200);
+    expect(l.body.length).toBeGreaterThan(5);
+  });
+  it('dashboard theo từng vai trò', async () => {
+    for (const a of [admin, teacher, sched]) expect((await a.get('/api/dashboard').expect(200)).body.kind).toBe('staff');
+    const s = await student.get('/api/dashboard').expect(200); expect(s.body.kind).toBe('student');
+  });
+});

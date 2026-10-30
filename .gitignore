@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+.env
+*.log
+coverage
+uploads
+.next-ui
+docs/screenshots
+TTDTLX.zip
