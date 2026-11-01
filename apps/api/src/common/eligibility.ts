@@ -29,3 +29,25 @@ export function eligibility(i: { classId: number; profileOk: boolean; status: st
   reasons.push(...i.legalBlocking, ...i.curriculum);
   return { ready: reasons.length === 0, reasons };
 }
+
+/** curriculum_amount: "5–8 buổi · 2 giờ". */
+export function curriculumAmount(row: { so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number }): string {
+  let t = viNumber(Number(row.so_luong)) + (row.toi_da ? '–' + viNumber(Number(row.toi_da)) : '') + ' ' + (UNITS[row.don_vi] ?? row.don_vi);
+  if (row.gio_kem) t += ' · ' + viNumber(Number(row.gio_kem)) + ' giờ';
+  return t;
+}
+/** Một dòng của thẻ "Nội dung học" ở trang chi tiết học viên. */
+export function curriculumLine(p: ProgressItem) {
+  const row = p.row;
+  const learned = p.tracked ? viNumber(p.value) + ' ' + (UNITS[row.don_vi] ?? row.don_vi) + (row.gio_kem ? ' · ' + viNumber(p.hours) + ' giờ' : '') : 'Theo dõi trên hệ thống học online';
+  const badge: [string, string] = !p.tracked ? ['gray', 'Ngoài lịch'] : p.ok ? ['green', 'Đủ'] : row.bat_buoc ? ['red', 'Chưa đủ'] : ['gray', 'Không bắt buộc'];
+  return { name: row.ten, required: !!row.bat_buoc, note: row.ghi_chu ?? '', amount: curriculumAmount(row), learned, badge };
+}
+/** flow_online_post: chuẩn hóa số giờ học online. */
+export function parseOnlineHours(raw: string): { ok: true; hours: number } | { ok: false; error: string } {
+  const v = String(raw ?? '').trim();
+  if (v === '' || v.length > 10) return { ok: false, error: 'Vui lòng kiểm tra online_hours.' };
+  if (!/^[0-9]{1,4}(?:[.,][0-9]{1,2})?$/.test(v)) return { ok: false, error: 'Số giờ online không hợp lệ.' };
+  const h = Number(v.replace(',', '.'));
+  return h <= 1000 ? { ok: true, hours: h } : { ok: false, error: 'Số giờ online quá lớn.' };
+}

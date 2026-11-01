@@ -150,6 +150,12 @@ export const view: View = {
       const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
       return redirect(back + (back.includes('?') ? '&' : '?') + `msg=${encodeURIComponent(msg)}&type=${r.status < 400 ? 'success' : 'error'}#giay-to`);
     }
+    if (action === 'xem' && id && form.get('business_action') === 'online_hours') {
+      const back = url('hoc-vien', { action: 'xem', id });
+      const r = await api<any>(c, `/students/${id}/online-hours`, { body: { operation_token: String(form.get('operation_token') ?? ''), online_hours: String(form.get('online_hours') ?? '') } });
+      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
+      return redirect(back + `&msg=${encodeURIComponent(msg)}&type=${r.status < 400 ? 'success' : 'error'}#noi-dung-hoc`);
+    }
     if (action === 'danh-sach' && form.get('bulk_action') === 'gan-phu-trach') {
       if (!isAdmin(c.me)) return redirect(url('dashboard'));
       const ids = [...new Set(form.getAll('bulk_ids[]').map((x) => parseInt(String(x), 10)).filter((n) => n > 0))].slice(0, 500);

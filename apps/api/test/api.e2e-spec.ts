@@ -966,3 +966,28 @@ describe('Kho hồ sơ số (ho-so-so): lưu bản chờ duyệt, duyệt/từ c
     expect((await prisma.document.findUniqueOrThrow({ where: { id: photo.id } })).status).toBe('rejected');
   });
 });
+
+describe('Học viên: thẻ Nội dung học và giờ học online', () => {
+  const tk = async () => (await admin.post('/api/students/operation-token').expect(201)).body.token as string;
+  let sid = 0;
+  it('chi tiết có thẻ nội dung học theo khóa; nhãn tình trạng đúng', async () => {
+    const course = await prisma.course.create({ data: { title: 'Khóa B thử nội dung', licenseClass: 'B', status: 'publish', curriculum: [{ id: 'lt', ten: 'Lý thuyết tại lớp', loai: 'ly_thuyet', so_luong: 5, don_vi: 'buoi', bat_buoc: true, ghi_chu: 'Học tại trung tâm' }, { id: 'onl', ten: 'Lý thuyết online', loai: 'ly_thuyet_online', so_luong: 10, don_vi: 'gio', bat_buoc: true }, { id: 'kh', ten: 'Khác', loai: 'khac', so_luong: 1, don_vi: 'buoi', bat_buoc: false }] as any } });
+    sid = (await prisma.student.create({ data: { fullName: 'HV Nội dung học', licenseClass: 'B', courseId: course.id, status: 'Mới tiếp nhận', data: {} } })).id;
+    const c = (await admin.get(`/api/students/${sid}/detail`).expect(200)).body.curriculum;
+    expect(c.course.title).toBe('Khóa B thử nội dung'); expect(c.hasRows).toBe(true); expect(c.canEditOnline).toBe(true);
+    expect(c.lines.map((l: any) => [l.name, l.amount, l.learned, l.badge])).toEqual([['Lý thuyết tại lớp', '5 buổi', '0 buổi', ['red', 'Chưa đủ']], ['Lý thuyết online', '10 giờ', '0 giờ', ['red', 'Chưa đủ']], ['Khác', '1 buổi', 'Theo dõi trên hệ thống học online', ['gray', 'Ngoài lịch']]]);
+    expect(c.lines[0].note).toBe('Học tại trung tâm');
+  });
+  it('nhập giờ online: chỉ quản trị, token một lần, kiểm tra định dạng, ghi vào tiến độ', async () => {
+    const post = async (v: string, a = admin, token?: string) => a.post(`/api/students/${sid}/online-hours`).send({ operation_token: token ?? (await tk()), online_hours: v });
+    expect((await post('abc')).body.message).toBe('Số giờ online không hợp lệ.');
+    expect((await post('12345')).body.message).toBe('Số giờ online không hợp lệ.');
+    expect((await post('1001')).body.message).toBe('Số giờ online quá lớn.');
+    expect((await post('4', admin, 'x'.repeat(32))).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    expect((await post('4', sched)).status).toBe(400); // Sắp lịch: "Chỉ tài khoản quản lý cập nhật giờ học online."
+    const t = await tk(); const ok = await post('4,5', admin, t); expect([ok.status, ok.body.message]).toEqual([201, 'Đã cập nhật giờ học online.']);
+    expect((await post('4', admin, t)).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    const c = (await admin.get(`/api/students/${sid}/detail`)).body.curriculum; expect(c.onlineHours).toBe(4.5); expect(c.lines[1].learned).toBe('4,5 giờ');
+    expect((await teacher.post(`/api/students/${sid}/online-hours`).send({ operation_token: await tk(), online_hours: '1' })).status).toBe(403);
+  });
+});

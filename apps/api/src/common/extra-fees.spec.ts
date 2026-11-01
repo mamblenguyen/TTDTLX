@@ -77,3 +77,16 @@ describe('eligibility (workflow.php / training-flow.php)', () => {
   });
 });
 function isDate(s: string) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }
+
+import { curriculumAmount, curriculumLine, parseOnlineHours } from './eligibility';
+describe('thẻ Nội dung học (curriculum.php)', () => {
+  it('curriculumAmount', () => { expect(curriculumAmount({ so_luong: 5, toi_da: 8, don_vi: 'buoi', gio_kem: 2 })).toBe('5–8 buổi · 2 giờ'); expect(curriculumAmount({ so_luong: 328, don_vi: 'km' })).toBe('328 km'); });
+  it('curriculumLine: nhãn tình trạng', () => {
+    const mk = (p: any) => curriculumLine({ row: { id: 'a', ten: 'X', loai: 'sa_hinh', so_luong: 10, don_vi: 'gio', bat_buoc: true, ghi_chu: 'ghi chú', ...p.row }, value: 3, hours: 3, tracked: true, ok: false, ...p.rest } as any);
+    expect(mk({ row: {}, rest: {} })).toMatchObject({ badge: ['red', 'Chưa đủ'], learned: '3 giờ', required: true, note: 'ghi chú', amount: '10 giờ' });
+    expect(mk({ row: { bat_buoc: false }, rest: {} }).badge).toEqual(['gray', 'Không bắt buộc']);
+    expect(mk({ row: {}, rest: { ok: true } }).badge).toEqual(['green', 'Đủ']);
+    expect(mk({ row: { loai: 'khac' }, rest: { tracked: false } })).toMatchObject({ badge: ['gray', 'Ngoài lịch'], learned: 'Theo dõi trên hệ thống học online' });
+  });
+  it('parseOnlineHours', () => { expect(parseOnlineHours('12,5')).toEqual({ ok: true, hours: 12.5 }); expect(parseOnlineHours('abc')).toMatchObject({ ok: false, error: 'Số giờ online không hợp lệ.' }); expect(parseOnlineHours('')).toMatchObject({ ok: false }); expect(parseOnlineHours('1001')).toMatchObject({ error: 'Số giờ online quá lớn.' }); });
+});

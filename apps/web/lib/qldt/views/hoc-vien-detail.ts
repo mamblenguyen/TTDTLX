@@ -11,7 +11,7 @@ const badgeOf = (ok: boolean, blocking: boolean) => (ok ? 'green' : blocking ? '
 interface Detail {
   id: number; name: string; code: string; status: string; className: string; approver: string; approvedAt: string;
   meta: Record<string, string>; checklist: Record<string, boolean>; items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[]; isNew: boolean; upgrade: boolean;
-  events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string; fees: any;
+  events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string; fees: any; curriculum: any;
 }
 
 export async function detail(c: Ctx, id: number): Promise<string | null> {
@@ -32,7 +32,7 @@ ${rows.map(([k, label]) => `<tr><th>${esc(label)}</th><td>${esc(m[k] ?? '') || '
   h += `<div class="dtlx-qldt-card"><h2>Hồ sơ theo quy định hiện hành</h2><p>Theo Điều 13–14 Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD), hồ sơ dự sát hạch theo Thông tư 108/2026/TT-BCA và Điều 59–60 Luật TTATGT đường bộ.${d.isNew ? '' : ' <strong>Hồ sơ tiếp nhận trước ' + esc(dmy(LEGAL_RULES_SINCE)) + ': mục thiếu chỉ cảnh báo, không chặn.</strong>'}</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Giai đoạn</th><th>Yêu cầu</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>`;
   for (const it of d.items) h += `<tr><td>${it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch'}</td><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badgeOf(it.ok, it.blocking)}">${it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
   h += `</tbody></table></div><div class="dtlx-qldt-form-actions dtlx-no-print"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'x' }))}">In đơn đề nghị học lái xe (Phụ lục X)</a>${d.upgrade ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'xi' }))}">In bản khai thời gian lái xe an toàn (Phụ lục XI)</a>` : ''}</div></div>\n`;
-  h += '<!-- TODO(Bước 1d): curriculum_render_student (nội dung học / tiến độ) -->\n';
+  h += curriculumCard(c, d.curriculum, c.me!.csrf);
   h += `<div class="dtlx-qldt-card"><h2>Lịch sử hồ sơ</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thay đổi</th><th>Lý do / ghi chú</th></tr></thead><tbody>
 `;
   for (const e of d.events) h += `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.lines.length ? e.lines.join('; ') : 'Cập nhật thông tin hồ sơ')}</td><td>${esc(e.reason) || '—'}</td></tr>`;
@@ -105,4 +105,17 @@ export function feesCard(c: Ctx, f: any, isStudent = false): string {
   }
   h += '<h3>Lịch sử phiếu thu</h3>' + bizTable(['Phiếu thu', 'Ngày thu', 'Số tiền', 'Phương thức', 'Ghi chú', 'Phân bổ khi thu'], (f.receipts as any[]).map((r) => [r.code, r.date, vnd(r.amount), r.method, r.note, r.allocation]));
   return h + '</div>';
+}
+
+/* ---------------- Nội dung học (curriculum_render_student) ---------------- */
+export function curriculumCard(c: Ctx, cu: any, csrf: string): string {
+  let h = '<div class="dtlx-qldt-card" id="noi-dung-hoc"><h2>Nội dung học</h2>';
+  if (!cu.course) return h + '<p>Chưa xác định được khóa học của học viên (chọn hạng/lớp có liên kết khóa học).</p></div>\n';
+  if (!cu.hasRows) return h + `<p>Khóa <strong>${esc(cu.course.title)}</strong> chưa cấu hình nội dung học.${coQuyenModule(c.me, 'noi-dung-website') ? ` <a href="${esc(url('noi-dung-website', { action: 'course-edit', id: cu.course.id, tab: 'noi-dung' }))}">Cấu hình ngay</a>.` : ''}</p></div>\n`;
+  h += `<p>Theo khóa <strong>${esc(cu.course.title)}</strong>${cu.upgradeFrom ? ' · nâng từ hạng ' + esc(cu.upgradeFrom) : ''}. Danh sách được chốt khi đăng ký. Số đã học chỉ tính các buổi giáo viên đã điểm danh “Có mặt”; mỗi buổi chỉ thuộc một hạng mục nên không bị cộng trùng. Giờ ban đêm là phần thời gian trong khung 18:00–05:00 của buổi đường trường.</p>`;
+  h += '<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Nội dung</th><th>Yêu cầu</th><th>Đã học</th><th>Tình trạng</th></tr></thead><tbody>';
+  for (const l of cu.lines as any[]) h += `<tr><td><strong>${esc(l.name)}</strong>${l.required ? ' <span class="dtlx-qldt-badge dtlx-qldt-badge-gray">Bắt buộc</span>' : ''}${l.note ? `<br><small>${esc(l.note)}</small>` : ''}</td><td>${esc(l.amount)}</td><td>${esc(l.learned)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${l.badge[0]}">${esc(l.badge[1])}</span></td></tr>`;
+  h += '</tbody></table></div>';
+  if (cu.canEditOnline) h += `<form method="post" class="dtlx-qldt-form dtlx-qldt-flow-online"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(csrf)}"><input type="hidden" name="operation_token" value="${esc(cu.token)}"><input type="hidden" name="business_action" value="online_hours"><div class="dtlx-qldt-field"><label>Giờ học lý thuyết online đã hoàn thành</label><input name="online_hours" inputmode="decimal" value="${esc(String(Number(cu.onlineHours) || 0))}"></div><button class="dtlx-qldt-btn">Lưu giờ online</button></form>`;
+  return h + '</div>\n';
 }

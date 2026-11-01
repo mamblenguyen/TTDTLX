@@ -12,7 +12,7 @@ import { hashPassword } from '../auth/auth.service';
 import { allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
-import { curriculumReasons, eligibility, profileReady } from '../common/eligibility';
+import { curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
@@ -294,6 +294,23 @@ export class StudentFormService {
     return studentItems(m, { today: nowVN().date, createdDate, examDate, cfg, submitted: (t) => !!sub[t] });
   }
 
+  /** flow_online_post: nhập số giờ lý thuyết online (chỉ quản trị). */
+  async setOnlineHours(u: AuthUser, id: number, b: any) {
+    if (!isAdmin(u)) fail('Chỉ tài khoản quản lý cập nhật giờ học online.');
+    const s0 = await this.prisma.student.findUnique({ where: { id }, select: { classId: true } });
+    if (!s0 || !(await this.scope.canSeeClass(u, s0.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    return withNamedLock(this.prisma, 'student-save', async (tx) => {
+      const tok = String(b?.operation_token ?? '');
+      if (!/^[a-f0-9]{32}$/.test(tok) || (await tx.businessToken.deleteMany({ where: { token: tok } })).count === 0) fail('Biểu mẫu đã xử lý hoặc hết hạn.');
+      const p = parseOnlineHours(typeof b?.online_hours === 'object' ? '' : String(b?.online_hours ?? ''));
+      if (!p.ok) return fail(p.error);
+      const before = await tx.student.findUniqueOrThrow({ where: { id }, select: { onlineHours: true } });
+      await tx.student.update({ where: { id }, data: { onlineHours: p.hours } });
+      await this.audit.log(u, 'update', 'hoc-vien', id, 'Giờ học online', { before: Number(before.onlineHours), after: p.hours });
+      return { message: 'Đã cập nhật giờ học online.' };
+    });
+  }
+
   /** Dữ liệu trang chi tiết học viên (views/student-detail.php + legal_render_student). */
   async detail(u: AuthUser, id: number) {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
@@ -313,8 +330,14 @@ export class StudentFormService {
     const obs = new Map((await this.prisma.obligation.findMany({ where: { id: { in: (Array.isArray(d.extra_fees) ? d.extra_fees : []).map((f: any) => Number(f.id) || 0) } } })).map((o) => [o.id, o]));
     const extra = (Array.isArray(d.extra_fees) ? d.extra_fees : []).flatMap((f: any) => { const o = obs.get(Number(f.id)); if (!o || o.status === 'cancelled') return []; const amount = Number(o.amount), settled = Number(o.settledAmount); return [{ type: f.type, due: dbToDate(o.dueDate), amount, settled, remaining: Math.max(0, amount - settled), status: extraFeeStatus(amount, settled, dbToDate(o.dueDate), today), note: f.note ?? '' }]; });
     const fees = { total: Number(s.tuitionTotal), paid: paidTotal, schedule: scheduleBalance(Array.isArray(s.feeSchedule) ? (s.feeSchedule as any) : [], paidTotal, today), extra, receipts: pay.map((p) => ({ code: p.receiptCode, date: dbToDate(p.paidDate), amount: Number(p.amount), method: p.method ?? '', note: (p.data as any)?.note ?? '', allocation: allocationLabel((p.data as any)?.allocation) })) };
+    let courseId = s.courseId ?? 0;
+    if (!courseId && s.classId) courseId = (await this.prisma.class.findUnique({ where: { id: s.classId }, select: { courseId: true } }))?.courseId ?? 0;
+    if (!courseId && s.licenseClass) courseId = (await this.prisma.course.findFirst({ where: { licenseClass: s.licenseClass, status: { in: ['publish', 'draft'] } }, orderBy: { id: 'asc' }, select: { id: true } }))?.id ?? 0;
+    const course = courseId ? await this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true, title: true } }) : null;
+    const prog = course ? await this.progress.forStudent(id) : null;
+    const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
     return {
-      fees, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
+      fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),

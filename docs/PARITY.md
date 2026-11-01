@@ -11,7 +11,8 @@
 > | 1c. Học viên: trang chi tiết (thông tin, checklist, **điều kiện theo quy định có chặn khi duyệt**, lịch sử), in Phụ lục X/XI, kho cài đặt (get_option) | ✅ xong (14 jest + 4 e2e + 6 bước DOM). **Đã thay thế** phần giấy tờ/cảnh báo luật tôi làm trước đó bằng thiết kế gốc (loại giấy tờ theo tên, ma trận theo hạng, ô nhận trực tiếp) |
 > | 1d-1. Giấy tờ: kho tệp **mã hóa AES-256-GCM** (như gốc), tick nhận trực tiếp + tải tệp (CCCD hai mặt) ở form và chi tiết, phát tệp `/admin/tep-ho-so` có kiểm tra quyền | ✅ đã kiểm chứng: e2e (mục "Giấy tờ học viên theo thiết kế gốc") + Playwright |
 > | 1d-2a. Khoản phí khác (form thêm/bỏ bằng JS gốc, sổ công nợ, khóa khi đã thu) + thẻ Học phí & thanh toán ở chi tiết | ✅ jest 98, e2e 91, Playwright 42 + 26 |
-> | 1d-2b. Còn lại: tải ảnh thẻ, Kho hồ sơ số (duyệt giấy tờ + kiểm tra khi duyệt hồ sơ), điều kiện `Chờ thi` (eligibility), card Nội dung học/tiến độ, card Học phí, trang **Cài đặt → Giấy tờ theo hạng** | ⏳ |
+> | 1d-2b. Kho hồ sơ số (ho-so-so), điều kiện Chờ thi (eligibility), thẻ Nội dung học + giờ online | ✅ jest 106, e2e 98, Playwright 43 + 26 |
+> | 1d-2c. Còn lại: tải ảnh thẻ (anh_the), trang Cài đặt → Giấy tờ theo hạng (cai-dat-giay-to) | ⏳ |
 > | 2–10 (Lớp/Khóa/Nhân viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 

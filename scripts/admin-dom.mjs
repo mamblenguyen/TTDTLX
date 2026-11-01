@@ -29,7 +29,7 @@ async function session(username) {
 }
 async function step(name, s, fn, allow = []) {
   const before = s?.noise.length ?? 0;
-  try { await fn(); } catch (e) { failures.push(`✘ ${name}: ${String(e.message).split('\n').slice(0, 12).join(' ').replace(/\u001b\[[0-9;]*m/g, '')}`); return; }
+  try { await fn(); } catch (e) { await s?.page.screenshot({ path: 'docs/screenshots/_fail.png', fullPage: true }).catch(() => {}); failures.push(`✘ ${name}: ${String(e.message).split('\n').slice(0, 12).join(' ').replace(/\u001b\[[0-9;]*m/g, '')}`); return; }
   const extra = (s?.noise.slice(before) ?? []).filter((n) => !allow.some((a) => n.includes(a)));
   if (extra.length) failures.push(`✘ ${name}: ${extra.join(' | ')}`); else { passed++; console.log('✔', name); }
 }
@@ -346,7 +346,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await Promise.all([page.waitForURL(/action=xem/), page.click('a.dtlx-qldt-btn-sm:has-text("Chi tiết")')]);
     eq(await page.locator('h1').innerText(), 'Học viên', 'h1');
     eq(await page.locator('.dtlx-qldt-toolbar a').allInnerTexts(), ['← Danh sách học viên', 'Sửa hồ sơ'], 'thanh nút');
-    eq(await page.locator('main > .dtlx-qldt-card > h2').allInnerTexts(), ['Học Viên A', 'Kiểm tra hồ sơ tiếp nhận', 'Giấy tờ đã nộp', 'Hồ sơ theo quy định hiện hành', 'Lịch sử hồ sơ', 'Học phí và các lần thanh toán'], 'các card (còn thiếu Nội dung học – Bước 1d-2)');
+    eq((await page.locator('main .dtlx-qldt-card > h2').allTextContents()).sort(), ['Học Viên A', 'Kiểm tra hồ sơ tiếp nhận', 'Giấy tờ đã nộp', 'Hồ sơ theo quy định hiện hành', 'Nội dung học', 'Lịch sử hồ sơ', 'Học phí và các lần thanh toán'].sort(), 'các card (JS gốc thu gọn thẻ có biểu mẫu thành nút)');
     eq(await page.locator('.dtlx-qldt-card').first().locator('th').allInnerTexts(), ['CCCD', 'Ngày sinh', 'Giới tính', 'Điện thoại', 'Thư điện tử', 'Địa chỉ', 'Hạng đăng ký', 'Số giấy khám sức khỏe', 'Hạn giấy khám sức khỏe', 'Số GPLX', 'Ngày cấp GPLX', 'Lớp hiện tại', 'Người duyệt hồ sơ', 'Thời điểm duyệt'], 'nhãn bảng thông tin');
     ok(/^HV-\d{6} · .+$/.test(await page.locator('.dtlx-qldt-card').first().locator('p').first().innerText()), 'dòng mã · trạng thái');
     await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-chi-tiet.png', fullPage: true });
