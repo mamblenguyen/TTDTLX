@@ -752,6 +752,45 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
 });
 
 
+describe('Học viên: khoản phí khác ghi vào sổ công nợ', () => {
+  const tok = async (a: Agent = admin) => (await a.post('/api/students/operation-token').expect(201)).body.token as string;
+  let sid = 0;
+  const fee = (o: any = {}) => ({ id: 0, type: 'exam', amount: '500000', due_date: d(30), note: 'Đợt 1', ...o });
+  const bad400 = async (p: Promise<any>) => { const r = await p; expect(r.status).toBe(400); return r; };
+  const ok = (r: any) => expect([r.status, r.status === 201 ? '' : r.body.message]).toEqual([201, '']);
+  const rev = async () => (await admin.get(`/api/students/${sid}/form`).expect(200)).body.revision as string;
+  const save = async (extra: any, a: Agent = admin) => a.post(`/api/students/${sid}/save`).send({ ho_ten: 'Có phí khác', revision: (await a.get(`/api/students/${sid}/form`)).body.revision, fee_installments: 'existing', extra_fees: extra });
+  it('tạo hồ sơ kèm khoản phí → có công nợ thu, mô tả đúng', async () => {
+    const r = await admin.post('/api/students/save').send({ ho_ten: 'Có phí khác', operation_token: await tok(), extra_fees: [fee()] }).expect(201); sid = r.body.id;
+    const ob = await prisma.obligation.findFirstOrThrow({ where: { description: { startsWith: `Hồ sơ #${sid} — ` } } });
+    expect([ob.direction, Number(ob.amount), ob.status, ob.description]).toEqual(['income', 500000, 'open', `Hồ sơ #${sid} — Phí sát hạch (thu hộ) — Đợt 1`]);
+    const s = await prisma.student.findUniqueOrThrow({ where: { id: sid } }); expect((s.data as any).extra_fees).toEqual([{ id: ob.id, type: 'exam', amount: 500000, due_date: d(30), note: 'Đợt 1' }]);
+  });
+  it('lỗi kiểm tra đúng câu chữ gốc; không ghi gì khi lỗi', async () => {
+    expect((await bad400(save([fee({ amount: '0' })]))).body.message).toBe('Chọn loại phí, số tiền nguyên dương và hạn đóng hợp lệ cho từng khoản.');
+    expect((await bad400(save([fee({ id: 999999 })]))).body.message).toBe('Chọn loại phí, số tiền nguyên dương và hạn đóng hợp lệ cho từng khoản.');
+  });
+  it('chưa thu: sửa số tiền được; thêm khoản mới; bỏ khoản chưa thu → cancelled', async () => {
+    const cur = ((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).data as any).extra_fees[0];
+    ok(await save([fee({ id: cur.id, amount: '700000' }), fee({ type: 'other', note: '' })]));
+    expect(Number((await prisma.obligation.findUniqueOrThrow({ where: { id: cur.id } })).amount)).toBe(700000);
+    const all = ((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).data as any).extra_fees; expect(all).toHaveLength(2);
+    ok(await save([fee({ id: cur.id, amount: '700000' })]));
+    expect((await prisma.obligation.findUniqueOrThrow({ where: { id: all[1].id } })).status).toBe('cancelled');
+  });
+  it('đã thu tiền: khóa sửa và không được bỏ', async () => {
+    const cur = ((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).data as any).extra_fees[0];
+    await prisma.obligation.update({ where: { id: cur.id }, data: { settledAmount: 100000, status: 'partial' } });
+    expect((await bad400(save([fee({ id: cur.id, amount: '800000' })]))).body.message).toBe('Khoản phí đã thu tiền: cần đối soát chứng từ trước khi sửa.');
+    expect((await bad400(save([]))).body.message).toBe('Không được bỏ khoản phí đã thu tiền.');
+    ok(await save([fee({ id: cur.id, amount: '700000', note: 'Đợt 1' })])); // không đổi gì → được
+  });
+  it('Sắp lịch không đổi được khoản phí hồ sơ có sẵn', async () => {
+    const r = await sched.post(`/api/students/${sid}/save`).send({ ho_ten: 'Có phí khác', revision: await rev(), fee_installments: 'existing', extra_fees: [] });
+    expect([r.status, r.body.message].join('|')).toMatch(/^400\|(Bạn không có quyền thay đổi khoản phí khác\.|Học viên ngoài phạm vi|Bạn không có quyền thay đổi lịch)/);
+  });
+});
+
 describe('Học viên: chi tiết hồ sơ, điều kiện theo quy định, dữ liệu in đơn', () => {
   it('chi tiết: checklist 6 mục, điều kiện theo quy định nhóm hoc/thi, lịch sử hồ sơ đọc được', async () => {
     const sid = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Nguyễn Văn Mới' } })).id;
@@ -845,7 +884,7 @@ describe('Giấy tờ học viên theo thiết kế gốc: nhận trực tiếp,
   it('tải tệp: CCCD hai mặt chờ kiểm tra; tệp sai định dạng bị từ chối; tệp được mã hóa khi lưu', async () => {
     const bad = await intake({ 'docs[0][type]': 'CCCD' }, [{ field: 'doc_file_0', buf: Buffer.from('MZ not pdf'), name: 'x.pdf' }]).expect(400); expect(bad.body.message).toBe('Chỉ nhận PDF, JPEG, PNG hoặc WebP hợp lệ.');
     const front = pdf('TRUOC-BI-MAT-123'), back = pdf('SAU');
-    const r = await intake({ 'docs[0][type]': 'CCCD' }, [{ field: 'doc_file_0', buf: front, name: 'truoc.pdf' }, { field: 'doc_file_0_b', buf: back, name: 'sau.pdf' }]).expect(201); expect(r.body.changed).toBe(2);
+    const r = await intake({ 'docs[0][type]': 'CCCD' }, [{ field: 'doc_file_0', buf: front, name: 'truoc.pdf' }, { field: 'doc_file_0_b', buf: back, name: 'sau.pdf' }]).expect(201); expect(r.body.changed).toBe(3); // 2 tệp + bỏ phiếu nhận trực tiếp CCCD có sẵn (form không tick) – đúng hành vi gốc
     const c = await doc('CCCD'); expect(c.status.ok).toBe(false); expect(Object.keys(c.status.files)).toEqual(expect.arrayContaining(['Mặt trước', 'Mặt sau']));
     const rows = await prisma.document.findMany({ where: { ownerId: sid, ownerType: 'student', documentType: { in: ['CCCD - mặt trước', 'CCCD - mặt sau'] } } }); expect(rows.every((x) => x.status === 'pending')).toBe(true);
     const pf = await prisma.privateFile.findUniqueOrThrow({ where: { id: rows.find((x) => x.documentType === 'CCCD - mặt trước')!.privateFileId } });
