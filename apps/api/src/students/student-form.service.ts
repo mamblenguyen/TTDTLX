@@ -11,6 +11,7 @@ import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
 import { isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
+import { dropExtraFeeError, extraFeeDescription, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
@@ -136,7 +137,10 @@ export class StudentFormService {
       const sch = validateSchedule(Array.isArray(dates) ? dates : dates === undefined ? [] : dates, Array.isArray(amounts) ? amounts : amounts === undefined ? [] : amounts, tuition);
       if (!sch.ok) fail(sch.error);
       const schedule = (sch as any).value as { date: string; amount: number }[];
-      // TODO(Bước 1c): extra_fees – khoản phí khác.
+      const oldFees: any[] = Array.isArray(bd.extra_fees) ? bd.extra_fees : [];
+      const fees = validateExtraFees(b.extra_fees, oldFees);
+      if (!fees.ok) fail(fees.error);
+      if (!feeEditor && JSON.stringify((fees as any).value) !== JSON.stringify(oldFees.map((o) => ({ id: Number(o.id), type: o.type, amount: Number(o.amount), due_date: o.due_date, note: o.note ?? '' })))) fail('Bạn không có quyền thay đổi khoản phí khác.');
       const signed = id ? await tx.contract.findFirst({ where: { studentId: id, status: 'signed' }, select: { id: true } }) : null;
       const oldSchedule = Array.isArray(before?.feeSchedule) ? before.feeSchedule : [];
       const sameSchedule = JSON.stringify(schedule) === JSON.stringify(oldSchedule.map((r: any) => ({ date: r.date, amount: Number(r.amount) })));
@@ -213,6 +217,32 @@ export class StudentFormService {
         const hash = password ? hashPassword(password) : account.passwordHash;
         if (account) await tx.account.update({ where: { id: account.id }, data: { username, passwordHash: hash } });
         else await tx.account.create({ data: { username, passwordHash: hash, role: 'hoc_vien', entityId: saved.id } });
+      }
+      if (feeEditor || oldFees.length) {
+        const kept: any[] = [], ids = new Set<number>();
+        for (const f of (fees as any).value as any[]) {
+          const description = extraFeeDescription(saved.id, f), due = dateToDb(f.due_date);
+          if (f.id) {
+            const ob = await tx.obligation.findUnique({ where: { id: f.id } });
+            if (!ob || ob.direction !== 'income') fail('Khoản phí không hợp lệ.');
+            const err = reconcileExtraFee({ amount: Number(ob.amount), settledAmount: Number(ob.settledAmount), dueDate: dbToDate(ob.dueDate), description: ob.description }, { amount: f.amount, due_date: f.due_date, description });
+            if (err) fail(err);
+            await tx.obligation.update({ where: { id: f.id }, data: { amount: f.amount, dueDate: due, description, counterparty: name.slice(0, 255), status: Number(ob.settledAmount) >= f.amount ? 'settled' : 'open' } });
+            ids.add(f.id); kept.push(f);
+          } else {
+            const ob = await tx.obligation.create({ data: { direction: 'income', counterparty: name.slice(0, 255), description, amount: f.amount, dueDate: due, incurredDate: dateToDb(today), classId: classId || 0, status: 'open', createdBy: u.entityId } });
+            ids.add(ob.id); kept.push({ ...f, id: ob.id });
+          }
+        }
+        for (const o of oldFees) {
+          if (ids.has(Number(o.id))) continue;
+          const ob = await tx.obligation.findUnique({ where: { id: Number(o.id) } });
+          if (!ob) continue;
+          const err = dropExtraFeeError(Number(ob.settledAmount));
+          if (err) fail(err);
+          await tx.obligation.update({ where: { id: ob.id }, data: { status: 'cancelled' } });
+        }
+        await tx.student.update({ where: { id: saved.id }, data: { data: { ...data, extra_fees: kept } } });
       }
       if (b.docs) await this.docs.apply(tx, u, saved.id, b.docs, files, created);
       return { id: saved.id };
