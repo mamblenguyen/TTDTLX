@@ -16,10 +16,12 @@ import { BookingModule } from './booking/booking.module';
 import { SlotsModule } from './slots/slots.module';
 import { BoardModule } from './board/board.module';
 import { MiscModule } from './misc/misc.module';
+import { DocumentsHubController } from './documents/documents-hub.controller';
+import { DocumentsHubService } from './documents/documents-hub.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

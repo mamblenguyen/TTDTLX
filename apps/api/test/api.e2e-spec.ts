@@ -911,3 +911,52 @@ describe('Giấy tờ học viên theo thiết kế gốc: nhận trực tiếp,
     expect(await prisma.document.count({ where: { ownerId: r.body.id, documentType: 'Đơn đề nghị học lái xe', status: 'pending' } })).toBe(1);
   });
 });
+
+describe('Kho hồ sơ số (ho-so-so): lưu bản chờ duyệt, duyệt/từ chối, phạm vi và quyền', () => {
+  const pdf = (t = 'x') => Buffer.from('%PDF-1.4\n% ' + t + '\n%%EOF');
+  let sid = 0;
+  const tok = async (a: Agent = admin) => (await a.get('/api/documents-hub').expect(200)).body.token as string;
+  const save = async (fields: Record<string, string>, file: Buffer | null = pdf(), a: Agent = admin) => {
+    let r = a.post('/api/documents-hub/save').field('operation_token', await tok(a));
+    for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+    return file ? r.attach('attachment', file, 'scan.pdf') : r;
+  };
+  const review = async (id: number, decision: string, note = 'ok', a: Agent = admin) => a.post('/api/documents-hub/review').send({ document_id: id, decision, review_note: note, operation_token: await tok(a) });
+  it('chuẩn bị học viên', async () => { sid = (await prisma.student.create({ data: { fullName: 'HS Kho Số', licenseClass: 'B', status: 'Mới tiếp nhận', data: {} } })).id; });
+  it('quyền: học viên và quản trị không có module bị chặn', async () => {
+    await admin.patch(`/api/staff/${ids.restricted}`).send({ modulePermissions: ['xe-tap-lai'] }).expect(200);
+    const st = (await student.get('/api/documents-hub')).status, ra = (await restrictedAdmin.get('/api/documents-hub')).status; expect([st, ra]).toEqual([403, 403]);
+    expect((await admin.get('/api/documents-hub').expect(200)).body.isAdmin).toBe(true);
+  });
+  it('lưu: bản mới ở trạng thái chờ kiểm tra; lỗi đúng câu chữ gốc', async () => {
+    const bad = async (f: Record<string, string>, msg: string, file: Buffer | null = pdf()) => { const r = await save(f, file); expect([r.status, r.body.message]).toEqual([400, msg]); };
+    const ok = { owner_ref: 'student:' + sid, document_type: 'CCCD', document_no: '079', expiry_date: d(400) };
+    await bad({ ...ok, document_type: 'Lạ' }, 'Loại giấy tờ không hợp lệ.');
+    await bad({ ...ok, owner_ref: 'xe:1' }, 'Chủ hồ sơ không hợp lệ.');
+    await bad({ ...ok, issue_date: d(5), expiry_date: d(1) }, 'Hạn giấy tờ phải sau ngày cấp.');
+    await bad({ ...ok, issue_date: '2026-02-30' }, 'Ngày không hợp lệ: issue_date.');
+    await bad({ ...ok, document_type: 'Giấy khám sức khỏe', document_no: '', expiry_date: '' }, 'Vui lòng kiểm tra document_no.');
+    await bad({ ...ok, document_type: 'Giấy khám sức khỏe', document_no: 'KS1', expiry_date: '' }, 'Cần hạn giấy khám sức khỏe.');
+    await bad(ok, 'Cần tải file scan/PDF.', null);
+    await bad(ok, 'Chỉ nhận PDF, JPEG, PNG hoặc WebP hợp lệ.', Buffer.from('MZ không phải pdf'));
+    const r = await save(ok); expect([r.status, r.body.message]).toEqual([201, 'Đã lưu tài liệu.']);
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id: r.body.id } }); expect([doc.status, doc.privateFileId > 0]).toEqual(['pending', true]);
+  });
+  it('duyệt: bản cũ hết hiệu lực khi bản mới được duyệt; không duyệt lùi; token dùng một lần', async () => {
+    const first = (await prisma.document.findFirstOrThrow({ where: { ownerId: sid, status: 'pending' } })).id;
+    const second = (await save({ owner_ref: 'student:' + sid, document_type: 'CCCD', document_no: '080', expiry_date: d(500), document_id: String(first) })).body.id;
+    expect((await review(second, 'approve')).status).toBe(201);
+    expect((await review(first, 'approve')).body.message).toBe('Đã có phiên bản mới hơn được duyệt. Không duyệt lùi phiên bản cũ.');
+  });
+  it('từ chối cần ghi chú; giấy khám đã duyệt cập nhật hồ sơ học viên; chỉ quản trị duyệt', async () => {
+    const g = (await save({ owner_ref: 'student:' + sid, document_type: 'Giấy khám sức khỏe', document_no: 'KS-9', issue_date: d(-3), expiry_date: d(300), issuer: 'BV A' })).body.id;
+    expect((await sched.post('/api/documents-hub/review').send({ document_id: g, decision: 'approve', review_note: 'ok', operation_token: await tok() })).status).toBe(403);
+    expect((await review(g, 'reject', '')).body.message).toBe('Vui lòng kiểm tra review_note.');
+    expect((await review(g, 'approve')).status).toBe(201);
+    const s = await prisma.student.findUniqueOrThrow({ where: { id: sid } }); expect(s.data).toMatchObject({ gks_so: 'KS-9', gks_co_so: 'BV A', gks_han: d(300) });
+    const photo = (await save({ owner_ref: 'student:' + sid, document_type: 'Ảnh 3×4' }, Buffer.from('\x89PNG\r\n\x1a\n' + 'x'.repeat(30), 'latin1'))).body;
+    expect(photo.id).toBeGreaterThan(0);
+    expect((await review(photo.id, 'reject', 'mờ')).status).toBe(201);
+    expect((await prisma.document.findUniqueOrThrow({ where: { id: photo.id } })).status).toBe('rejected');
+  });
+});

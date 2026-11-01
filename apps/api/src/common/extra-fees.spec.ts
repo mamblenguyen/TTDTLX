@@ -42,3 +42,16 @@ describe('scheduleBalance / allocationLabel (port workflow.php, payment-options.
   });
   it('nhãn phân bổ', () => { expect(allocationLabel(null)).toBe('Theo thứ tự hạn đóng'); expect(allocationLabel([{ installment: 2, amount: 1500000 }, { installment: 3, amount: 5 }])).toBe('Đợt 2: 1,500,000 VNĐ; Đợt 3: 5 VNĐ'); });
 });
+
+import { HUB_DOCUMENT_TYPES, reviewBlockers } from './document-hub';
+describe('reviewBlockers (biz_document_review)', () => {
+  const base = { expiry: '', type: 'CCCD', no: '', hasNewerValid: false };
+  it('thứ tự kiểm tra và câu chữ gốc', () => {
+    expect(reviewBlockers(base, '2026-10-30')).toBeNull();
+    expect(reviewBlockers({ ...base, expiry: '2026-10-29' }, '2026-10-30')).toBe('Tài liệu đã hết hạn.');
+    expect(reviewBlockers({ ...base, expiry: '2026-10-30' }, '2026-10-30')).toBeNull();
+    expect(reviewBlockers({ ...base, type: 'Giấy khám sức khỏe' }, '2026-10-30')).toBe('Giấy khám sức khỏe cần số giấy và hạn sử dụng trước khi duyệt.');
+    expect(reviewBlockers({ ...base, hasNewerValid: true }, '2026-10-30')).toBe('Đã có phiên bản mới hơn được duyệt. Không duyệt lùi phiên bản cũ.');
+  });
+  it('19 loại giấy tờ', () => { expect(HUB_DOCUMENT_TYPES).toHaveLength(19); expect(HUB_DOCUMENT_TYPES).toContain('Giấy phép xe tập lái'); });
+});

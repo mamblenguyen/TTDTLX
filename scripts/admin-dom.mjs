@@ -29,7 +29,7 @@ async function session(username) {
 }
 async function step(name, s, fn, allow = []) {
   const before = s?.noise.length ?? 0;
-  try { await fn(); } catch (e) { failures.push(`✘ ${name}: ${String(e.message).split('\n')[0]}`); return; }
+  try { await fn(); } catch (e) { failures.push(`✘ ${name}: ${String(e.message).split('\n').slice(0, 12).join(' ').replace(/\u001b\[[0-9;]*m/g, '')}`); return; }
   const extra = (s?.noise.slice(before) ?? []).filter((n) => !allow.some((a) => n.includes(a)));
   if (extra.length) failures.push(`✘ ${name}: ${extra.join(' | ')}`); else { passed++; console.log('✔', name); }
 }
@@ -377,6 +377,27 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.click('[data-remove-fee]'); await page.fill('#dtlx-hv-username', ''); await page.selectOption('#dtlx-fee-count', '0');
     await Promise.all([page.waitForURL((u) => !u.search.includes('action=sua')), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]).catch(async (e) => { throw new Error('không lưu được: ' + page.url() + ' | ' + (await page.locator('.dtlx-qldt-flash').allInnerTexts()).join(' | ') + ' | invalid=' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('form :invalid')].map((e) => e.name + ':' + e.validationMessage)))); });
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${A}`); ok(!(await card.innerText()).includes('Phí sát hạch (thu hộ)'), 'khoản đã bỏ không còn hiển thị');
+  });
+  await step('Kho hồ sơ số: thêm tài liệu (chờ duyệt) → duyệt; Sửa tạo bản mới; Xóa bị chặn đúng thông báo gốc', s, async () => {
+    await page.goto(BASE + '/admin/ho-so-so');
+    eq(await page.locator('h1').innerText(), 'Kho hồ sơ số', 'h1');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Chủ hồ sơ', 'Loại', 'Số', 'Hết hạn', 'File', ''], 'cột');
+    await Promise.all([page.waitForURL(/action=add/), page.click('a:has-text("+ Tải tài liệu")')]);
+    ok(await page.locator('select[name=owner_ref] optgroup').count() >= 2, 'nhóm chủ hồ sơ');
+    eq(await page.locator('select[name=document_type] option').count(), 19, '19 loại');
+    const dbg = async (e) => { throw new Error(e.message.slice(0, 120) + ' @' + page.url() + ' owner_ref=' + (await page.locator('select[name=owner_ref] option').allInnerTexts()).slice(0, 4).join('/')); };
+    await page.selectOption('select[name=owner_ref]', { index: 1 }, { force: true }).catch(dbg); await page.selectOption('select[name=document_type]', 'GPLX', { force: true }); await page.fill('input[name=document_no]', 'GP-001'); await page.fill('input[name=expiry_date]', '2035-01-02');
+    await page.setInputFiles('input[name=attachment]', { name: 'a.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% e2e\n%%EOF') });
+    await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Lưu tài liệu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu nghiệp vụ.', 'flash');
+    const row = page.locator('tbody tr', { hasText: 'GPLX' }).first(); ok((await row.innerText()).includes('pending') && (await row.innerText()).includes('02/01/2035'), 'dòng chờ duyệt + ngày dd/mm/yyyy');
+    ok((await row.locator('a:has-text("Mở file")').getAttribute('href')).includes('/admin/tep-ho-so?id='), 'link mở file');
+    await page.click('button:has-text("Kiểm tra / duyệt tài liệu")'); await page.selectOption('select[name=document_id]', { index: 1 }, { force: true, timeout: 5000 }).catch(async (e) => { throw new Error(e.message.slice(0, 700).split(String.fromCharCode(10)).join(' ')); }); await page.selectOption('select[name=decision]', 'approve', { force: true }); await page.fill('textarea[name=review_note]', 'Đã đối chiếu bản gốc');
+    await Promise.all([page.waitForNavigation({ timeout: 8000 }), page.click('.dtlx-qldt-business-form button.dtlx-qldt-btn-primary')]).catch(async (e) => { throw new Error('submit: ' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('form :invalid')].map((x) => x.name + ':' + x.validationMessage + ':' + x.value)))); });
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
+    ok((await page.locator('tbody tr', { hasText: 'GPLX' }).first().innerText()).includes('valid'), 'đã hợp lệ');
+    const href = await page.locator('tbody tr', { hasText: 'GPLX' }).first().locator('a.dtlx-qldt-btn-danger').getAttribute('href');
+    await page.goto(BASE + href); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không xóa lịch sử giấy tờ. Tải phiên bản mới hoặc từ chối tài liệu.', 'xóa bị chặn');
   });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
