@@ -2,6 +2,7 @@
 import { esc, numberFormat, url } from '../html';
 import { Ctx, api, isAdmin } from '../session';
 import { STUDENT_STATUS, LICENSES } from '../../constants';
+import { formDocuments, formGksk } from './hoc-vien-docs';
 
 const sel = (a: unknown, b: unknown) => (String(a ?? '') === String(b ?? '') ? " selected='selected'" : '');
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
@@ -14,15 +15,16 @@ export const saveDraft = (c: Ctx, id: number, action: string, values: Record<str
 interface Opt { id: number; name?: string; title?: string; fullName?: string; licenseClass?: string; price?: number; salePrice?: number | null; status?: string }
 
 export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutStart: (c: Ctx, a: string, t: string) => string, flashHtml: string): Promise<string | null> {
-  let base: Record<string, any> = {}, revision = '', paid = 0, hasStudent = false;
+  let base: Record<string, any> = {}, revision = '', paid = 0, hasStudent = false, docForm: any = null;
   if (action === 'sua') {
     const r = await api<any>(c, `/students/${id}/form`);
     if (r.status !== 200) return null;
-    base = r.data.values; revision = r.data.revision; paid = r.data.paid; hasStudent = true;
+    base = r.data.values; revision = r.data.revision; paid = r.data.paid; hasStudent = true; docForm = r.data.docForm;
   }
   const dr = drafts.get(c.me!.csrf); drafts.delete(c.me!.csrf);
   const draft = dr && dr.id === id && dr.action === action ? dr : null;
   const m = (k: string): any => draft?.values[k] ?? base[k] ?? '';
+  if (!docForm) docForm = (await api<any>(c, '/students/doc-form')).data;
   const [classes, courses, sched, token] = await Promise.all([
     api<Opt[]>(c, '/classes'), api<Opt[]>(c, '/courses'),
     isAdmin(c.me) ? api<Opt[]>(c, '/staff', { query: { role: 'sap_lich' } }) : Promise.resolve({ data: [] as Opt[] }),
@@ -85,10 +87,11 @@ ${isAdmin(c.me) ? `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" name="gplx_cu_ngay_cap" value="${esc(m('gplx_cu_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Nơi cấp</label><input name="gplx_cu_noi_cap" value="${esc(m('gplx_cu_noi_cap'))}"></div></div>
 <div class="dtlx-qldt-field"><label>Số năm lái xe an toàn (theo bản khai)</label><input name="nam_lai_xe_an_toan" inputmode="decimal" value="${esc(m('nam_lai_xe_an_toan'))}" placeholder="VD: 3"></div></div>
 </div>
-<!-- TODO(Bước 1c): card "Giấy tờ" (legal_form_documents): tick nộp trực tiếp / tải tệp -->
+${formDocuments(c, docForm.rows, m, draft?.values.docs ?? null)}
 <div class="dtlx-qldt-card"><h2>Giấy khám sức khỏe</h2><p class="description">Bắt buộc khi dự sát hạch (không bắt buộc lúc nhận hồ sơ học). Hạn tự điền 12 tháng từ ngày cấp, có thể sửa.</p>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số giấy</label><input name="gks_so" value="${esc(m('gks_so'))}"></div><div class="dtlx-qldt-field"><label>Cơ sở y tế cấp</label><input name="gks_co_so" value="${esc(m('gks_co_so'))}"></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" id="dtlx-gks-cap" name="gks_ngay_cap" value="${esc(m('gks_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Hạn sử dụng</label><input type="date" id="dtlx-gks-han" name="gks_han" value="${esc(m('gks_han'))}"></div></div>
+${formGksk(c, docForm.gksk, draft?.values.docs ?? null)}
 </div>
 <div class="dtlx-qldt-card"><h2>Tài khoản đăng nhập học viên</h2><p class="description">Không bắt buộc. Tên đăng nhập tự gợi ý theo số điện thoại; bấm “Tạo mật khẩu” để sinh mật khẩu và gửi cho học viên.</p>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Tên đăng nhập</label><input name="username" id="dtlx-hv-username" autocomplete="off" value="${esc(m('username'))}" placeholder="VD: số điện thoại"></div><div class="dtlx-qldt-field"><label>Mật khẩu ${hasStudent ? '(để trống nếu giữ nguyên)' : '(tối thiểu 6 ký tự)'}</label><div class="dtlx-qldt-inline-input"><input type="password" name="password" id="dtlx-hv-password" minlength="6" autocomplete="new-password"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-hv-genpass">Tạo mật khẩu</button></div></div></div>

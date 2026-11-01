@@ -4,7 +4,8 @@ import { AuditService } from './audit.service';
 import { NotifyService } from './notify.service';
 import { ProgressService } from './progress.service';
 import { SettingsService } from './settings.service';
+import { PrivateFilesService } from './private-files.service';
 
 @Global()
-@Module({ providers: [ScopeService, AuditService, NotifyService, ProgressService, SettingsService], exports: [ScopeService, AuditService, NotifyService, ProgressService, SettingsService] })
+@Module({ providers: [ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService], exports: [ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
 export class CommonModule {}

@@ -24,6 +24,13 @@ export async function callApi<T = any>(cookie: string, path: string, init: { met
   return { status: res.status, data: data as T, setCookies: res.headers.getSetCookie?.() ?? [] };
 }
 
+/** Gửi multipart (biểu mẫu có tệp) tới API, giữ nguyên các trường và tệp của trình duyệt. */
+export async function callApiForm<T = any>(cookie: string, path: string, form: FormData): Promise<ApiResult<T>> {
+  const res = await fetch(`${API()}/api${path}`, { method: 'POST', headers: cookie ? { cookie } : {}, body: form, cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data: data as T, setCookies: res.headers.getSetCookie?.() ?? [] };
+}
+
 export async function makeCtx(req: Request): Promise<Ctx> {
   const cookie = req.headers.get('cookie') ?? '';
   const q = new URL(req.url).searchParams;
@@ -32,6 +39,7 @@ export async function makeCtx(req: Request): Promise<Ctx> {
 }
 
 export const api = <T = any>(c: Ctx, path: string, init: Parameters<typeof callApi>[2] = {}) => callApi<T>(c.cookie, path, init);
+export const apiForm = <T = any>(c: Ctx, path: string, form: FormData) => callApiForm<T>(c.cookie, path, form);
 export const newToken = () => randomBytes(16).toString('hex');
 
 /* ----- vai trò / quyền (auth.php) ----- */

@@ -13,6 +13,8 @@ import { isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, 
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
+import { StudentDocsService } from './student-docs.service';
+import { PrivateFilesService } from '../common/private-files.service';
 import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 
@@ -24,7 +26,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -50,12 +52,14 @@ export class StudentFormService {
     };
     for (const k of LEGAL_FIELDS) if (k !== 'gplx_cu_hang') v[k] = d[k] ?? '';
     const paid = paidAmount(d.openingPaid, Number(pay._sum.amount ?? 0), pay._count._all, d.paidLegacy);
-    return { values: v, revision: this.students.revisionOf(s), paid, hasPassword: !!acc };
+    const m = this.metaOf(s);
+    return { values: v, revision: this.students.revisionOf(s), paid, hasPassword: !!acc, docForm: await this.docs.formList(this.prisma, id, m) };
   }
 
   /** Lưu hồ sơ (thêm: id=null, sửa: id). Mọi kiểm tra theo đúng thứ tự và câu chữ của views/hoc-vien.php. */
-  async save(u: AuthUser, id: number | null, b: Record<string, any>) {
+  async save(u: AuthUser, id: number | null, b: Record<string, any>, files: Express.Multer.File[] = []) {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const created: string[] = [];
     const today = nowVN().date;
     const name = sanitizeText(b.ho_ten);
     if (!name) fail('Vui lòng nhập Họ tên.');
@@ -87,7 +91,7 @@ export class StudentFormService {
       for (const k of ['don_ngay', 'anh_ngay_chup', 'gplx_cu_ngay_cap', 'ban_khai_ngay', 'xn_hoan_thanh_ngay']) { const v = String(b[k] ?? ''); if (v && (!isDate(v) || v > today)) fail('Ngày trong hồ sơ theo quy định không hợp lệ hoặc ở tương lai.'); }
       if (!['', 'Việt Nam', 'Nước ngoài'].includes(String(b.quoc_tich ?? '')) || !['', 'co', 'khong'].includes(String(b.tuoc_gplx ?? '')) || !['', 'co'].includes(String(b.bang_thcs ?? ''))) fail('Lựa chọn trong hồ sơ theo quy định không hợp lệ.');
       if (String(b.gplx_cu_hang ?? '') !== '' && !LICENSE_CLASSES.includes(String(b.gplx_cu_hang))) fail('Hạng GPLX đang có không hợp lệ.');
-      // TODO(Bước 1c): docs[] – giấy tờ nộp trực tiếp / tải tệp.
+      if (b.docs !== undefined && b.docs !== null && typeof b.docs !== 'object') fail('Danh sách giấy tờ không hợp lệ.');
       const years = b.nam_lai_xe_an_toan;
       if (years !== undefined && String(years) !== '' && (!Number.isFinite(Number(years)) || Number(years) < 0 || Number(years) > 80)) fail('Số năm lái xe an toàn không hợp lệ.');
       const code = sanitizeText(b.ma_ho_so);
@@ -210,8 +214,9 @@ export class StudentFormService {
         if (account) await tx.account.update({ where: { id: account.id }, data: { username, passwordHash: hash } });
         else await tx.account.create({ data: { username, passwordHash: hash, role: 'hoc_vien', entityId: saved.id } });
       }
+      if (b.docs) await this.docs.apply(tx, u, saved.id, b.docs, files, created);
       return { id: saved.id };
-    });
+    }).catch(async (e) => { await this.pfiles.cleanup(created); throw e; });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
     return { id: result.id, message: id ? 'Đã cập nhật học viên.' : 'Đã thêm học viên.' };
   }
@@ -264,7 +269,7 @@ export class StudentFormService {
     return {
       id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '' },
-      checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null,
+      checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
     };
   }

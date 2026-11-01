@@ -1,6 +1,6 @@
 /** views/hoc-vien.php – điều hướng theo ?action=danh-sach|them|sua|xem|xoa|in-don. (Bước 1a: danh sách + gán phụ trách + lưu trữ.) */
 import { esc, numberFormat, url } from '../html';
-import { Ctx, api, isAdmin, isOffice, isScheduler } from '../session';
+import { Ctx, api, apiForm, isAdmin, isOffice, isScheduler } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import { STUDENT_STATUS as STUDENT_STATUSES } from '../../constants';
 import type { View } from '../router';
@@ -107,6 +107,16 @@ async function archivePage(c: Ctx, id: number): Promise<string | Response> {
 
 const idOf = (c: Ctx) => Math.max(0, parseInt(c.q.get('id') ?? '0', 10) || 0);
 
+/** `fee_dates[]` → mảng; `docs[0][type]` → docs[0].type (như PHP đọc $_POST). */
+function setNested(o: Record<string, any>, key: string, v: string) {
+  if (key.endsWith('[]')) { (o[key.slice(0, -2)] ??= []).push(v); return; }
+  const m = /^([^\[]+)((?:\[[^\]]*\])+)$/.exec(key);
+  if (!m) { o[key] = v; return; }
+  const parts = [m[1], ...[...m[2].matchAll(/\[([^\]]*)\]/g)].map((x) => x[1])];
+  let cur: any = o;
+  parts.forEach((p, i) => { if (i === parts.length - 1) cur[p] = v; else cur = cur[p] ??= {}; });
+}
+
 export const view: View = {
   async get(c) {
     const action = (c.q.get('action') ?? 'danh-sach').toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -131,6 +141,15 @@ export const view: View = {
   async post(c, form) {
     const action = (c.q.get('action') ?? 'danh-sach').toLowerCase().replace(/[^a-z0-9_-]/g, '');
     const id = idOf(c);
+    if (action === 'xem' && id && form.get('business_action') === 'document_intake') {
+      const back = url('hoc-vien', { action: 'xem', id });
+      const chk = await api(c, `/students/${id}`);
+      if (chk.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' }));
+      const fwd = new FormData(); for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf') fwd.append(k, v as any);
+      const r = await apiForm<any>(c, `/students/${id}/documents-intake`, fwd);
+      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
+      return redirect(back + (back.includes('?') ? '&' : '?') + `msg=${encodeURIComponent(msg)}&type=${r.status < 400 ? 'success' : 'error'}#giay-to`);
+    }
     if (action === 'danh-sach' && form.get('bulk_action') === 'gan-phu-trach') {
       if (!isAdmin(c.me)) return redirect(url('dashboard'));
       const ids = [...new Set(form.getAll('bulk_ids[]').map((x) => parseInt(String(x), 10)).filter((n) => n > 0))].slice(0, 500);
@@ -150,19 +169,19 @@ export const view: View = {
     }
     if ((action === 'them' || action === 'sua') && isOffice(c.me)) {
       if (action === 'sua') { const chk = await api(c, `/students/${id}`); if (chk.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' })); }
-      const body: Record<string, any> = {};
+      const fwd = new FormData(); const draft: Record<string, any> = {};
       for (const [k, v] of form.entries()) {
-        if (typeof v !== 'string' || k === 'dtlx_qldt_csrf') continue;
-        if (k.endsWith('[]')) (body[k.slice(0, -2)] ??= []).push(v); else body[k] = v;
+        if (k === 'dtlx_qldt_csrf') continue;
+        fwd.append(k, v as any);
+        if (typeof v === 'string' && !['password', 'operation_token', 'csrf', 'revision'].includes(k)) setNested(draft, k, v);
       }
-      const r = await api<any>(c, action === 'sua' ? `/students/${id}/save` : '/students/save', { body });
+      const r = await apiForm<any>(c, action === 'sua' ? `/students/${id}/save` : '/students/save', fwd);
       if (r.status < 400) return redirect(url('hoc-vien', { msg: r.data.message }));
-      const draft = { ...body }; for (const k of ['password', 'operation_token', 'csrf', 'revision']) delete draft[k];
       saveDraft(c, id, action, draft);
       return redirect(url('hoc-vien', { action, id, msg: r.data?.message || 'Không thể lưu hồ sơ học viên.', type: 'error' }));
     }
     return redirect(url('hoc-vien', { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));
   },
   /** Bản gốc: bulk → "Phiên làm việc hết hạn." về danh sách; lưu trữ → quay lại trang lưu trữ. */
-  csrfFail: (c) => (['them', 'sua'].includes(c.q.get('action') ?? '') ? url('hoc-vien', { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }) : c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
+  csrfFail: (c) => (c.q.get('action') === 'xem' ? url('hoc-vien', { action: 'xem', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) + '#giay-to' : ['them', 'sua'].includes(c.q.get('action') ?? '') ? url('hoc-vien', { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }) : c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
 };

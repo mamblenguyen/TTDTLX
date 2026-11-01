@@ -1,6 +1,7 @@
 /** Trang chi tiết học viên (views/student-detail.php + legal_render_student) và in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
 import { dmy, esc, url } from '../html';
 import { Ctx, api, isOffice, isScheduler } from '../session';
+import { renderDocuments } from './hoc-vien-docs';
 
 const LEGAL_RULES_SINCE = '2026-10-17';
 const badgeOf = (ok: boolean, blocking: boolean) => (ok ? 'green' : blocking ? 'red' : 'gray');
@@ -8,7 +9,7 @@ const badgeOf = (ok: boolean, blocking: boolean) => (ok ? 'green' : blocking ? '
 interface Detail {
   id: number; name: string; code: string; status: string; className: string; approver: string; approvedAt: string;
   meta: Record<string, string>; checklist: Record<string, boolean>; items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[]; isNew: boolean; upgrade: boolean;
-  events: { at: string; actor: string; reason: string; lines: string[] }[];
+  events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string;
 }
 
 export async function detail(c: Ctx, id: number): Promise<string | null> {
@@ -25,7 +26,7 @@ ${rows.map(([k, label]) => `<tr><th>${esc(label)}</th><td>${esc(m[k] ?? '') || '
 </tbody></table></div></div>
 <div class="dtlx-qldt-card"><h2>Kiểm tra hồ sơ tiếp nhận</h2><p>Danh sách này kiểm tra thông tin tiếp nhận; điều kiện đào tạo và dự thi được theo dõi trong mục tiến độ.</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thông tin / giấy tờ</th><th>Kết quả</th></tr></thead><tbody>${Object.entries(d.checklist).map(([label, ok]) => `<tr><td>${esc(label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${ok ? 'green' : 'red'}">${ok ? 'Đã có' : 'Thiếu / chưa hợp lệ'}</span></td></tr>`).join('')}</tbody></table></div></div>
 `;
-  h += '<!-- TODO(Bước 1d): legal_render_documents (bảng giấy tờ + form cập nhật) -->\n';
+  h += renderDocuments(c, d.documents, d.operationToken);
   h += `<div class="dtlx-qldt-card"><h2>Hồ sơ theo quy định hiện hành</h2><p>Theo Điều 13–14 Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD), hồ sơ dự sát hạch theo Thông tư 108/2026/TT-BCA và Điều 59–60 Luật TTATGT đường bộ.${d.isNew ? '' : ' <strong>Hồ sơ tiếp nhận trước ' + esc(dmy(LEGAL_RULES_SINCE)) + ': mục thiếu chỉ cảnh báo, không chặn.</strong>'}</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Giai đoạn</th><th>Yêu cầu</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>`;
   for (const it of d.items) h += `<tr><td>${it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch'}</td><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badgeOf(it.ok, it.blocking)}">${it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
   h += `</tbody></table></div><div class="dtlx-qldt-form-actions dtlx-no-print"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'x' }))}">In đơn đề nghị học lái xe (Phụ lục X)</a>${d.upgrade ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'xi' }))}">In bản khai thời gian lái xe an toàn (Phụ lục XI)</a>` : ''}</div></div>\n`;
