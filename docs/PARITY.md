@@ -9,8 +9,9 @@
 > | 1a. Học viên: danh sách, lọc, gán phụ trách hàng loạt, lưu trữ có lý do + `revision` + lịch sử | ✅ xong (7 bước DOM + 5 e2e mới + 11 jest mới) |
 > | 1b. Học viên: form thêm/sửa (~45 trường), 40 kiểm tra đúng thứ tự/câu chữ gốc, đúng trình tự trạng thái, học phí chia đợt (JS gốc), GKSK, tài khoản, nháp khi lỗi, `revision`, mã chống gửi hai lần | ✅ xong, **trừ** các phần gắn 1c: card Giấy tờ (tick/tải tệp), khoản phí khác, tải ảnh thẻ, kiểm tra Kho hồ sơ số + điều kiện theo quy định khi duyệt, điều kiện `Chờ thi` (eligibility) |
 > | 1c. Học viên: trang chi tiết (thông tin, checklist, **điều kiện theo quy định có chặn khi duyệt**, lịch sử), in Phụ lục X/XI, kho cài đặt (get_option) | ✅ xong (14 jest + 4 e2e + 6 bước DOM). **Đã thay thế** phần giấy tờ/cảnh báo luật tôi làm trước đó bằng thiết kế gốc (loại giấy tờ theo tên, ma trận theo hạng, ô nhận trực tiếp) |
-> | 1d-1. Giấy tờ: kho tệp **mã hóa AES-256-GCM** (như gốc), tick nhận trực tiếp + tải tệp (CCCD hai mặt) ở form và chi tiết, phát tệp `/admin/tep-ho-so` có kiểm tra quyền | 🟡 **viết xong, `tsc` xanh, CHƯA kiểm chứng** (MySQL tắt nên chưa chạy e2e/Playwright; test đã viết sẵn trong `api.e2e-spec.ts` mục "Giấy tờ học viên theo thiết kế gốc") |
-> | 1d-2. Còn lại: khoản phí khác, tải ảnh thẻ, Kho hồ sơ số (duyệt giấy tờ + kiểm tra khi duyệt hồ sơ), điều kiện `Chờ thi` (eligibility), card Nội dung học/tiến độ, card Học phí, trang **Cài đặt → Giấy tờ theo hạng** | ⏳ |
+> | 1d-1. Giấy tờ: kho tệp **mã hóa AES-256-GCM** (như gốc), tick nhận trực tiếp + tải tệp (CCCD hai mặt) ở form và chi tiết, phát tệp `/admin/tep-ho-so` có kiểm tra quyền | ✅ đã kiểm chứng: e2e (mục "Giấy tờ học viên theo thiết kế gốc") + Playwright |
+> | 1d-2a. Khoản phí khác (form thêm/bỏ bằng JS gốc, sổ công nợ, khóa khi đã thu) + thẻ Học phí & thanh toán ở chi tiết | ✅ jest 98, e2e 91, Playwright 42 + 26 |
+> | 1d-2b. Còn lại: tải ảnh thẻ, Kho hồ sơ số (duyệt giấy tờ + kiểm tra khi duyệt hồ sơ), điều kiện `Chờ thi` (eligibility), card Nội dung học/tiến độ, card Học phí, trang **Cài đặt → Giấy tờ theo hạng** | ⏳ |
 > | 2–10 (Lớp/Khóa/Nhân viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 

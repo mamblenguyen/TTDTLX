@@ -41,3 +41,18 @@ export function normalizePhone(v: unknown): string | null {
   return p === '' ? '' : /^\+?[0-9]{9,15}$/.test(p) ? p : null;
 }
 export const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+
+/** schedule_balance (workflow.php): phân bổ số đã đóng lần lượt vào từng đợt. */
+export function scheduleBalance(rows: { date: string; amount: number }[] | null | undefined, paid: number, today: string) {
+  let left = Math.max(0, Number(paid) || 0);
+  return (Array.isArray(rows) ? rows : []).map((r) => {
+    const amount = Number(r.amount) || 0, allocated = Math.min(left, amount); left -= allocated;
+    return { date: r.date, amount, paid: allocated, remaining: amount - allocated, overdue: r.date < today && allocated < amount };
+  });
+}
+
+/** payment_allocation_label (payment-options.php). */
+export function allocationLabel(alloc: unknown): string {
+  const parts = (Array.isArray(alloc) ? alloc : []).map((r: any) => `Đợt ${Math.trunc(Number(r?.installment)) || 0}: ${Math.round(Number(r?.amount) || 0).toLocaleString('en-US')} VNĐ`);
+  return parts.length ? parts.join('; ') : 'Theo thứ tự hạn đóng';
+}

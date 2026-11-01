@@ -1,6 +1,8 @@
 /** Trang chi tiết học viên (views/student-detail.php + legal_render_student) và in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
-import { dmy, esc, url } from '../html';
-import { Ctx, api, isOffice, isScheduler } from '../session';
+import { dmy, esc, numberFormat, url } from '../html';
+import { Ctx, api, coQuyenModule, isOffice, isScheduler } from '../session';
+import { bizTable } from './biz';
+import { EXTRA_FEE_TYPES } from './extra-fees';
 import { renderDocuments } from './hoc-vien-docs';
 
 const LEGAL_RULES_SINCE = '2026-10-17';
@@ -9,7 +11,7 @@ const badgeOf = (ok: boolean, blocking: boolean) => (ok ? 'green' : blocking ? '
 interface Detail {
   id: number; name: string; code: string; status: string; className: string; approver: string; approvedAt: string;
   meta: Record<string, string>; checklist: Record<string, boolean>; items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[]; isNew: boolean; upgrade: boolean;
-  events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string;
+  events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string; fees: any;
 }
 
 export async function detail(c: Ctx, id: number): Promise<string | null> {
@@ -36,7 +38,7 @@ ${rows.map(([k, label]) => `<tr><th>${esc(label)}</th><td>${esc(m[k] ?? '') || '
   for (const e of d.events) h += `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.lines.length ? e.lines.join('; ') : 'Cập nhật thông tin hồ sơ')}</td><td>${esc(e.reason) || '—'}</td></tr>`;
   if (!d.events.length) h += '<tr><td colspan="4">Chưa có lịch sử theo dõi mới. Các thay đổi từ trước vẫn nằm trong nhật ký hệ thống nếu đã được ghi nhận.</td></tr>';
   h += '\n</tbody></table></div></div>\n\n';
-  if (!isScheduler(c.me)) h += '<!-- TODO(Bước 1d): biz_student_fees (học phí và khoản phí khác) -->\n';
+  if (!isScheduler(c.me)) h += feesCard(c, d.fees) + '\n';
   return h;
 }
 
@@ -83,4 +85,24 @@ export async function printForm(c: Ctx, id: number, mau: string): Promise<string
   const ok = /^\d{4}-\d{2}-\d{2}$/.test(signDate);
   h += `<div class="sign"><p>.................., ngày ${ok ? signDate.slice(8, 10) : '.....'} tháng ${ok ? signDate.slice(5, 7) : '.....'} năm ${ok ? signDate.slice(0, 4) : '20.....'}<br><strong>${who}</strong><br><em>(Ký và ghi rõ họ, tên)</em><br><br><br><br>${esc(name)}</p></div></div>`;
   return h;
+}
+
+/* ---------------- Học phí và các lần thanh toán (biz_student_fees + extra_fees_summary) ---------------- */
+const EXTRA_LABELS = EXTRA_FEE_TYPES;
+export function feesCard(c: Ctx, f: any, isStudent = false): string {
+  const vnd = (n: number) => numberFormat(n) + ' đ';
+  const overdue = (f.schedule as any[]).reduce((a, r) => a + (r.overdue ? r.remaining : 0), 0);
+  let h = `<div class="dtlx-qldt-card"><h2>Học phí và các lần thanh toán</h2><p>Tổng học phí: <strong>${vnd(f.total)}</strong> · Đã đóng ròng: <strong>${vnd(f.paid)}</strong> · Còn phải đóng: <strong>${vnd(Math.max(0, f.total - f.paid))}</strong></p>`;
+  if (overdue > 0) h += `<div class="dtlx-qldt-fee-alert" role="alert">Học phí đã quá hạn: <strong>${vnd(overdue)}</strong>. Vui lòng thanh toán hoặc liên hệ trung tâm để đối soát.</div>`;
+  if ((f.schedule as any[]).length) h += '<h3>Lịch đóng học phí</h3>' + bizTable(['Đợt', 'Hạn đóng', 'Phải đóng', 'Đã phân bổ', 'Còn lại', 'Trạng thái'], (f.schedule as any[]).map((r, i) => ['Đợt ' + (i + 1), r.date, vnd(r.amount), vnd(r.paid), vnd(r.remaining), r.overdue ? 'Quá hạn' : r.remaining > 0 ? 'Chưa đến hạn' : 'Đã đóng đủ']));
+  else h += '<p>Chưa thiết lập các đợt đóng học phí.</p>';
+  const ex = f.extra as any[];
+  if (ex.length) {
+    const total = ex.reduce((a, r) => a + r.amount, 0), paid = ex.reduce((a, r) => a + r.settled, 0);
+    if (isStudent) h += '<p>Để thanh toán khoản phí khác, vui lòng liên hệ trung tâm đối soát riêng.</p>';
+    h += `<h3>Khoản phí khác</h3><p>Tổng: ${vnd(total)} · Đã thu: ${vnd(paid)} · Còn phải thu: ${vnd(total - paid)}</p>` + bizTable(['Khoản phí', 'Hạn đóng', 'Số tiền', 'Đã thu', 'Còn lại', 'Trạng thái', 'Ghi chú'], ex.map((r) => [EXTRA_LABELS[r.type] ?? 'Khoản khác', r.due, vnd(r.amount), vnd(r.settled), vnd(r.remaining), r.status, r.note]));
+    if (!isStudent && coQuyenModule(c.me, 'tai-san-cong-no')) h += `<p><a href="${esc(url('tai-san-cong-no'))}">Thu khoản phí tại Tài sản / công nợ</a></p>`;
+  }
+  h += '<h3>Lịch sử phiếu thu</h3>' + bizTable(['Phiếu thu', 'Ngày thu', 'Số tiền', 'Phương thức', 'Ghi chú', 'Phân bổ khi thu'], (f.receipts as any[]).map((r) => [r.code, r.date, vnd(r.amount), r.method, r.note, r.allocation]));
+  return h + '</div>';
 }

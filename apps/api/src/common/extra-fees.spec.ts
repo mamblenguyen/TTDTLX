@@ -32,3 +32,13 @@ describe('đối soát công nợ khoản phí', () => {
   });
   it('trạng thái hiển thị', () => { expect(extraFeeStatus(100, 100, '2026-01-01', '2026-10-30')).toBe('Đã đóng đủ'); expect(extraFeeStatus(100, 40, '2026-01-01', '2026-10-30')).toBe('Quá hạn'); expect(extraFeeStatus(100, 40, '2026-12-01', '2026-10-30')).toBe('Chưa đóng đủ'); });
 });
+
+import { allocationLabel, scheduleBalance } from './fee-schedule';
+describe('scheduleBalance / allocationLabel (port workflow.php, payment-options.php)', () => {
+  it('phân bổ lần lượt, đánh dấu quá hạn', () => {
+    const r = scheduleBalance([{ date: '2026-01-01', amount: 100 }, { date: '2026-02-01', amount: 100 }, { date: '2099-01-01', amount: 50 }], 150, '2026-06-01');
+    expect(r).toEqual([{ date: '2026-01-01', amount: 100, paid: 100, remaining: 0, overdue: false }, { date: '2026-02-01', amount: 100, paid: 50, remaining: 50, overdue: true }, { date: '2099-01-01', amount: 50, paid: 0, remaining: 50, overdue: false }]);
+    expect(scheduleBalance(null, 5, '2026-01-01')).toEqual([]); expect(scheduleBalance([{ date: '2020-01-01', amount: 10 }], -5, '2026-01-01')[0].paid).toBe(0);
+  });
+  it('nhãn phân bổ', () => { expect(allocationLabel(null)).toBe('Theo thứ tự hạn đóng'); expect(allocationLabel([{ installment: 2, amount: 1500000 }, { installment: 3, amount: 5 }])).toBe('Đợt 2: 1,500,000 VNĐ; Đợt 3: 5 VNĐ'); });
+});

@@ -3,6 +3,7 @@ import { esc, numberFormat, url } from '../html';
 import { Ctx, api, isAdmin } from '../session';
 import { STUDENT_STATUS, LICENSES } from '../../constants';
 import { formDocuments, formGksk } from './hoc-vien-docs';
+import { extraFeesForm } from './extra-fees';
 
 const sel = (a: unknown, b: unknown) => (String(a ?? '') === String(b ?? '') ? " selected='selected'" : '');
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
@@ -116,7 +117,7 @@ ${Array.from({ length: 100 }, (_, i) => `<option value="${i + 1}" ${sel(feeChoic
 <noscript>Chức năng tự chia đợt cần JavaScript trên trình duyệt. Lịch đã lưu vẫn được giữ nguyên.</noscript>
 </div>
 <script>${FEE_SCRIPT}</script>
-<!-- TODO(Bước 1c): extra_fees_form – khoản phí khác -->
+${extraFeesForm(m('extra_fees') || [])}
 </div>
 <details class="dtlx-qldt-card dtlx-qldt-more" open>
 <summary>Thông tin khác (không bắt buộc)</summary>

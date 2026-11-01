@@ -9,9 +9,9 @@ import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/acc
 import { LICENSE_CLASSES } from '../common/constants';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
-import { isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
+import { allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
-import { dropExtraFeeError, extraFeeDescription, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
+import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
@@ -49,7 +49,7 @@ export class StudentFormService {
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
-      fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
+      extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
     for (const k of LEGAL_FIELDS) if (k !== 'gplx_cu_hang') v[k] = d[k] ?? '';
     const paid = paidAmount(d.openingPaid, Number(pay._sum.amount ?? 0), pay._count._all, d.paidLegacy);
@@ -296,8 +296,13 @@ export class StudentFormService {
     const classIds = [...new Set<number>(events.flatMap((e: any) => ['from', 'to'].map((k) => Number(e.changes?.['Lớp']?.[k]) || 0)).filter((x: number) => x > 0))];
     const cls = new Map((await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } })).map((x) => [x.id, x.name]));
     const vn = (iso?: string) => (iso ? new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }) : '');
+    const pay = await this.prisma.payment.findMany({ where: { studentId: id }, orderBy: [{ paidDate: 'desc' }, { id: 'desc' }] });
+    const paidTotal = paidAmount(d.openingPaid, pay.reduce((a, p) => a + Number(p.amount), 0), pay.length, d.paidLegacy), today = nowVN().date;
+    const obs = new Map((await this.prisma.obligation.findMany({ where: { id: { in: (Array.isArray(d.extra_fees) ? d.extra_fees : []).map((f: any) => Number(f.id) || 0) } } })).map((o) => [o.id, o]));
+    const extra = (Array.isArray(d.extra_fees) ? d.extra_fees : []).flatMap((f: any) => { const o = obs.get(Number(f.id)); if (!o || o.status === 'cancelled') return []; const amount = Number(o.amount), settled = Number(o.settledAmount); return [{ type: f.type, due: dbToDate(o.dueDate), amount, settled, remaining: Math.max(0, amount - settled), status: extraFeeStatus(amount, settled, dbToDate(o.dueDate), today), note: f.note ?? '' }]; });
+    const fees = { total: Number(s.tuitionTotal), paid: paidTotal, schedule: scheduleBalance(Array.isArray(s.feeSchedule) ? (s.feeSchedule as any) : [], paidTotal, today), extra, receipts: pay.map((p) => ({ code: p.receiptCode, date: dbToDate(p.paidDate), amount: Number(p.amount), method: p.method ?? '', note: (p.data as any)?.note ?? '', allocation: allocationLabel((p.data as any)?.allocation) })) };
     return {
-      id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
+      fees, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
