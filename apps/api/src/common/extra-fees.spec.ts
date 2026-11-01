@@ -55,3 +55,25 @@ describe('reviewBlockers (biz_document_review)', () => {
   });
   it('19 loại giấy tờ', () => { expect(HUB_DOCUMENT_TYPES).toHaveLength(19); expect(HUB_DOCUMENT_TYPES).toContain('Giấy phép xe tập lái'); });
 });
+
+import { curriculumReasons, eligibility, profileReady, viNumber } from './eligibility';
+describe('eligibility (workflow.php / training-flow.php)', () => {
+  it('định dạng số kiểu number_format(…,2,",",".") bỏ 0 thừa', () => { expect([viNumber(5), viNumber(2.5), viNumber(1234.5), viNumber(0.333), viNumber(1000000)]).toEqual(['5', '2,5', '1.234,5', '0,33', '1.000.000']); });
+  it('profileReady: CCCD hoặc cư trú (người nước ngoài), ảnh, GKSK còn hạn', () => {
+    const base = { foreign: false, cccd: '079', hasPhoto: true, gks_so: 'K1', gks_han: '2027-01-01' };
+    expect(profileReady(base, isDate, '2026-06-01')).toBe(true);
+    expect(profileReady({ ...base, gks_han: '2026-05-31' }, isDate, '2026-06-01')).toBe(false);
+    expect(profileReady({ ...base, hasPhoto: false }, isDate, '2026-06-01')).toBe(false);
+    expect(profileReady({ ...base, cccd: '', foreign: true, cu_tru_so: ' ' }, isDate, '2026-06-01')).toBe(false);
+    expect(profileReady({ ...base, cccd: '', foreign: true, cu_tru_so: 'X1' }, isDate, '2026-06-01')).toBe(true);
+  });
+  it('lý do theo đúng thứ tự gốc, gồm nội dung học bắt buộc chưa đạt', () => {
+    const items: any[] = [{ row: { ten: 'Cabin', so_luong: 10, don_vi: 'gio', bat_buoc: true }, value: 2.5, ok: false }, { row: { ten: 'DAT', so_luong: 3, don_vi: 'km', bat_buoc: false }, value: 0, ok: false }, { row: { ten: 'LT', so_luong: 5, don_vi: 'buoi', bat_buoc: true }, value: 5, ok: true }];
+    expect(curriculumReasons(items, true)).toEqual(['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
+    expect(curriculumReasons([], false)).toEqual(['Khóa học của lớp chưa cấu hình nội dung học.']);
+    const e = eligibility({ classId: 0, profileOk: false, status: 'Chờ thi', legalBlocking: ['Giấy khám sức khỏe'], curriculum: ['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)'] });
+    expect(e.ready).toBe(false); expect(e.reasons).toEqual(['Chưa xếp lớp', 'Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn', 'Giấy khám sức khỏe', 'Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
+    expect(eligibility({ classId: 3, profileOk: true, status: 'Chờ thi', legalBlocking: [], curriculum: [] }).ready).toBe(true);
+  });
+});
+function isDate(s: string) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }

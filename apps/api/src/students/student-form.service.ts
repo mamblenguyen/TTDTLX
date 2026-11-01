@@ -12,6 +12,7 @@ import { hashPassword } from '../auth/auth.service';
 import { allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
+import { curriculumReasons, eligibility, profileReady } from '../common/eligibility';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
@@ -179,7 +180,18 @@ export class StudentFormService {
         if (reasons.length) fail('Hồ sơ học chưa đủ theo quy định: ' + reasons.join('; ') + '.');
         if (status === 'Đang học' && !classId) fail('Cần xếp lớp trước khi chuyển sang đang học.');
       }
-      // TODO(Bước 1c): 'Chờ thi' cần eligibility() (tiến độ + điều kiện sát hạch).
+      if (status === 'Chờ thi' && status !== from && id) {
+        const meta = this.metaOf({ ...before, fullName: name, cccd, phone: phone || '', address: sanitizeText(b.dia_chi), licenseClass: license, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null, cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap), currentLicense: sanitizeText(b.gplx_cu_hang), data: { ...bd, gks_so: sanitizeText(b.gks_so), gks_han: sanitizeText(b.gks_han), ...Object.fromEntries(LEGAL_FIELDS.filter((k) => k in b && k !== 'gplx_cu_hang').map((k) => [k, sanitizeText(b[k])])) } });
+        const items = await this.itemsOf(tx, id, meta, before?.createdAt ? before.createdAt.toISOString().slice(0, 10) : '');
+        const prog = await this.progress.forStudent(id);
+        const rows = await this.progress.curriculumFor({ curriculumSnapshot: before.curriculumSnapshot, courseId: before.courseId, currentLicense: sanitizeText(b.gplx_cu_hang) || null, classId: classId || null });
+        const elig = eligibility({
+          classId, status, legalBlocking: items.filter((x) => x.blocking).map((x) => x.label),
+          profileOk: profileReady({ foreign: meta.quoc_tich === 'Nước ngoài', cu_tru_so: meta.cu_tru_so, cccd, hasPhoto: photo, gks_so: String(meta.gks_so ?? ''), gks_han: String(meta.gks_han ?? '') }, isDate, today),
+          curriculum: curriculumReasons(prog?.items ?? [], rows.length > 0),
+        });
+        if (!elig.ready) fail(elig.reasons.join('; '));
+      }
       if (['Đã thi đạt', 'Đã cấp GPLX'].includes(status) && status !== from && !(await tx.examResult.findFirst({ where: { studentId: id ?? 0, overallResult: 'dat' }, select: { id: true } }))) fail('Chưa có kết quả sát hạch đạt.');
       if (status === 'Đã cấp GPLX' && (!b.gplx_so || !isDate(String(b.gplx_ngay_cap ?? '')))) fail('Cần số GPLX và ngày cấp để xác nhận đã cấp GPLX.');
 

@@ -731,7 +731,13 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     const ok = await upd({ trang_thai: 'Đang học' }); expect(ok.status).toBe(201);
     const snap = await prisma.student.findUniqueOrThrow({ where: { id } }); expect(snap.curriculumSnapshot).not.toBeNull(); // chốt lộ trình khi bắt đầu học
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
-    expect((await upd({ trang_thai: 'Chờ thi' })).status).toBe(201); rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    const blocked = await upd({ trang_thai: 'Chờ thi' }); expect(blocked.status).toBe(400); expect(blocked.body.message).toBe('Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn; Đã nộp: Giấy khám sức khỏe; Đã nộp: Xác nhận hoàn thành khóa đào tạo; Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch');
+    const cur = (await prisma.student.findUniqueOrThrow({ where: { id } })).data as any; const rcv = { date: d(0), verified: 1 };
+    await prisma.student.update({ where: { id }, data: { data: { ...cur, gks_so: 'KS-1', gks_han: d(300), nhan_truc_tiep: { ...(cur.nhan_truc_tiep ?? {}), 'Giấy khám sức khỏe': { ...rcv, expiry_date: d(300) }, 'Xác nhận hoàn thành khóa đào tạo': rcv } }, curriculumSnapshot: { rows: [{ id: 'tuy-chon', ten: 'Nội dung tùy chọn', loai: 'ly_thuyet', so_luong: 1, don_vi: 'buoi', bat_buoc: false }] } } });
+    rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    const waiting = await upd({ trang_thai: 'Chờ thi', gks_so: 'KS-1', gks_han: d(300) }); expect([waiting.status, waiting.body.message]).toEqual([201, 'Đã cập nhật học viên.']);
+    await prisma.student.update({ where: { id }, data: { data: { ...(await prisma.student.findUniqueOrThrow({ where: { id } })).data as any, nhan_truc_tiep: cur.nhan_truc_tiep ?? {}, gks_so: cur.gks_so ?? '', gks_han: cur.gks_han ?? '' } } }); // trả lại dữ liệu mẫu cho các test sau
+    rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     expect((await upd({ trang_thai: 'Đã thi đạt' })).body.message).toBe('Chưa có kết quả sát hạch đạt.');
   });
   it('Sắp lịch: tạo hồ sơ thì là người phụ trách; không đổi được học phí hồ sơ có sẵn', async () => {
