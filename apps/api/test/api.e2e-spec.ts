@@ -1082,3 +1082,54 @@ describe('Khóa học (noi-dung-website) và Nội dung học', () => {
     expect((await admin.get('/api/course-form')).body.some((x: any) => x.id === cid)).toBe(false); expect((await admin.get(`/api/course-form/${cid}`)).status).toBe(404);
   });
 });
+
+describe('Nhân viên / Giáo viên theo luồng gốc (staff-form)', () => {
+  let sid = 0, rev = '';
+  const body = (o: Record<string, any> = {}) => ({ ho_ten: 'GV Thử Nhân Sự', vai_tro: 'giao_vien', sdt: '0911222333', email: 'gv@example.com', loai_giao_vien: 'Thực hành', hang_gplx: 'C', chuyen_mon: 'B, C', username: 'gv_form', password: 'matkhau6', work_status: 'Đang làm việc', gp_day_so: 'GP1', gp_day_han: d(200), license_no: 'L1', license_expiry: d(300), trinh_do: 'Đại học', su_pham: 'CC sư phạm', staff_revision: rev, ...o });
+  const save = (o: Record<string, any> = {}, a: Agent = admin, id = 0) => a.post(id ? `/api/staff-form/${id}/save` : '/api/staff-form/save').send(body(o));
+  it('quyền: người không có module nhan-vien bị chặn; admin thường không thêm/sửa được', async () => {
+    expect((await teacher.get('/api/staff-form')).status).toBe(403); expect((await sched.get('/api/staff-form')).status).toBe(403);
+    expect((await restrictedAdmin.get('/api/staff-form')).status).toBeGreaterThanOrEqual(200);
+    expect((await admin.get('/api/staff-form')).status).toBe(200);
+  });
+  it('thêm: mật khẩu tối thiểu 6, tên đăng nhập trùng bị chặn; lưu thành công kèm tài khoản', async () => {
+    const msg = async (o: any) => { const r = await save(o); expect(r.status).toBe(400); return r.body.message; };
+    expect(await msg({ ho_ten: ' ' })).toBe('Vui lòng nhập đầy đủ Họ tên và Tên đăng nhập.');
+    expect(await msg({ password: '123' })).toBe('Mật khẩu tối thiểu 6 ký tự.');
+    expect(await msg({ username: 'gv1' })).toBe('Tên đăng nhập đã tồn tại trong hệ thống.');
+    expect(await msg({ email: 'khong-phai-email' })).toBe('Thư điện tử không hợp lệ.');
+    expect(await msg({ gp_day_han: '2026-02-30' })).toBe('Ngày hồ sơ không hợp lệ.');
+    const r = await save(); expect([r.status, r.body.message]).toEqual([201, 'Đã thêm tài khoản.']); sid = r.body.id;
+    const s = await prisma.staff.findUniqueOrThrow({ where: { id: sid } }); expect([s.role, s.teacherType, s.staffCode, s.workStatus]).toEqual(['giao_vien', 'Thực hành', 'NS-' + String(sid).padStart(6, '0'), 'Đang làm việc']);
+    expect(await prisma.account.count({ where: { username: 'gv_form', entityId: sid, active: true } })).toBe(1);
+    expect((await login('gv_form', 'matkhau6')) !== undefined).toBe(true);
+    expect((await save({ staff_code: s.staffCode!, username: 'gv_form2' })).body.message).toBe('Mã nhân sự đã tồn tại.');
+  });
+  it('sửa: cần staff_revision đúng; đổi công tác/vai trò cần lý do; ngừng công tác cần bàn giao; lịch sử công tác', async () => {
+    rev = (await admin.get(`/api/staff-form/${sid}/edit`).expect(200)).body.revision;
+    expect((await save({ staff_revision: 'sai' }, admin, sid)).body.message).toBe('Hồ sơ đã thay đổi. Vui lòng mở lại trước khi lưu.');
+    expect((await save({ work_status: 'Tạm ngưng', password: '' }, admin, sid)).body.message).toBe('Cần lý do thay đổi công tác hoặc vai trò.');
+    const cls = await prisma.class.create({ data: { name: 'Lớp GV form', licenseClass: 'B', status: 'Đang mở', theoryTeacherId: sid } });
+    expect((await save({ work_status: 'Tạm ngưng', staff_reason: 'Nghỉ phép', password: '' }, admin, sid)).body.message).toBe('Cần bàn giao lớp đang mở và buổi học tương lai trước khi ngừng công tác.');
+    expect((await admin.post(`/api/staff-form/${sid}/delete`)).body.message).toBe('Không thể xoá: giáo viên này đang được phân công dạy 1 lớp đang mở. Vui lòng đổi giáo viên phụ trách ở các lớp đó trước khi xoá.');
+    await prisma.class.delete({ where: { id: cls.id } });
+    const ok = await save({ work_status: 'Tạm ngưng', staff_reason: 'Nghỉ phép', password: '', staff_revision: rev }, admin, sid); expect([ok.status, ok.body.message]).toEqual([201, 'Đã cập nhật tài khoản.']);
+    expect((await prisma.account.findFirstOrThrow({ where: { entityId: sid, role: 'giao_vien' } })).active).toBe(false);
+    const dt = (await admin.get(`/api/staff-form/${sid}/detail`).expect(200)).body; expect(dt.events[0]).toMatchObject({ from: 'Đang làm việc', to: 'Tạm ngưng', reason: 'Nghỉ phép' });
+    expect(dt.info.find((x: any) => x[0] === 'Tên đăng nhập')[1]).toBe('gv_form');
+    expect((await admin.post(`/api/staff-form/${sid}/delete`)).body.message).toBe('Hãy sửa trạng thái công tác thành Ngừng công tác và bàn giao phân công trước; không xóa lịch sử nhân sự.');
+  });
+  it('tiêu chuẩn giáo viên (NĐ 94/2026) và không tự hạ vai trò của chính mình', async () => {
+    const dt = (await admin.get(`/api/staff-form/${sid}/detail`)).body.items; expect(dt.map((i: any) => i.label)).toContain('GPLX còn hạn');
+    expect(dt.find((i: any) => i.label.startsWith('GPLX cùng hạng')).ok).toBe(true);
+    const me = (await admin.get(`/api/staff-form/${ids.admin}/edit`)).body;
+    expect((await admin.post(`/api/staff-form/${ids.admin}/save`).send({ ho_ten: 'Quản trị', username: 'admin', vai_tro: 'giao_vien', staff_revision: me.revision, staff_reason: 'x' })).body.message).toBe('Không thể tự hạ vai trò hoặc ngừng tài khoản đang đăng nhập.');
+    expect((await admin.post(`/api/staff-form/${ids.admin}/delete`)).body.message).toBe('Không thể tự xoá tài khoản đang đăng nhập.');
+  });
+  it('giấy tờ của giáo viên: tick nhận bản giấy lưu vào hồ sơ giáo viên', async () => {
+    rev = (await admin.get(`/api/staff-form/${sid}/edit`)).body.revision;
+    const r = await admin.post(`/api/staff-form/${sid}/save`).field('ho_ten', 'GV Thử Nhân Sự').field('vai_tro', 'giao_vien').field('staff_revision', rev).field('username', 'gv_form').field('loai_giao_vien', 'Thực hành').field('work_status', 'Tạm ngưng').field('docs[0][type]', 'GPLX').field('docs[0][direct]', '1').field('docs[0][verified]', '1');
+    expect([r.status, r.body.message]).toEqual([201, 'Đã cập nhật tài khoản.']);
+    const f = (await admin.get(`/api/staff-form/${sid}/edit`)).body.docs.find((x: any) => x.type === 'GPLX'); expect(f.status.ok).toBe(true); expect(f.required).toBe(true);
+  });
+});

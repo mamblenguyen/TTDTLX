@@ -12,8 +12,12 @@
 > | 1d-1. Giấy tờ: kho tệp **mã hóa AES-256-GCM** (như gốc), tick nhận trực tiếp + tải tệp (CCCD hai mặt) ở form và chi tiết, phát tệp `/admin/tep-ho-so` có kiểm tra quyền | ✅ đã kiểm chứng: e2e (mục "Giấy tờ học viên theo thiết kế gốc") + Playwright |
 > | 1d-2a. Khoản phí khác (form thêm/bỏ bằng JS gốc, sổ công nợ, khóa khi đã thu) + thẻ Học phí & thanh toán ở chi tiết | ✅ jest 98, e2e 91, Playwright 42 + 26 |
 > | 1d-2b. Kho hồ sơ số (ho-so-so), điều kiện Chờ thi (eligibility), thẻ Nội dung học + giờ online | ✅ jest 106, e2e 98, Playwright 43 + 26 |
-> | 1d-2c. Còn lại: tải ảnh thẻ (anh_the), trang Cài đặt → Giấy tờ theo hạng (cai-dat-giay-to) | ⏳ |
-> | 2–10 (Lớp/Khóa/Nhân viên → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
+> | 1d-2c. Cài đặt → Giấy tờ theo hạng (cai-dat-giay-to) | ✅ |
+> | 1d. Ảnh thẻ: bản gốc không còn ô tải riêng trong form (nộp qua mục Giấy tờ) | ✅ không cần |
+> | 2a. Lớp học (lop-hoc): kiểm tra hạng/sĩ số/chỉ tiêu/phần thi, nhiều giáo viên + mặc định, chặn gỡ giáo viên còn buổi | ✅ |
+> | 2b. Khóa học (noi-dung-website) + tab Nội dung học (thêm/nạp mẫu), ưu đãi dùng chung | ✅ (bỏ: chuyên mục WP, ảnh khóa, video upload – không có tương đương) |
+> | 2c. Nhân viên (nhan-vien): thêm/sửa/chi tiết, giấy tờ giáo viên, tiêu chuẩn NĐ 94/2026, phân quyền module, lịch sử công tác | ✅ |
+> | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 
 Ký hiệu: ✅ có logic + giao diện **và đã test** · 🟡 có một phần / chưa test đủ · ❌ chưa làm.

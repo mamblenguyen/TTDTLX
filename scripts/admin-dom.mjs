@@ -461,6 +461,28 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await Promise.all([page.waitForNavigation(), page.locator('button:has-text("Xóa khóa học")').click()]);
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã chuyển khóa học vào thùng rác.', 'flash xóa');
   });
+  await step('Nhân viên: danh sách, thêm tài khoản, chi tiết (giấy tờ + tiêu chuẩn + lịch sử), sửa, xoá bị chặn', s, async () => {
+    await page.goto(BASE + '/admin/nhan-vien');
+    eq(await page.locator('h1').innerText(), 'Nhân viên / Giáo viên', 'h1');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Họ tên', 'Tên đăng nhập', 'Vai trò', 'SĐT', 'Chuyên môn', ''], 'cột');
+    await Promise.all([page.waitForURL(/action=them/), page.click('a:has-text("+ Thêm tài khoản")')]);
+    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm tài khoản', 'tiêu đề');
+    await page.fill('input[name=ho_ten]', 'GV UI Thử'); await page.selectOption('select[name=loai_giao_vien]', 'Cả hai', { force: true }); await page.fill('input[name=hang_gplx]', 'C');
+    await page.fill('input[name=username]', 'gv_ui_thu'); await page.fill('input[name=password]', 'matkhau6');
+    await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã thêm tài khoản.', 'flash thêm');
+    await page.goto(BASE + '/admin/nhan-vien?s=' + encodeURIComponent('GV UI'));
+    const row = page.locator('tbody tr', { hasText: 'GV UI Thử' }); eq(await row.count(), 1, 'tìm thấy'); ok((await row.innerText()).includes('gv_ui_thu') && (await row.innerText()).includes('Giáo viên'), 'username + vai trò');
+    await Promise.all([page.waitForURL(/action=xem/), row.locator('a:has-text("Chi tiết")').click()]);
+    ok((await page.locator('.dtlx-qldt-table').first().innerText()).includes('NS-'), 'mã nhân sự tự sinh');
+    const heads = await page.locator('h2').allTextContents(); ok(heads.includes('Giấy tờ đã nộp') && heads.includes('Tiêu chuẩn giáo viên theo Nghị định 94/2026/NĐ-CP') && heads.includes('Lịch sử công tác và quyền'), 'các card: ' + heads.join('|'));
+    await page.goto(BASE + '/admin/nhan-vien?s=' + encodeURIComponent('GV UI')); await Promise.all([page.waitForURL(/action=sua/), page.locator('tbody tr', { hasText: 'GV UI Thử' }).locator('a:has-text("Sửa")').click()]);
+    await page.fill('input[name=sdt]', '0988777666'); await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật tài khoản.', 'flash sửa');
+    await page.goto(BASE + '/admin/nhan-vien?s=' + encodeURIComponent('GV UI')); await page.locator('tbody tr', { hasText: 'GV UI Thử' }).locator('a:has-text("Xoá")').click();
+    await Promise.all([page.waitForNavigation(), page.locator('button:has-text("Xóa tài khoản")').click()]);
+    eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Hãy sửa trạng thái công tác thành Ngừng công tác và bàn giao phân công trước; không xóa lịch sử nhân sự.', 'xóa bị chặn');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
