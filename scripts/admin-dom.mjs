@@ -399,6 +399,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     const href = await page.locator('tbody tr', { hasText: 'GPLX' }).first().locator('a.dtlx-qldt-btn-danger').getAttribute('href');
     await page.goto(BASE + href); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không xóa lịch sử giấy tờ. Tải phiên bản mới hoặc từ chối tài liệu.', 'xóa bị chặn');
   });
+  await step('Cài đặt → Giấy tờ theo hạng: bảng tick, lưu, khôi phục mặc định', s, async () => {
+    await page.goto(BASE + '/admin/cai-dat-giay-to');
+    eq(await page.locator('h1').innerText(), 'Giấy tờ theo hạng', 'h1');
+    const head = await page.locator('table.dtlx-qldt-config-table thead th').allInnerTexts(); eq(head[0], 'Giấy tờ', 'cột đầu'); ok(head.length > 1, 'có cột hạng');
+    eq(await page.locator('tr.dtlx-qldt-config-stage').allTextContents(), ['Hồ sơ đăng ký học', 'Hồ sơ dự sát hạch'], 'hai nhóm');
+    const box = page.locator('input[name="req[Hộ chiếu][]"]').first(); const was = await box.isChecked();
+    await box.setChecked(!was); await Promise.all([page.waitForNavigation(), page.click('button[name=save]')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu cấu hình giấy tờ theo hạng.', 'flash lưu');
+    eq(await page.locator('input[name="req[Hộ chiếu][]"]').first().isChecked(), !was, 'giá trị được giữ');
+    await Promise.all([page.waitForNavigation(), page.click('button[name=reset]')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã khôi phục cấu hình giấy tờ mặc định.', 'flash khôi phục');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

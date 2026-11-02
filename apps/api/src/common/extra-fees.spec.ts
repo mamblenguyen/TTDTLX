@@ -90,3 +90,21 @@ describe('thẻ Nội dung học (curriculum.php)', () => {
   });
   it('parseOnlineHours', () => { expect(parseOnlineHours('12,5')).toEqual({ ok: true, hours: 12.5 }); expect(parseOnlineHours('abc')).toMatchObject({ ok: false, error: 'Số giờ online không hợp lệ.' }); expect(parseOnlineHours('')).toMatchObject({ ok: false }); expect(parseOnlineHours('1001')).toMatchObject({ error: 'Số giờ online quá lớn.' }); });
 });
+
+import { configColumns, configSave } from './doc-config';
+import { docDefaults } from './legal-student';
+describe('doc-config (cai-dat-giay-to)', () => {
+  it('cột: theo hạng của khóa, đúng thứ tự chuẩn; không có khóa thì mặc định', () => {
+    expect(configColumns(['C', 'B', 'B', null, 'ZZ'])).toEqual(['B', 'C']);
+    expect(configColumns([])).toEqual(['A1', 'A', 'B', 'C1', 'C', 'D2', 'D', 'CE']); // thứ tự của danh sách hạng chuẩn
+  });
+  it('lưu: chỉ đổi các hạng đang hiện trên bảng, hạng ẩn giữ nguyên; reset về mặc định', () => {
+    const cur: Record<string, string[]> = { ...docDefaults(), 'Hộ chiếu': ['D'] };
+    const next = configSave(cur, { 'Hộ chiếu': ['B', 'A1'], 'CCCD': [] }, ['A1', 'B'], false);
+    expect(next['Hộ chiếu']).toEqual(['A1', 'B', 'D']);          // D (ẩn) được giữ, A1/B vừa tick
+    expect(next['CCCD']).toEqual(cur['CCCD'].filter((h) => !['A1', 'B'].includes(h))); // bỏ tick A1,B; các hạng ẩn còn
+    expect(configSave(cur, { 'Hộ chiếu': ['Z', 'D'] }, ['B'], false)['Hộ chiếu']).toEqual(['D']); // hạng không hiện bị bỏ qua
+    expect(configSave(cur, 'rác', ['B'], false)['Giấy khám sức khỏe']).toEqual(cur['Giấy khám sức khỏe'].filter((h) => h !== 'B'));
+    expect(configSave(cur, {}, ['B'], true)).toEqual(docDefaults());
+  });
+});

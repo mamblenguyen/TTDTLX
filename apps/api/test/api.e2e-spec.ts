@@ -991,3 +991,19 @@ describe('Học viên: thẻ Nội dung học và giờ học online', () => {
     expect((await teacher.post(`/api/students/${sid}/online-hours`).send({ operation_token: await tk(), online_hours: '1' })).status).toBe(403);
   });
 });
+
+describe('Cài đặt giấy tờ theo hạng', () => {
+  it('chỉ quản trị có module cai-dat; lưu có ảnh hưởng tới danh sách giấy tờ bắt buộc; khôi phục mặc định', async () => {
+    expect((await teacher.get('/api/settings/documents')).status).toBe(403);
+    const g = (await admin.get('/api/settings/documents').expect(200)).body;
+    expect(g.admin).toBe(true); expect(g.columns.length).toBeGreaterThan(0); expect(g.catalog.length).toBe(10);
+    const col = g.columns.includes('B') ? 'B' : g.columns[0];
+    const req: Record<string, string[]> = {}; for (const d of g.catalog) req[d.type] = g.config[d.type].includes(col) ? g.config[d.type].filter((h: string) => h === col) : [];
+    delete req['Hộ chiếu']; // không gửi → coi như bỏ tick mọi hạng đang hiện
+    const s = await admin.post('/api/settings/documents').send({ req }).expect(201); expect(s.body.message).toBe('Đã lưu cấu hình giấy tờ theo hạng.');
+    const after = (await admin.get('/api/settings/documents')).body.config; expect(after['Hộ chiếu'].includes(col)).toBe(false);
+    const r = await admin.post('/api/settings/documents').send({ reset: true }).expect(201); expect(r.body.message).toBe('Đã khôi phục cấu hình giấy tờ mặc định.');
+    expect((await admin.get('/api/settings/documents')).body.config['CCCD']).toContain('B');
+    expect((await sched.post('/api/settings/documents').send({ reset: true })).status).toBe(403);
+  });
+});
