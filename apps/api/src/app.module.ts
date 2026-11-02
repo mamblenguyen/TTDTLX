@@ -19,10 +19,11 @@ import { MiscModule } from './misc/misc.module';
 import { DocumentsHubController } from './documents/documents-hub.controller';
 import { DocumentsHubService } from './documents/documents-hub.service';
 import { DocSettingsController, DocSettingsService } from './documents/doc-settings';
+import { ClassFormController, ClassFormService } from './classes/class-form.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

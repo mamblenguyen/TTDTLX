@@ -1007,3 +1007,49 @@ describe('Cài đặt giấy tờ theo hạng', () => {
     expect((await sched.post('/api/settings/documents').send({ reset: true })).status).toBe(403);
   });
 });
+
+describe('Lớp học theo luồng gốc (class-form)', () => {
+  let courseId = 0, classId = 0;
+  const body = (o: Record<string, any> = {}) => ({ ten_lop: 'Lớp Form 01', course_id: courseId, ngay_khai_giang: d(10), ngay_ket_thuc: d(100), si_so_toi_da: '25', exam_parts: ['ly_thuyet', 'sa_hinh'], gio_lt: '0', gio_th: '0', gio_mp: '0', km_th: '0', trang_thai: 'Đang mở', san_tap: 'Sân A', gv_lt_ids: [ids.teacher], gv_lt_id: ids.teacher, gv_th_ids: [ids.teacher, ids.teacher2], gv_th_id: ids.teacher2, ...o });
+  const save = (o: Record<string, any> = {}, a: Agent = admin, id = 0) => a.post(id ? `/api/class-form/${id}/save` : '/api/class-form/save').send(body(o));
+  it('chuẩn bị khóa học đang mở hạng B', async () => { courseId = (await prisma.course.create({ data: { title: 'Khóa B (lớp form)', licenseClass: 'B', status: 'publish', curriculum: [] } })).id; });
+  it('chỉ quản trị thêm lớp; lỗi đúng thứ tự và câu chữ gốc', async () => {
+    expect((await save({}, teacher)).status).toBe(403);
+    const msg = async (o: any) => { const r = await save(o); expect(r.status).toBe(400); return r.body.message; };
+    expect(await msg({ ten_lop: ' ' })).toBe('Vui lòng nhập Tên lớp.');
+    expect(await msg({ course_id: 0 })).toBe('Chọn khóa học cho lớp (hạng và nội dung học lấy theo khóa).');
+    expect(await msg({ ngay_khai_giang: '' })).toBe('Vui lòng kiểm tra ngay_khai_giang.');
+    expect(await msg({ ngay_ket_thuc: d(1) })).toBe('Ngày kết thúc lớp phải từ ngày khai giảng trở đi.');
+    expect(await msg({ si_so_toi_da: '0' })).toBe('Sĩ số tối đa phải từ 1–9999.');
+    expect(await msg({ exam_parts: [] })).toBe('Chọn ít nhất một phần sát hạch hợp lệ.');
+    await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Tạm nghỉ' } });
+    expect(await msg({})).toBe('Giáo viên đang tạm ngưng/ngừng công tác.');
+    await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Đang làm việc' } });
+  });
+  it('thêm lớp: lưu giáo viên nhiều người + mặc định, dữ liệu mở rộng; danh sách hiển thị', async () => {
+    const r = await save(); expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học.']); classId = r.body.id;
+    const c = await prisma.class.findUniqueOrThrow({ where: { id: classId }, include: { teachers: true } });
+    expect([c.licenseClass, c.capacity, c.location, c.theoryTeacherId, c.practiceTeacherId, c.teachers.length]).toEqual(['B', 25, 'Sân A', ids.teacher, ids.teacher2, 3]);
+    expect(c.data).toMatchObject({ exam_parts: ['ly_thuyet', 'sa_hinh'], curriculum_mode: 1, gio_lt: 0 });
+    const l = (await admin.get('/api/class-form?s=Form').expect(200)).body; const row = l.rows.find((x: any) => x.id === classId);
+    expect(row).toMatchObject({ name: 'Lớp Form 01', license: 'B', teachers: 'LT: GV Một · TH: GV Hai, GV Một', students: 0, capacity: 25, canEdit: true });
+    expect((await admin.get('/api/class-form?s=khongco').expect(200)).body.rows).toHaveLength(0);
+  });
+  it('giáo viên của lớp sửa được lớp mình nhưng không đổi được khóa/giáo viên; giáo viên khác bị chặn', async () => {
+    const t = await save({ ten_lop: 'GV đổi tên', course_id: 0, gv_th_ids: [], gv_lt_ids: [] }, teacher, classId); expect([t.status, t.body.message]).toEqual([201, 'Đã cập nhật lớp học.']);
+    const c = await prisma.class.findUniqueOrThrow({ where: { id: classId }, include: { teachers: true } }); expect([c.name, c.courseId, c.teachers.length]).toEqual(['GV đổi tên', courseId, 3]);
+    expect((await save({}, teacher2, classId)).status).toBe(201); // GV Hai cũng được phân công thực hành nên sửa được
+    expect((await teacher.get(`/api/class-form/${classId}`)).status).toBe(200); expect((await sched.get(`/api/class-form/${classId}`)).status).toBe(403);
+  });
+  it('gỡ giáo viên còn buổi sắp tới bị chặn; sĩ số không thấp hơn số học viên; không xóa lớp còn học viên', async () => {
+    await prisma.session.create({ data: { classId, teacherId: ids.teacher2, date: dateToDbUtc(d(20)), startTime: '08:00', endTime: '10:00', type: 'Thực hành' } });
+    const r = await save({ gv_th_ids: [ids.teacher], gv_th_id: ids.teacher }, admin, classId); expect(r.status).toBe(400); expect(r.body.message).toBe('GV Hai còn 1 buổi sắp tới của lớp này; hãy đổi giáo viên các buổi đó trước khi gỡ khỏi lớp.');
+    await prisma.student.create({ data: { fullName: 'HV lớp form', classId, licenseClass: 'B', status: 'Mới tiếp nhận', data: {} } });
+    expect((await save({ si_so_toi_da: '1' }, admin, classId)).status).toBe(201);
+    await prisma.student.create({ data: { fullName: 'HV lớp form 2', classId, licenseClass: 'B', status: 'Mới tiếp nhận', data: {} } });
+    expect((await save({ si_so_toi_da: '1' }, admin, classId)).body.message).toBe('Sĩ số tối đa thấp hơn số học viên hiện tại.');
+    expect((await admin.post(`/api/class-form/${classId}/delete`)).body.message).toBe('Lớp còn học viên hoặc buổi học, không thể xóa.');
+    const empty = (await save({ ten_lop: 'Lớp xóa' })).body.id; const del = await admin.post(`/api/class-form/${empty}/delete`); expect([del.status, del.body.message]).toEqual([201, 'Đã xoá lớp học.']);
+  });
+});
+function dateToDbUtc(s: string) { return new Date(s + 'T00:00:00Z'); }
