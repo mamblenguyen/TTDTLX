@@ -1053,3 +1053,32 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
   });
 });
 function dateToDbUtc(s: string) { return new Date(s + 'T00:00:00Z'); }
+
+describe('Khóa học (noi-dung-website) và Nội dung học', () => {
+  let cid = 0;
+  it('quyền: chỉ người có module noi-dung-website', async () => {
+    expect((await teacher.get('/api/course-form')).status).toBe(403); expect((await student.get('/api/course-form')).status).toBe(403);
+    expect((await admin.get('/api/course-form')).status).toBe(200);
+  });
+  it('tạo khóa: bắt buộc tên; lưu trường, ưu đãi dùng chung, giấy tờ; danh sách', async () => {
+    expect((await admin.post('/api/course-form/save').send({ title: ' ' })).body.message).toBe('Vui lòng nhập tên khóa học.');
+    const r = await admin.post('/api/course-form/save').send({ title: 'Khóa form thử', license: 'B', price: '12000000', sale_price: '10000000', gio_lt: '10', schedule: 'Thứ 2', status: 'Đang tuyển sinh', post_status: 'publish', featured: '1', show_price: '1', menu_order: '-5', video_url: 'javascript:x', benefit_labels: { pickup: 'Xe đưa rước', moi_1: 'Ưu đãi mới' }, benefit_selected: ['moi_1'], document_policy_submitted: '1', required_documents: ['CCCD', 'Lạ'] });
+    expect([r.status, r.body.message]).toEqual([201, 'Đã lưu khóa học.']); cid = r.body.id;
+    const f = (await admin.get(`/api/course-form/${cid}`)).body;
+    expect(f.v).toMatchObject({ title: 'Khóa form thử', license: 'B', price: 12000000, sale_price: 10000000, gio_lt: 10, post_status: 'publish', featured: true, show_price: true, show_status: false, menu_order: -5, docs: ['CCCD'], video_url: '' });
+    expect(f.benefits).toEqual([['pickup', 'Xe đưa rước'], ['moi_1', 'Ưu đãi mới']]); expect(f.selected).toEqual(['moi_1']);
+    const l = (await admin.get('/api/course-form')).body; expect(l.find((x: any) => x.id === cid)).toMatchObject({ price: 10000000, published: true, schedule: 'Thứ 2' });
+  });
+  it('nội dung học: lưu từ form, nạp mẫu, bỏ dòng không tên', async () => {
+    const s = await admin.post(`/api/course-form/${cid}/curriculum`).send({ nd: { 0: { ten: 'Lý thuyết', loai: 'ly_thuyet', so_luong: '6', don_vi: 'buoi', bat_buoc: '1' }, 1: { ten: '' } } });
+    expect([s.status, s.body.message]).toEqual([201, 'Đã lưu nội dung học: 1 mục.']);
+    expect((await admin.get(`/api/course-form/${cid}/curriculum`)).body.rows[0]).toMatchObject({ ten: 'Lý thuyết', so_luong: 6, bat_buoc: true });
+    const p = await admin.post(`/api/course-form/${cid}/curriculum`).send({ load_preset: '1' }); expect(p.body.message).toBe('Đã nạp mẫu theo hạng: 7 mục.');
+    expect((await admin.get(`/api/course-form/${cid}/curriculum`)).body.rows.map((x: any) => x.loai)).toContain('duong_truong');
+    expect((await admin.post('/api/course-form/999999/curriculum').send({})).body.message).toBe('Phiên làm việc hết hạn hoặc khóa học không hợp lệ.');
+  });
+  it('xóa chuyển vào thùng rác; không còn trong danh sách', async () => {
+    expect((await admin.post(`/api/course-form/${cid}/delete`)).body.message).toBe('Đã chuyển khóa học vào thùng rác.');
+    expect((await admin.get('/api/course-form')).body.some((x: any) => x.id === cid)).toBe(false); expect((await admin.get(`/api/course-form/${cid}`)).status).toBe(404);
+  });
+});

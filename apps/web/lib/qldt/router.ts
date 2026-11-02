@@ -10,10 +10,11 @@ import * as tepHoSo from './views/tep-ho-so';
 import { view as hoSoSo } from './views/ho-so-so';
 import { view as caiDatGiayTo } from './views/cai-dat-giay-to';
 import { view as lopHoc } from './views/lop-hoc';
+import { view as noiDungWebsite } from './views/noi-dung-website';
 
 /** Mỗi view: get trả HTML (hoặc Response), post xử lý biểu mẫu rồi redirect (Post/Redirect/Get kèm ?msg=&type=). */
 export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response>; /** Địa chỉ chuyển tới khi mã CSRF sai (mặc định: về chính trang với thông báo lỗi) */ csrfFail?: (c: Ctx) => string }
-const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'lop-hoc': lopHoc, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
+const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'lop-hoc': lopHoc, 'noi-dung-website': noiDungWebsite, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
 
 const titleOf = (slug: string) => {
   for (const g of STAFF_NAV) for (const it of g.items) if (it.slug === slug) return it.label;
