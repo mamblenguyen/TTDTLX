@@ -1,0 +1,3 @@
+// In kích thước (rộng x cao) của các ảnh PNG: node scripts/pngsize.mjs a.png b.png ...
+import { readFileSync } from 'node:fs';
+for (const f of process.argv.slice(2)) { const b = readFileSync(f); console.log(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}  ${f.split(/[\/]/).pop()}`); }

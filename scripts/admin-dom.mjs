@@ -496,6 +496,10 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu nghiệp vụ.', 'flash');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${A}`); ok((await page.locator('main').innerText()).includes('0900000009'), 'SĐT mới ở chi tiết học viên');
   });
+  await step('Đường dẫn của giao diện cũ (/, /login, /hoc-vien…) chuyển sang giao diện QLDT mới tại /admin', s, async () => {
+    for (const [from, to] of [['/', '/admin'], ['/hoc-vien', '/admin/hoc-vien'], ['/lop-hoc', '/admin/lop-hoc'], ['/login', '/admin']]) { await page.goto(BASE + from); eq(new URL(page.url()).pathname, to, 'từ ' + from); }
+    ok((await page.locator('body.dtlx-qldt-body').count()) === 1, 'dùng khung giao diện mới');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

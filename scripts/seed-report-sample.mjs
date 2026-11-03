@@ -54,7 +54,7 @@ for (let i = 0; i < people.length; i++) {
     dob: d('2001-02-1' + n), gender: i % 2 ? 'Nữ' : 'Nam', cccd: '09220100000' + n, intakeDate: d('2026-10-2' + n),
     tuitionTotal: 11800000, data: { gks_so: 'GKS' + n, gks_han: '2027-08-30' } } });
   students.push(s.id);
-  if (paid) await prisma.payment.create({ data: { receiptCode: `PT-2026102${2 + i}-000${n}`, studentId: s.id, amount: paid, paidDate: d('2026-10-2' + (3 + i)), method: 'Tiền mặt', collectorId: saplich } });
+  if (paid) await prisma.payment.create({ data: { receiptCode: `PT-2026102${2 + i}-000${n}`, studentId: s.id, amount: paid, paidDate: d('2026-10-' + (24 + i)), method: 'Tiền mặt', collectorId: saplich } });
 }
 
 /* ---- sát hạch: 2 lượt, 1 đạt (tỷ lệ 50%) ---- */

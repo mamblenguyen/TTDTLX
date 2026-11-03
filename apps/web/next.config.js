@@ -10,4 +10,6 @@ try {
 /** API được proxy qua cùng origin để cookie đăng nhập (httpOnly) hoạt động không cần CORS. */
 const API = process.env.API_URL || 'http://localhost:4000';
 // NEXT_DIST_DIR: cho phép build/chạy một bản riêng (vd. kiểm thử giao diện) mà không đè thư mục .next đang dùng.
-module.exports = { reactStrictMode: true, distDir: process.env.NEXT_DIST_DIR || '.next', async rewrites() { return [{ source: '/api/:path*', destination: `${API}/api/:path*` }]; } };
+module.exports = { reactStrictMode: true, distDir: process.env.NEXT_DIST_DIR || '.next', async rewrites() { return [{ source: '/api/:path*', destination: `${API}/api/:path*` }, { source: '/favicon.ico', destination: '/favicon.svg' }]; },
+  /** Giao diện cũ (React) đã bỏ: mọi đường dẫn ngoài /admin chuyển sang giao diện QLDT mới tại /admin. */
+  async redirects() { return [{ source: '/login', destination: '/admin/dang-nhap', permanent: false }, { source: '/', destination: '/admin', permanent: false }, { source: '/:slug((?!admin|api|_next|legacy|favicon)[^/]+)/:rest*', destination: '/admin/:slug', permanent: false }, { source: '/:slug((?!admin|api|_next|legacy|favicon)[^/]+)', destination: '/admin/:slug', permanent: false }]; } };
