@@ -595,6 +595,28 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.dtlx-bd-export button')]);
     ok(/\.xlsx$/.test(dl.suggestedFilename()), 'tệp Excel: ' + dl.suggestedFilename());
   });
+  await step('Giờ dạy giáo viên: theo ngày / tuần / tháng, lịch tuần từng giáo viên', s, async () => {
+    await page.goto(BASE + '/admin/gio-day');
+    eq(await page.locator('h1').innerText(), 'Giờ dạy giáo viên', 'h1');
+    eq(await page.locator('#dtlx-mode option').allInnerTexts(), ['Theo ngày', 'Theo tuần', 'Theo tháng'], 'chế độ xem');
+    ok((await page.locator('table.dtlx-load-hour-grid').count()) >= 2, 'lưới giờ (tất cả + tuần)');
+    await page.goto(BASE + '/admin/gio-day?che_do=thang');
+    eq(await page.locator('table.dtlx-load-range thead th').last().innerText(), 'Tổng giờ', 'cột tổng giờ');
+    await page.goto(BASE + '/admin/gio-day?che_do=tuan');
+    ok((await page.locator('table.dtlx-load-range thead th').count()) === 8, 'tuần có 7 ngày + cột giáo viên');
+    eq(await page.locator('#luoi-tuan h2').innerText(), 'Lịch tuần của giáo viên', 'khối tuần');
+  });
+  await step('Xin nghỉ dạy: gửi đề nghị nghỉ, hiện trong bảng chờ xử lý', s, async () => {
+    await page.goto(BASE + '/admin/xin-nghi');
+    eq(await page.locator('h1').innerText(), 'Xin nghỉ dạy', 'h1');
+    const gv = await page.evaluate(() => [...document.querySelector('select[name=teacher_id]').options].find((o) => o.value)?.value);
+    await page.selectOption('select[name=teacher_id]', gv, { force: true });
+    const day = await page.evaluate(() => new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10));
+    await page.fill('#xn-from', day); await page.fill('#xn-to', day); await page.click('#xn-allday'); await page.fill('#xn-reason', 'Kiểm thử giao diện');
+    await Promise.all([page.waitForNavigation(), page.click('.dtlx-leave-request button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash');
+    ok((await page.locator('tbody tr', { hasText: 'Kiểm thử giao diện' }).first().innerText()).includes('Chờ xử lý'), 'dòng đề nghị chờ xử lý');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
@@ -637,6 +659,14 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     const labels = await page.locator('.dtlx-qldt-mega-links a .dtlx-qldt-mega-label').allInnerTexts();
     ok(labels.includes('Học viên') && labels.includes('Lớp học') && !labels.includes('Học phí / Công nợ') && !labels.includes('Nhân viên / Giáo viên'), 'menu sai: ' + labels.join('|'));
     await page.goto(BASE + '/admin/hoc-phi'); eq(await page.locator('h1').innerText(), 'Tổng quan', 'chặn trang tài chính');
+  });
+  await step('Sắp lịch: thẻ xử lý giáo viên xin nghỉ và duyệt nghỉ không trùng buổi', s, async () => {
+    await page.goto(BASE + '/admin/xin-nghi');
+    ok((await page.locator('#xu-ly-nghi h2').innerText()).startsWith('Xử lý giáo viên xin nghỉ'), 'thẻ xử lý nghỉ');
+    const b = page.locator('#xu-ly-nghi button:has-text("Duyệt nghỉ")').first(); ok((await b.count()) > 0, 'nút Duyệt nghỉ');
+    await Promise.all([page.waitForNavigation(), b.click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt nghỉ');
+    ok((await page.locator('tbody tr', { hasText: 'Kiểm thử giao diện' }).first().innerText()).includes('Đã duyệt'), 'đã duyệt');
   });
   await s.ctx.close();
 }

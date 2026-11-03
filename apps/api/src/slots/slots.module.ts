@@ -71,12 +71,19 @@ export class SlotsService {
     return out;
   }
 
+  /** leave_students: học viên bị ảnh hưởng (chọn riêng hoặc cả lớp còn học). */
+  private async studentCount(c: any) {
+    const ids = new Set<number>([...(c.studentId ? [c.studentId] : []), ...(await this.prisma.sessionParticipant.findMany({ where: { sessionId: c.id, kind: 'participant' } })).map((p) => p.studentId)]);
+    if (ids.size) return ids.size;
+    return this.prisma.student.count({ where: { classId: c.classId ?? -1, status: { notIn: ['Bảo lưu', 'Nghỉ', 'Lưu trữ'] } } });
+  }
+
   async detail(u: AuthUser, id: number) {
     if (!this.canManage(u) && !isAdmin(u)) throw new ForbiddenException('Không có quyền.');
     const s = await this.prisma.teacherSlot.findUnique({ where: { id }, include: { teacher: { select: { fullName: true } } } });
     if (!s) throw new NotFoundException('Không tìm thấy khung nghỉ.');
     const conflicts = await this.conflicts(this.prisma, { teacherId: s.teacherId, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), timeFrom: s.timeFrom, timeTo: s.timeTo, weekdays: s.weekdays });
-    return { id: s.id, teacherName: s.teacher.fullName, status: s.status, reason: s.reason, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), timeFrom: s.timeFrom, timeTo: s.timeTo, conflicts: await Promise.all(conflicts.map(async (c: any) => ({ id: c.id, date: dbToDate(c.date), start: c.startTime, end: c.endTime, type: c.type, className: c.class?.name ?? '', substitutes: await this.substitutes(this.prisma, c, s.teacherId) }))) };
+    return { id: s.id, teacherName: s.teacher.fullName, status: s.status, reason: s.reason, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), timeFrom: s.timeFrom, timeTo: s.timeTo, conflicts: await Promise.all(conflicts.map(async (c: any) => ({ id: c.id, date: dbToDate(c.date), start: c.startTime, end: c.endTime, type: c.type, className: c.class?.name ?? '', students: await this.studentCount(c), substitutes: await this.substitutes(this.prisma, c, s.teacherId) }))) };
   }
 
   /** Xử lý từng buổi bị trùng (thay người dạy / dời lịch) rồi duyệt nghỉ – trong một giao dịch. */

@@ -1480,3 +1480,22 @@ describe('Điểm danh (lich-hoc + lich-nghiep-vu?session_id)', () => {
   });
   it('giáo viên khác không mở được buổi của người khác', async () => { expect((await screen(sid, teacher2)).status).toBe(403); });
 });
+
+describe('Giờ dạy giáo viên (gio-day)', () => {
+  it('theo ngày: buổi 16:00–18:30 gộp 3 giờ; ô trống/nghỉ', async () => {
+    const r = (await admin.get(`/api/gio-day?che_do=ngay&ngay=${d(61)}`).expect(200)).body;
+    const col = r.dayCols[ids.teacher] as any[]; const e = col.find((x) => x.h === 16);
+    expect([e.span, e.cell.state, e.cell.type]).toEqual([3, 'busy', 'Lý thuyết']); expect(col.find((x) => x.h === 17)).toBeUndefined();
+    expect(col.find((x) => x.h === 6).cell.state).toBe('free'); expect([r.hourStart, r.hourEnd]).toEqual([6, 20]);
+  });
+  it('theo tuần/tháng: danh sách buổi + tổng; tháng bắt đầu ngày 1', async () => {
+    const t = (await admin.get(`/api/gio-day?che_do=thang&ngay=${d(61)}`).expect(200)).body;
+    expect(t.from.endsWith('-01')).toBe(true); expect(Object.values(t.range[ids.teacher]).flat().length).toBeGreaterThan(0); expect(t.durations[ids.teacher]).toBeGreaterThan(0);
+    const w = (await admin.get(`/api/gio-day?che_do=tuan&ngay=${d(61)}`).expect(200)).body; expect([w.from <= d(61), w.to >= d(61), w.to > w.from]).toEqual([true, true, true]);
+  });
+  it('lịch tuần của một giáo viên; giáo viên chỉ thấy mình; học viên bị chặn', async () => {
+    const w = (await admin.get(`/api/gio-day?gv=${ids.teacher}&tuan=${d(61)}`).expect(200)).body; expect(w.gv).toBe(ids.teacher); expect(w.week.days).toHaveLength(7);
+    const t = (await teacher.get('/api/gio-day?gv=' + ids.teacher2).expect(200)).body; expect(t.teachers).toHaveLength(1); expect(t.gv).toBe(t.teachers[0].id);
+    expect((await student.get('/api/gio-day')).status).toBe(403);
+  });
+});
