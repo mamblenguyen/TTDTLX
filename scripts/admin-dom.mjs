@@ -617,6 +617,15 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash');
     ok((await page.locator('tbody tr', { hasText: 'Kiểm thử giao diện' }).first().innerText()).includes('Chờ xử lý'), 'dòng đề nghị chờ xử lý');
   });
+  await step('Tiến độ: danh sách theo học viên, thanh tiến độ, trang chi tiết', s, async () => {
+    await page.goto(BASE + '/admin/tien-do');
+    eq(await page.locator('h1').innerText(), 'Theo dõi tiến độ học', 'h1');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', ''], 'cột');
+    ok((await page.locator('table.dtlx-qldt-table tbody tr').count()) > 0, 'có học viên');
+    await page.locator('a:has-text("Chi tiết")').first().click();
+    eq(await page.locator('h1').innerText(), 'Chi tiết tiến độ học', 'h1 chi tiết');
+    ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).includes('Các buổi đã điểm danh') && (await page.locator('.dtlx-qldt-card h2').allInnerTexts()).includes('Buổi sắp tới'), 'các khối');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

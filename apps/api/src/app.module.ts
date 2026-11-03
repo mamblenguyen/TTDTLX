@@ -25,10 +25,11 @@ import { StaffFormController, StaffFormService } from './staff/staff-form.servic
 import { EnrollmentController, EnrollmentService } from './students/enrollment.service';
 import { TrainingOpsController, TrainingOpsService } from './students/training-ops.service';
 import { HocPhiController, HocPhiService } from './finance/hoc-phi.service';
+import { TienDoController, TienDoService } from './students/tien-do.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

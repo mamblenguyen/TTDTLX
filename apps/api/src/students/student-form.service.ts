@@ -319,6 +319,17 @@ export class StudentFormService {
   }
 
   /** Dữ liệu trang chi tiết học viên (views/student-detail.php + legal_render_student). */
+  /** eligibility() + profile_ready() cho trang Tiến độ: học viên đủ điều kiện dự thi chưa (kèm lý do). */
+  async eligibilityOf(s: any) {
+    const d = dataOf(s), m = this.metaOf(s), today = nowVN().date;
+    const items = await this.itemsOf(this.prisma, s.id, m, dbToDate(s.createdAt as any));
+    const photo = !!s.photoFileId || !!d.anh_the_private || !!(d.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in d.nhan_truc_tiep['Ảnh 3×4']) || d.nhan_truc_tiep['Ảnh 3×4'].verified));
+    const prog = await this.progress.forStudent(s.id);
+    const profileOk = profileReady({ foreign: m.quoc_tich === 'Nước ngoài', cu_tru_so: m.cu_tru_so, cccd: s.cccd ?? '', hasPhoto: photo, gks_so: String(m.gks_so ?? ''), gks_han: String(m.gks_han ?? '') }, isDate, today);
+    const e = eligibility({ classId: s.classId ?? 0, status: s.status, legalBlocking: items.filter((x: any) => x.blocking).map((x: any) => x.label), profileOk, curriculum: curriculumReasons(prog?.items ?? [], !!prog?.rows.length) });
+    return { ...e, profileOk, prog };
+  }
+
   async detail(u: AuthUser, id: number) {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
     if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');

@@ -1499,3 +1499,24 @@ describe('Giờ dạy giáo viên (gio-day)', () => {
     expect((await student.get('/api/gio-day')).status).toBe(403);
   });
 });
+
+describe('Theo dõi tiến độ (tien-do)', () => {
+  it('danh sách có tiến độ, hồ sơ, kết luận; học viên bị chặn', async () => {
+    const r = (await admin.get('/api/tien-do').expect(200)).body; const row = r.rows.find((x: any) => x.name === 'Điểm danh A');
+    expect(row).toBeDefined(); expect(typeof row.profileOk).toBe('boolean'); expect(typeof row.ready).toBe('boolean'); expect([null, 'number']).toContain(row.overall === null ? null : typeof row.overall);
+    expect((await student.get('/api/tien-do')).status).toBe(403);
+  });
+  it('chi tiết: các buổi đã điểm danh có giờ và kết quả; buổi sắp tới; lý do còn thiếu', async () => {
+    const sa = (await prisma.student.findFirstOrThrow({ where: { fullName: 'Điểm danh A' } })).id;
+    const d = (await admin.get(`/api/tien-do/${sa}`).expect(200)).body;
+    expect(d.name).toBe('Điểm danh A'); expect(d.done.length).toBeGreaterThan(0); expect(d.done[0]).toMatchObject({ present: true, hours: '2' });
+    expect(d.ready).toBe(false); expect(d.reasons.length).toBeGreaterThan(0);
+    expect(d.done.map((x: any) => x.date)).toEqual([...d.done.map((x: any) => x.date)].sort().reverse());
+    expect((await admin.get('/api/tien-do/999999')).status).toBe(404);
+  });
+  it('giáo viên chỉ xem học viên lớp mình phụ trách', async () => {
+    const other = await prisma.student.create({ data: { fullName: 'Tiến độ ngoài phạm vi', licenseClass: 'B', status: 'Đang học' } });
+    expect((await teacher.get(`/api/tien-do/${other.id}`)).status).toBe(403);
+    expect((await teacher.get('/api/tien-do').expect(200)).body.rows.some((x: any) => x.id === other.id)).toBe(false);
+  });
+});
