@@ -49,7 +49,7 @@ export class DocumentsHubService {
     return {
       isAdmin: isAdmin(u), token: (await this.operationToken(u)).token,
       rows: rows.map((r) => ({ id: r.id, ownerType: r.ownerType, ownerId: r.ownerId, owner: names.get(r.ownerType + ':' + r.ownerId) ?? '', status: r.status, type: r.documentType, no: r.documentNo ?? '', expiry: dbToDate(r.expiryDate), expiring: !!r.expiryDate && dbToDate(r.expiryDate) <= addDays(today, 30), fileId: r.privateFileId })),
-      pending: rows.filter((r) => r.status === 'pending').map((r) => ({ id: r.id, label: `#${r.id} · ${names.get(r.ownerType + ':' + r.ownerId) ?? ''} · ${r.documentType}` })),
+      pending: rows.filter((r) => r.status === 'pending').map((r) => ({ id: r.id, type: r.documentType, no: r.documentNo ?? '', status: r.status })),
     };
   }
 

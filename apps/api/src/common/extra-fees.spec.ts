@@ -108,3 +108,29 @@ describe('doc-config (cai-dat-giay-to)', () => {
     expect(configSave(cur, {}, ['B'], true)).toEqual(docDefaults());
   });
 });
+
+import { applyBlockers, opFingerprint, parseScheduleLines } from './training-ops';
+describe('training-ops (điều chỉnh đào tạo)', () => {
+  it('parseScheduleLines', () => {
+    expect(parseScheduleLines('2026-12-01=1000000\n\n 2027-01-01 = 500000.50 \r\n')).toEqual({ ok: true, dates: ['2026-12-01', '2027-01-01'], amounts: ['1000000', '500000.50'] });
+    expect(parseScheduleLines('')).toEqual({ ok: true, dates: [], amounts: [] });
+    for (const bad of ['1/12/2026=100', '2026-12-01:100', '2026-12-01=-5', '2026-12-01=1.234']) expect(parseScheduleLines(bad)).toEqual({ ok: false, error: 'Mỗi đợt nhập theo dạng YYYY-MM-DD=số tiền.' });
+  });
+  it('opFingerprint đổi khi lớp/hạng/học phí/lịch/trạng thái đổi', () => {
+    const base = { classId: 1, licenseClass: 'B', tuitionTotal: 100, feeSchedule: [{ date: '2026-01-01', amount: 100 }], status: 'Đang học' };
+    const f = opFingerprint(base);
+    expect(opFingerprint({ ...base })).toBe(f); expect(opFingerprint({ ...base, classId: 2 })).not.toBe(f); expect(opFingerprint({ ...base, status: 'Bảo lưu' })).not.toBe(f); expect(opFingerprint({ ...base, tuitionTotal: '100.00' })).toBe(f);
+  });
+  it('applyBlockers theo từng loại', () => {
+    const c = { kind: 'x', state: 'Đang học', checklistOk: true, recognized: 0, newTuition: 10, refund: 5, paid: 10, hasGplx: false, handedOver: false };
+    const e = (o: any) => applyBlockers({ ...c, ...o });
+    expect(e({ kind: 'transfer', state: 'Mới tiếp nhận' })).toBe('Trạng thái không cho phép chuyển lớp.'); expect(e({ kind: 'transfer' })).toBeNull();
+    expect(e({ kind: 'reserve', state: 'Bảo lưu' })).toBe('Chỉ bảo lưu hồ sơ đang học/chờ thi.'); expect(e({ kind: 'reserve', state: 'Chờ thi' })).toBeNull();
+    expect(e({ kind: 'resume' })).toBe('Hồ sơ không ở trạng thái bảo lưu.'); expect(e({ kind: 'resume', state: 'Bảo lưu', checklistOk: false })).toBe('Hồ sơ còn thiếu/hết hạn.'); expect(e({ kind: 'resume', state: 'Bảo lưu' })).toBeNull();
+    for (const s of ['Đã cấp GPLX', 'Lưu trữ', 'Nghỉ']) expect(e({ kind: 'withdraw', state: s })).toBe('Hồ sơ đã hoàn tất/ngừng.'); expect(e({ kind: 'withdraw' })).toBeNull();
+    expect(e({ kind: 'fee', recognized: 11 })).toBe('Cần điều chỉnh doanh thu đã ghi nhận trước khi giảm giá trị hồ sơ.'); expect(e({ kind: 'fee', recognized: 10 })).toBeNull();
+    expect(e({ kind: 'refund', refund: 11 })).toBe('Số hoàn vượt số tiền đã thu ròng hiện tại.'); expect(e({ kind: 'refund' })).toBeNull();
+    expect(e({ kind: 'license_handover' })).toBe('Chưa có GPLX được ghi nhận.'); expect(e({ kind: 'license_handover', state: 'Đã cấp GPLX', hasGplx: true, handedOver: true })).toBe('GPLX đã được ghi nhận bàn giao.'); expect(e({ kind: 'license_handover', state: 'Đã cấp GPLX', hasGplx: true })).toBeNull();
+    expect(e({ kind: 'lạ' })).toBe('Loại đề nghị không hợp lệ.');
+  });
+});

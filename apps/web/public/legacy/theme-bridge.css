@@ -16,3 +16,4 @@ body.dtlx-qldt-body summary::-webkit-details-marker { display: none; }
 /* Đoạn văn: lề dưới 20px, lề trên 0; liên kết thường có độ đậm 500; h3 màu #555 (đo từ ảnh báo cáo). */
 body.dtlx-qldt-body p { margin: 0 0 20px; }
 body.dtlx-qldt-body h3 { color: #555; font-weight: 600; }
+body.dtlx-qldt-body .dtlx-qldt-page-title { font-weight: 700; }

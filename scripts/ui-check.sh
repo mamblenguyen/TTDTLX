@@ -15,5 +15,3 @@ pushd apps/web >/dev/null; API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui 
 trap 'kill $API $WEB 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do curl -s -o /dev/null localhost:3100/login && curl -s -o /dev/null localhost:4100/api/auth/me && break; sleep 1; done
 UI_BASE=http://localhost:3100 node scripts/admin-dom.mjs
-UI_BASE=http://localhost:3100 node scripts/ui-smoke.mjs
-UI_BASE=http://localhost:3100 node scripts/ui-flows.mjs

@@ -2,7 +2,7 @@
 import { dmy, esc, url } from '../html';
 import { Ctx, api, apiForm } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
-import { bizForm } from './biz';
+import { bizForm, bizLabel } from './biz';
 import type { View } from '../router';
 
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
@@ -48,7 +48,7 @@ export const view: View = {
     if (r.status >= 400) return back(r.data?.message || 'Có lỗi xảy ra.');
     const l = r.data;
     const review = l.isAdmin ? bizForm(c.me!.csrf, l.token, 'Kiểm tra / duyệt tài liệu', 'document_review', {
-      document_id: { label: 'Mã tài liệu', type: 'select', required: true, options: [['', '— Chọn —'], ...l.pending.map((p: any): [string, string] => [String(p.id), p.label])], value: c.q.get('review_id') ?? '' },
+      document_id: { label: 'Mã tài liệu', type: 'select', required: true, options: [['', '— Chọn —'], ...l.pending.map((p: any): [string, string] => [String(p.id), ['#' + p.id, p.type, p.no, bizLabel(p.status)].filter((x) => x !== '').join(' · ')])], value: c.q.get('review_id') ?? '' },
       decision: { label: 'Quyết định', type: 'select', required: true, options: [['approve', 'Hợp lệ'], ['reject', 'Từ chối']] },
       review_note: { label: 'Kết quả kiểm tra', type: 'textarea', required: true },
     }) : '';

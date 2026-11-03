@@ -364,7 +364,7 @@ export class StudentFormService {
   }
 
   /** student_future_sessions_message: buổi đã xếp riêng sắp tới (chưa điểm danh) trong lớp hiện tại. */
-  private async futureSessionsMessage(db: any, studentId: number, classId: number | null): Promise<string> {
+  async futureSessionsMessage(db: any, studentId: number, classId: number | null): Promise<string> {
     if (!classId) return '';
     const rows = await db.session.findMany({ where: { classId, date: { gte: dateToDb(nowVN().date) }, participants: { some: { studentId, kind: 'participant' } }, attendance: { none: { studentId } } }, orderBy: { date: 'asc' }, select: { date: true } });
     if (!rows.length) return '';

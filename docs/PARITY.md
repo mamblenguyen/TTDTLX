@@ -19,6 +19,8 @@
 > | 2c. Nhân viên (nhan-vien): thêm/sửa/chi tiết, giấy tờ giáo viên, tiêu chuẩn NĐ 94/2026, phân quyền module, lịch sử công tác | ✅ |
 > | 2d. Ghi danh thêm khóa + hồ sơ cá nhân dùng chung (ghi-danh): people theo CCCD, đồng bộ mọi lần ghi danh, chặn sửa thông tin chung ở form học viên (chọn lần xem cho học viên – làm cùng Cổng học viên) | ✅ |
 > | Đổi mật khẩu hết hiệu lực phiên cũ (báo cáo 3.1) | ✅ |
+> | 2e. Điều chỉnh đào tạo (dieu-chinh-dao-tao): 7 loại đề nghị (chuyển lớp, bảo lưu, học lại, nghỉ, học phí, hoàn tiền, bàn giao GPLX), dấu vân tay hồ sơ, phụ lục khi đã ký hợp đồng, phiếu hoàn âm, thông báo học viên | ✅ jest 127, e2e 131, Chrome 50 |
+> | Giao diện React cũ đã bỏ; / và /login chuyển sang /admin | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 

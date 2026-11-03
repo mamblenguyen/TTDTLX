@@ -395,7 +395,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     ok((await row.locator('a:has-text("Mở file")').getAttribute('href')).includes('/admin/tep-ho-so?id='), 'link mở file');
     await page.click('button:has-text("Kiểm tra / duyệt tài liệu")'); await page.selectOption('select[name=document_id]', { index: 1 }, { force: true, timeout: 5000 }).catch(async (e) => { throw new Error(e.message.slice(0, 700).split(String.fromCharCode(10)).join(' ')); }); await page.selectOption('select[name=decision]', 'approve', { force: true }); await page.fill('textarea[name=review_note]', 'Đã đối chiếu bản gốc');
     await Promise.all([page.waitForNavigation({ timeout: 8000 }), page.click('.dtlx-qldt-business-form button.dtlx-qldt-btn-primary')]).catch(async (e) => { throw new Error('submit: ' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('form :invalid')].map((x) => x.name + ':' + x.validationMessage + ':' + x.value)))); });
-    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
     ok((await page.locator('tbody tr', { hasText: 'GPLX' }).first().innerText()).includes('valid'), 'đã hợp lệ');
     const href = await page.locator('tbody tr', { hasText: 'GPLX' }).first().locator('a.dtlx-qldt-btn-danger').getAttribute('href');
     await page.goto(BASE + href); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không xóa lịch sử giấy tờ. Tải phiên bản mới hoặc từ chối tài liệu.', 'xóa bị chặn');
@@ -499,6 +499,23 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Đường dẫn của giao diện cũ (/, /login, /hoc-vien…) chuyển sang giao diện QLDT mới tại /admin', s, async () => {
     for (const [from, to] of [['/', '/admin'], ['/hoc-vien', '/admin/hoc-vien'], ['/lop-hoc', '/admin/lop-hoc'], ['/login', '/admin']]) { await page.goto(BASE + from); eq(new URL(page.url()).pathname, to, 'từ ' + from); }
     ok((await page.locator('body.dtlx-qldt-body').count()) === 1, 'dùng khung giao diện mới');
+  });
+  await step('Điều chỉnh đào tạo: lập đề nghị (bảo lưu) rồi từ chối – khung giống báo cáo', s, async () => {
+    await page.goto(BASE + '/admin/dieu-chinh-dao-tao');
+    eq(await page.locator('h1').innerText(), 'Phụ lục / điều chỉnh đào tạo', 'h1');
+    eq(await page.locator('.dtlx-qldt-list-actions button, .dtlx-qldt-open-form').allInnerTexts(), ['Lập đề nghị nghiệp vụ', 'Duyệt đề nghị'], 'nút mở biểu mẫu (JS gốc)');
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Mã', 'Học viên', 'Nghiệp vụ', 'Trạng thái', 'Nội dung đề nghị', 'Lý do'], 'cột');
+    await page.click('button:has-text("Lập đề nghị nghiệp vụ")');
+    const val = await page.evaluate(() => [...document.querySelector('select[name=student_id]').options].find((o) => /Học Viên B/.test(o.textContent))?.value);
+    await page.selectOption('select[name=student_id]', val, { force: true }); await page.selectOption('select[name=kind]', 'reserve', { force: true }); await page.fill('textarea[name=reason]', 'Bận công việc, xin bảo lưu');
+    await Promise.all([page.waitForNavigation(), page.click('.dtlx-qldt-business-form:visible button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash lập');
+    const row = page.locator('tbody tr', { hasText: 'Học Viên B' }).first(); ok((await row.innerText()).includes('Bảo lưu') && (await row.innerText()).includes('Chờ duyệt'), 'dòng đề nghị chờ duyệt: ' + (await row.innerText()));
+    await page.click('button:has-text("Duyệt đề nghị")');
+    await page.selectOption('select[name=operation_id]', { index: 1 }, { force: true }); await page.selectOption('select[name=decision]', 'reject', { force: true }); await page.fill('textarea[name=review_note]', 'Còn buổi học riêng sắp tới');
+    await Promise.all([page.waitForNavigation(), page.click('.dtlx-qldt-business-form:visible button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
+    ok((await page.locator('tbody tr', { hasText: 'Học Viên B' }).first().innerText()).includes('Từ chối'), 'đề nghị đã bị từ chối');
   });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');

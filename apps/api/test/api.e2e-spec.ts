@@ -1219,3 +1219,86 @@ describe('Tổng quan: đơn cần xử lý, giáo viên chưa có giờ dạy, 
     const sc = (await sched.get('/api/dashboard/extras').expect(200)).body; expect(sc.idle).toBeNull(); expect(sc.finance).toBeNull(); expect(sc.tasks).toEqual([]);
   });
 });
+
+describe('Điều chỉnh đào tạo (đề nghị → duyệt)', () => {
+  let clsA = 0, clsB = 0;
+  const tok = async () => (await admin.get('/api/training-ops').expect(200)).body.token as string;
+  const mkStudent = async (name: string, o: any = {}) => (await prisma.student.create({ data: { fullName: name, licenseClass: 'B', classId: clsA, status: 'Đang học', cccd: String(Math.floor(1e11 + Math.random() * 9e11)), dob: new Date('1995-01-01T00:00:00Z'), phone: '0911000' + String(Math.floor(Math.random() * 9000 + 1000)), address: 'HCM', photoFileId: 999, data: {}, ...o } })).id;
+  const propose = async (f: Record<string, any>, file?: Buffer) => { let r = admin.post('/api/training-ops/propose').field('operation_token', await tok()); for (const [k, v] of Object.entries({ effective_date: d(0), reason: 'Thỏa thuận', ...f })) r = r.field(k, String(v)); return file ? r.attach('evidence', file, 'pl.pdf') : r; };
+  const review = async (id: number, decision = 'approve', a: Agent = admin) => a.post('/api/training-ops/review').send({ operation_token: await tok(), operation_id: id, decision, review_note: 'ok' });
+  const pdf = Buffer.from('%PDF-1.4\n% pl\n%%EOF');
+  const dbToDateTest = (x: Date | null) => (x ? x.toISOString().slice(0, 10) : '');
+  it('chuẩn bị + quyền: chỉ admin có module', async () => {
+    const course = await prisma.course.create({ data: { title: 'Khóa B điều chỉnh', licenseClass: 'B', status: 'publish' } });
+    clsA = (await prisma.class.create({ data: { name: 'Lớp ĐC A', licenseClass: 'B', status: 'Đang mở', capacity: 10, courseId: course.id } })).id;
+    clsB = (await prisma.class.create({ data: { name: 'Lớp ĐC B', licenseClass: 'B', status: 'Đang mở', capacity: 1, courseId: course.id } })).id;
+    expect((await sched.get('/api/training-ops')).status).toBe(403); expect((await teacher.get('/api/training-ops')).status).toBe(403);
+  });
+  it('lập đề nghị: lỗi đúng thứ tự và câu chữ gốc', async () => {
+    const s = await mkStudent('HV lỗi');
+    const msg = async (f: any, file?: Buffer) => { const r = await propose({ student_id: s, ...f }, file); expect(r.status).toBe(400); return r.body.message; };
+    expect(await msg({ kind: 'lạ' })).toBe('Loại nghiệp vụ không hợp lệ.');
+    expect(await msg({ kind: 'transfer', class_id: clsA })).toBe('Học viên đã ở lớp này.');
+    expect(await msg({ kind: 'fee', tuition: '12.345' })).toBe('Số tiền không hợp lệ.');
+    expect(await msg({ kind: 'fee', tuition: '1000', schedule_lines: '2026-01-01:500' })).toBe('Mỗi đợt nhập theo dạng YYYY-MM-DD=số tiền.');
+    expect(await msg({ kind: 'refund', amount: '0' })).toBe('Số tiền phải lớn hơn 0.');
+    expect(await msg({ kind: 'refund', amount: '100', reference: 'R1', method: 'Vàng' })).toBe('Hình thức không hợp lệ.');
+    expect(await msg({ kind: 'license_handover' })).toBe('Vui lòng kiểm tra recipient.');
+    expect((await propose({ student_id: 0, kind: 'reserve' })).body.message).toBe('Mã đối tượng không hợp lệ: student_id');
+  });
+  it('bảo lưu → học lại: duyệt đổi trạng thái, ghi lịch sử và thông báo cho học viên', async () => {
+    const s = await mkStudent('HV bảo lưu'); const before = await prisma.notification.count();
+    const p = await propose({ student_id: s, kind: 'reserve' }); expect([p.status, p.body.message]).toEqual([201, 'Đã lưu nghiệp vụ.']);
+    expect((await review(p.body.id)).status).toBe(201);
+    const st = await prisma.student.findUniqueOrThrow({ where: { id: s } }); expect(st.status).toBe('Bảo lưu'); expect((st.data as any).events.at(-1).changes['Trạng thái']).toEqual({ from: 'Đang học', to: 'Bảo lưu' });
+    expect(await prisma.notification.count()).toBeGreaterThan(before);
+    expect((await review(p.body.id)).body.message).toBe('Đề nghị không còn chờ duyệt.');
+    const r = await propose({ student_id: s, kind: 'resume' }); expect((await review(r.body.id)).status).toBe(201); expect((await prisma.student.findUniqueOrThrow({ where: { id: s } })).status).toBe('Đang học');
+  });
+  it('hồ sơ đã đổi sau khi lập đề nghị / chưa đến ngày hiệu lực đều chặn khi duyệt', async () => {
+    const s = await mkStudent('HV đổi hồ sơ'); const p = await propose({ student_id: s, kind: 'reserve' });
+    await prisma.student.update({ where: { id: s }, data: { status: 'Chờ thi' } });
+    expect((await review(p.body.id)).body.message).toBe('Hồ sơ đã đổi sau khi lập đề nghị. Hãy từ chối và lập đề nghị mới.');
+    expect((await review(p.body.id, 'reject')).status).toBe(201); expect((await prisma.businessOperation.findUniqueOrThrow({ where: { id: p.body.id } })).status).toBe('rejected');
+    const f = await propose({ student_id: s, kind: 'reserve', effective_date: d(3) }); expect((await review(f.body.id)).body.message).toBe('Chưa đến ngày hiệu lực.');
+  });
+  it('chuyển lớp: đúng hạng/còn chỗ; duyệt cập nhật lớp và ngày vào lớp', async () => {
+    const s = await mkStudent('HV chuyển lớp'); await mkStudent('HV chiếm chỗ', { classId: clsB });
+    expect((await propose({ student_id: s, kind: 'transfer', class_id: clsB })).body.message).toBe('Lớp chưa có giới hạn sĩ số hoặc đã đủ chỗ.');
+    const c3 = (await prisma.class.create({ data: { name: 'Lớp ĐC C', licenseClass: 'B', status: 'Đang mở', capacity: 5 } })).id;
+    const p = await propose({ student_id: s, kind: 'transfer', class_id: c3 }); expect((await review(p.body.id)).status).toBe(201);
+    const st = await prisma.student.findUniqueOrThrow({ where: { id: s } }); expect(st.classId).toBe(c3); expect(dbToDateTest(st.classJoinedAt)).toBe(d(0));
+    expect((await prisma.businessOperation.findUniqueOrThrow({ where: { id: p.body.id } })).status).toBe('applied');
+  });
+  it('điều chỉnh học phí và hoàn tiền (số dư, đối soát, phiếu hoàn âm)', async () => {
+    const s = await mkStudent('HV học phí', { tuitionTotal: 10000000 });
+    await prisma.payment.create({ data: { receiptCode: 'PT-DC-1', studentId: s, amount: 4000000, paidDate: new Date(d(-2) + 'T00:00:00Z'), method: 'Tiền mặt' } });
+    const fee = await propose({ student_id: s, kind: 'fee', tuition: '9000000', schedule_lines: `${d(30)}=9000000` }); expect((await review(fee.body.id)).status).toBe(201);
+    expect(Number((await prisma.student.findUniqueOrThrow({ where: { id: s } })).tuitionTotal)).toBe(9000000);
+    await prisma.revenueEntry.create({ data: { sourceKind: 'tuition', entityId: s, amount: 9000000, recognitionDate: new Date(d(-1) + 'T00:00:00Z'), reason: 'x', operationToken: 'tok' + s, createdBy: 1 } });
+    const cut = await propose({ student_id: s, kind: 'fee', tuition: '5000000', schedule_lines: `${d(30)}=5000000` }); expect((await review(cut.body.id)).body.message).toBe('Cần điều chỉnh doanh thu đã ghi nhận trước khi giảm giá trị hồ sơ.');
+    const big = await propose({ student_id: s, kind: 'refund', amount: '4500000', reference: 'HT-A', method: 'Chuyển khoản' }); expect((await review(big.body.id)).body.message).toBe('Số hoàn vượt số tiền đã thu ròng hiện tại.');
+    expect((await propose({ student_id: s, kind: 'refund', amount: '100', reference: 'HT-A', method: 'Tiền mặt' })).body.message).toBe('Mã giao dịch hoàn tiền đã có đề nghị/chứng từ.');
+    const ok = await propose({ student_id: s, kind: 'refund', amount: '1000000', reference: 'HT-B', method: 'Chuyển khoản' }); expect((await review(ok.body.id)).status).toBe(201);
+    const rec = await prisma.payment.findFirstOrThrow({ where: { studentId: s, amount: { lt: 0 } } }); expect([Number(rec.amount), rec.receiptCode.startsWith('HT-' + ok.body.id + '-')]).toEqual([-1000000, true]);
+  });
+  it('hợp đồng đã ký: bắt buộc số phụ lục + tệp; số phụ lục không dùng lại', async () => {
+    const s = await mkStudent('HV có hợp đồng'); await prisma.contract.create({ data: { studentId: s, contractNo: 'HD-' + s, status: 'signed' } });
+    expect((await propose({ student_id: s, kind: 'withdraw' })).body.message).toBe('Vui lòng kiểm tra addendum_no.');
+    expect((await propose({ student_id: s, kind: 'withdraw', addendum_no: 'PL-1' })).body.message).toBe('Cần tải phụ lục/biên bản đã ký trước khi thay đổi hợp đồng.');
+    const ok = await propose({ student_id: s, kind: 'withdraw', addendum_no: 'PL-1' }, pdf); expect(ok.status).toBe(201);
+    const s2 = await mkStudent('HV hợp đồng 2'); await prisma.contract.create({ data: { studentId: s2, contractNo: 'HD-' + s2, status: 'signed' } });
+    expect((await propose({ student_id: s2, kind: 'withdraw', addendum_no: 'PL-1' }, pdf)).body.message).toBe('Số phụ lục đã được sử dụng.');
+    expect((await review(ok.body.id)).status).toBe(201); const st = await prisma.student.findUniqueOrThrow({ where: { id: s } }); expect([st.status, (st.data as any).contract_lifecycle.state]).toEqual(['Nghỉ', 'terminated']);
+  });
+  it('bàn giao GPLX: chỉ khi đã cấp GPLX và chưa bàn giao', async () => {
+    const s = await mkStudent('HV nhận GPLX'); const p = await propose({ student_id: s, kind: 'license_handover', recipient: 'Chính chủ', identity: 'CCCD 079' });
+    expect((await review(p.body.id)).body.message).toBe('Chưa có GPLX được ghi nhận.');
+    await prisma.student.update({ where: { id: s }, data: { status: 'Đã cấp GPLX', data: { gplx_so: 'GP1', gplx_ngay_cap: d(-1) } } });
+    const p2 = await propose({ student_id: s, kind: 'license_handover', recipient: 'Chính chủ', identity: 'CCCD 079' }); expect((await review(p2.body.id)).status).toBe(201);
+    const p3 = await propose({ student_id: s, kind: 'license_handover', recipient: 'Người khác', identity: 'x' }); expect((await review(p3.body.id)).body.message).toBe('GPLX đã được ghi nhận bàn giao.');
+  });
+  it('danh sách đề nghị có tóm tắt nội dung', async () => {
+    const l = (await admin.get('/api/training-ops')).body; expect(l.rows.length).toBeGreaterThan(5); expect(l.rows.find((r: any) => r.kind === 'refund').brief).toMatch(/Số tiền: .*; Ngày: .*; Mã đối soát: HT-/);
+  });
+});
