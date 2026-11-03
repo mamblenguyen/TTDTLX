@@ -57,6 +57,13 @@ export class CalendarService {
     return r ? this.toEvent(u, r, await this.scope.visibleClassIds(u)) : null;
   }
 
+  /** Một buổi + token mới (form Thêm/Sửa buổi học của màn Điểm danh). */
+  async one(u: AuthUser, id: number) {
+    const e = id ? await this.eventById(u, id) : null;
+    const s = id ? await this.prisma.session.findUnique({ where: { id }, select: { category: true } }) : null;
+    return { token: await this.token(u), event: e, category: s?.category ?? '' };
+  }
+
   async config(u: AuthUser, q: Record<string, string>) {
     const student = isStudent(u), admin = isOffice(u), visible = await this.scope.visibleClassIds(u);
     const today = nowVN().date;
@@ -160,6 +167,7 @@ export class CalendarService {
     try {
       if (action === 'delete') { await this.sessions.remove(u, id); await this.notice(id, beforeSnap, null, 'delete'); return id; }
       let input = this.toInput(b);
+      if (!input.teacherId) { const k = input.classId ? await this.prisma.class.findUnique({ where: { id: input.classId }, select: { theoryTeacherId: true, practiceTeacherId: true } }) : null; input.teacherId = isOffice(u) ? (input.type === 'Thực hành' ? k?.practiceTeacherId : k?.theoryTeacherId) ?? 0 : u.entityId; }
       if (action === 'move') {
         const p = this.partsOf(before);
         input = { classId: before.classId, teacherId: before.teacherId, vehicleId: before.vehicleId, type: before.type, category: before.category, content: before.content, location: before.location, room: before.room, km: Number(before.km), participantIds: p.p, excludedIds: p.x, guestIds: p.g,
@@ -231,5 +239,6 @@ export class CalendarService {
 export class CalendarController {
   constructor(private s: CalendarService) {}
   @Get('config') config(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.config(u, q); }
+  @Get('event') one(@CurrentUser() u: AuthUser, @Query('id') id?: string) { return this.s.one(u, Number(id) || 0); }
   @Post('write') write(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.write(u, b); }
 }

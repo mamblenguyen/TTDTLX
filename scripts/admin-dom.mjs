@@ -570,6 +570,17 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     const yes = page.locator('#dtlx-calendar-confirm [data-confirm-yes]'); if (await yes.isVisible().catch(() => false)) await yes.click();
     await page.waitForFunction(() => /Đã hủy buổi/.test(document.querySelector('#dtlx-calendar-status')?.textContent || ''), null, { timeout: 8000 });
   }, ['http', 'console']);
+  await step('Điểm danh: danh sách buổi, màn điểm danh, form thêm buổi, đường dẫn cũ chuyển sang lịch', s, async () => {
+    await page.goto(BASE + '/admin/lich-hoc'); ok(new URL(page.url()).pathname.endsWith('/lich-ca-nhan'), 'chuyển sang lịch');
+    await page.goto(BASE + '/admin/lich-hoc?bang=1');
+    eq(await page.locator('h1').innerText(), 'Lịch học / Lịch thi', 'h1');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Ngày', 'Giờ', 'Lớp', 'Loại', 'Nội dung', ''], 'cột');
+    await page.locator('a:has-text("Điểm danh")').filter({ hasNot: page.locator('x') }).last().click();
+    eq(await page.locator('h1').innerText(), 'Điểm danh buổi học', 'màn điểm danh');
+    ok((await page.locator('.dtlx-qldt-card h2').first().innerText()).length > 0, 'tên lớp');
+    await page.goto(BASE + '/admin/lich-hoc?action=them');
+    ok((await page.locator('select[name=lop_id]').count()) === 1 && (await page.locator('input[name=operation_token]').count()) === 1, 'form thêm buổi');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

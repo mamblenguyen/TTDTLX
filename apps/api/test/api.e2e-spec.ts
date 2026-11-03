@@ -1428,3 +1428,55 @@ describe('Lịch tuần / tháng (calendar)', () => {
     expect([del.status, del.body.event]).toEqual([201, null]); expect(await prisma.session.count({ where: { id: r.body.id } })).toBe(0);
   });
 });
+
+describe('Điểm danh (lich-hoc + lich-nghiep-vu?session_id)', () => {
+  let sid = 0, psid = 0, futureId = 0, sa = 0, sb = 0;
+  const screen = async (id: number, a: Agent = admin) => a.get(`/api/attendance/session/${id}`);
+  const save = async (id: number, extra: Record<string, any>, a: Agent = admin) => { const s = (await screen(id, a)).body; return a.post('/api/attendance/save').send({ session_id: id, operation_token: s.token, revision: s.revision, roster_revision: s.rosterRevision, ...extra }); };
+  beforeAll(async () => {
+    const ms = (n: string) => prisma.student.create({ data: { fullName: n, licenseClass: 'B', classId: ids.class, status: 'Đang học' } });
+    sa = (await ms('Điểm danh A')).id; sb = (await ms('Điểm danh B')).id;
+    const mk = (o: any) => prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, date: new Date(d(-3) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', type: 'Lý thuyết', ...o } });
+    sid = (await mk({})).id; futureId = (await mk({ date: new Date(d(50) + 'T00:00:00Z') })).id;
+    psid = (await mk({ type: 'Thực hành', category: 'sa_hinh', vehicleId: ids.vehicle, studentId: sa, startTime: '13:00', endTime: '15:00', km: 30, participants: { create: [{ studentId: sa, kind: 'participant' }] } })).id;
+  });
+  it('bảng buổi học có lọc, phân trang, ẩn buổi đã qua', async () => {
+    const t = (await admin.get('/api/attendance/table').expect(200)).body; expect(t.rows.some((r: any) => r.id === sid)).toBe(true);
+    expect((await admin.get('/api/attendance/table?an_da_qua=1').expect(200)).body.rows.some((r: any) => r.id === sid)).toBe(false);
+    expect((await admin.get('/api/attendance/table?lop=999999').expect(200)).body.total).toBe(0);
+    expect((await student.get('/api/attendance/table')).status).toBe(403);
+  });
+  it('buổi chưa kết thúc: xem được, chưa điểm danh được', async () => {
+    const s = (await screen(futureId)).body; expect([s.ended, s.editable]).toEqual([false, false]);
+    expect((await save(futureId, { attendance: { [sa]: 'co_mat' }, hours: { [sa]: '2' }, kms: {} })).body.message).toBe('Chỉ điểm danh buổi đã diễn ra, có giờ hợp lệ.');
+  });
+  it('màn điểm danh: danh sách lớp, gợi ý 2 giờ cho lý thuyết', async () => {
+    const s = (await screen(sid)).body; expect([s.ended, s.editable, s.has, s.individual]).toEqual([true, true, false, false]);
+    expect(s.members.find((m: any) => m.id === sa)).toMatchObject({ status: 'co_mat', hours: 2, km: '' });
+  });
+  it('lưu điểm danh: revision cũ bị chặn, vắng không cộng giờ, thông báo học viên', async () => {
+    const s = (await screen(sid)).body; const a = sa, b = sb;
+    expect((await admin.post('/api/attendance/save').send({ session_id: sid, operation_token: s.token, revision: 'x', attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: {} })).body.message).toBe('Điểm danh đã đổi; vui lòng tải lại.');
+    expect((await save(sid, { attendance: { [a]: 'vang' }, hours: { [a]: '2' }, kms: {} })).status).toBe(201); // vắng: giờ bị bỏ qua
+    const rows = await prisma.attendance.findMany({ where: { sessionId: sid } }); expect(rows.map((r) => [r.studentId, r.attendanceStatus, Number(r.hours)])).toEqual([[a, 'vang', 0]]);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: a, notificationType: 'attendance', title: 'Thông báo vắng học' } })).toBe(1);
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: sid } })).completed).toBe(true);
+    expect(b).toBeDefined();
+  });
+  it('đã điểm danh: giáo viên không sửa; quản trị phải ghi lý do và không được bỏ học viên cũ', async () => {
+    const a = sa;
+    expect((await save(sid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: {}, reason: 'sửa' }, teacher)).body.message).toBe('Điểm danh đã ghi cần quản trị viên điều chỉnh và nêu lý do.');
+    expect((await save(sid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: {} })).body.message).toBe('Vui lòng kiểm tra reason.');
+    expect((await save(sid, { attendance: { [sb]: 'co_mat' }, hours: { [sb]: '2' }, kms: {}, reason: 'sửa' })).body.message).toBe('Không được bỏ mất điểm danh cũ; cần ghi trạng thái mới.');
+    expect((await save(sid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: {}, reason: 'Nhầm vắng' })).status).toBe(201);
+    expect(Number((await prisma.attendance.findFirstOrThrow({ where: { sessionId: sid, studentId: a } })).hours)).toBe(2);
+  });
+  it('thực hành cá nhân: bắt buộc kết quả; km/giờ kiểm tra', async () => {
+    const a = sa;
+    expect((await save(psid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: { [a]: '30' }, ket_qua: {}, nhan_xet: {} })).body.message).toMatch(/cần nhập kết quả thực hành/);
+    expect((await save(psid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: { [a]: '900' }, ket_qua: { [a]: 'dat' } })).body.message).toMatch(/Số km quá lớn/);
+    const ok = await save(psid, { attendance: { [a]: 'co_mat' }, hours: { [a]: '2' }, kms: { [a]: '30' }, ket_qua: { [a]: 'dat' }, nhan_xet: { [a]: 'Tốt' } }); expect(ok.status).toBe(201);
+    const row = await prisma.attendance.findFirstOrThrow({ where: { sessionId: psid, studentId: a } }); expect([row.result, row.note, Number(row.distanceKm)]).toEqual(['dat', 'Tốt', 30]);
+  });
+  it('giáo viên khác không mở được buổi của người khác', async () => { expect((await screen(sid, teacher2)).status).toBe(403); });
+});
