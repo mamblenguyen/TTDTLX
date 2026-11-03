@@ -1302,3 +1302,64 @@ describe('Điều chỉnh đào tạo (đề nghị → duyệt)', () => {
     const l = (await admin.get('/api/training-ops')).body; expect(l.rows.length).toBeGreaterThan(5); expect(l.rows.find((r: any) => r.kind === 'refund').brief).toMatch(/Số tiền: .*; Ngày: .*; Mã đối soát: HT-/);
   });
 });
+
+describe('Học phí / Công nợ (hoc-phi)', () => {
+  let sid = 0;
+  const form = async (a: Agent = admin, q = '') => (await a.get('/api/hoc-phi/form' + q).expect(200)).body;
+  const collect = async (b: Record<string, any>, a: Agent = admin, token?: string) => {
+    const f = await form(a, '?hoc_vien_id=' + sid); const o = (f.options[sid] as [string, any][]);
+    const t = (b.payment_target ?? 'tuition'); const op = o.find(([k]) => k === t)?.[1];
+    return a.post('/api/hoc-phi/collect').send({ hoc_vien_id: sid, ngay_thu: d(0), hinh_thuc: 'Tiền mặt', payment_target: 'tuition', payment_mode: 'custom', payment_revision: op?.revision, operation_token: token ?? f.token, ...b });
+  };
+  beforeAll(async () => {
+    const s = await prisma.student.create({ data: { fullName: 'HV học phí', licenseClass: 'B', status: 'Đang học', tuitionTotal: 10000000, feeSchedule: [{ date: d(-5), amount: 4000000 }, { date: d(20), amount: 6000000 }] } });
+    sid = s.id;
+    const ob = await prisma.obligation.create({ data: { direction: 'income', counterparty: 'HV học phí', description: 'Phí thi', amount: 300000, dueDate: new Date(d(10) + 'T00:00:00Z'), incurredDate: new Date(d(-1) + 'T00:00:00Z'), status: 'open', createdBy: 1 } });
+    await prisma.student.update({ where: { id: sid }, data: { data: { extra_fees: [{ id: ob.id, type: 'exam', amount: 300000, due_date: d(10), note: '' }] } } });
+  });
+  it('phân quyền: học viên không vào được, giáo viên ngoài phạm vi không thấy học viên này', async () => {
+    expect((await student.get('/api/hoc-phi')).status).toBe(403);
+    const l = (await teacher.get('/api/hoc-phi')); if (l.status === 200) expect((l.body.debts as any[]).some((x) => x.id === sid)).toBe(false);
+  });
+  it('danh sách còn nợ có đợt quá hạn; form có các lựa chọn theo thứ tự', async () => {
+    const l = (await admin.get('/api/hoc-phi').expect(200)).body; const row = (l.debts as any[]).find((x) => x.id === sid);
+    expect([row.total, row.paid, row.debt, row.overdue]).toEqual([10000000, 0, 10000000, 4000000]);
+    expect(((await form(admin, '?hoc_vien_id=' + sid)).options[sid] as [string, any][]).map(([k]) => k)).toEqual(['through:0', 'through:1', 'tuition', expect.stringMatching(/^extra:/)]);
+  });
+  it('kiểm tra đầu vào và token dùng một lần', async () => {
+    expect((await collect({ so_tien: '0' })).body.message).toBe('Số tiền hoặc ngày thu không hợp lệ.');
+    expect((await collect({ so_tien: '1000', ngay_thu: d(1) })).body.message).toBe('Số tiền hoặc ngày thu không hợp lệ.');
+    expect((await collect({ so_tien: '1000', hinh_thuc: 'Vàng' })).body.message).toBe('Hình thức thu không hợp lệ.');
+    expect((await collect({ so_tien: '10000001' })).body.message).toBe('Số tiền phải là số nguyên VNĐ dương và không vượt công nợ còn lại.');
+    expect((await collect({ so_tien: '1000', payment_revision: 'x' })).body.message).toMatch(/đã thay đổi/);
+    const f = await form(admin, '?hoc_vien_id=' + sid);
+    expect((await collect({ so_tien: '1000' }, admin, 'a'.repeat(32))).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    expect((await collect({ so_tien: '1000', action: 'sua' })).body.message).toMatch(/Không được sửa trực tiếp/);
+    expect(f.token).toMatch(/^[a-f0-9]{32}$/);
+  });
+  it('thu học phí: phân bổ theo đợt, biên lai, công nợ giảm; vượt đợt trừ tiếp đợt sau', async () => {
+    const r = await collect({ so_tien: '4500000' }); expect([r.status, r.body.message]).toEqual([201, 'Đã lập phiếu thu.']);
+    const rc = (await admin.get(`/api/hoc-phi/receipt/${r.body.id}`).expect(200)).body;
+    expect(rc.amount).toBe(4500000); expect(rc.code).toMatch(/^PT-\d{8}-\d{6}-[a-f0-9]{6}$/);
+    expect(rc.allocation).toEqual([{ installment: 1, due_date: d(-5), amount: 4000000, remaining: 0 }, { installment: 2, due_date: d(20), amount: 500000, remaining: 5500000 }]);
+    const l = (await admin.get('/api/hoc-phi').expect(200)).body; const row = (l.debts as any[]).find((x) => x.id === sid);
+    expect([row.paid, row.debt, row.overdue]).toEqual([4500000, 5500000, 0]);
+    expect(l.receipts[0].code).toBe(rc.code);
+    expect((await admin.get('/api/hoc-phi?s=' + rc.code).expect(200)).body.total).toBe(1);
+    expect(Number(((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).data as any).openingPaid)).toBe(0);
+  });
+  it('thu phí khác: ghi sổ thu chi, không cộng vào học phí', async () => {
+    const f = await form(admin, '?hoc_vien_id=' + sid); const key = (f.options[sid] as [string, any][]).find(([k]) => k.startsWith('extra:'))![0];
+    const r = await collect({ payment_target: key, payment_mode: 'full', so_tien: '300000' }); expect([r.status, r.body.message]).toEqual([201, 'Đã thu khoản phí khác; chứng từ nằm tại Thu / chi.']);
+    const fe = await prisma.financeEntry.findFirstOrThrow({ where: { obligationId: Number(key.slice(6)) } }); expect([Number(fe.amount), fe.category, fe.method]).toEqual([300000, 'Thu phải thu', 'Tiền mặt']);
+    expect((await prisma.obligation.findUniqueOrThrow({ where: { id: fe.obligationId } })).status).toBe('settled');
+    expect(((await form(admin, '?hoc_vien_id=' + sid)).options[sid] as [string, any][]).some(([k]) => k.startsWith('extra:'))).toBe(false);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: sid, notificationType: 'payment' } })).toBe(1);
+  });
+  it('thu hết công nợ rồi thì không còn lựa chọn; phiếu không xóa trực tiếp được ở Next, API không có endpoint xóa', async () => {
+    const r = await collect({ payment_mode: 'full', so_tien: '5500000' }, admin); expect(r.status).toBe(201);
+    const l = (await admin.get('/api/hoc-phi').expect(200)).body; expect((l.debts as any[]).some((x) => x.id === sid)).toBe(false);
+    expect((await collect({ so_tien: '1' })).body.message).toMatch(/Hãy tải lại trang|đóng đủ/);
+    expect((await admin.delete('/api/hoc-phi/receipt/1')).status).toBe(404);
+  });
+});

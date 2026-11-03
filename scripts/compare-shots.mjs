@@ -26,6 +26,8 @@ const PAGES = [
   ['14-ghi-danh-danh-sach', '/admin/ghi-danh'],
   ['15-ghi-danh-lich-su', '/admin/ghi-danh?student_id=1'],
   ['16-dieu-chinh-dao-tao', '/admin/dieu-chinh-dao-tao'],
+  ['39-hoc-phi', '/admin/hoc-phi'],
+  ['39b-hoc-phi-thu-tien', '/admin/hoc-phi?action=thu-tien&hoc_vien_id=1'],
   ['51-khoa-hoc', '/admin/noi-dung-website'],
   ['52-kho-ho-so-so', '/admin/ho-so-so'],
   ['56-giay-to-theo-hang', '/admin/cai-dat-giay-to'],

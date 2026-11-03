@@ -20,6 +20,7 @@
 > | 2d. Ghi danh thêm khóa + hồ sơ cá nhân dùng chung (ghi-danh): people theo CCCD, đồng bộ mọi lần ghi danh, chặn sửa thông tin chung ở form học viên (chọn lần xem cho học viên – làm cùng Cổng học viên) | ✅ |
 > | Đổi mật khẩu hết hiệu lực phiên cũ (báo cáo 3.1) | ✅ |
 > | 2e. Điều chỉnh đào tạo (dieu-chinh-dao-tao): 7 loại đề nghị (chuyển lớp, bảo lưu, học lại, nghỉ, học phí, hoàn tiền, bàn giao GPLX), dấu vân tay hồ sơ, phụ lục khi đã ký hợp đồng, phiếu hoàn âm, thông báo học viên | ✅ jest 127, e2e 131, Chrome 50 |
+> | 3a. Học phí / Công nợ (hoc-phi): danh sách còn nợ + đợt quá hạn, lịch sử thu có tìm/phân trang, lập phiếu thu theo lựa chọn khoản (đợt/toàn bộ/phí khác, đủ-nửa-tùy chọn, mã revision chống lệch), phân bổ theo đợt, biên lai, phí khác ghi sổ thu chi, không sửa/xóa phiếu | ✅ jest 132, e2e 137, Chrome 51 bước |
 > | Giao diện React cũ đã bỏ; / và /login chuyển sang /admin | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |

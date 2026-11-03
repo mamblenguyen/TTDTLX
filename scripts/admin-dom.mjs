@@ -517,6 +517,25 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
     ok((await page.locator('tbody tr', { hasText: 'Học Viên B' }).first().innerText()).includes('Từ chối'), 'đề nghị đã bị từ chối');
   });
+  await step('Học phí / Công nợ: danh sách còn nợ, lập phiếu thu có phân bổ, biên lai, phí khác', s, async () => {
+    await page.goto(BASE + '/admin/hoc-phi');
+    eq(await page.locator('h1').innerText(), 'Học phí / Công nợ', 'h1');
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Học viên', 'Tổng học phí', 'Đã thu', 'Còn nợ', 'Đợt quá hạn', ''], 'cột công nợ');
+    eq(await page.locator('table.dtlx-qldt-table').nth(1).locator('thead th').allInnerTexts(), ['Phiếu', 'Ngày', 'Học viên', 'Số tiền', 'Hình thức', 'Người thu', ''], 'cột lịch sử');
+    const before = await page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').count();
+    await page.goto(BASE + '/admin/hoc-phi?action=thu-tien');
+    const val = await page.evaluate(() => [...document.querySelector('select[name=hoc_vien_id]').options].find((o) => /Học Viên A/.test(o.textContent))?.value);
+    await page.selectOption('select[name=hoc_vien_id]', val, { force: true });
+    await page.selectOption('#dtlx-payment-mode', 'custom', { force: true }); await page.fill('input[name=so_tien]', '1000000');
+    ok(/Lần này đóng 1.000.000 VNĐ/.test(await page.locator('#dtlx-payment-preview').innerText()), 'xem trước số tiền');
+    await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary:has-text("Thu tiền")')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lập phiếu thu.', 'flash');
+    eq(await page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').count(), before + 1, 'thêm một phiếu');
+    await Promise.all([page.waitForNavigation(), page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').first().locator('a:has-text("Biên lai")').click()]);
+    ok((await page.locator('.dtlx-qldt-receipt h2').innerText()).toUpperCase() === 'BIÊN LAI THU HỌC PHÍ', 'tiêu đề biên lai');
+    ok(/Phân bổ tại thời điểm thu|Số:/.test(await page.locator('.dtlx-qldt-receipt').innerText()), 'nội dung biên lai');
+    await page.goto(BASE + '/admin/hoc-phi?action=xoa&id=1'); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Phiếu thu là chứng từ đã ghi nhận. Không được xóa trực tiếp; cần đối soát và lập điều chỉnh.', 'không xóa');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
