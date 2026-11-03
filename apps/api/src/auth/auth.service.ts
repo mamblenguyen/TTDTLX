@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser } from './access';
@@ -10,6 +10,8 @@ import { ROLES } from '../common/constants';
 /** Khóa ký phiên – dùng chung cho JWT và CSRF. Production bắt buộc đặt JWT_SECRET (xem auth.module). */
 export const jwtSecret = () => process.env.JWT_SECRET || 'dev-only-secret-change-me-please-32chars';
 /** Mã CSRF gắn với phiên đăng nhập (token JWT): form HTML gửi lên phải kèm đúng mã này. */
+/** sha256(password_hash) rút gọn: đổi mật khẩu thì dấu đổi theo, các phiên cũ tự hết hiệu lực (bản gốc lưu hash này trong session). */
+export const passwordStamp = (hash: string) => createHash('sha256').update(hash).digest('hex').slice(0, 24);
 export const csrfOf = (token: string) => createHmac('sha256', jwtSecret()).update('dtlx-csrf:' + token).digest('hex');
 export const csrfValid = (token: string, given: unknown) => { const a = Buffer.from(csrfOf(token)), b = Buffer.from(String(given ?? '')); return a.length === b.length && timingSafeEqual(a, b); };
 export const MAX_ATTEMPTS = 5;
@@ -42,7 +44,7 @@ export class AuthService {
     await this.prisma.account.update({ where: { id: account.id }, data: { failedAttempts: 0, lockedUntil: null, lastLogin: new Date() } });
     const user = await this.loadUser(account.id);
     if (!user) return { error: 'invalid' };
-    return { token: this.jwt.sign({ sub: account.id }), user };
+    return { token: this.jwt.sign({ sub: account.id, ah: passwordStamp(account.passwordHash) }), user };
   }
 
   /** Hệ thống đã có nhân viên chưa (chưa có thì trang đăng nhập hiện form tạo quản trị viên đầu tiên). */
@@ -61,6 +63,12 @@ export class AuthService {
   }
 
   /** Nạp người dùng hiện tại từ tài khoản (mỗi yêu cầu, để khóa/đổi quyền có hiệu lực ngay). */
+  /** Dấu mật khẩu trong token phải khớp mật khẩu hiện tại (đổi mật khẩu → phiên cũ hết hiệu lực). */
+  async stampMatches(accountId: number, stamp: string): Promise<boolean> {
+    const a = await this.prisma.account.findUnique({ where: { id: accountId }, select: { passwordHash: true } });
+    return !!a && !!stamp && stamp === passwordStamp(a.passwordHash);
+  }
+
   async loadUser(accountId: number): Promise<AuthUser | null> {
     const a = await this.prisma.account.findUnique({ where: { id: accountId } });
     if (!a || !a.active) return null;

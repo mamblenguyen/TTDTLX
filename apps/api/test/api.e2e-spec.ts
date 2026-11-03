@@ -1133,3 +1133,15 @@ describe('Nhân viên / Giáo viên theo luồng gốc (staff-form)', () => {
     const f = (await admin.get(`/api/staff-form/${sid}/edit`)).body.docs.find((x: any) => x.type === 'GPLX'); expect(f.status.ok).toBe(true); expect(f.required).toBe(true);
   });
 });
+
+describe('Đổi mật khẩu làm hết hiệu lực phiên cũ', () => {
+  it('phiên đăng nhập trước khi đổi mật khẩu bị từ chối; đăng nhập lại bằng mật khẩu mới thì dùng được', async () => {
+    const s = await prisma.staff.create({ data: { fullName: 'Người đổi mật khẩu', role: 'sap_lich' } });
+    await prisma.account.create({ data: { username: 'doi_mk', passwordHash: hashPassword(PW), role: 'sap_lich', entityId: s.id } });
+    const old = await login('doi_mk');
+    expect((await old.get('/api/auth/me')).status).toBe(200);
+    await prisma.account.updateMany({ where: { username: 'doi_mk' }, data: { passwordHash: hashPassword('mat-khau-moi-1') } });
+    expect((await old.get('/api/auth/me')).status).toBe(401);
+    const fresh = await login('doi_mk', 'mat-khau-moi-1'); expect((await fresh.get('/api/auth/me')).status).toBe(200);
+  });
+});

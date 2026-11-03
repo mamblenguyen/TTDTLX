@@ -19,8 +19,9 @@ export class AuthGuard implements CanActivate {
     const header = String(req.headers?.authorization ?? '');
     const token = req.cookies?.[COOKIE] ?? (header.startsWith('Bearer ') ? header.slice(7) : '');
     if (!token) throw new UnauthorizedException('Chưa đăng nhập.');
-    let sub: number;
-    try { sub = this.jwt.verify<{ sub: number }>(token).sub; } catch { throw new UnauthorizedException('Phiên đăng nhập hết hạn.'); }
+    let sub: number, stamp = '';
+    try { const p = this.jwt.verify<{ sub: number; ah?: string }>(token); sub = p.sub; stamp = p.ah ?? ''; } catch { throw new UnauthorizedException('Phiên đăng nhập hết hạn.'); }
+    if (!(await this.auth.stampMatches(sub, stamp))) throw new UnauthorizedException('Phiên đăng nhập hết hạn.');
     const user = await this.auth.loadUser(sub);
     if (!user) throw new UnauthorizedException('Tài khoản không còn hiệu lực.');
     req.user = user;
