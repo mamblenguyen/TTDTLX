@@ -581,6 +581,20 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.goto(BASE + '/admin/lich-hoc?action=them');
     ok((await page.locator('select[name=lop_id]').count()) === 1 && (await page.locator('input[name=operation_token]').count()) === 1, 'form thêm buổi');
   });
+  await step('Lịch tổng: lưới theo giáo viên, điều hướng ngày, hộp thoại xếp lịch bằng JS gốc, xuất Excel', s, async () => {
+    await page.goto(BASE + '/admin/lich-tong');
+    eq(await page.locator('h1').innerText(), 'Lịch tổng', 'h1');
+    ok(/^Lịch tổng ngày /.test(await page.locator('.dtlx-qldt-card h2').first().innerText()), 'tiêu đề ngày');
+    ok((await page.locator('.dtlx-bd-th').count()) > 0 && (await page.locator('.dtlx-bd-col').count()) > 0, 'cột giáo viên');
+    const day = await page.evaluate(() => new Date(Date.now() + 40 * 864e5).toISOString().slice(0, 10));
+    await page.goto(BASE + '/admin/lich-tong?ngay=' + day);
+    const free = page.locator('.dtlx-bd-cell.is-free').first(); ok((await free.count()) > 0, 'có ô trống');
+    await free.click();
+    ok(await page.locator('#dtlx-bd-dialog').evaluate((d) => d.open), 'hộp thoại xếp lịch mở');
+    await page.click('#dtlx-bd-dialog [data-bd-close]');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.dtlx-bd-export button')]);
+    ok(/\.xlsx$/.test(dl.suggestedFilename()), 'tệp Excel: ' + dl.suggestedFilename());
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

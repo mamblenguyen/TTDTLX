@@ -85,7 +85,7 @@ export class CalendarService {
       token: await this.token(u), student, admin, today, date, from, to,
       initial_event: initial, initial_view: ['month', 'week', 'day'].includes(q.che_do) ? q.che_do : 'month', class_filter: admin ? Number(q.lop) || 0 : 0, teacher_filter: admin ? Number(q.giao_vien) || 0 : 0, vehicle_filter: Number(q.xe) || 0, type_filter: String(q.loai ?? ''),
       events: evs,
-      classes: classes.map((c) => ({ id: c.id, name: c.name, theory_teacher: c.theoryTeacherId ?? 0, teachers_lt: tlist(c, 'lt'), teachers_th: tlist(c, 'th'), practice_teacher: c.practiceTeacherId ?? 0, location: c.location ?? '' })),
+      classes: classes.map((c) => ({ id: c.id, name: c.name, theory_teacher: c.theoryTeacherId ?? 0, teachers_lt: tlist(c, 'lt'), teachers_th: tlist(c, 'th'), practice_teacher: c.practiceTeacherId ?? 0, location: c.location ?? '', license: c.licenseClass ?? '' })),
       teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })),
       vehicles: vehicles.map((v) => ({ id: v.id, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
       students: student ? [] : await this.studentOptions(u),

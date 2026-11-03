@@ -23,6 +23,7 @@
 > | 3a. Học phí / Công nợ (hoc-phi): danh sách còn nợ + đợt quá hạn, lịch sử thu có tìm/phân trang, lập phiếu thu theo lựa chọn khoản (đợt/toàn bộ/phí khác, đủ-nửa-tùy chọn, mã revision chống lệch), phân bổ theo đợt, biên lai, phí khác ghi sổ thu chi, không sửa/xóa phiếu | ✅ jest 132, e2e 137, Chrome 51 bước |
 > | 3b. Lịch tuần/tháng/ngày (lich-ca-nhan): trang + JS gốc qldt-calendar.js, ghi lịch save/move/delete/adjust có revision + token + khóa, giáo viên rảnh, thông báo học viên/giáo viên; chưa làm: tự đặt lịch của học viên (sb_*), Lịch tổng, Điểm danh | ✅ e2e 147, Chrome 52 bước |
 > | 3c. Điểm danh: bảng buổi học (lọc lớp, ẩn buổi đã qua, phân trang), form Thêm/Sửa dùng chung dịch vụ lịch, màn điểm danh theo danh sách lớp (revision + roster revision, giờ/km gợi ý, kết quả thực hành, thông báo học viên, chỉ quản trị sửa có lý do) | ✅ jest +4, e2e 154, Chrome 53 bước |
+> | 3d. Lịch tổng (lich-tong): lưới giáo viên × 30 phút, ô trống/nghỉ/ngoài giờ/đã qua, danh sách từng giáo viên, in, hộp thoại xếp lịch bằng JS gốc qldt-board.js (dùng chung dịch vụ lịch), xuất Excel | ✅ Chrome 54 bước |
 > | Giao diện React cũ đã bỏ; / và /login chuyển sang /admin | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
