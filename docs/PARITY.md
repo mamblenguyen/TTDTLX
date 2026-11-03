@@ -17,6 +17,8 @@
 > | 2a. Lớp học (lop-hoc): kiểm tra hạng/sĩ số/chỉ tiêu/phần thi, nhiều giáo viên + mặc định, chặn gỡ giáo viên còn buổi | ✅ |
 > | 2b. Khóa học (noi-dung-website) + tab Nội dung học (thêm/nạp mẫu), ưu đãi dùng chung | ✅ (bỏ: chuyên mục WP, ảnh khóa, video upload – không có tương đương) |
 > | 2c. Nhân viên (nhan-vien): thêm/sửa/chi tiết, giấy tờ giáo viên, tiêu chuẩn NĐ 94/2026, phân quyền module, lịch sử công tác | ✅ |
+> | 2d. Ghi danh thêm khóa + hồ sơ cá nhân dùng chung (ghi-danh): people theo CCCD, đồng bộ mọi lần ghi danh, chặn sửa thông tin chung ở form học viên (chọn lần xem cho học viên – làm cùng Cổng học viên) | ✅ |
+> | Đổi mật khẩu hết hiệu lực phiên cũ (báo cáo 3.1) | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |
 

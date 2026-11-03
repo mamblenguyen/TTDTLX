@@ -22,10 +22,11 @@ import { DocSettingsController, DocSettingsService } from './documents/doc-setti
 import { ClassFormController, ClassFormService } from './classes/class-form.service';
 import { CourseFormController, CourseFormService } from './courses/course-form.service';
 import { StaffFormController, StaffFormService } from './staff/staff-form.service';
+import { EnrollmentController, EnrollmentService } from './students/enrollment.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

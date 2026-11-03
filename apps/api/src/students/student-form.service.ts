@@ -13,6 +13,7 @@ import { allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
+import { identityChanged } from '../common/person';
 import { withNamedLock } from '../common/lock';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
@@ -76,10 +77,16 @@ export class StudentFormService {
         if (!/^[a-f0-9]{32}$/.test(tok) || (await tx.businessToken.deleteMany({ where: { token: tok } })).count === 0) fail('Biểu mẫu đã được xử lý hoặc hết hạn. Vui lòng mở lại trang.');
       }
       const bd = dataOf(before);
+      if (before && Number(bd.person_id) > 0) { // thông tin cá nhân dùng chung nhiều lần ghi danh phải sửa ở module Ghi danh
+        const siblings = (await tx.student.findMany({ where: { id: { not: id! } }, select: { id: true, data: true } })).filter((x: any) => Number(dataOf(x).person_id) === Number(bd.person_id));
+        const cur = { cccd: before.cccd, gioi_tinh: before.gender, ngay_sinh: dbToDate(before.dob), cccd_ngay_cap: dbToDate(before.cccdIssuedAt), cccd_noi_cap: before.cccdIssuedPlace, sdt: before.phone, email: before.email, dia_chi: before.address, emergency_name: before.emergencyName, emergency_phone: before.emergencyPhone } as Record<string, string>;
+        if (siblings.length && identityChanged(name, { name: before.fullName, values: cur }, { ...b, sdt: b.sdt === undefined ? undefined : normalizePhone(b.sdt) ?? b.sdt })) fail('Thông tin cá nhân dùng chung nhiều lần ghi danh. Hãy cập nhật tại Ghi danh / hồ sơ cá nhân để đồng bộ.');
+      }
       const cccd = String(b.cccd ?? '').replace(/\s+/g, '');
       if (cccd !== '') {
-        const dup = await tx.student.findFirst({ where: { cccd, ...(id ? { id: { not: id } } : {}) }, select: { id: true } });
-        if (dup) fail('CCCD đã có hồ sơ học viên. Vui lòng tìm hồ sơ hiện có để tránh ghi trùng.');
+        const pid = Number(bd.person_id) || 0; // cùng một người ghi danh thêm khóa thì được dùng chung CCCD
+        const dups = await tx.student.findMany({ where: { cccd, ...(id ? { id: { not: id } } : {}) }, select: { id: true, data: true } });
+        if (dups.some((x: any) => !pid || Number(dataOf(x).person_id) !== pid)) fail('CCCD đã có hồ sơ học viên. Vui lòng tìm hồ sơ hiện có để tránh ghi trùng.');
         if (!/^[0-9]{12}$/.test(cccd)) fail('CCCD phải gồm 12 chữ số.');
       }
       for (const k of ['ngay_sinh', 'cccd_ngay_cap', 'gks_ngay_cap', 'gks_han']) { const v = String(b[k] ?? ''); if (v && !isDate(v)) fail('Ngày trong hồ sơ không hợp lệ.'); }

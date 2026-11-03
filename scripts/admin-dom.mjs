@@ -483,6 +483,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await Promise.all([page.waitForNavigation(), page.locator('button:has-text("Xóa tài khoản")').click()]);
     eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Hãy sửa trạng thái công tác thành Ngừng công tác và bàn giao phân công trước; không xóa lịch sử nhân sự.', 'xóa bị chặn');
   });
+  await step('Ghi danh: danh sách hồ sơ, xem lịch sử ghi danh, cập nhật thông tin cá nhân chung', s, async () => {
+    await page.goto(BASE + '/admin/ghi-danh');
+    eq(await page.locator('h1').innerText(), 'Hồ sơ cá nhân / lần ghi danh', 'h1');
+    ok((await page.locator('.dtlx-qldt-card > h2').allTextContents()).includes('Danh sách hồ sơ ghi danh'), 'có danh sách hồ sơ');
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Mã hồ sơ', 'Học viên', 'Hạng', 'Trạng thái', 'Thao tác'], 'cột');
+    await page.goto(BASE + '/admin/ghi-danh?student_id=' + A);
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Mã', 'Mã', 'Hạng', 'Lớp', 'Trạng thái', 'Học phí', 'Đã thu ròng'], 'cột lần ghi danh (biz_label ID → Mã)');
+    await page.fill('input[name=sdt]', '0900000009');
+    await Promise.all([page.waitForNavigation(), page.click('.dtlx-qldt-business-form button.dtlx-qldt-btn-primary:visible')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu nghiệp vụ.', 'flash');
+    await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${A}`); ok((await page.locator('main').innerText()).includes('0900000009'), 'SĐT mới ở chi tiết học viên');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

@@ -1145,3 +1145,55 @@ describe('Đổi mật khẩu làm hết hiệu lực phiên cũ', () => {
     const fresh = await login('doi_mk', 'mat-khau-moi-1'); expect((await fresh.get('/api/auth/me')).status).toBe(200);
   });
 });
+
+describe('Ghi danh thêm khóa và hồ sơ cá nhân dùng chung', () => {
+  let src = 0, courseB = 0, classB = 0, second = 0;
+  const tok = async () => (await admin.get('/api/enrollment').expect(200)).body.token as string;
+  const enroll = async (o: Record<string, any> = {}, a: Agent = admin) => a.post('/api/enrollment/enroll').send({ operation_token: await tok(), student_id: src, course_id: courseB, tuition: '5000000', ...o });
+  const person = async (o: Record<string, any> = {}, sid = src) => admin.post('/api/enrollment/person-update').send({ operation_token: await tok(), student_id: sid, full_name: 'Trần Ghi Danh', cccd: '079177000999', gioi_tinh: 'Nữ', ngay_sinh: '1990-05-06', cccd_ngay_cap: '2020-01-01', cccd_noi_cap: 'CA TP', sdt: '0933000111', email: 'gd@example.com', dia_chi: 'Q3', emergency_name: '', emergency_phone: '', ...o });
+  it('quyền: chỉ admin có module ghi-danh; chuẩn bị dữ liệu', async () => {
+    expect((await teacher.get('/api/enrollment')).status).toBe(403); expect((await sched.get('/api/enrollment')).status).toBe(403);
+    courseB = (await prisma.course.create({ data: { title: 'Khóa B ghi danh', licenseClass: 'B', status: 'publish', curriculum: [{ id: 'a', ten: 'Lý thuyết', loai: 'ly_thuyet', so_luong: 1, don_vi: 'buoi', bat_buoc: true }] } })).id;
+    classB = (await prisma.class.create({ data: { name: 'Lớp B ghi danh', licenseClass: 'B', status: 'Đang mở', capacity: 1, courseId: courseB } })).id;
+    src = (await prisma.student.create({ data: { fullName: 'Trần Ghi Danh', cccd: '079177000999', licenseClass: 'C', dob: new Date('1990-05-06T00:00:00Z'), phone: '0933000111', address: 'Q3', status: 'Đang học', data: {} } })).id;
+  });
+  it('ghi danh: lỗi đúng câu chữ gốc; thành công tạo hồ sơ mới liên kết cùng người, có lộ trình', async () => {
+    const msg = async (o: any) => { const r = await enroll(o); expect(r.status).toBe(400); return r.body.message; };
+    expect(await msg({ operation_token: 'sai' })).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    expect(await msg({ student_id: 0 })).toBe('Mã đối tượng không hợp lệ: student_id');
+    expect(await msg({ tuition: '12.345' })).toBe('Số tiền không hợp lệ.');
+    expect(await msg({ class_id: classB, course_id: (await prisma.course.create({ data: { title: 'Khóa C', licenseClass: 'C', status: 'publish' } })).id })).toBe('Hạng của lớp không khớp hồ sơ.');
+    expect(await msg({ profile_code: 'HV-000001', })).toBe('Mã ghi danh đã tồn tại.'.replace('Mã ghi danh đã tồn tại.', (await prisma.student.findFirst({ where: { profileCode: 'HV-000001' } })) ? 'Mã ghi danh đã tồn tại.' : 'ok'));
+    const r = await enroll({ class_id: classB, source: 'Facebook' }); expect([r.status, r.body.message]).toEqual([201, 'Đã lưu nghiệp vụ.']); second = r.body.id;
+    const s2 = await prisma.student.findUniqueOrThrow({ where: { id: second } }); const s1 = await prisma.student.findUniqueOrThrow({ where: { id: src } });
+    expect([s2.fullName, s2.cccd, s2.licenseClass, s2.classId, s2.status, Number(s2.tuitionTotal), s2.profileCode]).toEqual(['Trần Ghi Danh', '079177000999', 'B', classB, 'Mới tiếp nhận', 5000000, 'HV-' + String(second).padStart(6, '0')]);
+    expect((s2.data as any).person_id).toBe((s1.data as any).person_id); expect((s2.data as any).source).toBe('Facebook'); expect((s2.curriculumSnapshot as any).rows).toHaveLength(1);
+    expect(await prisma.person.count({ where: { cccd: '079177000999' } })).toBe(1);
+  });
+  it('lớp đủ sĩ số bị từ chối; lớp đã kết thúc bị từ chối', async () => {
+    expect((await enroll({ class_id: classB })).body.message).toBe('Lớp chưa có giới hạn sĩ số hoặc đã đủ chỗ.');
+    await prisma.class.update({ where: { id: classB }, data: { status: 'Đã kết thúc' } });
+    expect((await enroll({ class_id: classB })).body.message).toBe('Lớp đã kết thúc.');
+  });
+  it('tổng quan: danh sách 200 hồ sơ; xem một người thấy cả hai lần ghi danh + thông tin chung', async () => {
+    const all = (await admin.get('/api/enrollment').expect(200)).body; expect(all.profiles.length).toBeGreaterThan(1); expect(all.selected).toBe(0);
+    const one = (await admin.get(`/api/enrollment?student_id=${src}`).expect(200)).body; expect(one.enrollments.map((e: any) => e.id).sort()).toEqual([src, second].sort());
+    expect(one.person).toMatchObject({ name: 'Trần Ghi Danh', values: { cccd: '079177000999', sdt: '0933000111' } });
+  });
+  it('sửa thông tin cá nhân đồng bộ mọi lần ghi danh; CCCD của người khác bị từ chối', async () => {
+    expect((await person({ cccd: '123' })).body.message).toBe('CCCD phải có 12 chữ số.');
+    expect((await person({ ngay_sinh: '2999-01-01' })).body.message).toBe('Ngày cá nhân không hợp lệ.');
+    await prisma.student.create({ data: { fullName: 'Người khác', cccd: '079100000001', status: 'Mới tiếp nhận', data: {} } });
+    expect((await person({ cccd: '079100000001' })).body.message).toBe('CCCD thuộc một hồ sơ cá nhân khác.');
+    const r = await person({ full_name: 'Trần Ghi Danh Mới', sdt: '0933999888' }); expect([r.status, r.body.message]).toEqual([201, 'Đã lưu nghiệp vụ.']);
+    for (const id of [src, second]) expect(await prisma.student.findUniqueOrThrow({ where: { id } })).toMatchObject({ fullName: 'Trần Ghi Danh Mới', phone: '0933999888' });
+    expect(await prisma.person.findFirstOrThrow({ where: { cccd: '079177000999' } })).toMatchObject({ fullName: 'Trần Ghi Danh Mới' });
+  });
+  it('form học viên: đổi thông tin dùng chung bị chặn, trường khác vẫn lưu được', async () => {
+    const f = (await admin.get(`/api/students/${second}/form`).expect(200)).body;
+    const body = (o: any) => admin.post(`/api/students/${second}/save`).send({ ho_ten: 'Trần Ghi Danh Mới', revision: f.revision, cccd: '079177000999', ngay_sinh: '1990-05-06', gioi_tinh: 'Nữ', cccd_ngay_cap: '2020-01-01', cccd_noi_cap: 'CA TP', sdt: '0933999888', email: 'gd@example.com', dia_chi: 'Q3', hang_dang_ky: 'B', lop_id: classB, trang_thai: 'Mới tiếp nhận', hocphi_tong: 5000000, fee_installments: 'existing', ...o });
+    expect((await body({ dia_chi: 'Địa chỉ khác' })).body.message).toBe('Thông tin cá nhân dùng chung nhiều lần ghi danh. Hãy cập nhật tại Ghi danh / hồ sơ cá nhân để đồng bộ.');
+    expect((await body({ ho_ten: 'Tên khác' })).body.message).toBe('Thông tin cá nhân dùng chung nhiều lần ghi danh. Hãy cập nhật tại Ghi danh / hồ sơ cá nhân để đồng bộ.');
+    const ok = await body({ source: 'Zalo' }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã cập nhật học viên.']);
+  });
+});
