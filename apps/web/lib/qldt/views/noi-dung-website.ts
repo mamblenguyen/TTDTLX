@@ -7,6 +7,8 @@ import type { View } from '../router';
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
 const idOf = (c: Ctx) => Math.max(0, parseInt(c.q.get('id') ?? '0', 10) || 0);
 const SLUG = 'noi-dung-website';
+/** Nút "Bài viết" dẫn tới trang soạn bài của website WordPress (đặt WP_ADMIN_URL nếu website ở tên miền khác). */
+const WP_POSTS = (process.env.WP_ADMIN_URL || '') + '/wp-admin/post-new.php';
 const TYPES: [string, string][] = [['ly_thuyet', 'Lý thuyết tại lớp'], ['ly_thuyet_online', 'Lý thuyết online (tự học)'], ['sa_hinh', 'Thực hành sa hình'], ['duong_truong', 'Thực hành đường trường (DAT)'], ['ban_dem', 'Chạy ban đêm'], ['xe_tu_dong', 'Xe số tự động'], ['xe_tai', 'Chạy xe tải'], ['cam_ung', 'Cảm ứng sa hình'], ['cam_ung_duong_truong', 'Cảm ứng đường trường'], ['thi_thu', 'Thực hành thi thử'], ['thi', 'Ngày thi'], ['khac', 'Khác']];
 const UNITS: [string, string][] = [['buoi', 'buổi'], ['gio', 'giờ'], ['km', 'km'], ['ngay', 'ngày']];
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
@@ -41,7 +43,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
                         <td>${esc(k.schedule)}</td>
                         <td>${esc(k.enroll)}</td>
                         <td>${k.published ? 'Công khai' : 'Bản nháp'}</td>
-                        <td class="dtlx-qldt-row-actions"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'course-edit', id: k.id }))}">Sửa</a><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'course-edit', id: k.id, tab: 'noi-dung' }))}">Nội dung học</a><a class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-danger" data-dtlx-confirm="Chuyển khóa học này vào thùng rác?" data-dtlx-confirm-title="Xác nhận xóa khóa học" data-dtlx-confirm-button="Xóa khóa học" href="${esc(url(SLUG, { action: 'course-delete', id: k.id, _wpnonce: c.me!.csrf }))}">Xóa</a></td>
+                        <td class="dtlx-qldt-row-actions"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'course-edit', id: k.id }))}">Sửa</a><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'course-edit', id: k.id, tab: 'noi-dung' }))}">Nội dung học</a><a target="_blank" class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(WP_POSTS)}">Bài viết</a><a class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-danger" data-dtlx-confirm="Chuyển khóa học này vào thùng rác?" data-dtlx-confirm-title="Xác nhận xóa khóa học" data-dtlx-confirm-button="Xóa khóa học" href="${esc(url(SLUG, { action: 'course-delete', id: k.id, _wpnonce: c.me!.csrf }))}">Xóa</a></td>
                     </tr>`;
   if (!r.data.length) h += '<tr><td colspan="7" class="dtlx-qldt-table-empty">Chưa có khóa học.</td></tr>';
   return h + '</tbody></table></div>' + layoutEnd();
@@ -110,7 +112,7 @@ async function editPage(c: Ctx, id: number): Promise<string | Response> {
             <div>
                 <h2>${id ? 'Cập nhật' : 'Tạo'} khóa học</h2>
                 <p>Phần này chỉ quản lý giá, lịch và hạng. Nội dung SEO được viết bằng Bài viết WordPress rồi gán vào chuyên mục khóa học tương ứng.</p>
-            </div>
+            </div>${id ? `<a class="dtlx-qldt-btn" target="_blank" href="${esc(WP_POSTS)}">Thêm bài viết</a>` : ''}
         </div>
         <form method="post" class="dtlx-qldt-form" action="${esc(url(SLUG, { action: 'course-save', id }))}">${csrf(c)}
             <div class="dtlx-qldt-field-row">

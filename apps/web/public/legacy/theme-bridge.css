@@ -10,3 +10,4 @@ body.dtlx-qldt-body .dtlx-qldt-table td strong { font-weight: 600; }
 /* Thẻ <summary> không hiện dấu mở/đóng (ảnh báo cáo không có). */
 body.dtlx-qldt-body summary { list-style: none; }
 body.dtlx-qldt-body summary::-webkit-details-marker { display: none; }
+body.dtlx-qldt-body input, body.dtlx-qldt-body select, body.dtlx-qldt-body textarea { font-weight: 500; }

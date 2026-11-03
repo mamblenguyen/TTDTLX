@@ -31,11 +31,13 @@ const mk = async (fullName, role, username, phone, extra = {}) => {
 };
 const admin = await mk('Nguyễn Văn Quản Trị', 'admin', 'admin', '0901000001', { superAdmin: true });
 const saplich = await mk('Trần Thị Sắp Lịch', 'sap_lich', 'saplich', '0901000002');
-const gv1 = await mk('Lê Văn Hùng', 'giao_vien', 'gv1', '0901000003', { teacherType: 'Thực hành', specialty: 'Thực hành sa hình, đường trường', licenseClasses: 'B' });
-const gv2 = await mk('Phạm Thị Lan', 'giao_vien', 'gv2', '0901000004', { teacherType: 'Lý thuyết', specialty: 'Luật giao thông, cấu tạo sửa chữa' });
+const gv1 = await mk('Lê Văn Hùng', 'giao_vien', 'gv1', '0901000003', { teacherType: 'Thực hành', specialty: 'Thực hành sa hình, đường trường', licenseClasses: 'B', staffCode: 'NS-GV1', permitNo: 'GP-001', permitExpiry: d('2028-12-31') });
+const gv2 = await mk('Phạm Thị Lan', 'giao_vien', 'gv2', '0901000004', { teacherType: 'Lý thuyết', specialty: 'Luật giao thông, cấu tạo sửa chữa', staffCode: 'NS-GV2' });
 
 /* ---- khóa học, lớp ---- */
-const course = await prisma.course.create({ data: { title: 'Khóa B số tự động', licenseClass: 'B', price: 11800000, status: 'publish', curriculum: [] } });
+const course = await prisma.course.create({ data: { title: 'Khóa B số tự động', licenseClass: 'B', price: 11800000, status: 'publish', curriculum: [], data: { status: 'open' } } });
+const H = 'Khai giảng hàng tháng', T8 = 'Khai giảng tháng 8/2026';
+for (const [title, lic, price, sch] of [['Học và thi sát hạch hạng A1', 'A1', 280000, H], ['Học và thi sát hạch hạng A', 'A', 1500000, H], ['Học và thi sát hạch B số tự động', 'B', 16000000, H], ['Học và thi sát hạch B số sàn', 'B', 15500000, H], ['Học và thi sát hạch C1', 'C1', 17400000, H], ['Nâng hạng B lên C', 'C', 12300000, H], ['Nâng hạng B/C1 lên D2', 'D2', 14000000, H], ['Nâng hạng C lên D2', 'D2', 13000000, T8], ['Nâng hạng C lên D', 'D', 16000000, H], ['Nâng hạng D2 lên D', 'D', 15000000, T8], ['Nâng hạng C lên CE', 'CE', 18000000, H]]) await prisma.course.create({ data: { title, licenseClass: lic, price, status: 'publish', curriculum: [], data: { schedule: sch, status: 'Đang tuyển sinh' } } });
 const cls = await prisma.class.create({ data: { name: 'B-2611 Cần Thơ', licenseClass: 'B', courseId: course.id, status: 'Đang mở', capacity: 30, startDate: d('2026-10-14'), location: 'Sân tập Cần Thơ', theoryTeacherId: gv2, practiceTeacherId: gv1, data: { exam_parts: ['ly_thuyet', 'sa_hinh', 'duong_truong'], curriculum_mode: 1, gio_lt: 0, gio_th: 0, gio_mp: 0, km_th: 0 } } });
 await prisma.classTeacher.createMany({ data: [{ classId: cls.id, staffId: gv2, kind: 'lt' }, { classId: cls.id, staffId: gv1, kind: 'th' }] });
 
