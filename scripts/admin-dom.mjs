@@ -536,6 +536,40 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     ok(/Phân bổ tại thời điểm thu|Số:/.test(await page.locator('.dtlx-qldt-receipt').innerText()), 'nội dung biên lai');
     await page.goto(BASE + '/admin/hoc-phi?action=xoa&id=1'); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Phiếu thu là chứng từ đã ghi nhận. Không được xóa trực tiếp; cần đối soát và lập điều chỉnh.', 'không xóa');
   });
+  await step('Lịch tuần: lưới tháng, hộp thoại xếp lịch (JS gốc), lưu buổi lý thuyết, xóa bằng hủy buổi', s, async () => {
+    await page.goto(BASE + '/admin/lich-ca-nhan');
+    eq(await page.locator('h1').innerText(), 'Xếp lịch học & lịch dạy', 'h1');
+    ok((await page.locator('#dtlx-calendar-title').innerText()).length > 3, 'tiêu đề tháng');
+    eq(await page.locator('.dtlx-schedule-view-switch button').allInnerTexts(), ['Tháng', 'Tuần', 'Ngày'], 'chế độ xem');
+    await page.click('.dtlx-schedule-view-switch button:has-text("Ngày")'); await page.click('.dtlx-schedule-view-switch button:has-text("Tháng")');
+    await page.click('[data-calendar-new]');
+    ok(await page.locator('#dtlx-calendar-dialog').evaluate((d) => d.open), 'hộp thoại mở');
+    const f = '#dtlx-calendar-form ';
+    const opt = async (name, re) => page.evaluate(([n, r]) => [...document.querySelector(`#dtlx-calendar-form select[name=${n}]`).options].find((o) => new RegExp(r).test(o.textContent) && o.value)?.value, [name, re]);
+    await page.selectOption(f + 'select[name=lop_id]', await opt('lop_id', '.'), { force: true });
+    await page.selectOption(f + 'select[name=loai]', 'Lý thuyết', { force: true });
+    const day = await page.evaluate(() => { const d = new Date(Date.now() + 90 * 864e5); return d.toISOString().slice(0, 10); });
+    await page.fill(f + 'input[name=ngay]', day); await page.fill(f + 'input[name=gio_bat_dau]', '19:00'); await page.fill(f + 'input[name=gio_ket_thuc]', '20:00');
+    const lop = await page.locator(f + 'select[name=lop_id]').inputValue(); const gv = await page.evaluate((l) => { const c = JSON.parse(document.getElementById('dtlx-calendar-data').textContent); const k = c.classes.find((x) => String(x.id) === l); return String((k.teachers_lt[0] || k.theory_teacher || c.teachers[0].id)); }, lop);
+    await page.selectOption(f + 'select[name=giao_vien_id]', gv, { force: true });
+    await page.fill(f + 'input[name=noi_dung]', 'Kiểm thử giao diện');
+    const gvs = await page.evaluate(() => [...document.querySelectorAll('#dtlx-calendar-form select[name=giao_vien_id] option')].map((o) => o.value).filter(Boolean));
+    let saved = false;
+    for (const gv of gvs) {
+      await page.selectOption(f + 'select[name=giao_vien_id]', gv, { force: true }); await page.fill(f + 'input[name=gio_bat_dau]', '19:00');
+      await page.click(f + 'button[data-calendar-save]');
+      await page.waitForFunction(() => /Đã lưu lịch/.test(document.querySelector('#dtlx-calendar-status')?.textContent || '') || document.querySelector('#dtlx-calendar-error')?.textContent, null, { timeout: 8000 });
+      if (/Đã lưu lịch/.test(await page.locator('#dtlx-calendar-status').innerText())) { saved = true; break; }
+    }
+    ok(saved, 'không giáo viên nào lưu được: ' + await page.locator('#dtlx-calendar-error').innerText());
+    await page.goto(BASE + '/admin/lich-ca-nhan?ngay=' + day + '&che_do=day');
+    ok((await page.locator('.dtlx-schedule-event').allInnerTexts()).some((t) => t.includes('19:00')), 'buổi vừa tạo hiện trên lịch');
+    await page.locator('.dtlx-schedule-event', { hasText: '19:00' }).first().click();
+    page.once('dialog', (d) => d.accept());
+    await page.click(f + 'button[data-calendar-delete]');
+    const yes = page.locator('#dtlx-calendar-confirm [data-confirm-yes]'); if (await yes.isVisible().catch(() => false)) await yes.click();
+    await page.waitForFunction(() => /Đã hủy buổi/.test(document.querySelector('#dtlx-calendar-status')?.textContent || ''), null, { timeout: 8000 });
+  }, ['http', 'console']);
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

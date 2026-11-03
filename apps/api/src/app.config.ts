@@ -6,7 +6,7 @@ import cookieParser from 'cookie-parser';
 export class AllExceptions implements ExceptionFilter {
   catch(e: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse();
-    if (e instanceof HttpException) { const r = e.getResponse() as any; return res.status(e.getStatus()).json({ message: Array.isArray(r?.message) ? r.message.join(' ') : r?.message ?? e.message }); }
+    if (e instanceof HttpException) { const r = e.getResponse() as any; return res.status(e.getStatus()).json({ message: Array.isArray(r?.message) ? r.message.join(' ') : r?.message ?? e.message, ...(typeof r?.code === 'string' ? { code: r.code } : {}) }); }
     console.error(e);
     return res.status(500).json({ message: 'Có lỗi hệ thống. Vui lòng thử lại.' });
   }

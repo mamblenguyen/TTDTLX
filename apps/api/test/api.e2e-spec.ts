@@ -1363,3 +1363,68 @@ describe('Học phí / Công nợ (hoc-phi)', () => {
     expect((await admin.delete('/api/hoc-phi/receipt/1')).status).toBe(404);
   });
 });
+
+describe('Lịch tuần / tháng (calendar)', () => {
+  const cfg = async (a: Agent = admin, q = '') => (await a.get('/api/calendar/config' + q).expect(200)).body;
+  const write = async (b: Record<string, any>, a: Agent = admin, token?: string) => a.post('/api/calendar/write').send({ operation_token: token ?? (await cfg(a)).token, ...b });
+  const theory = (o: any = {}) => ({ calendar_action: 'save', lop_id: ids.class, loai: 'Lý thuyết', ngay: d(60), gio_bat_dau: '13:00', gio_ket_thuc: '15:00', giao_vien_id: ids.teacher, noi_dung: 'Luật giao thông', phong: 'P1', participants_csv: '', so_km: 0, ...o });
+  let sid = 0, rev = '';
+  it('cấu hình: lớp, giáo viên, xe, học viên, loại; học viên không ghi được', async () => {
+    const c = await cfg();
+    expect([c.admin, c.student, c.initial_view]).toEqual([true, false, 'month']);
+    expect(c.classes.length).toBeGreaterThan(0); expect(c.teachers.length).toBeGreaterThan(0); expect(c.vehicles[0].name).toMatch(/·|\w/);
+    expect(Object.keys(c.practice_categories)).toEqual(['sa_hinh', 'duong_truong', 'thi_thu']);
+    const r = await student.post('/api/calendar/write').send({ calendar_action: 'save', operation_token: 'a'.repeat(32) });
+    expect([409, 403]).toContain(r.status);
+  });
+  it('token xếp lịch mới dùng một lần', async () => {
+    expect((await write(theory(), admin, 'b'.repeat(32))).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn. Hãy tải lại lịch.');
+  });
+  it('xếp buổi lý thuyết: có sự kiện, revision, token mới', async () => {
+    const r = await write(theory()); expect(r.status).toBe(201);
+    expect(r.body.operation_token).toMatch(/^[a-f0-9]{32}$/); sid = r.body.id; rev = r.body.event.revision;
+    expect(r.body.event).toMatchObject({ date: d(60), start: '13:00', end: '15:00', type: 'Lý thuyết', editable: true, attendance_locked: false, room: 'P1' });
+    expect((await cfg(admin, `?ngay=${d(60)}`)).events.some((e: any) => e.id === sid)).toBe(true);
+  });
+  it('kiểm tra: giờ sai, loại sai, trùng giáo viên', async () => {
+    expect((await write(theory({ gio_bat_dau: '15:00', gio_ket_thuc: '14:00' }))).body.message).toMatch(/Giờ kết thúc/);
+    expect((await write(theory({ loai: 'Khác' }))).body.message).toMatch(/Loại buổi học/);
+    expect((await write(theory({ lop_id: ids.class, gio_bat_dau: '14:00', gio_ket_thuc: '16:00', phong: 'P9' }))).body.message).toMatch(/Giáo viên đã có lịch trùng/);
+  });
+  it('đổi giờ (move) cần revision đúng; revision cũ → stale', async () => {
+    const stale = await write({ calendar_action: 'move', id: sid, revision: 'x', ngay: d(60), gio_bat_dau: '16:00', gio_ket_thuc: '18:00' }); expect([stale.status, stale.body.code]).toEqual([409, 'stale']);
+    const ok = await write({ calendar_action: 'move', id: sid, revision: rev, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '18:00' }); expect(ok.status).toBe(201);
+    expect(ok.body.event).toMatchObject({ date: d(61), start: '16:00', end: '18:00' }); rev = ok.body.event.revision;
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, notificationType: 'schedule', title: 'Lịch học đã thay đổi' } })).toBeGreaterThan(0);
+  });
+  it('không đổi lớp của buổi đã tạo', async () => {
+    const other = (await cfg()).classes.find((c: any) => c.id !== ids.class);
+    if (other) expect((await write(theory({ id: sid, revision: rev, lop_id: other.id, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '18:00' }))).body.message).toMatch(/Không đổi lớp/);
+  });
+  it('giáo viên xem được buổi của mình, không sửa được buổi của người khác', async () => {
+    const t = await teacher.get('/api/calendar/config?ngay=' + d(61)).expect(200);
+    const ev = t.body.events.find((e: any) => e.id === sid); if (ev) expect(ev.editable).toBe(true);
+    const t2 = await teacher2.post('/api/calendar/write').send({ calendar_action: 'delete', id: sid, revision: rev, operation_token: (await cfg(teacher2)).token });
+    expect(t2.status).toBe(403);
+  });
+  it('giáo viên rảnh: loại giáo viên bận, sắp rảnh trước', async () => {
+    const r = await write({ calendar_action: 'free_teachers', ngay: d(61), gio_bat_dau: '16:30', gio_ket_thuc: '17:00', lop_id: '', loai: 'Lý thuyết' }); expect(r.status).toBe(201);
+    const list = r.body.teachers as any[]; const busy = list.find((x) => x.id === ids.teacher); expect([busy.free, busy.reason]).toEqual([false, 'Đã có buổi 16:00–18:00']);
+    expect(list.findIndex((x) => x.free)).toBeLessThan(list.findIndex((x) => !x.free));
+    expect((await write({ calendar_action: 'free_teachers', ngay: d(61), gio_bat_dau: '16:30', gio_ket_thuc: '17:00' }, teacher)).status).toBe(403);
+  });
+  it('buổi đã điểm danh bị khóa; chỉ quản trị điều chỉnh có lý do', async () => {
+    await prisma.attendance.create({ data: { sessionId: sid, studentId: ids.studentA, attendanceStatus: 'co_mat', hours: 2 } });
+    const ev = (await cfg(admin, `?ngay=${d(61)}`)).events.find((e: any) => e.id === sid); expect([ev.editable, ev.attendance_locked, typeof ev.adjust_revision]).toEqual([false, true, 'string']);
+    expect((await write({ calendar_action: 'delete', id: sid, revision: ev.adjust_revision })).body.message).toMatch(/đã điểm danh/);
+    const adj = (o: any, a: Agent = admin) => write({ calendar_action: 'adjust', id: sid, revision: ev.adjust_revision, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '18:30', ...o }, a);
+    expect((await adj({ adjust_reason: '' })).body.message).toBe('Cần ghi lý do điều chỉnh.');
+    expect((await adj({ adjust_reason: 'x', gio_ket_thuc: '17:00' })).body.message).toMatch(/Thời lượng mới ngắn hơn/);
+    expect((await adj({ adjust_reason: 'x' }, sched)).status).toBe(403);
+    const ok = await adj({ adjust_reason: 'Nhập nhầm giờ' }); expect(ok.status).toBe(201); expect(ok.body.event.end).toBe('18:30');
+  });
+  it('hủy buổi chưa điểm danh', async () => {
+    const r = await write(theory({ ngay: d(70) })); const del = await write({ calendar_action: 'delete', id: r.body.id, revision: r.body.event.revision });
+    expect([del.status, del.body.event]).toEqual([201, null]); expect(await prisma.session.count({ where: { id: r.body.id } })).toBe(0);
+  });
+});
