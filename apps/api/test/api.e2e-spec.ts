@@ -1197,3 +1197,25 @@ describe('Ghi danh thêm khóa và hồ sơ cá nhân dùng chung', () => {
     const ok = await body({ source: 'Zalo' }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã cập nhật học viên.']);
   });
 });
+
+describe('Tổng quan: đơn cần xử lý, giáo viên chưa có giờ dạy, việc cần làm', () => {
+  it('admin thấy đơn chờ theo trang; Sắp lịch chỉ thấy đơn nghỉ; giáo viên không có', async () => {
+    const st = await prisma.student.create({ data: { fullName: 'HV có đơn', status: 'Mới tiếp nhận', data: {} } });
+    await prisma.request.create({ data: { studentId: st.id, requestType: 'makeup', status: 'pending' } });
+    await prisma.request.create({ data: { studentId: st.id, requestType: 'payment', status: 'pending' } });
+    await prisma.teacherSlot.create({ data: { teacherId: ids.teacher, slotType: 'unavailable', dateFrom: new Date(d(5) + 'T00:00:00Z'), dateTo: new Date(d(5) + 'T00:00:00Z'), timeFrom: '07:00', timeTo: '11:00', status: 'pending' } });
+    const a = (await admin.get('/api/dashboard/pending').expect(200)).body;
+    expect(a).toMatchObject({ 'lich-nghiep-vu': expect.any(Number), 'yeu-cau': expect.any(Number), 'giao-vien-nghiep-vu': expect.any(Number) });
+    expect(a['lich-nghiep-vu']).toBeGreaterThanOrEqual(1); expect(a['yeu-cau']).toBeGreaterThanOrEqual(1); expect(a['giao-vien-nghiep-vu']).toBeGreaterThanOrEqual(1);
+    expect(a.total).toBe(a['lich-nghiep-vu'] + a['yeu-cau'] + a['giao-vien-nghiep-vu'] + a['dang-ky-lich'] + a['xin-nghi']);
+    expect(a.items[0]).toMatchObject({ page: expect.any(String), student: expect.any(String), text: expect.any(String) }); expect(a.items.length).toBeLessThanOrEqual(6);
+    const s = (await sched.get('/api/dashboard/pending').expect(200)).body; expect(s['xin-nghi']).toBeGreaterThanOrEqual(1); expect(s['lich-nghiep-vu']).toBe(0); expect(s['giao-vien-nghiep-vu']).toBe(0);
+    const t = (await teacher.get('/api/dashboard/pending').expect(200)).body; expect(t.total).toBe(0);
+  });
+  it('extras: giáo viên chưa có giờ dạy tuần này, việc cần làm, thu chi (cần quyền)', async () => {
+    const e = (await admin.get('/api/dashboard/extras').expect(200)).body;
+    expect(e.idle.teachers).toBeGreaterThan(0); expect(Array.isArray(e.idle.idle)).toBe(true); expect(e.finance).toMatchObject({ tuition: expect.any(Number), net: expect.any(Number) });
+    expect(e.tasks.some((x: any) => x.page === 'lich-nghiep-vu' && x.kind === 'don')).toBe(true); expect(e.tasks.some((x: any) => x.page === 'hoc-vien')).toBe(true);
+    const sc = (await sched.get('/api/dashboard/extras').expect(200)).body; expect(sc.idle).toBeNull(); expect(sc.finance).toBeNull(); expect(sc.tasks).toEqual([]);
+  });
+});

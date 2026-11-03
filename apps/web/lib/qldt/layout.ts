@@ -103,7 +103,7 @@ function nav(c: Ctx, current: string, pending: Pending): string {
       continue;
     }
     const groupActive = items.some((i) => i.active), panel = 'dtlx-qldt-mega-' + g.id;
-    html += `<div class="dtlx-qldt-mega-group${groupActive ? ' is-current' : ''}"><button type="button" class="dtlx-qldt-mega-trigger${groupActive ? ' is-active' : ''}" aria-expanded="false" aria-controls="${esc(panel)}">${esc(g.label)}</button>`
+    html += `<div class="dtlx-qldt-mega-group${groupActive ? ' is-current' : ''}"><button type="button" class="dtlx-qldt-mega-trigger${groupActive ? ' is-active' : ''}" aria-expanded="false" aria-controls="${esc(panel)}">${esc(g.label)}${g.id === 'lich' ? badge(pending.total) : ''}</button>`
       + `<div class="dtlx-qldt-mega-panel" id="${esc(panel)}"><div class="dtlx-qldt-mega-inner"><div class="dtlx-qldt-mega-intro"><strong>${esc(g.label)}</strong><p>${esc(g.desc)}</p></div><div class="dtlx-qldt-mega-links">`;
     for (const it of items) {
       const b = 'lich' === it.hub ? badge(pending.total) : 'giao-vien-nghiep-vu' === it.slug ? badge(pending['giao-vien-nghiep-vu'] ?? 0) : '';
@@ -120,7 +120,7 @@ export interface LayoutOpts { pending?: Pending; extraHead?: string }
 
 /** Mở đầu trang: <head>, thanh bên, thẻ <main>, tab, tiêu đề, nút phụ. */
 export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts = {}): string {
-  const pending = o.pending ?? noPending();
+  const pending = o.pending ?? (c.pending as Pending | undefined) ?? noPending();
   const current = currentTabSlug(c, active);
   const name = c.me?.name ?? '';
   const css = CSS_HEAD.map((f) => `<link rel="stylesheet" href="/legacy/${f}.css${V}">`).join('\n');
@@ -131,7 +131,11 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${esc(title)} — Quản lý đào tạo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap">
 ${css}
+<link rel="stylesheet" href="/legacy/theme-bridge.css${V}">
 ${o.extraHead ?? ''}</head>
 <body class="dtlx-qldt-body">
 <div class="dtlx-qldt-shell">

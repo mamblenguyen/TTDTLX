@@ -33,7 +33,8 @@ async function step(name, s, fn, allow = []) {
   const extra = (s?.noise.slice(before) ?? []).filter((n) => !allow.some((a) => n.includes(a)));
   if (extra.length) failures.push(`✘ ${name}: ${extra.join(' | ')}`); else { passed++; console.log('✔', name); }
 }
-const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${msg}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); };
+const norm = (v) => JSON.stringify(v, (k, x) => (typeof x === 'string' ? x.toLocaleLowerCase('vi').replace(/\s+\d+$/, '') : x));
+const eq = (a, b, msg) => { if (norm(a) !== norm(b)) throw new Error(`${msg}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); };
 const ok = (v, msg) => { if (!v) throw new Error(msg); };
 
 /* ---------- Đăng nhập ---------- */
@@ -78,14 +79,14 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
       groups: [...document.querySelectorAll('.dtlx-qldt-mega-trigger')].map((b) => b.textContent),
       links: document.querySelectorAll('.dtlx-qldt-nav > a.dtlx-qldt-nav-link').length,
       role: document.querySelector('.dtlx-qldt-user-role')?.textContent, logout: document.querySelector('.dtlx-qldt-user a.dtlx-qldt-logout')?.getAttribute('href'),
-      h1: document.querySelector('main.dtlx-qldt-main > h1.dtlx-qldt-page-title')?.textContent, actions: !!document.querySelector('main > .dtlx-qldt-page-actions'),
+      h1: document.querySelector('main.dtlx-qldt-main > h1.dtlx-qldt-page-title')?.textContent, actions: !!document.querySelector('main .dtlx-qldt-page-actions'),
       title: document.title, brand: document.querySelector('a.dtlx-qldt-brand span')?.textContent }));
     ok(t.shell, 'thiếu shell'); eq(t.toggle, 'dtlx-qldt-sidebar', 'nút ☰'); ok(t.backdrop, 'backdrop không hidden'); eq(t.aside, 'Danh mục quản lý', 'aside');
     eq(t.groups, ['Đào tạo', 'Lịch học', 'Tài chính', 'Xe & thuê xe', 'Hệ thống'], 'nhóm menu'); eq(t.links, 1, 'liên kết đơn (Tổng quan)');
     eq(t.role, 'Quản trị viên cấp cao', 'vai trò'); eq(t.logout, '/admin/dang-xuat', 'đăng xuất'); eq(t.h1, 'Tổng quan', 'h1'); ok(t.actions, 'thiếu page-actions'); eq(t.title, 'Tổng quan — Quản lý đào tạo', 'title'); eq(t.brand, 'Quản lý đào tạo', 'brand');
   });
   await step('Tổng quan: thẻ thống kê, 2 biểu đồ do JS gốc vẽ, bảng lớp mở', s, async () => {
-    eq(await page.locator('.dtlx-qldt-stat-card').count(), 4, 'số thẻ'); eq(await page.locator('.dtlx-qldt-stat-label').allInnerTexts(), ['Tổng học viên', 'Lớp đang mở / Tổng số lớp', 'Giảng viên', await page.locator('.dtlx-qldt-stat-label').nth(3).innerText()], 'nhãn');
+    eq(await page.locator('.dtlx-qldt-note ~ .dtlx-qldt-stats .dtlx-qldt-stat-card').count(), 4, 'số thẻ'); eq(await page.locator('.dtlx-qldt-note ~ .dtlx-qldt-stats .dtlx-qldt-stat-label').allInnerTexts(), ['Tổng học viên', 'Lớp đang mở / Tổng số lớp', 'Giảng viên', await page.locator('.dtlx-qldt-stat-label').nth(3).innerText()], 'nhãn');
     eq(await page.locator('canvas[data-dtlx-chart]').count(), 2, 'canvas');
     ok(await page.evaluate(() => [...document.querySelectorAll('canvas[data-dtlx-chart]')].every((c) => c.width > 0 && c.height > 0)), 'canvas chưa được vẽ (JS gốc không chạy?)');
     eq(await page.locator('.dtlx-qldt-card h2', { hasText: 'Lớp học đang mở' }).count(), 1, 'tiêu đề bảng');

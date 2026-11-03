@@ -6,7 +6,7 @@ export interface Me {
   id: number; name: string; username: string; role: 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien'; superAdmin: boolean; isStudent: boolean;
   access: string[]; csrf: string; schedulerPages?: string[];
 }
-export interface Ctx { req: Request; q: URLSearchParams; me: Me | null; cookie: string; siteName: string }
+export interface Ctx { req: Request; q: URLSearchParams; me: Me | null; cookie: string; siteName: string; /** flow_pending_counts của người đang xem (menu + thẻ Đơn cần xử lý) */ pending?: any }
 export interface ApiResult<T = any> { status: number; data: T; setCookies: string[] }
 
 const API = () => process.env.API_URL || 'http://localhost:4000';
@@ -35,7 +35,9 @@ export async function makeCtx(req: Request): Promise<Ctx> {
   const cookie = req.headers.get('cookie') ?? '';
   const q = new URL(req.url).searchParams;
   const r = cookie ? await callApi<Me>(cookie, '/auth/me').catch(() => null) : null;
-  return { req, q, cookie, siteName: siteName(), me: r && r.status === 200 ? r.data : null };
+  const me = r && r.status === 200 ? r.data : null;
+  const pending = me && !me.isStudent ? await callApi(cookie, '/dashboard/pending').then((x) => (x.status === 200 ? x.data : undefined)).catch(() => undefined) : undefined;
+  return { req, q, cookie, siteName: siteName(), me, pending };
 }
 
 export const api = <T = any>(c: Ctx, path: string, init: Parameters<typeof callApi>[2] = {}) => callApi<T>(c.cookie, path, init);
