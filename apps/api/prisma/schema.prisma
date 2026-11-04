@@ -757,3 +757,16 @@ model BankTransaction {
   @@unique([matchedKind, matchedId])
   @@map("bank_transactions")
 }
+/// Xe cho thuê (dịch vụ thuê xe trên website) – dtlx_xethue.
+model RentalVehicle {
+  id Int @id @default(autoincrement())
+  name String @db.VarChar(255)
+  vehicleType String? @db.VarChar(100) @map("vehicle_type")
+  price String? @db.VarChar(100)
+  sortOrder Int @default(0) @map("sort_order")
+  imageFileId Int @default(0) @map("image_file_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([sortOrder])
+  @@map("rental_vehicles")
+}

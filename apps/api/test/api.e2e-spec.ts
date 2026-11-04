@@ -1702,5 +1702,94 @@ describe('Sổ thu chi, chi phí xe, ngân hàng, bảo dưỡng (ledger)', () =
   });
 });
 
+
+describe('Tài sản/công nợ, báo cáo quản trị, thuê xe, tiền dạy (accounting)', () => {
+  const tok = async () => (await admin.get('/api/accounting/assets').expect(200)).body.token as string;
+  const act = async (path: string, b: Record<string, any>, a: Agent = admin) => a.post('/api/accounting/' + path).send({ operation_token: await tok(), ...b });
+  let ob = 0, rv = 0, order = 0;
+  it('phân quyền', async () => { expect((await student.get('/api/accounting/assets')).status).toBe(403); expect((await teacher.get('/api/accounting/report')).status).toBe(403); });
+  it('công nợ: lập khoản, thanh toán từng phần tạo chứng từ thu/chi, không vượt', async () => {
+    expect((await act('obligation', { direction: 'expense', counterparty: 'NCC', description: 'Mua vật tư', amount: '1000000', incurred_date: d(1), due_date: d(5) })).body.message).toBe('Ngày phát sinh/hạn thanh toán không hợp lệ.');
+    const r = await act('obligation', { direction: 'expense', counterparty: 'NCC', description: 'Mua vật tư', amount: '1000000', incurred_date: d(-3), due_date: d(5), class_id: ids.class }); expect(r.status).toBe(201);
+    ob = (await prisma.obligation.findFirstOrThrow({ orderBy: { id: 'desc' } })).id;
+    expect((await act('settle', { obligation_id: ob, amount: '1500000', entry_date: d(0), method: 'Tiền mặt', voucher_no: 'P1' })).body.message).toBe('Số thanh toán vượt công nợ.');
+    expect((await act('settle', { obligation_id: ob, amount: '400000', entry_date: d(-5), method: 'Tiền mặt', voucher_no: 'P1' })).body.message).toBe('Ngày thanh toán không hợp lệ.');
+    expect((await act('settle', { obligation_id: ob, amount: '400000', entry_date: d(0), method: 'Tiền mặt', voucher_no: 'P1' })).status).toBe(201);
+    let o = await prisma.obligation.findUniqueOrThrow({ where: { id: ob } }); expect([Number(o.settledAmount), o.status]).toEqual([400000, 'open']);
+    const fe = await prisma.financeEntry.findFirstOrThrow({ where: { obligationId: ob } }); expect([fe.direction, fe.category, fe.status, Number(fe.amount)]).toEqual(['expense', 'Thanh toán phải trả', 'posted', 400000]);
+    expect((await act('settle', { obligation_id: ob, amount: '600000', entry_date: d(0), method: 'Chuyển khoản', voucher_no: 'P2' })).status).toBe(201); o = await prisma.obligation.findUniqueOrThrow({ where: { id: ob } }); expect(o.status).toBe('settled');
+    expect((await act('settle', { obligation_id: ob, amount: '1', entry_date: d(0), method: 'Tiền mặt', voucher_no: 'P3' })).body.message).toBe('Khoản công nợ đã đóng hoặc không tồn tại.');
+  });
+  it('tài sản: nguyên giá > giá trị còn lại; không sửa hồi tố; chốt ngày ngừng một lần', async () => {
+    const vid = (await prisma.vehicle.findFirstOrThrow()).id, a = { vehicle_id: vid, cost: '120000000', residual: '0', useful_months: '60', start_date: d(-60), class_id: ids.class };
+    expect((await act('asset', { ...a, residual: '120000000' })).body.message).toBe('Giá trị còn lại phải thấp hơn nguyên giá; thời gian khấu hao 1–600 tháng.');
+    expect((await act('asset', a)).status).toBe(201);
+    expect((await act('asset', { ...a, cost: '1' })).body.message).toBe('Nguyên giá, thời gian và phân bổ tài sản đã ghi không sửa hồi tố.');
+    expect((await act('asset', a)).body.message).toBe('Chỉ được chốt ngày ngừng khấu hao một lần.');
+    expect((await act('asset', { ...a, end_date: d(-1) })).status).toBe(201); expect((await act('asset', { ...a, end_date: d(-1) })).body.message).toBe('Chỉ được chốt ngày ngừng khấu hao một lần.');
+  });
+  it('báo cáo quản trị: ghi nhận doanh thu có trần, chi phí/khấu hao/công nợ trong kỳ', async () => {
+    const s = await prisma.student.findFirstOrThrow({ where: { tuitionTotal: { gt: 0 } } }); const cap = Number(s.tuitionTotal);
+    expect((await act('revenue', { kind: 'tuition', entity_id: s.id, recognition_date: d(0), amount: String(cap + 1), adjustment: 'increase', reason: 'x' })).body.message).toBe('Doanh thu ghi nhận vượt giá trị hồ sơ/đơn thuê hoặc bị âm.');
+    expect((await act('revenue', { kind: 'tuition', entity_id: s.id, recognition_date: d(0), amount: '1', adjustment: 'reduce', reason: 'x' })).body.message).toBe('Doanh thu ghi nhận vượt giá trị hồ sơ/đơn thuê hoặc bị âm.');
+    expect((await act('revenue', { kind: 'tuition', entity_id: s.id, recognition_date: d(0), amount: '1000000', adjustment: 'increase', reason: 'Đã đào tạo' })).status).toBe(201);
+    const r = (await admin.get(`/api/accounting/report?from=${d(-90)}&to=${d(0)}`).expect(200)).body;
+    expect(r.report.recognized).toBeGreaterThanOrEqual(1000000_00); expect(r.report.accrued_cost).toBeGreaterThanOrEqual(1000000_00); expect(r.report.depreciation).toBeGreaterThan(0);
+    expect(r.report.profit).toBe(r.report.recognized + r.report.other_revenue - r.report.direct_cost - r.report.accrued_cost - r.report.depreciation);
+    expect(r.classRows.find((c: any) => c.diff !== 0)).toBeDefined(); expect((await admin.get(`/api/accounting/report?from=${d(0)}&to=${d(-9)}`)).status).toBe(400);
+  });
+  it('xe cho thuê và cài đặt trang thuê xe', async () => {
+    const p = (await admin.get('/api/accounting/rental-page').expect(200)).body; expect(p.loai).toContain('Xe điện 4 chỗ');
+    expect((await admin.post('/api/accounting/rental-vehicle').field('ten_xe', '').field('gia', '1')).body.message).toBe('Vui lòng nhập tên xe.');
+    expect((await admin.post('/api/accounting/rental-vehicle').field('ten_xe', 'Vinfast VF3').field('loai_xe', 'Xe điện 4 chỗ').field('gia', '300.000 đ').field('thu_tu', '2').attach('anh_xe', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]), 'a.jpg')).status).toBe(201);
+    rv = (await prisma.rentalVehicle.findFirstOrThrow()).id; expect((await prisma.rentalVehicle.findUniqueOrThrow({ where: { id: rv } })).imageFileId).toBeGreaterThan(0);
+    await admin.post('/api/accounting/rental-loai').send({ loai_options: 'Xe A\nXe B\n\nXe A' }).expect(201); expect((await admin.get('/api/accounting/rental-page')).body.loaiList).toEqual(['Xe A', 'Xe B']);
+    await admin.post('/api/accounting/rental-settings').send({ tieu_de: 'Thuê xe', hotline: '0909', video_nen: 'javascript:x' }).expect(201); const st = (await admin.get('/api/accounting/rental-page')).body.settings; expect([st.tieu_de, st.video_nen]).toEqual(['Thuê xe', '']);
+  });
+  it('đơn thuê xe: trùng giờ, cọc là khoản giữ hộ, giao/nhận xe, thu tiền, đóng đơn', async () => {
+    const f = (o: any = {}) => { let r = admin.post('/api/accounting/rental-create').field('operation_token', ''); void r; return o; }; void f;
+    const mk = async (o: Record<string, string>) => { let r = admin.post('/api/accounting/rental-create').field('operation_token', await tok()); for (const [k, v] of Object.entries({ vehicle_id: String(rv), customer_name: 'Khách A', customer_phone: '0912345678', date_from: `${d(0)}T00:00`, date_to: `${d(1)}T08:00`, rental_fee: '1000000', deposit: '500000', terms: 'Đủ', ...o })) r = r.field(k, v); return r; };
+    expect((await mk({ customer_phone: '123' })).body.message).toBe('Điện thoại khách không hợp lệ.');
+    expect((await mk({ date_to: `${d(0)}T00:00` })).body.message).toBe('Khoảng thuê xe không hợp lệ.');
+    const ok = await mk({}); expect(ok.status).toBe(201); order = ok.body.id;
+    expect((await mk({ date_from: `${d(0)}T20:00`, date_to: `${d(3)}T08:00` })).body.message).toBe('Xe đã có đơn thuê trùng thời gian.');
+    const ra = async (b: Record<string, string>) => { let r = admin.post('/api/accounting/rental-action').field('operation_token', await tok()).field('order_id', String(order)); for (const [k, v] of Object.entries({ action_date: d(0), method: 'Tiền mặt', reference: 'GD-' + Math.random().toString(36).slice(2, 7), note: 'ghi', ...b })) r = r.field(k, v); return r; };
+    expect((await ra({ rental_action: 'handover_out', condition: 'Tốt', fuel: 'Đầy', odometer: '100' })).body.message).toBe('Chưa thu đủ tiền cọc.');
+    expect((await ra({ rental_action: 'deposit_in', amount: '500000' })).status).toBe(201);
+    let fe = await prisma.financeEntry.findFirstOrThrow({ where: { rentalOrderId: order }, orderBy: { id: 'desc' } }); expect([Number(fe.amount), Number(fe.cashAmount)]).toEqual([0, 500000]); // cọc không phải doanh thu
+    expect((await ra({ rental_action: 'handover_out', condition: 'Tốt', fuel: 'Đầy', odometer: '100' })).status).toBe(201);
+    expect((await ra({ rental_action: 'handover_in', condition: 'Trầy nhẹ', fuel: 'Đầy', odometer: '50' })).body.message).toBe('Km trả xe thấp hơn khi nhận.');
+    expect((await ra({ rental_action: 'handover_in', condition: 'Trầy nhẹ', fuel: 'Đầy', odometer: '180', extras: '100000' })).body.message).toBe('Cần lý do/phát sinh được khách xác nhận.');
+    expect((await ra({ rental_action: 'handover_in', condition: 'Trầy nhẹ', fuel: 'Đầy', odometer: '180', extras: '100000', extras_reason: 'Rửa xe' })).status).toBe(201);
+    expect((await ra({ rental_action: 'close' })).body.message).toBe('Cần hoàn/trừ hết tiền cọc trước khi đóng/hủy.');
+    expect((await ra({ rental_action: 'deposit_apply', amount: '500000' })).status).toBe(201); fe = await prisma.financeEntry.findFirstOrThrow({ where: { rentalOrderId: order }, orderBy: { id: 'desc' } }); expect([Number(fe.amount), Number(fe.cashAmount)]).toEqual([500000, 0]);
+    expect((await ra({ rental_action: 'rent_pay', amount: '700000' })).body.message).toBe('Số thu vượt tiền thuê còn thiếu.');
+    expect((await ra({ rental_action: 'rent_pay', amount: '600000' })).status).toBe(201);
+    expect((await ra({ rental_action: 'close' })).status).toBe(201); expect((await prisma.rentalOrder.findUniqueOrThrow({ where: { id: order } })).status).toBe('closed');
+    const list = (await admin.get('/api/accounting/rentals')).body.rows.find((r: any) => r[0] === order); expect([list[4], list[5], list[6], list[7]]).toEqual(['closed', '1,100,000', '1,100,000', '0']);
+    expect((await act('revenue', { kind: 'rental', entity_id: order, recognition_date: d(0), amount: '1200000', adjustment: 'increase', reason: 'Đã trả xe' })).body.message).toBe('Doanh thu ghi nhận vượt giá trị hồ sơ/đơn thuê hoặc bị âm.');
+    expect((await act('revenue', { kind: 'rental', entity_id: order, recognition_date: d(0), amount: '1100000', adjustment: 'increase', reason: 'Đã trả xe' })).status).toBe(201);
+  });
+  it('tiền dạy: chỉ giờ đã điểm danh có mặt, không trùng kỳ, duyệt tạo công nợ theo lớp', async () => {
+    const t = await prisma.session.findFirstOrThrow({ where: { attendance: { some: { attendanceStatus: 'co_mat' } }, type: 'Lý thuyết', date: { lt: new Date(d(0) + 'T00:00:00Z') } }, include: { attendance: true } });
+    const date = dbToDate0(t.date), p = (o: any = {}) => act('payroll-create', { teacher_id: t.teacherId, date_from: date, date_to: date, rate: '100000', ...o });
+    expect((await p({ date_to: d(5) })).body.message).toBe('Chỉ đối soát kỳ đã diễn ra.');
+    expect((await p({ teacher_id: ids.teacher2, date_from: d(-400), date_to: d(-399) })).body.message).toBe('Chưa có giờ dạy thực tế được điểm danh.');
+    expect((await p()).status).toBe(201); const row = await prisma.payroll.findFirstOrThrow({ orderBy: { id: 'desc' } }); expect(Number(row.hours)).toBeGreaterThan(0); expect(Number(row.amount)).toBe(Math.round(Number(row.hours) * 100000));
+    expect((await p()).body.message).toBe('Kỳ đã có bảng đối soát trùng ngày.');
+    expect((await act('payroll-review', { payroll_id: row.id, decision: 'approve' }, sched)).status).toBe(403);
+    expect((await act('payroll-review', { payroll_id: row.id, decision: 'approve' })).status).toBe(201);
+    const ob2 = await prisma.obligation.findFirstOrThrow({ where: { description: `Đối soát tiền dạy #${row.id}` } }); expect([ob2.direction, Number(ob2.amount)]).toEqual(['expense', Number(row.amount)]);
+    expect((await act('payroll-review', { payroll_id: row.id, decision: 'approve' })).body.message).toBe('Bảng giờ dạy đã được xử lý.');
+  });
+  it('hồ sơ giáo viên công khai', async () => {
+    expect((await act('profile', { teacher_id: ids.teacher, display_name: '', bio: 'x' })).body.message).toBe('Vui lòng kiểm tra display_name.');
+    expect((await act('profile', { teacher_id: ids.teacher, display_name: 'Thầy A', contact_phone: 'abc' })).body.message).toBe('Điện thoại công khai không hợp lệ.');
+    expect((await act('profile', { teacher_id: ids.teacher, display_name: 'Thầy A', bio: 'Giới thiệu', contact_email: 'a@b.vn', accepting: '1', published: '1' })).status).toBe(201);
+    expect(((await prisma.staff.findUniqueOrThrow({ where: { id: ids.teacher } })).data as any).public_profile).toMatchObject({ display_name: 'Thầy A', published: true, accepting: true });
+  });
+});
+const dbToDate0 = (x: Date) => x.toISOString().slice(0, 10);
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

@@ -28,10 +28,11 @@ import { HocPhiController, HocPhiService } from './finance/hoc-phi.service';
 import { TienDoController, TienDoService } from './students/tien-do.service';
 import { ExamController, ExamService } from './students/exam.service';
 import { LedgerController, LedgerService } from './finance/ledger.service';
+import { AccountingController, AccountingService } from './finance/accounting.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
-  controllers: [LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

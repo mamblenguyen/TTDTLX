@@ -78,6 +78,7 @@ export class PrivateFilesService {
     if (t === 'vehicle') return canAccess(u, 'chi-phi-xe') || (isAdmin(u) && canAccess(u, 'ho-so-so'));
     if (t === 'finance') return canAccess(u, 'thu-chi');
     if (t === 'rental') return canAccess(u, 'don-thue-xe');
+    if (t === 'rental_vehicle') return canAccess(u, 'thue-xe') || canAccess(u, 'don-thue-xe');
     return false;
   }
   isOfficeUser = isOffice;

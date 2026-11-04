@@ -693,6 +693,28 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     page.once('dialog', (d) => d.accept());
     const del = page.locator('tbody tr', { hasText: 'UI-99A-123.45' }).locator('a:has-text("Xoá")'); ok((await del.count()) === 1, 'nút xoá');
   }, ['http', 'console']);
+  await step('Tài sản / công nợ, Báo cáo quản trị, Đơn thuê xe, Dịch vụ thuê xe', s, async () => {
+    await page.goto(BASE + '/admin/tai-san-cong-no');
+    eq(await page.locator('h1').innerText(), 'Tài sản / phải thu / phải trả', 'h1');
+    await page.click('button:has-text("Ghi nhận phải thu / phải trả ngoài học phí")');
+    const f = page.locator('form.dtlx-qldt-business-form:has(input[value=obligation])');
+    await f.locator('select[name=direction]').selectOption('expense', { force: true }); await f.locator('input[name=counterparty]').fill('NCC UI'); await f.locator('textarea[name=description]').fill('Công nợ UI'); await f.locator('input[name=amount]').fill('300000');
+    const day = await page.evaluate(() => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)); await f.locator('input[name=incurred_date]').fill(day); await f.locator('input[name=due_date]').fill(day);
+    await Promise.all([page.waitForNavigation(), f.locator('button.dtlx-qldt-btn-primary').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash công nợ'); ok((await page.locator('tbody tr', { hasText: 'NCC UI' }).first().innerText()).includes('Phải trả'), 'dòng công nợ');
+    await page.goto(BASE + '/admin/bao-cao-quan-tri');
+    eq(await page.locator('h1').innerText(), 'Báo cáo quản trị', 'h1 báo cáo');
+    ok((await page.locator('table.dtlx-qldt-table').first().locator('tbody tr').count()) === 8, '8 chỉ tiêu');
+    await page.goto(BASE + '/admin/don-thue-xe');
+    eq(await page.locator('h1').innerText(), 'Đơn thuê xe / bàn giao', 'h1 đơn thuê');
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts().then((a) => a.map((x) => x.toLowerCase())), ['mã', 'xe', 'khách', 'khoảng thuê', 'trạng thái', 'tổng thuê', 'đã thu tiền thuê', 'cọc đang giữ'], 'cột đơn thuê');
+    await page.goto(BASE + '/admin/thue-xe?action=them');
+    await page.fill('input[name=ten_xe]', 'Xe thuê UI'); await page.fill('input[name=gia]', '500.000 đ');
+    await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu thông tin xe.', 'flash xe thuê'); ok((await page.locator('tbody tr', { hasText: 'Xe thuê UI' }).count()) === 1, 'xe thuê trong bảng');
+    await page.goto(BASE + '/admin/thue-xe?action=loai-xe'); ok((await page.locator('textarea[name=loai_options]').count()) === 1, 'ô danh sách loại xe');
+    await page.goto(BASE + '/admin/thue-xe?action=cai-dat'); ok((await page.locator('input[name=hotline]').count()) === 1, 'form cài đặt');
+  }, ['http', 'console']);
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
