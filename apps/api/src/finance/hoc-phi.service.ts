@@ -75,6 +75,40 @@ export class HocPhiService {
     return { code: p.receiptCode, student: p.student.fullName, date: dbToDate(p.paidDate), amount: Number(p.amount), note: d.note ?? '', method: p.method ?? '', collector: p.collector?.fullName ?? '', allocation: Array.isArray(d.payment_allocation) ? d.payment_allocation : [] };
   }
 
+  /** Lựa chọn thanh toán của một học viên (dùng cho cổng học viên). */
+  async optionsForStudent(st: any, today: string, db: any = this.prisma) { return this.optionsFor(db, st, today); }
+
+  /** Duyệt đơn xác nhận thanh toán của học viên: tạo phiếu thu (hoặc thu khoản phí khác) rồi chốt đơn. */
+  async approveRequest(tx: any, u: AuthUser, r: any, st: any, note: string) {
+    const today = nowVN().date, amount = Number(r.paymentAmount), choice = (r.proposedData as any)?.payment_choice ?? null;
+    let quote: any = null;
+    if (choice) {
+      const q = paymentQuote(await this.optionsFor(tx, st, today), { payment_target: choice.target ?? '', payment_mode: 'custom', payment_revision: choice.revision ?? '', amount: String(amount) });
+      if ('error' in q) fail(q.error); quote = q;
+    }
+    if (quote && quote.kind === 'extra') {
+      if (!canAccess(u, 'tai-san-cong-no') || !canAccess(u, 'thu-chi')) fail('Bạn không có quyền thực hiện nghiệp vụ này.');
+      const o = await tx.obligation.findUnique({ where: { id: quote.obligationId } });
+      if (!o || o.status !== 'open') fail('Khoản công nợ đã đóng hoặc không tồn tại.');
+      const total = toCents(String(o.amount), true) as any, paid = toCents(String(o.settledAmount)) as any, amt = quote.amount * 100;
+      if (amt > total.value - paid.value) fail('Số thanh toán vượt công nợ.');
+      const entry = await tx.financeEntry.create({ data: { direction: o.direction, category: 'Thu phải thu', entryDate: dateToDb(today), amount: quote.amount, note: o.description, classId: o.classId, counterparty: o.counterparty, method: 'Chuyển khoản', voucherNo: 'XN-PK-' + r.id, status: 'posted', operationToken: randomBytes(16).toString('hex'), obligationId: o.id, createdBy: u.entityId, reviewedBy: u.entityId, reviewedAt: new Date() } });
+      await tx.obligation.update({ where: { id: o.id }, data: { settledAmount: (paid.value + amt) / 100, status: paid.value + amt === total.value ? 'settled' : 'open' } });
+      await tx.request.update({ where: { id: r.id }, data: { status: 'approved', adminNote: note + ' · Chứng từ thu/chi #' + entry.id, handledBy: u.entityId } });
+      return;
+    }
+    const debt = Math.max(0, Number(st.tuitionTotal) - (await this.paidOf(tx, st)));
+    if (!(Number.isFinite(amount) && amount > 0 && amount <= debt)) fail('Số tiền không hợp lệ hoặc vượt công nợ hiện tại. Cần đối soát lại.');
+    if ((await tx.payment.findMany({ where: { student: { id: st.id } }, select: { data: true } })).some((x: any) => x.data?.payment_request_id === r.id)) fail('Đơn đã có phiếu thu. Cần đối soát trạng thái trước khi tiếp tục.');
+    const d = dataOf(st);
+    if (d.openingPaid === undefined || d.openingPaid === '' || d.openingPaid === null) { const n = await tx.payment.count({ where: { studentId: st.id } }); await tx.student.update({ where: { id: st.id }, data: { data: { ...d, openingPaid: n ? 0 : Math.max(0, Number(d.paidLegacy) || 0) } } }); }
+    const paid = await this.paidOf(tx, st), alloc = paymentAllocation(Array.isArray(st.feeSchedule) ? (st.feeSchedule as any) : [], paid, amount, today);
+    const hms = new Date(Date.now() + 7 * 3600e3).toISOString().slice(11, 19);
+    const p = await tx.payment.create({ data: { receiptCode: receiptCode('PT', { date: today, time: hms }, randomBytes(4).toString('hex').slice(0, 6)), studentId: st.id, amount, paidDate: dateToDb(today), method: 'Chuyển khoản', collectorId: u.entityId, data: { note: 'Duyệt xác nhận #' + r.id, payment_request_id: r.id, proof_file: r.attachmentId ?? 0, payment_choice: quote ?? {}, payment_allocation: alloc } } });
+    await tx.request.update({ where: { id: r.id }, data: { status: 'approved', adminNote: note, handledBy: u.entityId } });
+    await this.audit.log(u, 'create', 'hoc-phi', p.id, p.receiptCode);
+  }
+
   async collect(u: AuthUser, b: Record<string, any>) {
     const tok = String(b.operation_token ?? '');
     const sid = Number(b.hoc_vien_id) || 0;

@@ -14,6 +14,7 @@ const PRACTICE = ['sa_hinh', 'duong_truong', 'thi_thu'];
 const ts = (date: string, time: string) => new Date(`${date}T${time}:00+07:00`).getTime();
 
 export interface Slot { teacher: number; vehicle: number; date: string; start: string; end: string }
+export const STAGE_LABELS_EXPORT = (k: string) => stageLabels[k];
 export const parseSlot = (s: unknown): Slot => {
   const p = String(s ?? '').split('|');
   if (p.length !== 5 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1])) throw new BadRequestException('Khung giờ đã chọn không hợp lệ.');
@@ -228,15 +229,21 @@ export class BookingService {
   }
   private visible(u: AuthUser, p: any) { return isAdmin(u) || (p.owner && p.owner === u.entityId) || [p.teacher, p.source_teacher, p.target_teacher].includes(u.entityId); }
 
+  /** Gắn tên giáo viên/xe của khung giờ đề nghị (hiển thị trên lịch duyệt). */
+  private async decorate(list: any[]) {
+    const staff = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), veh = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
+    return list.map((e) => ({ ...e, toTeacher: staff.get(e.to?.giao_vien_id) ?? '', toVehicle: veh.get(e.to?.xe_id) ?? '' }));
+  }
+
   async mine(u: AuthUser) { const rows = await this.prisma.request.findMany({ where: { studentId: u.entityId, requestType: { in: ['booking', 'reschedule'] } }, orderBy: { id: 'desc' }, take: 30, include: { student: { select: { fullName: true } } } }); return rows.filter((r) => [3, 4].includes((r.proposedData as any)?.exchange_version)).map((r) => this.shape(r, u)); }
   async between(u: AuthUser, q: { from: string; to: string; teacherId?: string }) {
     if (!isDate(q.from) || !isDate(q.to)) throw new BadRequestException('Khoảng ngày không hợp lệ.');
     const rows = await this.prisma.request.findMany({ where: { requestType: { in: ['booking', 'reschedule'] }, status: { not: 'withdrawn' }, dateFrom: { gte: dateToDb(q.from), lte: dateToDb(q.to) } }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], include: { student: { select: { fullName: true } } } });
-    return rows.filter((r) => { const p = r.proposedData as any; return [3, 4].includes(p?.exchange_version) && this.visible(u, p) && (!q.teacherId || this.shape(r, u).teacherIds.includes(Number(q.teacherId))); }).map((r) => this.shape(r, u));
+    return this.decorate(rows.filter((r) => { const p = r.proposedData as any; return [3, 4].includes(p?.exchange_version) && this.visible(u, p) && (!q.teacherId || this.shape(r, u).teacherIds.includes(Number(q.teacherId))); }).map((r) => this.shape(r, u)));
   }
   async waiting(u: AuthUser) {
     const rows = await this.prisma.request.findMany({ where: { requestType: { in: ['booking', 'reschedule'] }, status: 'pending' }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], take: 300, include: { student: { select: { fullName: true } } } });
-    return rows.filter((r) => [3, 4].includes((r.proposedData as any)?.exchange_version) && this.canReview(u, r, r.proposedData)).map((r) => this.shape(r, u));
+    return this.decorate(rows.filter((r) => [3, 4].includes((r.proposedData as any)?.exchange_version) && this.canReview(u, r, r.proposedData)).map((r) => this.shape(r, u)));
   }
 
   async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string }) {

@@ -757,6 +757,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã gửi nhận xét cho học viên.', 'flash nhận xét');
     ok((await page.locator('tbody tr', { hasText: 'Nhận xét kiểm thử giao diện' }).count()) === 1, 'dòng lịch sử nhận xét');
   });
+  await step('Đơn trực tuyến, Duyệt đơn (lich-nghiep-vu), Đăng ký lịch học (dang-ky-lich)', s, async () => {
+    await page.goto(BASE + '/admin/yeu-cau');
+    eq(await page.locator('h1').innerText(), 'Quản lý đơn trực tuyến', 'h1 yêu cầu');
+    eq(await page.locator('.dtlx-qldt-request-table thead th').allInnerTexts().then((a) => a.map((x) => x.toLowerCase())), ['học viên', 'loại đơn', 'thời gian', 'lý do', 'trạng thái', 'phản hồi', 'xử lý'], 'cột đơn');
+    await page.goto(BASE + '/admin/lich-nghiep-vu');
+    eq(await page.locator('h1').innerText(), 'Duyệt học bù / đổi lịch / bảo lưu', 'h1 duyệt đơn');
+    ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).some((t) => /Duyệt đăng ký \/ học bù \/ đổi lịch/.test(t)), 'khối duyệt');
+    ok((await page.locator('.dtlx-qldt-note').count()) >= 1, 'ghi chú điểm danh');
+    await page.goto(BASE + '/admin/dang-ky-lich');
+    eq(await page.locator('h1').innerText(), 'Đăng ký lịch học', 'h1 đăng ký lịch');
+    ok((await page.locator('.dtlx-sbc-head .dtlx-sbc-dayhead').count()) === 7 && (await page.locator('.dtlx-sbc-legend li').count()) === 5, 'lịch tuần + chú thích');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
@@ -817,6 +829,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-user-role').innerText(), 'Học viên', 'vai trò');
     await page.goto(BASE + '/admin/hoc-vien'); eq(await page.locator('h1').innerText(), 'Tổng quan', 'chặn');
   }, ['http']);
+  await step('Học viên: gửi yêu cầu xin nghỉ, xem trang đóng học phí', s, async () => {
+    await page.goto(BASE + '/admin/yeu-cau');
+    eq(await page.locator('h1').innerText(), 'Nghỉ / Học bù / Đổi lịch / Bảo lưu', 'h1 học viên');
+    const day = await page.evaluate(() => new Date(Date.now() + 7 * 3600e3 + 5 * 864e5).toISOString().slice(0, 10));
+    await page.click('button:has-text("Gửi yêu cầu mới")').catch(() => {});
+    await page.selectOption('select[name=request_type]', 'leave', { force: true }); await page.fill('input[name=date_from]', day); await page.fill('textarea[name=reason]', 'Việc gia đình (UI)');
+    await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary:has-text("Gửi yêu cầu")')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã gửi yêu cầu.', 'flash gửi');
+    ok((await page.locator('.dtlx-qldt-request-table tbody tr', { hasText: 'Việc gia đình (UI)' }).first().innerText()).includes('Xin nghỉ'), 'đơn trong bảng');
+    await page.goto(BASE + '/admin/thanh-toan');
+    eq(await page.locator('h1').innerText(), 'Đóng học phí', 'h1 đóng học phí'); ok((await page.locator('.dtlx-qldt-stat-card').count()) === 3, '3 thẻ học phí');
+  }, ['http', 'console']);
   await s.ctx.close();
 }
 {

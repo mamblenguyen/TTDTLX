@@ -1912,5 +1912,74 @@ describe('Báo cáo / Thống kê và Nhận xét học viên', () => {
   });
 });
 
+
+describe('Đơn trực tuyến, Duyệt đơn, đổi buổi, xác nhận thanh toán', () => {
+  let sid = 0, hv: Agent, clsB = 0, srcSes = 0, tgtSes = 0, pending = 0;
+  const stok = async () => (await hv.get('/api/requests-page').expect(200)).body.token as string;
+  const send = async (b: Record<string, any>) => hv.post('/api/requests-create').send({ operation_token: await stok(), ...b });
+  const rtok = async () => (await admin.get('/api/requests-inbox').expect(200)).body.token as string;
+  const review = async (b: Record<string, any>, a: Agent = admin) => a.post('/api/requests-review').send({ operation_token: await rtok(), ...b });
+  beforeAll(async () => {
+    const A = await prisma.class.findUniqueOrThrow({ where: { id: ids.class } });
+    await prisma.class.update({ where: { id: A.id }, data: { status: 'Đang mở', capacity: 500 } });
+    const { id: _i, ...rest } = A as any; clsB = (await prisma.class.create({ data: { ...rest, name: 'Lớp B đổi buổi', status: 'Đang mở', capacity: 30, wpPostId: null } })).id;
+    const s = await prisma.student.create({ data: { fullName: 'HV đơn trực tuyến', licenseClass: A.licenseClass ?? 'B', classId: A.id, status: 'Đang học', tuitionTotal: 6000000, feeSchedule: [{ date: d(30), amount: 6000000 }] } }); sid = s.id;
+    await prisma.account.create({ data: { username: 'hv_donthu', passwordHash: (await prisma.account.findFirstOrThrow({ where: { username: 'hv_a' } })).passwordHash, role: 'hoc_vien', entityId: sid } }); hv = await login('hv_donthu');
+    const mk = (classId: number, day: number, h: string, h2: string) => prisma.session.create({ data: { classId, teacherId: ids.teacher, date: new Date(d(day) + 'T00:00:00Z'), startTime: h, endTime: h2, type: 'Lý thuyết', content: 'Biển báo đường bộ' } });
+    srcSes = (await mk(A.id, 90, '08:00', '10:00')).id; tgtSes = (await mk(clsB, 91, '08:00', '10:00')).id;
+  });
+  it('gửi yêu cầu: token một lần, kiểm tra ngày/giờ, học viên chỉ thấy đơn của mình', async () => {
+    expect((await hv.post('/api/requests-create').send({ request_type: 'leave', date_from: d(3), reason: 'x' })).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    expect((await send({ request_type: 'khac', date_from: d(3), reason: 'x' })).body.message).toBe('Loại yêu cầu không hợp lệ.');
+    expect((await send({ request_type: 'leave', date_from: d(3), date_to: d(1), reason: 'Ốm' })).body.message).toBe('Khoảng ngày không hợp lệ.');
+    expect((await send({ request_type: 'booking', date_from: d(-1), time_from: '08:00', time_to: '09:00', session_type: 'Lý thuyết', reason: 'x' })).body.message).toBe('Cần có lớp và chọn ngày từ hôm nay.');
+    expect((await send({ request_type: 'booking', date_from: d(40), time_from: '09:00', time_to: '08:00', session_type: 'Lý thuyết', reason: 'x' })).body.message).toBe('Khung giờ/loại buổi không hợp lệ.');
+    const ok = await send({ request_type: 'leave', date_from: d(3), reason: 'Ốm' }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã gửi yêu cầu.']);
+    expect((await hv.get('/api/requests-page')).body.rows.map((r: any) => r.type)).toEqual(['Xin nghỉ']); expect((await student.get('/api/requests-page')).body.rows.some((r: any) => r.student === 'HV đơn trực tuyến')).toBe(false);
+  });
+  it('duyệt đơn thường: chỉ quản trị; từ chối cần phản hồi; bảo lưu đổi trạng thái hồ sơ; học bù xếp vào buổi có sẵn', async () => {
+    const leave = (await prisma.request.findFirstOrThrow({ where: { studentId: sid, requestType: 'leave' } })).id;
+    expect((await review({ request_id: leave, decision: 'approve' }, teacher)).body.message).toBe('Chỉ quản trị viên duyệt đơn.');
+    expect((await review({ request_id: leave, decision: 'reject', admin_note: '' })).body.message).toBe('Vui lòng kiểm tra admin_note.');
+    expect((await review({ request_id: leave, decision: 'approve', admin_note: 'ok' })).status).toBe(201); expect((await prisma.request.findUniqueOrThrow({ where: { id: leave } })).status).toBe('approved');
+    expect((await review({ request_id: leave, decision: 'approve' })).body.message).toBe('Đơn đã xử lý hoặc là xác nhận thanh toán.');
+    expect((await send({ request_type: 'makeup', date_from: d(95), time_from: '13:00', time_to: '15:00', session_type: 'Lý thuyết', reason: 'Nghỉ ốm' })).status).toBe(201);
+    const mk = (await prisma.request.findFirstOrThrow({ where: { studentId: sid, requestType: 'makeup' } })).id;
+    expect((await review({ request_id: mk, decision: 'approve', session_id: srcSes, admin_note: 'Xếp' })).status).toBe(201); expect((await prisma.request.findUniqueOrThrow({ where: { id: mk } })).makeupSessionId).toBe(srcSes);
+    expect((await send({ request_type: 'reserve', date_from: d(5), reason: 'Bận' })).status).toBe(201); const rs = (await prisma.request.findFirstOrThrow({ where: { studentId: sid, requestType: 'reserve' } })).id;
+    expect((await review({ request_id: rs, decision: 'approve', admin_note: 'ok' })).status).toBe(201); expect((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).status).toBe('Bảo lưu');
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Đang học' } });
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: sid, notificationType: 'request' } })).toBeGreaterThanOrEqual(3);
+  });
+  it('đổi buổi cùng bài học: chỉ liệt kê buổi hợp lệ; giáo viên buổi gốc duyệt → giáo viên buổi nhận duyệt → hoàn tất đổi danh sách', async () => {
+    const page = (await hv.get('/api/requests-page')).body; expect(page.sources.some((s: any) => s.id === srcSes)).toBe(true); expect(page.choices[srcSes].map((c: any) => c.id)).toEqual([tgtSes]);
+    const ex = (b: any = {}) => send({ request_type: 'reschedule', source_session_id: srcSes, target_session_id: tgtSes, reason: '', ...b });
+    expect((await ex({ target_session_id: srcSes })).body.message).toBe('Chọn buổi khác buổi gốc.');
+    const ok = await ex(); expect(ok.status).toBe(201); pending = ok.body.id;
+    expect((await ex()).body.message).toBe('Buổi học này đã có yêu cầu đổi đang chờ duyệt.');
+    const inbox = (await admin.get('/api/requests-inbox')).body; const e = inbox.exchanges.find((x: any) => x.id === pending); expect([e.stage, e.status, e.canReview]).toEqual(['source', 'Chờ giáo viên buổi gốc duyệt', true]);
+    expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'target' }, teacher)).body.message).toBe('Lượt duyệt đã thay đổi. Hãy tải lại trang.');
+    expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'source', admin_note: 'ok' }, teacher)).status).toBe(201);
+    let r = await prisma.request.findUniqueOrThrow({ where: { id: pending } }); expect([r.status, (r.proposedData as any).approval_stage]).toEqual(['pending', 'target']);
+    expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'target', admin_note: 'nhận' }, teacher)).status).toBe(201);
+    r = await prisma.request.findUniqueOrThrow({ where: { id: pending } }); expect([r.status, r.makeupSessionId]).toEqual(['approved', tgtSes]);
+    const kinds = (id: number) => prisma.sessionParticipant.findMany({ where: { sessionId: id, studentId: sid } }).then((a) => a.map((x) => x.kind).sort());
+    expect([await kinds(srcSes), await kinds(tgtSes)]).toEqual([['excluded'], ['guest']]);
+    expect((await hv.get('/api/requests-page')).body.rows[0].statusText).toBe('Đã duyệt');
+  });
+  it('xác nhận thanh toán: học viên gửi, quản trị duyệt tạo phiếu thu đúng số tiền và phân bổ; không duyệt lại', async () => {
+    const p = (await hv.get('/api/pay-page').expect(200)).body; expect([p.total, p.debt]).toEqual([6000000, 6000000]); const target = p.options[0][0];
+    const conf = (b: any) => hv.post('/api/pay-confirm').field('operation_token', b.tok).field('payment_target', target).field('payment_mode', 'custom').field('payment_revision', b.rev ?? p.options.find((o: any) => o[0] === target)[1].revision).field('so_tien', b.amount).field('reference', 'FT1').attach('payment_proof', Buffer.from('%PDF-1.4\n% e2e\n%%EOF'), 'ck.pdf');
+    expect((await conf({ tok: p.token, amount: '9999999' })).body.message).toBe('Số tiền phải là số nguyên VNĐ dương và không vượt công nợ còn lại.');
+    const ok = await conf({ tok: (await hv.get('/api/pay-page')).body.token, amount: '2500000' }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã gửi xác nhận thanh toán. Trung tâm sẽ đối soát trước khi ghi nhận đã thu tiền.']);
+    const req = await prisma.request.findFirstOrThrow({ where: { studentId: sid, requestType: 'payment' } }); expect([req.status, Number(req.paymentAmount)]).toEqual(['pending', 2500000]);
+    expect((await admin.post('/api/requests-handle').send({ id: req.id, status: 'approved', admin_note: 'Khớp' })).status).toBe(201);
+    const pay = await prisma.payment.findFirstOrThrow({ where: { studentId: sid } }); expect([Number(pay.amount), pay.method, (pay.data as any).payment_request_id]).toEqual([2500000, 'Chuyển khoản', req.id]);
+    expect((await admin.post('/api/requests-handle').send({ id: req.id, status: 'approved' })).body.message).toBe('Đơn thanh toán đã xử lý; không được duyệt lại hoặc đổi trạng thái.');
+    expect((await teacher.post('/api/requests-handle').send({ id: req.id, status: 'approved' })).body.message).toBe('Chỉ quản trị viên duyệt đơn.');
+    expect((await hv.get('/api/pay-page')).body.debt).toBe(3500000);
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

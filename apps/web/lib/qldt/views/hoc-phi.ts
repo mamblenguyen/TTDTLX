@@ -9,10 +9,10 @@ const redirect = (to: string) => new Response(null, { status: 303, headers: { lo
 const jsonScript = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
 /** Phần "Chọn khoản thanh toán" + script (giữ nguyên hành vi của bản gốc, danh sách lựa chọn là mảng cặp để giữ thứ tự). */
-function paymentFields(options: Record<string, [string, any][]>, selected: number): string {
+export function paymentFields(options: Record<string, [string, any][]>, selected: number, amountName = 'so_tien'): string {
   return `<div class="dtlx-qldt-card" id="dtlx-payment-choice"><h3>Chọn khoản thanh toán</h3><p>Học phí được phân bổ theo hạn đóng, từ đợt còn thiếu sớm nhất. Đóng vượt một đợt sẽ trừ tiếp vào đợt sau. Phí khác được thu riêng.</p><div class="dtlx-qldt-field"><label for="dtlx-payment-target">Khoản cần đóng</label><select required id="dtlx-payment-target" name="payment_target"></select></div><div class="dtlx-qldt-field"><label for="dtlx-payment-mode">Cách đóng</label><select id="dtlx-payment-mode" name="payment_mode"><option value="full">Đóng đủ phần đã chọn</option><option value="half">Đóng một nửa phần đã chọn</option><option value="custom">Nhập số tiền khác</option></select></div><input type="hidden" name="payment_revision" id="dtlx-payment-revision"><p id="dtlx-payment-preview" role="status" aria-live="polite"></p><noscript>Vui lòng bật JavaScript để chọn khoản thanh toán và xem số tiền.</noscript></div>
 <script>(function(){function init(){
-  var data=${jsonScript(options)},fixed=${selected | 0},form=document.getElementById('dtlx-payment-choice').closest('form'),student=form.querySelector('[name="hoc_vien_id"]'),target=form.querySelector('#dtlx-payment-target'),mode=form.querySelector('#dtlx-payment-mode'),amount=form.querySelector('[name="so_tien"]'),revision=form.querySelector('#dtlx-payment-revision'),preview=form.querySelector('#dtlx-payment-preview');
+  var data=${jsonScript(options)},fixed=${selected | 0},form=document.getElementById('dtlx-payment-choice').closest('form'),student=form.querySelector('[name="hoc_vien_id"]'),target=form.querySelector('#dtlx-payment-target'),mode=form.querySelector('#dtlx-payment-mode'),amount=form.querySelector('[name="${amountName}"]'),revision=form.querySelector('#dtlx-payment-revision'),preview=form.querySelector('#dtlx-payment-preview');
   function list(){return data[student?student.value:fixed]||[];}
   function find(k){var l=list();for(var i=0;i<l.length;i++)if(l[i][0]===k)return l[i][1];return null;}
   function show(reset){
