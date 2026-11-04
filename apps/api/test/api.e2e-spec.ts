@@ -1578,3 +1578,129 @@ describe('Thông báo, nhật ký, cài đặt, công cụ', () => {
     expect(await prisma.student.count()).toBe(plan.counts.students);
   });
 });
+
+describe('Sát hạch chính thức (sat-hach)', () => {
+  let ex = 0, s1 = 0, s2 = 0;
+  const tok = async () => (await admin.get('/api/sat-hach/form').expect(200)).body.token as string;
+  const post = async (fields: Record<string, string>, files: { name: string; buf: Buffer }[] = [], a: Agent = admin) => {
+    let r = a.post('/api/sat-hach/results').field('operation_token', await tok()).field('exam_id', String(ex));
+    for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
+    for (const f of files) r = r.attach(f.name, f.buf, 'kq.pdf');
+    return r;
+  };
+  const ok = (id: number, extra: Record<string, string> = {}) => ({ [`ket_qua[${id}][lan_thi]`]: '1', [`ket_qua[${id}][candidate_no]`]: 'SBD1', [`ket_qua[${id}][ly_thuyet]`]: 'dat', [`ket_qua[${id}][sa_hinh]`]: 'dat', ...extra });
+  beforeAll(async () => {
+    const mk = (n: string) => prisma.student.create({ data: { fullName: n, licenseClass: 'B', classId: ids.class, status: 'Chờ thi' } });
+    s1 = (await mk('Thi A')).id; s2 = (await mk('Thi B')).id;
+    ex = (await prisma.examSession.create({ data: { examDate: new Date(d(-1) + 'T00:00:00Z'), location: 'Bãi thi', data: { hoc_vien_ids: [s1, s2], exam_parts: ['ly_thuyet', 'sa_hinh'] } } })).id;
+  });
+  it('tạo đợt: bắt buộc ngày, địa điểm, học viên, token; học viên chưa đủ điều kiện bị từ chối kèm lý do', async () => {
+    const t = async () => ({ operation_token: await tok() });
+    expect((await admin.post('/api/sat-hach/create').send({ ...(await t()), ngay_thi: 'x', dia_diem: 'A', hoc_vien_ids: [s1] })).body.message).toBe('Ngày không hợp lệ: ngay_thi.');
+    expect((await admin.post('/api/sat-hach/create').send({ ...(await t()), ngay_thi: d(10), dia_diem: '', hoc_vien_ids: [s1] })).body.message).toBe('Vui lòng kiểm tra dia_diem.');
+    expect((await admin.post('/api/sat-hach/create').send({ ...(await t()), ngay_thi: d(10), dia_diem: 'A', hoc_vien_ids: [] })).body.message).toBe('Cần chọn học viên dự thi.');
+    const r = await admin.post('/api/sat-hach/create').send({ ...(await t()), ngay_thi: d(10), dia_diem: 'A', hoc_vien_ids: [s1] }); expect(r.status).toBe(400); expect(r.body.message).toMatch(/^Thi A: Thiếu giấy tờ/);
+    expect((await admin.post('/api/sat-hach/create').send({ ngay_thi: d(10), dia_diem: 'A', hoc_vien_ids: [s1] })).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+  });
+  it('danh sách đợt thi và biểu mẫu kết quả theo phần thi của đợt; học viên bị chặn', async () => {
+    expect((await admin.get('/api/sat-hach').expect(200)).body.some((e: any) => e.id === ex && e.title === `Sát hạch ${d(-1)} - Bãi thi`)).toBe(true);
+    const f = (await admin.get(`/api/sat-hach/results-form/${ex}`).expect(200)).body; expect(f.parts).toEqual([['ly_thuyet', 'Lý thuyết'], ['sa_hinh', 'Sa hình']]); expect(f.students.map((s: any) => s.id).sort()).toEqual([s1, s2].sort());
+    expect((await student.get('/api/sat-hach')).status).toBe(403);
+  });
+  it('nhập kết quả: kiểm tra từng phần, lần thi, điểm; đạt thì hồ sơ thành Đã thi đạt', async () => {
+    expect((await post({ [`ket_qua[${s1}][lan_thi]`]: '1', [`ket_qua[${s1}][ly_thuyet]`]: 'dat' })).body.message).toBe('Nhập đầy đủ từng phần kết quả.');
+    expect((await post(ok(s1, { [`ket_qua[${s1}][lan_thi]`]: 'x' }))).body.message).toBe('Lần thi không hợp lệ.');
+    expect((await post(ok(s1, { [`ket_qua[${s1}][scores][ly_thuyet]`]: '101' }))).body.message).toBe('Điểm từng phần phải từ 0–100.');
+    const pdf = Buffer.from('%PDF-1.4\n% e2e\n%%EOF');
+    const r = await post({ ...ok(s1, { [`ket_qua[${s1}][scores][sa_hinh]`]: '95.5' }), ...ok(s2, { [`ket_qua[${s2}][sa_hinh]`]: 'khong_dat' }) }, [{ name: `evidence_${s1}`, buf: pdf }]); expect([r.status, r.body.message]).toEqual([201, 'Đã lưu nghiệp vụ.']);
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: s1 } })).status).toBe('Đã thi đạt'); expect((await prisma.student.findUniqueOrThrow({ where: { id: s2 } })).status).toBe('Chờ thi');
+    const a = await prisma.examResult.findFirstOrThrow({ where: { studentId: s1 } }); expect([a.overallResult, (a.data as any).scores.sa_hinh, (a.data as any).evidence_file > 0]).toEqual(['dat', 95.5, true]);
+    const list = (await admin.get('/api/sat-hach')).body.find((e: any) => e.id === ex).results; expect(list.map((x: any) => [x.student, x.overall, x.summary])).toEqual(expect.arrayContaining([['Thi A', 'Đạt', 'Lý thuyết: dat; Sa hình: dat'], ['Thi B', 'Không đạt', 'Lý thuyết: dat; Sa hình: khong_dat']]));
+  });
+  it('không ghi đè; thi lại phải tiếp nối; đã đạt thì không thi lại; chưa đến ngày thi', async () => {
+    expect((await post(ok(s1))).body.message).toBe('Hồ sơ đã thi đạt; không lập thi lại để ghi đè kết quả đạt.');
+    expect((await post(ok(s2))).body.message).toBe('Lần thi lại phải tiếp nối lịch sử đã ghi.');
+    const r = await post(ok(s2, { [`ket_qua[${s2}][lan_thi]`]: '2' })); expect(r.status).toBe(201); expect(await prisma.examResult.count({ where: { studentId: s2 } })).toBe(2);
+    const future = (await prisma.examSession.create({ data: { examDate: new Date(d(5) + 'T00:00:00Z'), location: 'Sau', data: { hoc_vien_ids: [s1], exam_parts: ['ly_thuyet'] } } })).id;
+    const t = await tok(); expect((await admin.post('/api/sat-hach/results').field('operation_token', t).field('exam_id', String(future)).field(`ket_qua[${s1}][lan_thi]`, '1')).body.message).toBe('Chưa đến ngày thi.');
+  });
+});
+
+describe('Sổ thu chi, chi phí xe, ngân hàng, bảo dưỡng (ledger)', () => {
+  const tok = async (_a: Agent = admin) => (await admin.get('/api/ledger/view?kind=finance').expect(200)).body.token as string;
+  const base = (o: Record<string, string> = {}) => ({ kind: 'finance', category_key: 'other_income', amount: '1500000', entry_date: d(0), counterparty: 'Công ty A', method: 'Chuyển khoản', voucher_no: 'CT-' + Math.random().toString(36).slice(2, 8), note: 'Thu thử', ...o });
+  const create = async (f: Record<string, string>, a: Agent = admin, file?: Buffer) => { let r = a.post('/api/ledger/create').field('operation_token', await tok(a)); for (const [k, v] of Object.entries(f)) r = r.field(k, v); return file ? r.attach('attachment', file, 'ct.pdf') : r; };
+  const act = async (path: string, b: Record<string, any>, a: Agent = admin) => a.post('/api/ledger/' + path).send({ operation_token: await tok(a), ...b });
+  let eid = 0, vid = 0;
+  it('phân quyền: học viên chặn; giáo viên không có module thu chi', async () => {
+    expect((await student.get('/api/ledger/view?kind=finance')).status).toBe(403);
+    expect((await teacher.get('/api/ledger/view?kind=finance')).status).toBe(403);
+  });
+  it('lập chứng từ: kiểm tra đầu vào, chờ duyệt, chống trùng số chứng từ, đính kèm', async () => {
+    expect((await create(base({ amount: '0' }))).body.message).toBe('Số tiền phải lớn hơn 0.');
+    expect((await create(base({ entry_date: d(2) }))).body.message).toBe('Ngày chứng từ không được ở tương lai.');
+    expect((await create(base({ method: 'Vàng' }))).body.message).toBe('Hình thức không hợp lệ.');
+    expect((await create(base({ category_key: 'khong-co' }))).body.message).toBe('Danh mục thu chi không tồn tại.');
+    expect((await admin.post('/api/ledger/create').field('kind', 'finance')).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
+    const f = base({ voucher_no: 'DUP-1' }); const r = await create(f, admin, Buffer.from('%PDF-1.4\n% x\n%%EOF')); expect([r.status, r.body.message]).toEqual([201, 'Đã gửi chứng từ chờ duyệt; chưa cộng vào số đã ghi nhận.']);
+    eid = r.body.id; const row = await prisma.financeEntry.findUniqueOrThrow({ where: { id: eid } }); expect([row.status, row.direction, row.category, Number(row.amount), row.privateFileId > 0]).toEqual(['pending', 'income', 'Thu khác', 1500000, true]);
+    expect((await create(f)).body.message).toBe('Số chứng từ đã có cho đối tác này. Vui lòng đối soát, không nhập lại.');
+  });
+  it('duyệt: chỉ quản trị; từ chối/duyệt; không duyệt lại', async () => {
+    expect((await act('review', { kind: 'finance', entry_id: eid, decision: 'approve', review_note: 'ok' }, sched)).status).toBe(403);
+    expect((await act('review', { kind: 'finance', entry_id: eid, decision: 'x', review_note: 'ok' })).body.message).toBe('Quyết định không hợp lệ.');
+    expect((await act('review', { kind: 'finance', entry_id: eid, decision: 'approve', review_note: 'Khớp sao kê' })).status).toBe(201);
+    expect((await prisma.financeEntry.findUniqueOrThrow({ where: { id: eid } })).status).toBe('posted');
+    expect((await act('review', { kind: 'finance', entry_id: eid, decision: 'approve', review_note: 'ok' })).body.message).toBe('Giao dịch không còn chờ duyệt.');
+  });
+  it('điều chỉnh: đảo toàn bộ cần duyệt; một bản đảo duy nhất; từ chối thì gỡ liên kết', async () => {
+    expect((await act('reverse', { kind: 'finance', original_id: eid, reverse_date: d(-30), reason: 'Sai' })).body.message).toBe('Ngày điều chỉnh không hợp lệ.');
+    const r = await act('reverse', { kind: 'finance', original_id: eid, reverse_date: d(0), reason: 'Ghi sai' }); expect(r.status).toBe(201);
+    const rev = await prisma.financeEntry.findUniqueOrThrow({ where: { id: r.body.id } }); expect([Number(rev.amount), rev.status, rev.reversalOf, rev.note]).toEqual([-1500000, 'pending', eid, `Đảo #${eid}: Ghi sai`]);
+    expect((await act('reverse', { kind: 'finance', original_id: eid, reverse_date: d(0), reason: 'x' })).body.message).toBe('Giao dịch đã có đề nghị/chứng từ đảo.');
+    await act('review', { kind: 'finance', entry_id: rev.id, decision: 'reject', review_note: 'Không đảo' }); expect((await prisma.financeEntry.findUniqueOrThrow({ where: { id: rev.id } })).reversalOf).toBeNull();
+    expect((await act('reverse', { kind: 'finance', original_id: eid, reverse_date: d(0), reason: 'Đảo lại' })).status).toBe(201);
+  });
+  it('danh mục chuẩn: khóa không dấu, không trùng', async () => {
+    expect((await act('category', { label: 'Quảng cáo Đẹp', direction: 'expense' })).status).toBe(201);
+    expect((await act('category', { label: 'Quảng cáo Đẹp', direction: 'expense' })).body.message).toBe('Mã danh mục đã có hoặc loại không hợp lệ.');
+    expect(((await admin.get('/api/ledger/view?kind=finance')).body.categories as string[][]).some(([k, l]) => k === 'quangcaodep' && l === 'Chi: Quảng cáo Đẹp')).toBe(true);
+  });
+  it('sao kê CSV: đúng cột, không ghi đè khi lệch, ghép chứng từ chuyển khoản đúng số tiền một lần', async () => {
+    const csv = (rows: string[]) => Buffer.from('﻿reference,date,amount,direction,counterparty\n' + rows.join('\n'));
+    const imp = async (buf: Buffer) => admin.post('/api/ledger/bank-import').field('operation_token', await tok()).field('bank_account', 'ACB-1').attach('statement', buf, 's.csv');
+    expect((await imp(Buffer.from('a,b\n1,2'))).body.message).toBe('CSV phải có cột reference,date,amount,direction,counterparty.');
+    const ok = await imp(csv([`REF1,${d(0)},1500000,income,Công ty A`, `REF2,${d(0)},200000,expense,"Nhà cung cấp, B"`])); expect([ok.status, ok.body.count]).toEqual([201, 2]);
+    expect((await imp(csv([`REF1,${d(0)},1600000,income,Công ty A`]))).body.message).toBe('Mã giao dịch trùng nhưng số tiền/ngày khác; không ghi đè.');
+    expect((await imp(csv([`REF1,${d(0)},1500000,income,Công ty A`]))).body.count).toBe(0);
+    const bank = await prisma.bankTransaction.findFirstOrThrow({ where: { reference: 'REF1' } });
+    expect((await act('bank-match', { bank_id: bank.id, ledger_kind: 'finance', ledger_id: eid, review_note: 'Khớp' })).status).toBe(201);
+    expect((await prisma.bankTransaction.findUniqueOrThrow({ where: { id: bank.id } })).status).toBe('matched');
+    expect((await act('bank-match', { bank_id: bank.id, ledger_kind: 'finance', ledger_id: eid, review_note: 'Lại' })).body.message).toBe('Giao dịch ngân hàng đã đối soát.');
+    const bank2 = await prisma.bankTransaction.findFirstOrThrow({ where: { reference: 'REF2' } });
+    expect((await act('bank-match', { bank_id: bank2.id, ledger_kind: 'finance', ledger_id: eid, review_note: 'Sai' })).body.message).toBe('Loại hoặc số tiền chứng từ không khớp sao kê.');
+  });
+  it('chi phí xe: lập, duyệt; loại chi và xe hợp lệ', async () => {
+    const veh = await prisma.vehicle.findFirstOrThrow(); vid = veh.id;
+    const f = { kind: 'vehicle', vehicle_id: String(vid), cost_type: 'Nhiên liệu', amount: '800000', entry_date: d(0), counterparty: 'Cây xăng', method: 'Tiền mặt', voucher_no: 'XE-1', odometer: '1200', quantity: '40' };
+    expect((await create({ ...f, cost_type: 'Rửa xe' })).body.message).toBe('Loại chi xe không hợp lệ.');
+    const r = await create(f); expect(r.status).toBe(201); const c = await prisma.vehicleCost.findUniqueOrThrow({ where: { id: r.body.id } }); expect([c.status, Number(c.odometer), Number(c.quantity), c.costType]).toEqual(['pending', 1200, 40, 'Nhiên liệu']);
+    expect((await act('review', { kind: 'vehicle', entry_id: c.id, decision: 'approve', review_note: 'ok' })).status).toBe(201); expect((await prisma.vehicleCost.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('posted');
+    expect((await admin.get('/api/ledger/view?kind=vehicle')).body.rows.some((x: any) => x.id === c.id && x.category === 'Nhiên liệu')).toBe(true);
+  });
+  it('bảo dưỡng: lập lịch (hạn hoặc km), hoàn tất bởi quản trị gắn chứng từ chi xe', async () => {
+    const mk = async (o: any) => act('maintenance', { vehicle_id: vid, maintenance_type: 'Thay dầu', ...o });
+    expect((await mk({})).body.message).toBe('Cần hạn ngày hoặc mốc km.');
+    expect((await mk({ due_date: d(30), note: 'Định kỳ' })).status).toBe(201);
+    const m = await prisma.vehicleMaintenance.findFirstOrThrow({ orderBy: { id: 'desc' } }); expect([m.status, m.maintenanceType]).toEqual(['planned', 'Thay dầu']);
+    const cost = await prisma.vehicleCost.findFirstOrThrow({ where: { vehicleId: vid, status: 'posted' } });
+    expect((await act('maintenance-complete', { maintenance_id: m.id, completed_date: d(1), note: 'x' })).body.message).toBe('Ngày hoàn tất không hợp lệ.');
+    expect((await act('maintenance-complete', { maintenance_id: m.id, completed_date: d(0), cost_id: cost.id, note: 'Đã thay' })).status).toBe(201);
+    expect((await prisma.vehicleMaintenance.findUniqueOrThrow({ where: { id: m.id } })).status).toBe('completed');
+    expect((await act('maintenance-complete', { maintenance_id: m.id, completed_date: d(0), note: 'lại' })).body.message).toBe('Lịch bảo dưỡng đã xử lý.');
+    const v = (await admin.get('/api/ledger/maintenance')).body; expect(v.rows.some((r: any) => r.type === `#${m.id} Thay dầu` && r.status === 'completed')).toBe(true);
+  });
+});
+
+// Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
+afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

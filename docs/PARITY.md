@@ -27,6 +27,7 @@
 > | 3e. Giờ dạy giáo viên (gio-day: ngày/tuần/tháng, lưới giờ gộp rowspan, ngày nghỉ cả ngày, tổng giờ tháng, lịch tuần từng GV) + Xin nghỉ dạy (xin-nghi: gửi đề nghị, Sắp lịch ghi nghỉ, thẻ Xử lý GV xin nghỉ: thay người/dời lịch rồi duyệt, hủy nghỉ) | ✅ jest +5, e2e 157, Chrome 57 bước |
 > | 3f. Tiến độ (tien-do): danh sách thanh tiến độ tổng/lý thuyết/DAT, hồ sơ, kết luận đủ điều kiện dự thi (dùng chung eligibility), chi tiết từng học viên (mục nội dung, buổi đã điểm danh, buổi sắp tới) | ✅ jest +4, e2e 160, Chrome 58 bước |
 > | 3g. Thông báo (đọc/xóa theo người nhận), Nhật ký hệ thống (lọc phân hệ, phân trang), Cài đặt thông báo (email/SMS/Zalo/VietQR/MoMo/ZaloPay), Công cụ (xuất CSV có BOM, PDF in, sao lưu AES-256-GCM + checksum, tải về, phục hồi có sao lưu trước), Đặt lại dữ liệu test (chỉ cấp cao, cụm xác nhận, sao lưu trước khi xóa) | ✅ e2e 166, Chrome 59 bước |
+> | 3h. Sát hạch chính thức (đợt, kết quả từng phần/điểm/lần thi, chống ghi đè), Thu chi + Chi phí xe (chứng từ chờ duyệt, chống trùng, duyệt, đảo toàn bộ, danh mục, sao kê CSV + ghép), Bảo dưỡng xe, Xe tập lái | ✅ e2e 178, Chrome 62 bước |
 > | Giao diện React cũ đã bỏ; / và /login chuyển sang /admin | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |

@@ -643,6 +643,56 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.goto(BASE + '/admin/dat-lai-du-lieu');
     eq(await page.locator('h1').innerText(), 'Đặt lại dữ liệu test', 'h1 đặt lại'); ok((await page.locator('input[name=confirm]').count()) === 1, 'ô xác nhận');
   }, ['http', 'console']);
+  await step('Sát hạch: danh sách đợt, form tạo đợt, form nhập kết quả', s, async () => {
+    await page.goto(BASE + '/admin/sat-hach');
+    eq(await page.locator('h1').innerText(), 'Kỳ thi sát hạch chính thức', 'h1');
+    ok((await page.locator('a:has-text("+ Tạo đợt sát hạch")').count()) === 1, 'nút tạo đợt');
+    await page.goto(BASE + '/admin/sat-hach?action=them-dot');
+    ok((await page.locator('input[name="hoc_vien_ids[]"]').count()) > 0 && (await page.locator('input[name=ngay_thi]').count()) === 1, 'form tạo đợt');
+    await page.goto(BASE + '/admin/sat-hach');
+    const kq = page.locator('a:has-text("Nhập kết quả")').first(); if (await kq.count()) { await kq.click(); await page.waitForLoadState('networkidle'); const bt = await page.locator('main, .dtlx-qldt-main').first().innerText().catch(() => ''); ok((await page.locator('input[name*="lan_thi"]').count()) > 0 || /Nhập kết quả/.test(bt), 'form kết quả: ' + page.url() + ' | ' + bt.slice(0, 200)); }
+  });
+  await step('Thu chi: tổng quan kỳ, lập chứng từ chờ duyệt, duyệt, điều chỉnh, danh mục', s, async () => {
+    await page.goto(BASE + '/admin/thu-chi');
+    eq(await page.locator('h1').innerText(), 'Thu chi', 'h1');
+    { const t0 = await page.locator('.dtlx-qldt-card h2').first().innerText(); ok(/^Thu chi từ (\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}) đến /.test(t0), 'tiêu đề kỳ: ' + t0); }
+    eq(await page.locator('.dtlx-qldt-stat-label').allInnerTexts(), ['Tổng thu (VNĐ)', 'Tổng chi (VNĐ)', 'Chênh lệch thu chi (VNĐ)'], 'thẻ tổng');
+    await page.click('button:has-text("Ghi nhận thu khác / chi chung")');
+    const form = page.locator('form.dtlx-qldt-business-form:has(input[name=business_action][value=create])');
+    await form.locator('select[name=category_key]').selectOption({ index: 0 }, { force: true });
+    await form.locator('input[name=amount]').fill('250000'); await form.locator('input[name=counterparty]').fill('Đối tác UI'); await form.locator('input[name=voucher_no]').fill('UI-' + Date.now());
+    await Promise.all([page.waitForNavigation(), form.locator('button.dtlx-qldt-btn-primary').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã gửi chứng từ chờ duyệt; chưa cộng vào số đã ghi nhận.', 'flash lập');
+    const row = page.locator('tbody tr', { hasText: 'Đối tác UI' }).first(); ok((await row.innerText()).includes('Chờ duyệt'), 'trạng thái chờ duyệt');
+    const id = (await row.locator('td').first().innerText()).trim();
+    await page.click('button:has-text("Duyệt chứng từ")');
+    const rv = page.locator('form.dtlx-qldt-business-form:has(input[name=business_action][value=review])');
+    await rv.locator('input[name=entry_id]').fill(id); await rv.locator('textarea[name=review_note]').fill('Khớp'); await Promise.all([page.waitForNavigation(), rv.locator('button.dtlx-qldt-btn-primary').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash duyệt');
+    ok((await page.locator('tbody tr', { hasText: 'Đối tác UI' }).first().innerText()).includes('Đã ghi nhận'), 'đã ghi nhận');
+    ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).some((t) => /Nhập sao kê CSV/.test(t)) && (await page.locator('.dtlx-qldt-card h2').allInnerTexts()).some((t) => /Thêm danh mục chuẩn/.test(t)), 'khối đối soát + danh mục');
+  });
+  await step('Chi phí xe, Bảo dưỡng xe, Xe tập lái', s, async () => {
+    await page.goto(BASE + '/admin/xe-tap-lai?action=them');
+    await page.fill('input[name=bien_so]', 'ui-99a-123.45'); await page.fill('input[name=loai_xe]', 'Xe thử UI'); await page.fill('input[name=han_kiem_dinh]', '2020-01-01');
+    await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu xe tập lái.', 'flash lưu xe');
+    const vrow = page.locator('tbody tr', { hasText: 'UI-99A-123.45' }); ok((await vrow.count()) === 1, 'biển số viết hoa');
+    ok((await vrow.locator('.dtlx-qldt-text-danger').count()) >= 1, 'hạn quá cũ báo đỏ');
+    await page.goto(BASE + '/admin/chi-phi-xe');
+    eq(await page.locator('h1').innerText(), 'Chi phí xe', 'h1 chi phí xe');
+    ok((await page.locator('select[name=cost_type] option').allInnerTexts()).join('|') === 'Nhiên liệu|Bảo dưỡng|Sửa chữa|Kiểm định|Bảo hiểm|Khác', 'loại chi');
+    await page.goto(BASE + '/admin/bao-duong-xe');
+    eq(await page.locator('h1').innerText(), 'Bảo dưỡng xe', 'h1 bảo dưỡng');
+    await page.click('button:has-text("Lập lịch bảo dưỡng")');
+    await page.selectOption('select[name=vehicle_id]', { label: 'UI-99A-123.45' }, { force: true }); await page.fill('input[name=maintenance_type]', 'Thay dầu UI'); await page.fill('input[name=due_odometer]', '5000');
+    await Promise.all([page.waitForNavigation(), page.click('form:has(input[value=maintenance_create]) button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã thêm lịch bảo dưỡng.', 'flash lịch');
+    ok((await page.locator('tbody tr', { hasText: 'Thay dầu UI' }).first().innerText()).includes('Đã lên lịch'), 'dòng lịch bảo dưỡng');
+    await page.goto(BASE + '/admin/xe-tap-lai');
+    page.once('dialog', (d) => d.accept());
+    const del = page.locator('tbody tr', { hasText: 'UI-99A-123.45' }).locator('a:has-text("Xoá")'); ok((await del.count()) === 1, 'nút xoá');
+  }, ['http', 'console']);
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
