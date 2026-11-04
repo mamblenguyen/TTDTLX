@@ -1791,5 +1791,58 @@ describe('Tài sản/công nợ, báo cáo quản trị, thuê xe, tiền dạy 
 });
 const dbToDate0 = (x: Date) => x.toISOString().slice(0, 10);
 
+
+describe('Hợp đồng đào tạo (hop-dong)', () => {
+  const png = (w: number, h: number) => { const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 6; const len = Buffer.alloc(4); len.writeUInt32BE(13); return 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), len, Buffer.from('IHDR'), ih, Buffer.alloc(4)]).toString('base64'); };
+  const tok = async () => (await admin.get('/api/contracts/form').expect(200)).body.token as string;
+  let sid = 0, cid = 0, fee = 8000000, hv: Agent;
+  const save = async (f: Record<string, string>, a: Agent = admin) => { let r = a.post('/api/contracts/save').field('operation_token', await tok()); for (const [k, v] of Object.entries(f)) r = r.field(k, v); return r; };
+  beforeAll(async () => {
+    const s = await prisma.student.create({ data: { fullName: 'Học viên hợp đồng', licenseClass: 'B', classId: ids.class, status: 'Đang học', tuitionTotal: fee, feeSchedule: [{ date: d(10), amount: 8000000 }], cccd: '078000999112' } });
+    sid = s.id; await prisma.account.create({ data: { username: 'hv_hopdong', passwordHash: (await prisma.account.findFirstOrThrow({ where: { username: 'hv_a' } })).passwordHash, role: 'hoc_vien', entityId: sid } });
+    hv = await login('hv_hopdong');
+  });
+  it('lập hợp đồng: giá trị phải khớp học phí, số hợp đồng duy nhất, học viên chỉ xem của mình', async () => {
+    const base = { student_id: String(sid), contract_no: 'HD-T1', tuition_amount: String(fee), status: 'pending', terms: 'Điều khoản thử' };
+    expect((await save({ ...base, tuition_amount: '1' })).body.message).toBe('Giá trị hợp đồng không khớp học phí.');
+    expect((await save({ ...base, status: 'x' })).body.message).toBe('Trạng thái hợp đồng không hợp lệ.');
+    expect((await save({ ...base, status: 'signed' })).body.message).toBe('Ký giấy cần ngày ký và file hợp đồng đã ký.');
+    const r = await save(base); expect([r.status, r.body.message]).toEqual([201, 'Đã lưu nghiệp vụ.']); cid = r.body.id;
+    expect((await save({ ...base, contract_id: '0' })).body.message).toBe('Số hợp đồng đã tồn tại.');
+    expect((await hv.get('/api/contracts')).body.rows.map((x: any) => x.no)).toEqual(['HD-T1']); expect((await student.get('/api/contracts')).body.rows.some((x: any) => x.no === 'HD-T1')).toBe(false);
+    expect((await student.get(`/api/contracts/view/${cid}`)).status).toBe(403);
+  });
+  it('xem hợp đồng: dữ liệu in lấy từ hồ sơ thật', async () => {
+    const v = (await admin.get(`/api/contracts/view/${cid}?site=TT`).expect(200)).body;
+    expect([v.no, v.name, v.amount, v.canEdit, v.b.cccd, v.fees.length, v.center.ten]).toEqual(['HD-T1', 'Học viên hợp đồng', fee, true, '078000999112', 1, 'TT']);
+    expect(v.program).toHaveProperty('gio_lt');
+  });
+  it('học viên ký: PNG hợp lệ, học phí không đổi, chỉ một hợp đồng ký; sau khi ký khóa chỉnh sửa', async () => {
+    const t = async () => ({ operation_token: (await hv.get('/api/contracts/view/' + cid)).body.token, contract_id: cid });
+    expect((await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: 'data:image/png;base64,AAAA' })).body.message).toBe('Chữ ký phải là ảnh PNG hợp lệ.');
+    expect((await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: png(50, 20) })).body.message).toBe('Chữ ký phải là ảnh PNG hợp lệ.');
+    expect((await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: 'x' })).body.message).toBe('Chữ ký không hợp lệ.');
+    await prisma.student.update({ where: { id: sid }, data: { tuitionTotal: fee + 1 } });
+    expect((await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: png(300, 100) })).body.message).toBe('Học phí đã thay đổi, cần đối soát hợp đồng.');
+    await prisma.student.update({ where: { id: sid }, data: { tuitionTotal: fee } });
+    expect((await admin.post('/api/contracts/sign').send({ ...(await t()), signature_data: png(300, 100) })).body.message).toBe('Chỉ học viên ký hợp đồng của mình.');
+    const ok = await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: png(300, 100) }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã ghi nhận chữ ký.']);
+    const c = await prisma.contract.findUniqueOrThrow({ where: { id: cid } }); expect([c.status, !!c.signatureData, dbToDate0(c.signedDate!)]).toEqual(['signed', true, today]);
+    expect(((await prisma.student.findUniqueOrThrow({ where: { id: sid } })).data as any)['contract_snapshot_' + cid]).toMatchObject({ name: 'Học viên hợp đồng' });
+    expect((await admin.get('/api/contracts/form?id=' + cid)).body.message).toBe('Hợp đồng đã ký được khóa để bảo toàn nội dung.');
+    expect((await admin.post('/api/contracts/delete').send({ id: cid })).body.message).toBe('Hợp đồng đã ký được khóa để bảo toàn nội dung.');
+    expect((await save({ student_id: String(sid), contract_id: String(cid), contract_no: 'HD-T1', tuition_amount: String(fee), status: 'draft' })).body.message).toBe('Hợp đồng đã ký hoặc không thuộc hồ sơ này.');
+    expect((await hv.post('/api/contracts/sign').send({ ...(await t()), signature_data: png(300, 100) })).body.message).toBe('Hợp đồng không ở trạng thái có thể ký.');
+  });
+  it('hợp đồng chưa ký xóa được; ký giấy cần tệp và ngày', async () => {
+    const r = await save({ student_id: String(sid), contract_no: 'HD-T2', tuition_amount: String(fee), status: 'draft' }); expect(r.status).toBe(201);
+    expect((await admin.post('/api/contracts/delete').send({ id: r.body.id })).body.message).toBe('Đã xóa hợp đồng.'); expect(await prisma.contract.count({ where: { id: r.body.id } })).toBe(0);
+    const paper = await save({ student_id: String(sid), contract_no: 'HD-T3', tuition_amount: String(fee), status: 'signed', signed_date: today }); expect(paper.body.message).toBe('Ký giấy cần ngày ký và file hợp đồng đã ký.');
+    const pdf = Buffer.from('%PDF-1.4\n% e2e\n%%EOF');
+    const ok = await admin.post('/api/contracts/save').field('operation_token', await tok()).field('student_id', String(sid)).field('contract_no', 'HD-T3').field('tuition_amount', String(fee)).field('status', 'signed').field('signed_date', today).attach('attachment', pdf, 'hd.pdf');
+    expect(ok.body.message).toBe('Lần ghi danh đã có hợp đồng ký. Dùng phụ lục để thay đổi.');
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

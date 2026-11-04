@@ -715,6 +715,21 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.goto(BASE + '/admin/thue-xe?action=loai-xe'); ok((await page.locator('textarea[name=loai_options]').count()) === 1, 'ô danh sách loại xe');
     await page.goto(BASE + '/admin/thue-xe?action=cai-dat'); ok((await page.locator('input[name=hotline]').count()) === 1, 'form cài đặt');
   }, ['http', 'console']);
+  await step('Hợp đồng: lập hợp đồng (điền mẫu, tự lấy học phí), xem in, sửa/xoá khi chưa ký', s, async () => {
+    await page.goto(BASE + '/admin/hop-dong');
+    eq(await page.locator('h1').innerText(), 'Hợp đồng đào tạo', 'h1');
+    await page.goto(BASE + '/admin/hop-dong?action=add');
+    const val = await page.evaluate(() => [...document.querySelector('#dtlx-hd-student').options].find((o) => o.dataset.hocPhi && Number(o.dataset.hocPhi) > 0)?.value);
+    await page.selectOption('#dtlx-hd-student', val, { force: true });
+    ok(Number(await page.locator('#dtlx-hd-hoc-phi').inputValue()) > 0, 'học phí tự điền');
+    await page.click('#dtlx-hd-dien-mau'); ok((await page.locator('#dtlx-hd-terms').inputValue()).startsWith('ĐIỀU 3.'), 'điền mẫu chuẩn');
+    await page.fill('#dtlx-hd-so', 'HĐ-UI-' + Date.now()); await page.selectOption('select[name=status]', 'pending');
+    await Promise.all([page.waitForNavigation(), page.click('#dtlx-hop-dong-form button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash lưu');
+    await page.locator('a:has-text("Xem chi tiết")').first().click();
+    ok(/HỢP ĐỒNG ĐÀO TẠO LÁI XE/.test(await page.locator('.dtlx-qldt-contract-print').innerText()) && /ĐIỀU 1\. NỘI DUNG ĐÀO TẠO/.test(await page.locator('.dtlx-qldt-contract-print').innerText()), 'nội dung hợp đồng in');
+    ok((await page.locator('a:has-text("Sửa")').count()) >= 1 && (await page.locator('button:has-text("In hợp đồng")').count()) === 1, 'nút Sửa / In');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
