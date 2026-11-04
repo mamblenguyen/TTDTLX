@@ -730,6 +730,20 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     ok(/HỢP ĐỒNG ĐÀO TẠO LÁI XE/.test(await page.locator('.dtlx-qldt-contract-print').innerText()) && /ĐIỀU 1\. NỘI DUNG ĐÀO TẠO/.test(await page.locator('.dtlx-qldt-contract-print').innerText()), 'nội dung hợp đồng in');
     ok((await page.locator('a:has-text("Sửa")').count()) >= 1 && (await page.locator('button:has-text("In hợp đồng")').count()) === 1, 'nút Sửa / In');
   });
+  await step('Lịch rảnh / đối soát giờ dạy: thẻ thống kê, lịch cố định theo thứ, khai báo, bảng tiền dạy', s, async () => {
+    await page.goto(BASE + '/admin/giao-vien-nghiep-vu');
+    eq(await page.locator('h1').innerText(), 'Lịch rảnh / đối soát giờ dạy', 'h1');
+    eq(await page.locator('.dtlx-qldt-stat-label').allInnerTexts(), ['Khung giờ nhận dạy đã duyệt', 'Khung nghỉ đã duyệt', 'Khai báo chờ duyệt'], 'thẻ thống kê');
+    await page.click('button:has-text("Khai báo lịch cố định theo thứ trong tuần")');
+    const f = page.locator('form.dtlx-weekly-form');
+    await f.locator('select[name=teacher_id]').selectOption({ index: 1 }, { force: true }); await f.locator('select[name=slot_type]').selectOption('available', { force: true });
+    await f.locator('input[name="weekdays[]"][value="2"]').check({ force: true }); await f.locator('input[name=time_from]').fill('07:00'); await f.locator('input[name=time_to]').fill('11:00');
+    await page.selectOption('#dtlx-wk-preset', '3thang', { force: true });
+    await Promise.all([page.waitForNavigation(), f.locator('button.dtlx-qldt-btn-primary').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu nghiệp vụ.', 'flash lịch cố định');
+    ok((await page.locator('tbody tr', { hasText: 'available' }).count()) >= 1 || (await page.locator('tbody tr', { hasText: 'Nhận dạy' }).count()) >= 1, 'dòng khung giờ mới');
+    ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).some((t) => /Đối soát giờ dạy thực tế/.test(t)), 'khối đối soát giờ dạy');
+  }, ['http', 'console']);
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });

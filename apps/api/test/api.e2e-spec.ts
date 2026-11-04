@@ -1844,5 +1844,49 @@ describe('Hợp đồng đào tạo (hop-dong)', () => {
   });
 });
 
+
+describe('Lịch rảnh / đối soát giờ dạy (teacher-hub)', () => {
+  beforeAll(async () => { const t = await prisma.staff.findUniqueOrThrow({ where: { id: ids.teacher } }); await prisma.staff.update({ where: { id: t.id }, data: { modulePermissions: [...(((t.modulePermissions as string[]) ?? [])), 'giao-vien-nghiep-vu'] } }); });
+  const tok = async () => (await admin.get('/api/teacher-hub').expect(200)).body.token as string;
+  const post = async (path: string, b: Record<string, any>, a: Agent = admin) => a.post('/api/teacher-hub/' + path).send({ operation_token: await tok(), ...b });
+  it('phân quyền và dữ liệu trang', async () => {
+    expect((await student.get('/api/teacher-hub')).status).toBe(403);
+    const h = (await admin.get('/api/teacher-hub').expect(200)).body; expect(h.teachers.length).toBeGreaterThan(0); expect(h.counts).toHaveProperty('pending');
+    const t = (await teacher.get('/api/teacher-hub').expect(200)).body; expect(t.teachers).toHaveLength(1);
+  });
+  it('lịch cố định theo thứ: kiểm tra thứ, khoảng ngày, hai khung không chồng; quản trị tự duyệt, giáo viên chờ duyệt', async () => {
+    const base = { teacher_id: ids.teacher, slot_type: 'available', weekdays: ['1', '3'], date_from: d(1), date_to: d(30), time_from: '07:00', time_to: '11:00', time_from2: '13:00', time_to2: '17:00', reason: 'Cố định' };
+    expect((await post('weekly', { ...base, weekdays: [] })).body.message).toBe('Chọn ít nhất một thứ trong tuần.');
+    expect((await post('weekly', { ...base, weekdays: ['9'] })).body.message).toBe('Thứ trong tuần không hợp lệ.');
+    expect((await post('weekly', { ...base, date_from: d(-3) })).body.message).toBe('Khoảng ngày áp dụng không hợp lệ (từ hôm nay, tối đa 12 tháng).');
+    expect((await post('weekly', { ...base, time_from2: '10:00', time_to2: '12:00' })).body.message).toBe('Hai khung giờ không được chồng nhau.');
+    expect((await post('weekly', { ...base, time_from: '', time_to: '' })).body.message).toBe('Vui lòng kiểm tra time_from.');
+    expect((await post('weekly', { ...base, teacher_id: ids.teacher2 }, teacher)).body.message).toBe('Chỉ khai báo lịch của chính mình.');
+    const before = await prisma.teacherSlot.count(); const r = await post('weekly', base); expect(r.status).toBe(201); expect(await prisma.teacherSlot.count()).toBe(before + 2);
+    const s = await prisma.teacherSlot.findFirstOrThrow({ orderBy: { id: 'desc' } }); expect([s.weekdays, s.status, s.slotType]).toEqual(['1,3', 'approved', 'available']);
+    const mine = await post('weekly', { ...base, teacher_id: ids.teacher, time_from2: '', time_to2: '', weekdays: ['2'] }, teacher); expect(mine.status).toBe(201);
+    expect((await prisma.teacherSlot.findFirstOrThrow({ orderBy: { id: 'desc' } })).status).toBe('pending');
+  });
+  it('duyệt/từ chối/hủy khung giờ: Sắp lịch chỉ từ chối/hủy; không sửa hồi tố', async () => {
+    const s = await prisma.teacherSlot.findFirstOrThrow({ where: { status: 'pending' }, orderBy: { id: 'desc' } });
+    expect((await post('slot-review', { slot_id: s.id, decision: 'approved' }, sched)).body.message).toBe('Dùng nút "Duyệt nghỉ" ở mục xử lý nghỉ để duyệt.');
+    expect((await post('slot-review', { slot_id: s.id, decision: 'approved' })).status).toBe(201); expect((await prisma.teacherSlot.findUniqueOrThrow({ where: { id: s.id } })).status).toBe('approved');
+    expect((await post('slot-review', { slot_id: s.id, decision: 'rejected' })).body.message).toBe('Lịch đã xử lý hoặc không thể thay đổi hồi tố.');
+    expect((await post('slot-review', { slot_id: s.id, decision: 'cancelled' })).status).toBe(201);
+  });
+  it('đăng ký lịch dạy → duyệt tạo buổi chính thức; từ chối thì không', async () => {
+    const mk = (o: any = {}) => post('propose', { teacher_id: ids.teacher, class_id: ids.class, session_date: d(80), time_from: '14:00', time_to: '16:00', session_type: 'Lý thuyết', reason: 'Học luật', ...o });
+    expect((await mk({ session_date: d(-1) })).body.message).toBeDefined();
+    expect((await mk({ time_to: '13:00' })).body.message).toMatch(/Giờ kết thúc/);
+    expect((await mk()).status).toBe(201); const op = await prisma.businessOperation.findFirstOrThrow({ where: { kind: 'schedule' }, orderBy: { id: 'desc' } });
+    expect((await post('schedule-review', { operation_id: op.id, decision: 'approve', review_note: 'ok' }, sched)).body.message).toBe('Bạn không có quyền thực hiện nghiệp vụ này.');
+    expect((await post('schedule-review', { operation_id: op.id, decision: 'approve', review_note: 'Đồng ý' })).status).toBe(201);
+    const done = await prisma.businessOperation.findUniqueOrThrow({ where: { id: op.id } }); expect(done.status).toBe('applied'); expect(await prisma.session.count({ where: { id: (done.payload as any).session_id } })).toBe(1);
+    expect((await post('schedule-review', { operation_id: op.id, decision: 'approve', review_note: 'lại' })).body.message).toBe('Đăng ký lịch đã được xử lý.');
+    expect((await mk({ session_date: d(81) })).status).toBe(201); const op2 = await prisma.businessOperation.findFirstOrThrow({ where: { kind: 'schedule' }, orderBy: { id: 'desc' } });
+    expect((await post('schedule-review', { operation_id: op2.id, decision: 'reject', review_note: 'Không' })).status).toBe(201); expect((await prisma.businessOperation.findUniqueOrThrow({ where: { id: op2.id } })).status).toBe('rejected');
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });
