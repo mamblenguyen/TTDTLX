@@ -1888,5 +1888,29 @@ describe('Lịch rảnh / đối soát giờ dạy (teacher-hub)', () => {
   });
 });
 
+
+describe('Báo cáo / Thống kê và Nhận xét học viên', () => {
+  it('báo cáo: thu chi kỳ, doanh thu theo tháng, tỷ lệ đậu, giờ dạy; quyền', async () => {
+    const r = (await admin.get(`/api/stats-report?from=${d(-90)}&to=${d(0)}`).expect(200)).body;
+    expect(r.totals).toHaveProperty('net'); expect(Array.isArray(r.revenue)).toBe(true); expect(r.passRows.length).toBeGreaterThan(0); expect(r.hours.length).toBeGreaterThan(0);
+    const row = r.passRows.find((x: any[]) => x[3] > 0); expect(row[5]).toMatch(/^\d+(\.\d)?%$/);
+    expect((await admin.get(`/api/stats-report?from=${d(0)}&to=${d(-5)}`)).body.message).toBe('Khoảng ngày không hợp lệ.');
+    expect((await teacher.get('/api/stats-report')).status).toBe(403); expect((await student.get('/api/stats-report')).status).toBe(403);
+  });
+  it('nhận xét: chỉ học viên trong phạm vi, buổi phải cùng lớp, thông báo cho học viên', async () => {
+    const s = await prisma.student.findFirstOrThrow({ where: { fullName: 'Điểm danh A' } });
+    const page = (await admin.get('/api/feedback').expect(200)).body; expect(page.completion).toEqual(['Hoàn thành tốt', 'Cần luyện thêm', 'Chưa hoàn thành']); expect(page.students.some((x: any) => x.id === s.id)).toBe(true);
+    expect((await admin.post('/api/feedback').send({ student_id: s.id, content: '  ' })).body.message).toBe('Vui lòng nhập nhận xét.');
+    const other = await prisma.session.findFirstOrThrow({ where: { classId: { not: s.classId! } } }).catch(() => null);
+    if (other) expect((await admin.post('/api/feedback').send({ student_id: s.id, session_id: other.id, content: 'x' })).body.message).toBe('Buổi học được chọn không thuộc học viên này hoặc bạn không có quyền truy cập.');
+    const ok = await admin.post('/api/feedback').send({ student_id: s.id, content: 'Lái tốt', completion_status: 'Hoàn thành tốt' }); expect([ok.status, ok.body.message]).toEqual([201, 'Đã gửi nhận xét cho học viên.']);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: s.id, notificationType: 'feedback' } })).toBe(1);
+    expect((await admin.get('/api/feedback')).body.rows[0].slice(1)).toEqual(['Điểm danh A', expect.any(String), 'Hoàn thành tốt', 'Lái tốt']);
+    const out = await prisma.student.create({ data: { fullName: 'Ngoài phạm vi nhận xét', licenseClass: 'B', status: 'Đang học' } });
+    expect((await teacher.post('/api/feedback').send({ student_id: out.id, content: 'x' })).body.message).toBe('Học viên không thuộc phạm vi được phép.');
+    expect((await student.get('/api/feedback')).status).toBe(403);
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

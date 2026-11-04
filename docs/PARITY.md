@@ -30,6 +30,7 @@
 > | 3h. Sát hạch chính thức (đợt, kết quả từng phần/điểm/lần thi, chống ghi đè), Thu chi + Chi phí xe (chứng từ chờ duyệt, chống trùng, duyệt, đảo toàn bộ, danh mục, sao kê CSV + ghép), Bảo dưỡng xe, Xe tập lái | ✅ e2e 178, Chrome 62 bước |
 > | 3i. Tài sản/công nợ (phải thu/trả, thanh toán sinh chứng từ, tài sản + khấu hao đường thẳng theo ngày), Báo cáo quản trị (doanh thu ghi nhận có trần, chi phí, khấu hao, theo lớp/nguồn), Đơn thuê xe (cọc giữ hộ, giao/nhận xe, thu/hoàn, đóng đơn), Dịch vụ thuê xe (xe cho thuê — bảng mới rental_vehicles qua migration 0002, loại xe, cài đặt trang), đối soát tiền dạy + hồ sơ giáo viên (API) | ✅ jest 149, e2e 186, Chrome 63 bước. **Cần chạy migrate deploy trên DB chính (migration 0002).** |
 > | 3j. Hợp đồng đào tạo (lập/sửa/xóa khi chưa ký, mẫu điều khoản, xem + in, học viên ký canvas PNG kiểm tra tiêu đề/kích thước, chốt snapshot hồ sơ/lớp/chương trình) + Lịch rảnh / đối soát giờ dạy (lịch cố định theo thứ 2 khung giờ, duyệt/hủy khung, đăng ký lịch dạy chờ duyệt → tạo buổi, tiền dạy, hồ sơ công khai) | ✅ e2e 194, Chrome 65 bước |
+> | 3k. Báo cáo / Thống kê (thu chi kỳ, doanh thu theo tháng, cảnh báo giấy tờ ≤30 ngày, tỷ lệ đậu theo lớp, giờ dạy) + Nhận xét học viên (phạm vi, buổi cùng lớp, thông báo) | ✅ e2e 196, Chrome 66 bước |
 > | Giao diện React cũ đã bỏ; / và /login chuyển sang /admin | ✅ |
 > | 3–10 (Lịch → … → Giai đoạn 3) | ⏳ chưa bắt đầu theo cách mới |
 > | Khác: hết phiên khi đổi mật khẩu (`auth_hash` của gốc), huy hiệu "đơn cần xử lý" | ⏳ |

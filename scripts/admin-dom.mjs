@@ -744,6 +744,19 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     ok((await page.locator('tbody tr', { hasText: 'available' }).count()) >= 1 || (await page.locator('tbody tr', { hasText: 'Nhận dạy' }).count()) >= 1, 'dòng khung giờ mới');
     ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).some((t) => /Đối soát giờ dạy thực tế/.test(t)), 'khối đối soát giờ dạy');
   }, ['http', 'console']);
+  await step('Báo cáo / Thống kê và Nhận xét học viên', s, async () => {
+    await page.goto(BASE + '/admin/bao-cao');
+    eq(await page.locator('h1').innerText(), 'Báo cáo / Thống kê', 'h1 báo cáo');
+    { const hs = await page.locator('.dtlx-qldt-card h2').allInnerTexts(); for (const t of ['Doanh thu theo tháng', 'Cảnh báo giấy tờ', 'Tỷ lệ đậu theo lớp / khóa', 'Số giờ dạy của giáo viên']) ok(hs.includes(t), 'thiếu khối: ' + t); }
+    await page.goto(BASE + '/admin/nhan-xet');
+    eq(await page.locator('h1').innerText(), 'Nhận xét học viên', 'h1 nhận xét');
+    await page.click('button:has-text("Ghi nhận xét")');
+    const val = await page.evaluate(() => [...document.querySelector('#dtlx-feedback-student').options].find((o) => o.value)?.value);
+    await page.selectOption('#dtlx-feedback-student', val, { force: true }); await page.fill('textarea[name=content]', 'Nhận xét kiểm thử giao diện');
+    await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã gửi nhận xét cho học viên.', 'flash nhận xét');
+    ok((await page.locator('tbody tr', { hasText: 'Nhận xét kiểm thử giao diện' }).count()) === 1, 'dòng lịch sử nhận xét');
+  });
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
