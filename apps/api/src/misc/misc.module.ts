@@ -1,4 +1,6 @@
 import { DashboardExtrasController, DashboardExtrasService } from './dashboard-extras';
+import { PagesController, PagesService } from './pages.service';
+import { ToolsController, ToolsService } from './tools.service';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Module, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProgressService } from '../common/progress.service';
@@ -129,5 +131,5 @@ export class MiscController {
   @Post('exams') @StaffOnly() @Access('sat-hach') exam(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.createExam(u, b); }
   @Get('audit-logs') @StaffOnly() @Access('nhat-ky') audits(@Query() q: any) { return this.s.audits(q); }
 }
-@Module({ imports: [SessionsModule], controllers: [MiscController, DashboardExtrasController], providers: [MiscService, BookingService, DashboardExtrasService] })
+@Module({ imports: [SessionsModule], controllers: [MiscController, DashboardExtrasController, PagesController, ToolsController], providers: [MiscService, BookingService, DashboardExtrasService, PagesService, ToolsService] })
 export class MiscModule {}

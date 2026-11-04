@@ -10,7 +10,7 @@ for port in 3100 4100; do curl -s -o /dev/null --max-time 2 localhost:$port && {
 # dựng lại dữ liệu mẫu (e2e luôn kết thúc với database _test đầy đủ) để kịch bản giao diện lặp lại được
 (cd apps/api && npm run test:e2e >/dev/null 2>&1) || { echo 'e2e thất bại – dừng'; exit 1; }
 (cd apps/web && API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui npx next build >/dev/null)
-DATABASE_URL="$DATABASE_URL_TEST" PORT=4100 node apps/api/dist/main.js >/tmp/ui-api.log 2>&1 & API=$!
+UPLOAD_DIR="$(node -e "console.log(require('path').join(require('os').tmpdir(),'ttdtlx-e2e-uploads'))")" DATABASE_URL="$DATABASE_URL_TEST" PORT=4100 node apps/api/dist/main.js >/tmp/ui-api.log 2>&1 & API=$!
 pushd apps/web >/dev/null; API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui node ../../node_modules/next/dist/bin/next start -p 3100 >/tmp/ui-web.log 2>&1 & WEB=$!; popd >/dev/null
 trap 'kill $API $WEB 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do curl -s -o /dev/null localhost:3100/login && curl -s -o /dev/null localhost:4100/api/auth/me && break; sleep 1; done

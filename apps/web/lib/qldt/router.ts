@@ -21,11 +21,16 @@ import { view as lichTong } from './views/lich-tong';
 import { view as gioDay } from './views/gio-day';
 import { view as xinNghi } from './views/xin-nghi';
 import { view as tienDo } from './views/tien-do';
+import { view as thongBao } from './views/thong-bao';
+import { view as nhatKy } from './views/nhat-ky';
+import { view as caiDat } from './views/cai-dat';
+import { view as congCu } from './views/cong-cu';
+import { view as datLai } from './views/dat-lai-du-lieu';
 import { view as lichNghiepVu } from './views/lich-nghiep-vu';
 
 /** Mỗi view: get trả HTML (hoặc Response), post xử lý biểu mẫu rồi redirect (Post/Redirect/Get kèm ?msg=&type=). */
 export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response>; /** Địa chỉ chuyển tới khi mã CSRF sai (mặc định: về chính trang với thông báo lỗi) */ csrfFail?: (c: Ctx) => string }
-const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'lop-hoc': lopHoc, 'noi-dung-website': noiDungWebsite, 'nhan-vien': nhanVien, 'ghi-danh': ghiDanh, 'dieu-chinh-dao-tao': dieuChinh, 'hoc-phi': hocPhi, 'lich-ca-nhan': lichCaNhan, 'lich-hoc': lichHoc, 'lich-tong': lichTong, 'gio-day': gioDay, 'xin-nghi': xinNghi, 'tien-do': tienDo, 'lich-nghiep-vu': lichNghiepVu, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
+const VIEWS: Record<string, View> = { dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'lop-hoc': lopHoc, 'noi-dung-website': noiDungWebsite, 'nhan-vien': nhanVien, 'ghi-danh': ghiDanh, 'dieu-chinh-dao-tao': dieuChinh, 'hoc-phi': hocPhi, 'lich-ca-nhan': lichCaNhan, 'lich-hoc': lichHoc, 'lich-tong': lichTong, 'gio-day': gioDay, 'xin-nghi': xinNghi, 'tien-do': tienDo, 'thong-bao': thongBao, 'nhat-ky': nhatKy, 'cai-dat': caiDat, 'cong-cu': congCu, 'dat-lai-du-lieu': datLai, 'lich-nghiep-vu': lichNghiepVu, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
 
 const titleOf = (slug: string) => {
   for (const g of STAFF_NAV) for (const it of g.items) if (it.slug === slug) return it.label;

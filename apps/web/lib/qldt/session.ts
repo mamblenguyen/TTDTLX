@@ -57,3 +57,10 @@ export function coQuyenModule(m: Me | null, slug: string): boolean {
   return m.access.includes(slug);
 }
 export const needsModule = (slug: string) => MODULE_PAGES.includes(slug);
+
+/** Gọi API và trả nguyên phản hồi nhị phân (tải tệp: CSV, Excel, sao lưu) kèm tiêu đề tải xuống. */
+export async function apiFile(c: Ctx, path: string): Promise<Response> {
+  const res = await fetch(`${API()}/api${path}`, { headers: { cookie: c.cookie }, cache: 'no-store' });
+  if (!res.ok) return new Response(JSON.stringify(await res.json().catch(() => ({}))), { status: res.status, headers: { 'content-type': 'application/json' } });
+  return new Response(await res.arrayBuffer(), { headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream', 'content-disposition': res.headers.get('content-disposition') || 'attachment', 'cache-control': 'no-store' } });
+}

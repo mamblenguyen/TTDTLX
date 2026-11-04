@@ -1520,3 +1520,61 @@ describe('Theo dõi tiến độ (tien-do)', () => {
     expect((await teacher.get('/api/tien-do').expect(200)).body.rows.some((x: any) => x.id === other.id)).toBe(false);
   });
 });
+
+describe('Thông báo, nhật ký, cài đặt, công cụ', () => {
+  it('thông báo: chỉ của mình, đã đọc, xóa', async () => {
+    const admins = (await admin.get('/api/notices').expect(200)).body as any[];
+    expect(admins.every((n) => typeof n.at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(n.at))).toBe(true);
+    const n = await prisma.notification.create({ data: { recipientRole: 'hoc_vien', recipientId: 0, notificationType: 'reminder', title: 'T', message: 'M', sourceKey: 'pg-' + Date.now() } });
+    expect((await student.get('/api/notices')).body.some((x: any) => x.id === n.id)).toBe(true);
+    expect((await teacher.get('/api/notices')).body.some((x: any) => x.id === n.id)).toBe(false);
+    await teacher.post(`/api/notices/${n.id}/mark-read`).expect(201); expect((await prisma.notification.findUniqueOrThrow({ where: { id: n.id } })).isRead).toBe(false);
+    await student.post(`/api/notices/${n.id}/mark-read`).expect(201); expect((await prisma.notification.findUniqueOrThrow({ where: { id: n.id } })).isRead).toBe(true);
+    await teacher.delete(`/api/notices/${n.id}`).expect(200); expect(await prisma.notification.count({ where: { id: n.id } })).toBe(1);
+    await student.delete(`/api/notices/${n.id}`).expect(200); expect(await prisma.notification.count({ where: { id: n.id } })).toBe(0);
+  });
+  it('nhật ký: phân trang, lọc phân hệ, cần quyền', async () => {
+    const r = (await admin.get('/api/audit-page').expect(200)).body; expect(r.total).toBeGreaterThan(0); expect(r.modules.length).toBeGreaterThan(0);
+    const f = (await admin.get('/api/audit-page?module=' + encodeURIComponent(r.modules[0])).expect(200)).body; expect(f.rows.every((x: any) => x.module === r.modules[0])).toBe(true);
+    expect((await student.get('/api/audit-page')).status).toBe(403);
+  });
+  it('cài đặt thông báo: mặc định, lưu, email sai bị bỏ', async () => {
+    expect((await admin.get('/api/notify-settings').expect(200)).body).toMatchObject({ email_enabled: 1, sms_provider: 'esms' });
+    await admin.post('/api/notify-settings').send({ email_enabled: '1', admin_email: 'khong-hop-le', sms_api_key: ' K1 ', vietqr_bank: 'ACB' }).expect(201);
+    const s = (await admin.get('/api/notify-settings')).body; expect([s.admin_email, s.sms_api_key, s.vietqr_bank, s.sms_enabled, s.email_enabled]).toEqual(['', 'K1', 'ACB', 0, 1]);
+    await admin.post('/api/notify-settings').send({ admin_email: 'a@b.vn' }); expect((await admin.get('/api/notify-settings')).body.admin_email).toBe('a@b.vn');
+    expect((await teacher.get('/api/notify-settings')).status).toBe(403);
+  });
+  it('xuất CSV có BOM, tiêu đề tiếng Việt, đúng số dòng', async () => {
+    const r = await admin.get('/api/tools/csv?type=students').expect(200); expect(r.headers['content-type']).toMatch(/text\/csv/); expect(r.headers['content-disposition']).toMatch(/qldt-students-\d{8}-\d{6}\.csv/);
+    expect(r.text.startsWith('﻿Mã hồ sơ,Họ tên,Hạng,Lớp,Trạng thái,CCCD,SĐT,Tổng học phí,Đã đóng')).toBe(true);
+    expect(r.text.trim().split('\r\n').length - 1).toBe(await prisma.student.count());
+    expect((await admin.get('/api/tools/csv?type=payments').expect(200)).text).toMatch(/^﻿Phiếu,Ngày,Học viên,Số tiền,Hình thức,Người thu/);
+    expect((await admin.get('/api/tools/csv?type=results').expect(200)).text).toMatch(/^﻿Đợt thi,Học viên,Kết quả,Lần thi/);
+  });
+  it('sao lưu mã hóa → tải về giải mã được → phục hồi nguyên trạng; chỉ quản trị', async () => {
+    expect((await teacher.post('/api/tools/backup')).status).toBe(403);
+    const id = (await admin.post('/api/tools/backup').expect(201)).body.id;
+    const bk = await prisma.backup.findUniqueOrThrow({ where: { id } }); expect([bk.keyMaterial?.length, bk.checksum?.length]).toEqual([64, 64]);
+    const dl = await admin.get(`/api/tools/download/${id}`).expect(200); const payload = JSON.parse(dl.text);
+    expect(payload.tables.students.length).toBe(await prisma.student.count()); expect(payload.tables.accounts[0].password_hash).toBeDefined();
+    const before = [await prisma.student.count(), await prisma.session.count(), await prisma.payment.count(), await prisma.obligation.count()];
+    const sampleDate = (await prisma.session.findFirst({ orderBy: { id: 'asc' } }))!.date.toISOString();
+    expect((await admin.post('/api/tools/restore').field('confirm_text', 'SAI').attach('backup_file', Buffer.from(dl.text), 'b.json')).body.message).toBe('Chuỗi xác nhận không đúng.');
+    expect((await admin.post('/api/tools/restore').field('confirm_text', 'PHUC-HOI').attach('backup_file', Buffer.from('{}'), 'b.json')).body.message).toBe('File sao lưu không hợp lệ.');
+    const ok = await admin.post('/api/tools/restore').field('confirm_text', 'PHUC-HOI').attach('backup_file', Buffer.from(dl.text), 'b.json'); expect([ok.status, ok.body.message]).toEqual([201, 'Đã phục hồi dữ liệu.']);
+    expect([await prisma.student.count(), await prisma.session.count(), await prisma.payment.count(), await prisma.obligation.count()]).toEqual(before);
+    expect((await prisma.session.findFirst({ orderBy: { id: 'asc' } }))!.date.toISOString()).toBe(sampleDate);
+    expect(await prisma.backup.count()).toBeGreaterThanOrEqual(2);
+  });
+  it('đặt lại dữ liệu test: chỉ quản trị cấp cao, phải gõ đúng cụm, có sao lưu rồi mới xóa; khôi phục lại từ bản sao', async () => {
+    expect((await teacher.get('/api/tools/reset-plan')).status).toBe(403);
+    const plan = (await admin.get('/api/tools/reset-plan').expect(200)).body; expect(plan.counts.students).toBe(await prisma.student.count()); expect(plan.keep.length).toBeGreaterThan(0);
+    expect((await admin.post('/api/tools/reset').send({ confirm: 'xoa' })).body.message).toBe('Chưa gõ đúng cụm xác nhận.');
+    const id = (await admin.post('/api/tools/backup').expect(201)).body.id; const dl = (await admin.get(`/api/tools/download/${id}`)).text;
+    const r = await admin.post('/api/tools/reset').send({ confirm: 'XOA DU LIEU TEST' }); expect(r.status).toBe(201); expect(r.body.message).toMatch(/^Đã xóa dữ liệu test\. Bản sao lưu: reset-backup-/);
+    expect([await prisma.student.count(), await prisma.session.count(), await prisma.payment.count()]).toEqual([0, 0, 0]); expect(await prisma.staff.count({ where: { superAdmin: true } })).toBeGreaterThan(0);
+    const back = await admin.post('/api/tools/restore').field('confirm_text', 'PHUC-HOI').attach('backup_file', Buffer.from(dl), 'b.json'); expect(back.status).toBe(201);
+    expect(await prisma.student.count()).toBe(plan.counts.students);
+  });
+});

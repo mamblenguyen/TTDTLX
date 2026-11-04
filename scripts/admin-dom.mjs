@@ -626,6 +626,23 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('h1').innerText(), 'Chi tiết tiến độ học', 'h1 chi tiết');
     ok((await page.locator('.dtlx-qldt-card h2').allInnerTexts()).includes('Các buổi đã điểm danh') && (await page.locator('.dtlx-qldt-card h2').allInnerTexts()).includes('Buổi sắp tới'), 'các khối');
   });
+  await step('Thông báo, Nhật ký, Cài đặt thông báo, Công cụ, Đặt lại dữ liệu', s, async () => {
+    await page.goto(BASE + '/admin/thong-bao');
+    eq(await page.locator('h1').innerText(), 'Thông báo và cảnh báo', 'h1 thông báo'); ok((await page.locator('.dtlx-qldt-note').count()) === 1, 'ghi chú quét giấy tờ');
+    await page.goto(BASE + '/admin/nhat-ky');
+    eq(await page.locator('h1').innerText(), 'Nhật ký hệ thống', 'h1 nhật ký'); eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Thời gian', 'Người thực hiện', 'Hành động', 'Module', 'Đối tượng', 'IP'], 'cột nhật ký');
+    await page.goto(BASE + '/admin/cai-dat');
+    eq(await page.locator('h1').innerText(), 'Cài đặt thông báo', 'h1 cài đặt');
+    await page.fill('input[name=vietqr_bank]', 'ACB-UI'); await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary')]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu cài đặt thông báo.', 'flash cài đặt'); eq(await page.locator('input[name=vietqr_bank]').inputValue(), 'ACB-UI', 'giá trị đã lưu');
+    await page.goto(BASE + '/admin/cong-cu');
+    eq(await page.locator('h1').innerText(), 'Xuất dữ liệu / Sao lưu / Phiên bản', 'h1 công cụ');
+    await Promise.all([page.waitForNavigation(), page.click('a:has-text("Tạo bản sao lưu")')]);
+    { const ft = await page.locator('.dtlx-qldt-flash').innerText(); ok(/^Đã tạo bản sao lưu #\d+$/.test(ft), 'flash sao lưu: ' + ft); }
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('a:has-text("Học viên CSV/Excel")')]); ok(/^qldt-students-.*\.csv$/.test(dl.suggestedFilename()), 'CSV: ' + dl.suggestedFilename());
+    await page.goto(BASE + '/admin/dat-lai-du-lieu');
+    eq(await page.locator('h1').innerText(), 'Đặt lại dữ liệu test', 'h1 đặt lại'); ok((await page.locator('input[name=confirm]').count()) === 1, 'ô xác nhận');
+  }, ['http', 'console']);
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
