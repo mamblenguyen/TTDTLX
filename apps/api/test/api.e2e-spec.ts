@@ -312,7 +312,10 @@ describe('Học viên tự đặt giờ / đổi giờ / rút đơn', () => {
   });
   it('đổi giờ (move): đề nghị → duyệt → buổi gốc được dời; đơn trùng bị chặn; rút đơn', async () => {
     const src = (await prisma.session.findFirstOrThrow({ where: { requestId: bookId } })).id;
+    const p0 = (await student.get('/api/booking/panel').expect(200)).body; expect(Object.keys(p0.moves)).toContain(String(src)); expect([p0.today, p0.until, p0.default_duration]).toEqual([today, d(30), 60]); expect(p0.items.sa_hinh.status).toBe('open');
+    await admin.get('/api/booking/panel').expect(403);
     const mv = await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|15:00|16:00` }).expect(201);
+    const p1 = (await student.get('/api/booking/panel').expect(200)).body; expect(Object.keys(p1.moves)).not.toContain(String(src)); expect(p1.mine.find((x: any) => x.id === mv.body.id)).toMatchObject({ kind: 'move', status: 'pending' }); expect(p1.busy[d(4)].some((t: string) => t.includes('chờ duyệt, đổi lịch'))).toBe(true);
     await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|18:00` }).expect(400); // đã có đơn đổi đang chờ
     await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|17:30` }).expect(400); // sai thời lượng
     await teacher.post(`/api/booking/${mv.body.id}/review`).send({ approve: true, stage: 'teacher_source' }).expect(201);

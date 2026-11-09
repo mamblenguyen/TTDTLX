@@ -2,6 +2,7 @@
 import { esc, url } from '../html';
 import { api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
+import { loadPanel, selfbookAction } from './selfbook-panel';
 import type { View } from '../router';
 
 const SLUG = 'lich-ca-nhan';
@@ -22,6 +23,8 @@ export const view: View = {
       initial_event: d.initial_event, initial_view: d.initial_view, class_filter: d.class_filter, teacher_filter: d.teacher_filter, vehicle_filter: d.vehicle_filter, type_filter: d.type_filter,
       moves: {}, selfbook: '', classes: d.classes, teachers: d.teachers, vehicles: d.vehicles, students: d.students, practice_categories: d.practice_categories,
     };
+    const panel = student ? await loadPanel(c, url(SLUG)) : null;
+    if (panel) { config.moves = panel.moves as any; config.selfbook = panel.selfbook; }
     const opt = (rows: { id: number; name: string }[]) => rows.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     const typeOpts = TYPES.map((t) => `<option>${esc(t)}</option>`).join('');
     let h = layoutStart(c, SLUG, student ? 'Lịch học của tôi' : 'Xếp lịch học & lịch dạy', { extraHead: `<link rel="stylesheet" href="/legacy/qldt-selfbook.css${V}">\n<link rel="stylesheet" href="/legacy/qldt-calendar.css${V}">` }) + flash(c);
@@ -50,14 +53,16 @@ export const view: View = {
  <dialog id="dtlx-calendar-confirm" class="dtlx-calendar-dialog" aria-labelledby="dtlx-calendar-confirm-title"><h2 id="dtlx-calendar-confirm-title">Xác nhận thay đổi lịch</h2><p data-calendar-confirm-message></p><div class="dtlx-qldt-form-actions"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-primary" data-confirm-yes>Đồng ý</button><button type="button" class="dtlx-qldt-btn" data-confirm-no>Quay lại</button></div></dialog>
  <noscript><p>Cần bật JavaScript để xếp lịch trực tiếp. ${student ? '' : `<a href="${esc(url('lich-hoc', { bang: 1 }))}">Mở danh sách lịch</a>`}</p></noscript>
 </section>
+${panel ? panel.html : ''}
 <script id="dtlx-calendar-data" type="application/json">${safeJson(config)}</script>`;
-    return h + layoutEnd(['qldt-calendar']);
+    return h + layoutEnd(panel ? ['qldt-calendar', 'qldt-selfbook'] : ['qldt-calendar']);
   },
 
   /** Điểm cuối JSON (wp_send_json_*): form-urlencoded từ qldt-calendar.js. */
   async post(c, form) {
     const body: Record<string, string> = {};
     for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf' && typeof v === 'string') body[k] = v;
+    if ((body.calendar_action || '').startsWith('sb_')) { const x = await selfbookAction(c, body); return json(x.ok ? { success: true, data: x.data } : { success: false, data: x.data }, x.status); }
     const r = await api<any>(c, '/calendar/write', { body });
     if (r.status >= 400) return json({ success: false, data: { message: r.data?.message || 'Không thể lưu lịch.', code: r.data?.code } }, r.status === 403 ? 403 : r.status === 400 ? 409 : r.status);
     return json({ success: true, data: r.data });

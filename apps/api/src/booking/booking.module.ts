@@ -11,6 +11,7 @@ export class BookingController {
   @Get('settings') @StudentOnly() settings() { return SETTINGS; }
   @Get('items') @StudentOnly() items(@CurrentUser() u: AuthUser) { return this.s.items(u.entityId); }
   @Get('slots') @StudentOnly() slots(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.slots(u, q); }
+  @Get('panel') @StudentOnly() panel(@CurrentUser() u: AuthUser) { return this.s.panel(u); }
   @Get('mine') @StudentOnly() mine(@CurrentUser() u: AuthUser) { return this.s.mine(u); }
   @Post('book') @StudentOnly() book(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.createBooking(u, b); }
   @Post('move') @StudentOnly() move(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.createMove(u, b); }

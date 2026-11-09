@@ -235,6 +235,25 @@ export class BookingService {
     return list.map((e) => ({ ...e, toTeacher: staff.get(e.to?.giao_vien_id) ?? '', toVehicle: veh.get(e.to?.xe_id) ?? '' }));
   }
 
+  /** Dữ liệu cho panel tự đặt/đổi giờ trên Lịch tuần của học viên (port của sb_panel_config). */
+  async panel(u: AuthUser) {
+    if (!isStudent(u)) throw new ForbiddenException('Dành cho học viên.');
+    const sid = u.entityId, today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
+    const state = await this.items(sid), mine = await this.decorate(await this.mine(u));
+    const busy: Record<string, string[]> = {};
+    for (const x of await this.sessions.list(u, { from: today, to: until })) (busy[x.date] ??= []).push(`${x.start} ${x.content || x.type}`);
+    for (const m of mine) if (m.status === 'pending') (busy[m.to.ngay] ??= []).push(`${m.to.gio_bat_dau} (chờ duyệt${m.kind === 'move' ? ', đổi lịch' : ''}) ${m.kind === 'book' ? m.content : ''}`);
+    const pendingMove = new Set<number>();
+    for (const r of await this.prisma.request.findMany({ where: { studentId: sid, requestType: 'reschedule', status: 'pending' } })) pendingMove.add((r.proposedData as any)?.source_session_id);
+    const names = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const moves: Record<number, { label: string; date: string; minutes: number }> = {};
+    for (const x of await this.prisma.session.findMany({ where: { studentId: sid, type: 'Thực hành', date: { gte: dateToDb(today) }, attendance: { none: {} } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] })) {
+      const date = dbToDate(x.date);
+      if (pendingMove.has(x.id) || ts(date, x.startTime) <= Date.now()) continue;
+      moves[x.id] = { label: `${date.split('-').reverse().join('/')} · ${x.startTime}–${x.endTime} · ${x.content || 'Thực hành'} · GV ${names.get(x.teacherId ?? 0) ?? ''}`, date, minutes: toMinutes(x.endTime) - toMinutes(x.startTime) };
+    }
+    return { items: state.items, error: state.error, busy, today, until, durations: SETTINGS.durations, default_duration: SETTINGS.defaultDuration, moves, lead_hours: Math.round(SETTINGS.leadMinutes / 6) / 10, mine };
+  }
   async mine(u: AuthUser) { const rows = await this.prisma.request.findMany({ where: { studentId: u.entityId, requestType: { in: ['booking', 'reschedule'] } }, orderBy: { id: 'desc' }, take: 30, include: { student: { select: { fullName: true } } } }); return rows.filter((r) => [3, 4].includes((r.proposedData as any)?.exchange_version)).map((r) => this.shape(r, u)); }
   async between(u: AuthUser, q: { from: string; to: string; teacherId?: string }) {
     if (!isDate(q.from) || !isDate(q.to)) throw new BadRequestException('Khoảng ngày không hợp lệ.');

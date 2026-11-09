@@ -837,6 +837,30 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     for (const t of ['Thông tin khóa học', 'Lịch học sắp tới', 'Nhận xét từ giáo viên', 'Tiến độ học', 'Kết quả sát hạch']) ok(heads.includes(t), 'khối ' + t);
   }, ['http', 'console']);
 
+  await step('Học viên: panel tự đặt giờ trên Lịch học của tôi', s, async () => {
+    await page.goto(BASE + '/admin/lich-ca-nhan?che_do=month');
+    eq(await page.locator('h1').innerText(), 'Lịch học của tôi', 'h1 lịch học viên');
+    ok((await page.locator('#dtlx-sb').count()) === 1 && (await page.locator('.dtlx-sb-list summary').innerText()).startsWith('Đề nghị đặt giờ và đổi giờ của tôi'), 'panel + danh sách đề nghị');
+    const plus = page.locator('.dtlx-calendar-plus').first();
+    if (await plus.count()) {
+      await plus.click();
+      await page.waitForSelector('#dtlx-sb-dialog[open]');
+      eq(await page.locator('#dtlx-sb-title').innerText(), 'Đăng ký giờ học thực hành', 'tiêu đề popup');
+      const pick = page.locator('.dtlx-sb-pick').first();
+      await pick.waitFor({ timeout: 8000 }).catch(() => {});
+      if (await pick.count()) {
+        await pick.click();
+        ok(!(await page.locator('#dtlx-sb-confirm').isHidden()), 'hiện form xác nhận');
+        await Promise.all([page.waitForNavigation({ timeout: 10000 }), page.click('#dtlx-sb-confirm button[type=submit]')]);
+        ok((await page.locator('.dtlx-sb-mine li').count()) >= 1, 'đề nghị mới trong danh sách');
+        const w = page.locator('[data-sb-withdraw]').first();
+        page.once('dialog', (dlg) => dlg.accept());
+        await Promise.all([page.waitForNavigation({ timeout: 10000 }), w.click()]);
+        ok((await page.locator('.dtlx-sb-mine .dtlx-qldt-badge', { hasText: 'Đã rút' }).count()) >= 1, 'đã rút đề nghị');
+      }
+    }
+  }, ['http', 'console']);
+
   await step('Học viên: gửi yêu cầu xin nghỉ, xem trang đóng học phí', s, async () => {
     await page.goto(BASE + '/admin/yeu-cau');
     eq(await page.locator('h1').innerText(), 'Nghỉ / Học bù / Đổi lịch / Bảo lưu', 'h1 học viên');
