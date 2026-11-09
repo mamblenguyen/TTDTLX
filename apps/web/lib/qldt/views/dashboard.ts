@@ -12,8 +12,7 @@ interface Overview {
 }
 
 export async function get(c: Ctx): Promise<string> {
-  // TODO(Cổng học viên): views/hoc-vien-portal.php
-  if (isStudent(c.me)) return layoutStart(c, 'dashboard', 'Tổng quan') + flash(c) + notPorted('Tổng quan học viên') + layoutEnd();
+  if (isStudent(c.me)) { const r = await (await import('./hoc-vien-portal')).portal(c); return r as any; }
   const r = await api<Overview>(c, '/dashboard/overview', { query: { dt: c.q.get('dt') ?? undefined, dt_from: c.q.get('dt_from') ?? undefined, dt_to: c.q.get('dt_to') ?? undefined } });
   if (r.status !== 200) return layoutStart(c, 'dashboard', 'Tổng quan') + `<div class="dtlx-qldt-flash dtlx-qldt-flash--error">${esc((r.data as any)?.message || 'Không tải được số liệu Tổng quan.')}</div>` + layoutEnd();
   const o = r.data;

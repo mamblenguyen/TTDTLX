@@ -1981,5 +1981,27 @@ describe('Đơn trực tuyến, Duyệt đơn, đổi buổi, xác nhận thanh 
   });
 });
 
+describe('Cổng học viên (/portal): tổng quan và chọn lần ghi danh', () => {
+  let a: number, b: number, hv: Agent;
+  beforeAll(async () => {
+    const cls = await prisma.class.findUniqueOrThrow({ where: { id: ids.class } });
+    const mk = (name: string, code: string, lic: string, total: number) => prisma.student.create({ data: { fullName: name, licenseClass: lic, profileCode: code, classId: cls.id, status: 'Đang học', tuitionTotal: total, feeSchedule: [{ date: d(30), amount: total }], data: { person_id: 987654 } } });
+    a = (await mk('HV cổng thông tin', 'CT-01', 'B', 7000000)).id; b = (await mk('HV cổng thông tin', 'CT-02', 'C1', 9000000)).id;
+    await prisma.account.create({ data: { username: 'hv_cong', passwordHash: (await prisma.account.findFirstOrThrow({ where: { username: 'hv_a' } })).passwordHash, role: 'hoc_vien', entityId: a } }); hv = await login('hv_cong');
+  });
+  it('chỉ học viên xem được; trả số liệu hồ sơ đang chọn và danh sách lần ghi danh', async () => {
+    expect((await admin.get('/api/portal')).status).toBe(403);
+    const r = (await hv.get('/api/portal').expect(200)).body;
+    expect([r.selected, r.code, r.license, r.debt, r.name, r.enrollments.length]).toEqual([a, 'CT-01', 'B', 7000000, 'HV cổng thông tin', 2]);
+    expect([r.pending, Array.isArray(r.upcoming), Array.isArray(r.results)]).toEqual([0, true, true]);
+  });
+  it('chọn lần ghi danh: chỉ trong cùng person_id; đổi sang hồ sơ kia và không cho chọn hồ sơ người khác', async () => {
+    expect((await hv.post('/api/portal/enrollment').send({ enrollment_id: ids.studentB }).expect(400)).body.message).toBe('Hồ sơ không thuộc tài khoản này.');
+    await hv.post('/api/portal/enrollment').send({ enrollment_id: b }).expect(201);
+    const r = (await hv.get('/api/portal').expect(200)).body; expect([r.selected, r.code, r.license, r.debt]).toEqual([b, 'CT-02', 'C1', 9000000]);
+    expect((await admin.post('/api/portal/enrollment').send({ enrollment_id: a })).status).toBe(403);
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });

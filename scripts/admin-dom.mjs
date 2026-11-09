@@ -827,8 +827,16 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Học viên: menu học viên riêng, trang nhân viên bị chặn', s, async () => {
     eq(await page.locator('.dtlx-qldt-nav > a.dtlx-qldt-nav-link').allInnerTexts(), ['Tổng quan', 'Lịch học của tôi', 'Đơn trực tuyến', 'Thông báo', 'Hợp đồng của tôi', 'Đóng học phí'], 'menu học viên');
     eq(await page.locator('.dtlx-qldt-user-role').innerText(), 'Học viên', 'vai trò');
-    await page.goto(BASE + '/admin/hoc-vien'); eq(await page.locator('h1').innerText(), 'Tổng quan', 'chặn');
+    await page.goto(BASE + '/admin/hoc-vien'); eq(await page.locator('h1').innerText(), 'Cổng thông tin học viên', 'chặn');
   }, ['http']);
+  await step('Học viên: Cổng thông tin (tổng quan)', s, async () => {
+    await page.goto(BASE + '/admin/dashboard');
+    eq(await page.locator('h1').innerText(), 'Cổng thông tin học viên', 'h1 cổng');
+    eq(await page.locator('.dtlx-qldt-stat-label').allInnerTexts(), ['Mã hồ sơ', 'Hạng đăng ký', 'Trạng thái hồ sơ', 'Công nợ (VNĐ)'], '4 thẻ');
+    const heads = await page.locator('.dtlx-qldt-card h2').allInnerTexts();
+    for (const t of ['Thông tin khóa học', 'Lịch học sắp tới', 'Nhận xét từ giáo viên', 'Tiến độ học', 'Kết quả sát hạch']) ok(heads.includes(t), 'khối ' + t);
+  }, ['http', 'console']);
+
   await step('Học viên: gửi yêu cầu xin nghỉ, xem trang đóng học phí', s, async () => {
     await page.goto(BASE + '/admin/yeu-cau');
     eq(await page.locator('h1').innerText(), 'Nghỉ / Học bù / Đổi lịch / Bảo lưu', 'h1 học viên');
