@@ -19,7 +19,7 @@ export async function get(c: Ctx): Promise<string> {
   const custom = o.revenue.preset === 'tuychon';
   let h = layoutStart(c, 'dashboard', 'Tổng quan') + flash(c);
   const ex = (await api<any>(c, "/dashboard/extras")).data;
-  h += financeSummary(ex.finance) + pendingCard(c, ex.pending) + idleCard(ex.idle);
+  h += financeSummary(ex.finance) + pendingCard(c, ex.pending) + todoCard(ex.todo) + idleCard(ex.idle);
   h += `<div class="dtlx-qldt-card dtlx-qldt-note">
 <strong>Căn cứ cấu hình nghiệp vụ:</strong>
 Luật Trật tự, an toàn giao thông đường bộ 2024; Nghị định 94/2026/NĐ-CP; Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD); Thông tư 108/2026/TT-BCA về sát hạch.
@@ -126,6 +126,23 @@ function pendingCard(c: Ctx, p: any): string {
   if (p['xin-nghi']) h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('xin-nghi') + '#xu-ly-nghi')}">Xử lý giáo viên nghỉ (${p['xin-nghi']})</a> `;
   if (p['giao-vien-nghiep-vu']) h += `<a class="dtlx-qldt-btn" href="${esc(url('giao-vien-nghiep-vu') + '#xu-ly-nghi')}">Xử lý xin nghỉ (${p['giao-vien-nghiep-vu']})</a>`;
   return h + '</div>\n';
+}
+
+/** scheduler_todo_card (chỉ Sắp lịch) */
+function todoCard(t: any): string {
+  if (!t) return '';
+  const count = t.schedule.length + t.files.length, link = (id: number) => url('hoc-vien', { action: 'xem', id });
+  let h = `<div class="dtlx-qldt-card dtlx-qldt-pending-card"><h2>Việc cần làm của tôi${countBadge(count)}</h2><p>Bạn đang phụ trách <strong>${t.mine}</strong> học viên.</p>`;
+  if (!count) h += '<p>Không có việc nào cần xử lý. Học viên của bạn đã được xếp đủ lịch theo tiến độ.</p>';
+  if (t.schedule.length) {
+    h += `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3><ul class="dtlx-qldt-pending-list">${(t.schedule as any[]).slice(0, 12).map((s) => `<li><a href="${esc(link(s.id))}"><strong>${esc(s.name)}</strong></a> — ${esc(s.need.join(' · '))}</li>`).join('')}</ul>`;
+    if (t.schedule.length > 12) h += `<p>Và ${t.schedule.length - 12} học viên khác.</p>`;
+  }
+  if (t.files.length) {
+    h += `<h3>Hồ sơ chờ hoàn thiện hoặc duyệt (${t.files.length})</h3><ul class="dtlx-qldt-pending-list">${(t.files as any[]).slice(0, 12).map((f) => `<li><a href="${esc(link(f.id))}"><strong>${esc(f.name)}</strong></a> — ${esc(f.status)}</li>`).join('')}</ul>`;
+  }
+  return h + `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('lich-tong'))}">Mở lịch tổng để xếp lịch</a> <a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { owner: 'me' }))}">Học viên của tôi</a></div>
+`;
 }
 
 /** load_idle_card (chỉ admin) */

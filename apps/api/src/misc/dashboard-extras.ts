@@ -5,6 +5,7 @@ import { AuthUser, canAccess, isAdmin, isScheduler, isStudent } from '../auth/ac
 import { dateToDb, dbToDate, nowVN } from '../common/time';
 import { scheduleBalance } from '../common/fee-schedule';
 import { ScopeService } from '../common/scope.service';
+import { BookingService } from '../booking/booking.service';
 
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -13,7 +14,21 @@ const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDa
 /** Các thẻ phụ của trang Tổng quan + số đơn chờ trên menu (flow_pending_counts, load_idle_card, finance_summary, home_tasks). */
 @Injectable()
 export class DashboardExtrasService {
-  constructor(private prisma: PrismaService, private scope: ScopeService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService) {}
+
+  /** scheduler_todo: học viên mình phụ trách cần xếp thêm lịch thực hành / hồ sơ chờ hoàn thiện (chỉ Sắp lịch). */
+  async schedulerTodo(u: AuthUser) {
+    const out = { mine: 0, schedule: [] as { id: number; name: string; need: string[] }[], files: [] as { id: number; name: string; status: string }[] };
+    const rows = await this.prisma.student.findMany({ where: { ownerId: u.entityId, status: { notIn: ['Bảo lưu', 'Nghỉ', 'Lưu trữ', 'Đã thi đạt', 'Đã cấp GPLX'] } }, orderBy: { fullName: 'asc' }, take: 200, select: { id: true, fullName: true, status: true } });
+    out.mine = rows.length;
+    for (const r of rows) {
+      if (['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'].includes(r.status)) { out.files.push({ id: r.id, name: r.fullName, status: r.status }); continue; }
+      if (!['Đang học', 'Chờ thi'].includes(r.status)) continue;
+      const need = Object.values((await this.booking.items(r.id)).items as Record<string, any>).filter((i) => i.status === 'open').map((i) => `${i.label} ${i.note}`);
+      if (need.length) out.schedule.push({ id: r.id, name: r.fullName, need });
+    }
+    return out;
+  }
 
   /** flow_pending_counts: đơn đang chờ bạn xử lý theo trang. */
   async pending(u: AuthUser) {
@@ -68,7 +83,8 @@ export class DashboardExtrasService {
     }
     let watch: any = null;
     if (canAccess(u, 'lich-nghiep-vu') && !isStudent(u)) watch = await this.watchSessions(u, today);
-    return { pending, idle, finance, tasks, late, watch };
+    const todo = isScheduler(u) ? await this.schedulerTodo(u) : null;
+    return { pending, todo, idle, finance, tasks, late, watch };
   }
 
   private async financeTotals(from: string, to: string) {

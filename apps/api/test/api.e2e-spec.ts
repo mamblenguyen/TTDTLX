@@ -2061,6 +2061,22 @@ describe('Tác vụ nền, gửi thông báo ra ngoài, IP nhật ký', () => {
   });
 });
 
+describe('Tổng quan: thẻ "Việc cần làm của tôi" của Sắp lịch', () => {
+  it('chỉ Sắp lịch có thẻ; liệt kê học viên mình phụ trách cần xếp thêm lịch và hồ sơ chờ duyệt', async () => {
+    const sl = await login('sl1'), cls = await prisma.class.findUniqueOrThrow({ where: { id: ids.class } });
+    expect((await admin.get('/api/dashboard/extras').expect(200)).body.todo).toBeNull();
+    const a = await prisma.student.create({ data: { fullName: 'HV cần xếp lịch', licenseClass: cls.licenseClass ?? 'B', classId: cls.id, status: 'Đang học', ownerId: ids.sched } });
+    const b = await prisma.student.create({ data: { fullName: 'HV hồ sơ chờ duyệt', licenseClass: cls.licenseClass ?? 'B', status: 'Chờ bổ sung', ownerId: ids.sched } });
+    const c = await prisma.student.create({ data: { fullName: 'HV đã nghỉ', licenseClass: cls.licenseClass ?? 'B', status: 'Nghỉ', ownerId: ids.sched } });
+    const t = (await sl.get('/api/dashboard/extras').expect(200)).body.todo;
+    expect(t.mine).toBeGreaterThanOrEqual(2);
+    expect(t.files.map((x: any) => x.id)).toContain(b.id); expect(t.files.find((x: any) => x.id === b.id).status).toBe('Chờ bổ sung');
+    expect([...t.files, ...t.schedule].map((x: any) => x.id)).not.toContain(c.id);
+    const sch = t.schedule.find((x: any) => x.id === a.id); if (sch) expect(sch.need.length).toBeGreaterThan(0);
+    await prisma.student.deleteMany({ where: { id: { in: [a.id, b.id, c.id] } } });
+  });
+});
+
 describe('Cổng học viên (/portal): tổng quan và chọn lần ghi danh', () => {
   let a: number, b: number, hv: Agent;
   beforeAll(async () => {
