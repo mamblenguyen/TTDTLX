@@ -7,6 +7,10 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, nowVN } from '../src/common/time';
+import { JobsService } from '../src/jobs/jobs.service';
+import { NotifyService } from '../src/common/notify.service';
+import { SettingsService } from '../src/common/settings.service';
+import { isoWeekday } from '../src/common/notify-delivery';
 
 const PW = 'Mat-khau-test-1';
 const prisma = new PrismaClient();
@@ -1981,6 +1985,73 @@ describe('Đơn trực tuyến, Duyệt đơn, đổi buổi, xác nhận thanh 
     expect((await admin.post('/api/requests-handle').send({ id: req.id, status: 'approved' })).body.message).toBe('Đơn thanh toán đã xử lý; không được duyệt lại hoặc đổi trạng thái.');
     expect((await teacher.post('/api/requests-handle').send({ id: req.id, status: 'approved' })).body.message).toBe('Chỉ quản trị viên duyệt đơn.');
     expect((await hv.get('/api/pay-page')).body.debt).toBe(3500000);
+  });
+});
+
+describe('Tác vụ nền, gửi thông báo ra ngoài, IP nhật ký', () => {
+  let sid: number, jobs: JobsService, notify: NotifyService, settings: SettingsService, prev: any, orig: NotifyService['sender'];
+  const notes = (type: string) => prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: sid, notificationType: type } });
+  beforeAll(async () => {
+    jobs = app.get(JobsService); notify = app.get(NotifyService); settings = app.get(SettingsService); prev = await settings.get('dtlx_qldt_notify_settings'); orig = notify.sender;
+    const cls = await prisma.class.findUniqueOrThrow({ where: { id: ids.class } });
+    const s = await prisma.student.create({ data: { fullName: 'HV nhắc việc', licenseClass: cls.licenseClass ?? 'B', classId: cls.id, status: 'Đang học', phone: '0912345678', email: 'nhac@example.vn', tuitionTotal: 4000000, feeSchedule: [{ date: d(3), amount: 4000000 }], data: { gks_han: d(5) } } }); sid = s.id;
+    await prisma.account.create({ data: { username: 'hv_nhac', passwordHash: 'x', role: 'hoc_vien', entityId: sid } });
+    await prisma.session.create({ data: { classId: cls.id, teacherId: ids.teacher, date: new Date(d(1) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', type: 'Lý thuyết', content: 'Nhắc lịch' } });
+  });
+  afterAll(async () => { notify.sender = orig; await settings.set(null, 'dtlx_qldt_notify_settings', prev ?? {}); });
+
+  it('nhật ký thao tác ghi IP thật do Next chuyển qua x-forwarded-for', async () => {
+    await admin.post('/api/notify-settings').set('x-forwarded-for', '203.0.113.9, 10.0.0.1').send({ email_enabled: '1' }).expect(201);
+    const log = await prisma.auditLog.findFirstOrThrow({ where: { moduleName: 'cai-dat' }, orderBy: { id: 'desc' } }); expect(log.ipAddress).toBe('203.0.113.9');
+    await admin.post('/api/notify-settings').send({ email_enabled: '1' }).expect(201);
+    expect((await prisma.auditLog.findFirstOrThrow({ where: { moduleName: 'cai-dat' }, orderBy: { id: 'desc' } })).ipAddress).toMatch(/^[0-9a-f:.]+$/i);
+  });
+  it('nhắc lịch học ngày mai, nhắc hạn đợt (3 ngày), cảnh báo giấy khám: tạo một lần, chạy lại không trùng', async () => {
+    const first = await jobs.runDaily(today); expect(first.classReminders).toBeGreaterThan(0); expect(first.installmentReminders).toBeGreaterThan(0); expect(first.expiryScan).toBeGreaterThan(0);
+    const rem = await notes('reminder'); expect(rem.length).toBeGreaterThan(0); expect(rem.every((n) => n.title === 'Nhắc lịch học ngày mai')).toBe(true);
+    expect((await notes('installment'))[0]).toMatchObject({ title: 'Nhắc hạn đóng học phí' }); expect((await notes('installment'))[0].message).toBe(`Đợt hạn ${d(3)} còn 4,000,000 VNĐ.`);
+    expect((await notes('expiry')).map((n) => n.title)).toEqual(['Sắp hết hạn: Giấy khám sức khỏe']);
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, notificationType: 'reminder' } })).toBeGreaterThan(0);
+    expect(await prisma.notification.count({ where: { recipientRole: 'admin', recipientId: 0, notificationType: 'expiry', title: 'Sắp hết hạn: Giấy khám sức khỏe', message: { contains: 'HV nhắc việc' } } })).toBe(1);
+    const second = await jobs.runDaily(today); expect([second.classReminders, second.installmentReminders, second.expiryScan]).toEqual([0, 0, 0]);
+    expect([(await notes('reminder')).length, (await notes('installment')).length]).toEqual([rem.length, 1]);
+  });
+  it('mốc nhắc hạn đợt: đúng hạn, trễ 1 và 7 ngày; ngày khác không nhắc; đã đóng đủ thì thôi', async () => {
+    expect(await jobs.installmentReminders(d(1))).toBe(0);
+    await prisma.student.update({ where: { id: sid }, data: { data: { gks_han: d(5), openingPaid: 4000000 } } });
+    expect(await jobs.installmentReminders(d(3))).toBe(0); // đã đóng đủ đợt
+    await prisma.student.update({ where: { id: sid }, data: { data: { gks_han: d(5) } } });
+    expect(await jobs.installmentReminders(d(3))).toBeGreaterThan(0); expect(await jobs.installmentReminders(d(4))).toBeGreaterThan(0); expect(await jobs.installmentReminders(d(10))).toBeGreaterThan(0);
+    expect((await notes('installment')).length).toBe(4);
+  });
+  it('nhắc nợ chỉ vào thứ Hai, mỗi tuần một lần; học viên bảo lưu không nhận', async () => {
+    let monday = addDays(today, 1); while (isoWeekday(monday) !== 1) monday = addDays(monday, 1);
+    expect(await jobs.debtReminders(addDays(monday, 1))).toBe(0);
+    const debt0 = (await notes('debt')).length; expect(await jobs.debtReminders(monday)).toBeGreaterThan(0); expect((await notes('debt')).length).toBe(debt0 + 1);
+    expect(await jobs.debtReminders(monday)).toBe(0);
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Bảo lưu' } });
+    const before = (await notes('debt')).length; await jobs.debtReminders(addDays(monday, 7)); expect((await notes('debt')).length).toBe(before); expect(await jobs.installmentReminders(d(3))).toBe(0);
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Đang học' } });
+  });
+  it('gửi email/SMS thật chỉ khi bật + xác nhận; tài khoản khóa hoặc hồ sơ nghỉ thì không gửi; admin_email cho thông báo chung', async () => {
+    const sent: any[] = []; notify.sender = { email: async (to, subject, text) => { sent.push(['email', to, subject, text]); }, sms: async (b: any) => { sent.push(['sms', b.Phone, b.Content]); } };
+    const key = (k: string) => `jobs-test-${k}-${Date.now()}`;
+    await settings.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 1, email_delivery_verified: 0, sms_enabled: 0, admin_email: 'admin@example.vn' });
+    await notify.send('hoc_vien', sid, 'request', 'T1', 'M1', key('a')); expect(sent).toEqual([]);
+    await settings.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 1, email_delivery_verified: 1, sms_enabled: 1, sms_api_key: 'k', sms_api_secret: 's', admin_email: 'admin@example.vn' });
+    await notify.send('hoc_vien', sid, 'request', 'T2', 'M2', key('b')); expect(sent).toEqual([['email', 'nhac@example.vn', 'T2', 'M2'], ['sms', '84912345678', 'T2 - M2']]);
+    sent.length = 0; const dupKey = key('c'); await notify.send('hoc_vien', sid, 'request', 'T3', 'M3', dupKey); await notify.send('hoc_vien', sid, 'request', 'T3', 'M3', dupKey); expect(sent.length).toBe(2);
+    sent.length = 0; await notify.send('admin', 0, 'expiry', 'T4', 'M4', key('d')); expect(sent).toEqual([['email', 'admin@example.vn', 'T4', 'M4']]);
+    sent.length = 0; await prisma.account.updateMany({ where: { username: 'hv_nhac' }, data: { active: false } }); await notify.send('hoc_vien', sid, 'request', 'T5', 'M5', key('e')); expect(sent).toEqual([]);
+    await prisma.account.updateMany({ where: { username: 'hv_nhac' }, data: { active: true } });
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Nghỉ' } }); await notify.send('hoc_vien', sid, 'request', 'T6', 'M6', key('f')); expect(sent).toEqual([]);
+    await prisma.student.update({ where: { id: sid }, data: { status: 'Đang học' } });
+    expect(await prisma.notification.count({ where: { recipientId: sid, title: 'T5' } })).toBe(1); // thông báo trong hệ thống vẫn được lưu
+  });
+  it('lỗi đường gửi ngoài không làm hỏng nghiệp vụ', async () => {
+    notify.sender = { email: async () => { throw new Error('SMTP down'); }, sms: async () => { throw new Error('eSMS down'); } };
+    await settings.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 1, email_delivery_verified: 1 });
+    await expect(notify.send('hoc_vien', sid, 'request', 'T7', 'M7', 'jobs-test-err-' + Date.now())).resolves.toBe(true);
   });
 });
 

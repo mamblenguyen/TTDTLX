@@ -16,6 +16,7 @@ import { BookingModule } from './booking/booking.module';
 import { SlotsModule } from './slots/slots.module';
 import { BoardModule } from './board/board.module';
 import { MiscModule } from './misc/misc.module';
+import { JobsModule } from './jobs/jobs.service';
 import { DocumentsHubController } from './documents/documents-hub.controller';
 import { DocumentsHubService } from './documents/documents-hub.service';
 import { DocSettingsController, DocSettingsService } from './documents/doc-settings';
@@ -36,7 +37,7 @@ import { RequestsController, RequestsService } from './students/requests.service
 import { PortalController, PortalService } from './students/portal.service';
 
 @Module({
-  imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule],
+  imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule, JobsModule],
   controllers: [PortalController, RequestsController, ReportsController, TeacherHubController, ContractController, AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentsController, StudentExtraController, PrivateFilesController],
   providers: [PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })

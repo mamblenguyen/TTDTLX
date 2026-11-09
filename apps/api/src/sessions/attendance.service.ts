@@ -37,6 +37,12 @@ export class AttendanceService {
     return cands.filter((st: any) => eligible(row, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }));
   }
 
+  /** Học viên của một buổi (dùng cho nhắc lịch tự động). */
+  async membersOf(sessionId: number) {
+    const s = await this.prisma.session.findUnique({ where: { id: sessionId }, include: INC });
+    return s ? this.members(this.prisma, s) : [];
+  }
+
   /** Bảng "Điểm danh" (lich-hoc?bang=1): danh sách buổi, lọc lớp, ẩn buổi đã qua, phân trang. */
   async table(u: AuthUser, q: { lop?: string; an_da_qua?: string; paged?: string }) {
     const vis = await this.scope.visibleClassIds(u), lop = Number(q.lop) || 0, hide = q.an_da_qua === '1', page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);

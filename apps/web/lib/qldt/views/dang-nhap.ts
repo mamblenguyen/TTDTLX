@@ -1,6 +1,6 @@
 /** views/dang-nhap.php – đăng nhập, hoặc tạo quản trị viên đầu tiên khi hệ thống chưa có ai. */
 import { esc, url } from '../html';
-import { Ctx, api, callApi, newToken } from '../session';
+import { Ctx, api, callApi, clientIp, newToken } from '../session';
 import { CSS_HEAD } from '../layout';
 
 export const LOGIN_CSRF_COOKIE = 'dtlx_login_csrf';
@@ -61,10 +61,10 @@ export async function post(c: Ctx, form: FormData): Promise<Response> {
   if (!mine || mine !== String(form.get('dtlx_qldt_csrf') ?? '')) return fail('Phiên làm việc hết hạn, vui lòng thử lại.');
   const username = String(form.get('username') ?? ''), password = String(form.get('password') ?? '');
   if (!hasStaff) {
-    const r = await callApi(c.cookie, '/auth/bootstrap', { body: { fullName: String(form.get('ho_ten') ?? ''), username, password } });
+    const r = await callApi(c.cookie, '/auth/bootstrap', { ip: clientIp(c.req), body: { fullName: String(form.get('ho_ten') ?? ''), username, password } });
     return r.status === 200 ? redirect(c, url('dashboard'), r.setCookies) : fail(r.data?.message || 'Có lỗi xảy ra, vui lòng thử lại.');
   }
-  const r = await callApi(c.cookie, '/auth/login', { body: { username, password } });
+  const r = await callApi(c.cookie, '/auth/login', { ip: clientIp(c.req), body: { username, password } });
   if (r.status === 200) return redirect(c, url('dashboard'), r.setCookies);
   return fail(r.status === 423 ? 'Tài khoản tạm khoá do đăng nhập sai quá nhiều lần. Vui lòng thử lại sau 15 phút.' : 'Sai tên đăng nhập hoặc mật khẩu.');
 }
