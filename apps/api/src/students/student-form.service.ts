@@ -180,8 +180,9 @@ export class StudentFormService {
       if (from === status && ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX'].includes(status) && prevOk && !propOk) fail('Không được xóa thông tin bắt buộc của hồ sơ đã duyệt. Hãy chuyển sang chờ bổ sung và ghi lý do nếu cần rà soát lại.');
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) {
         if (!isOffice(u)) fail('Chỉ quản trị viên hoặc Sắp lịch được duyệt hồ sơ.');
-        // TODO(Bước 1d): biz_document_checklist (Kho hồ sơ số).
         if (!propOk) fail('Cần đủ CCCD (hoặc giấy tờ cư trú với người nước ngoài), ngày sinh, liên hệ, địa chỉ, hạng đăng ký và ảnh thẻ đã lưu trước khi duyệt. Hãy lưu hồ sơ tiếp nhận trước.');
+        // biz_document_checklist: mọi giấy tờ trong chính sách của hồ sơ phải còn hiệu lực (Kho hồ sơ số).
+        if (id) { const policy: string[] = Array.isArray(bd.document_policy) ? bd.document_policy : []; if (policy.length && Object.values(await this.submittedMap(tx, id, this.metaOf(before), policy)).includes(false)) fail('Cần kiểm tra/duyệt giấy tờ bắt buộc tại Kho hồ sơ số.'); }
         const meta = this.metaOf({ ...before, fullName: name, cccd, phone: phone || '', address: sanitizeText(b.dia_chi), licenseClass: license, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null, cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap), currentLicense: sanitizeText(b.gplx_cu_hang), data: { ...bd, gks_so: sanitizeText(b.gks_so), gks_han: sanitizeText(b.gks_han), ...Object.fromEntries(LEGAL_FIELDS.filter((k) => k in b && k !== 'gplx_cu_hang').map((k) => [k, sanitizeText(b[k])])) } });
         const reasons = intakeReasons(await this.itemsOf(tx, id ?? 0, meta, before?.createdAt ? before.createdAt.toISOString().slice(0, 10) : ''));
         if (reasons.length) fail('Hồ sơ học chưa đủ theo quy định: ' + reasons.join('; ') + '.');

@@ -726,6 +726,12 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     expect(legal.body.message).toBe('Hồ sơ học chưa đủ theo quy định: Đã nộp: Đơn đề nghị học lái xe; Đã nộp: Bản photo CCCD.');
     const cur = await prisma.student.findUniqueOrThrow({ where: { id } });
     await prisma.student.update({ where: { id }, data: { data: { ...(cur.data as any), nhan_truc_tiep: { 'Đơn đề nghị học lái xe': { date: d(0), verified: 1 }, 'CCCD': { date: d(0), verified: 1 } } } } });
+    // Kho hồ sơ số: giấy tờ trong chính sách của hồ sơ chưa có/hợp lệ → chặn duyệt
+    const withDirect = await prisma.student.findUniqueOrThrow({ where: { id } });
+    await prisma.student.update({ where: { id }, data: { data: { ...(withDirect.data as any), document_policy: ['Bản khai thời gian lái xe an toàn'] } } });
+    rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    expect((await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }, admin, rv2)).body.message).toBe('Cần kiểm tra/duyệt giấy tờ bắt buộc tại Kho hồ sơ số.');
+    await prisma.student.update({ where: { id }, data: { data: { ...(withDirect.data as any), document_policy: [] } } });
     rv2 = (await admin.get(`/api/students/${id}/form`)).body.revision;
     const ok = await upd({ trang_thai: 'Đã duyệt hồ sơ', change_reason: 'Đủ giấy tờ' }, admin, rv2); expect(ok.status).toBe(201); expect(ok.body.message).toBe('Đã cập nhật học viên.');
     const f = (await admin.get(`/api/students/${id}`).expect(200)).body; expect(f.status).toBe('Đã duyệt hồ sơ'); expect(f.events.at(-1)).toMatchObject({ reason: 'Đủ giấy tờ', changes: { 'Trạng thái': { from: 'Mới tiếp nhận', to: 'Đã duyệt hồ sơ' } } });
