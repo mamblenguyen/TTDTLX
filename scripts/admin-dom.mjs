@@ -769,6 +769,49 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('h1').innerText(), 'Đăng ký lịch học', 'h1 đăng ký lịch');
     ok((await page.locator('.dtlx-sbc-head .dtlx-sbc-dayhead').count()) === 7 && (await page.locator('.dtlx-sbc-legend li').count()) === 5, 'lịch tuần + chú thích');
   });
+  {
+    // Ma trận vai trò × trang: kỳ vọng đọc THẲNG từ mã PHP gốc (router.php, auth.php), thực tế do giao diện trả về.
+    const { readFileSync } = await import('node:fs');
+    const auth = readFileSync(ORIGINAL + '/inc/qldt/auth.php', 'utf8'), router = readFileSync(ORIGINAL + '/inc/qldt/router.php', 'utf8');
+    const strs = (src) => [...src.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
+    const between = (s, a, b) => { const i = s.indexOf(a); return s.slice(i + a.length, s.indexOf(b, i + a.length)); };
+    const moduleList = [...between(auth, 'function daotaolaixe_qldt_module_list() {', ');\n}').matchAll(/'([a-z0-9-]+)'\s*=>/g)].map((m) => m[1]);
+    const schedulerPages = strs(between(auth, 'function daotaolaixe_qldt_scheduler_pages() {\n    return array(', ');'));
+    const allowed = strs(between(router, '$allowed = array(', ');'));
+    const studentPages = strs(between(router, "daotaolaixe_qldt_is_student() && ! in_array( $page, array(", ')'));
+    // Trang tự kiểm quyền bên trong / cần tham số / chuyển hướng riêng → không so ở đây
+    const { existsSync } = await import('node:fs');
+    // Trang mà view gốc tự gọi require_office() (chỉ Quản trị/Sắp lịch) và trang chỉ dành cho học viên
+    const officeOnly = new Set(allowed.filter((p) => existsSync(`${ORIGINAL}/inc/qldt/views/${p}.php`) && /^daotaolaixe_qldt_require_office\(\);/m.test(readFileSync(`${ORIGINAL}/inc/qldt/views/${p}.php`, 'utf8'))));
+    const studentOnly = new Set(['thanh-toan']);
+    const GRANTED_TO_GV1 = ['giao-vien-nghiep-vu']; // dữ liệu test: quản trị cấp thêm module này cho gv1
+    const SKIP = new Set(['dang-nhap', 'tep-ho-so', 'chon-ghi-danh', 'diem-danh-qr', 'cai-dat-giay-to', 'dat-lai-du-lieu', 'lich-hoc']);
+    const slugs = allowed.filter((x) => !SKIP.has(x));
+    const expected = {
+      admin: (p) => !studentOnly.has(p),
+      gv1: (p) => !officeOnly.has(p) && !studentOnly.has(p) && (!moduleList.includes(p) || p === 'lich-nghiep-vu' || GRANTED_TO_GV1.includes(p)),
+      sl1: (p) => schedulerPages.includes(p),
+      hv_a: (p) => studentPages.includes(p),
+    };
+    for (const user of Object.keys(expected)) {
+      const t = await session(user);
+      await step(`Vai trò ${user}: trang nào vào được khớp quy tắc router/auth của bản gốc`, t, async () => {
+        const bad = [];
+        const home = await (async () => { await t.page.goto(BASE + '/admin/dashboard'); return (await t.page.locator('h1').first().innerText()).trim(); })();
+        for (const p of slugs) {
+          const resp = await t.page.goto(BASE + '/admin/' + p);
+          const h1 = (await t.page.locator('h1').first().innerText().catch(() => '')).trim();
+          const landedHome = h1 === home && p !== 'dashboard';
+          const landedPath = new URL(t.page.url()).pathname.replace(/\/$/, '');
+          const denied = landedHome || new URL(t.page.url()).searchParams.has('msg') || landedPath !== '/admin/' + p;
+          if (resp && resp.status() >= 500) bad.push(p + ' → HTTP ' + resp.status());
+          else if (expected[user](p) === denied) bad.push(`${p}: gốc ${expected[user](p) ? 'cho vào' : 'chặn'}, bản mới ${denied ? 'chặn' : 'cho vào'}`);
+        }
+        ok(!bad.length, bad.join(' | '));
+      }, ['http', 'console']);
+      await t.ctx.close();
+    }
+  }
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
