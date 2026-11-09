@@ -5,7 +5,7 @@ Bản viết lại hoàn toàn của ứng dụng `/admin` (QLDT) trên WordPres
 ```
 apps/api   NestJS 10 + Prisma 5 (MySQL) – toàn bộ nghiệp vụ, phân quyền, API  (/api/*)
 apps/web   Next.js 14 (app router)       – giao diện, dùng lại CSS của bản cũ (public/legacy)
-docs/      PARITY.md (đã làm/chưa làm) · MIGRATION.md (chuyển dữ liệu từ WordPress)
+docs/      PARITY.md (đã làm/chưa làm)
 ```
 
 ## Chạy trên máy cá nhân

@@ -183,7 +183,7 @@ export const view: View = {
       }
       const r = await apiForm<any>(c, action === 'sua' ? `/students/${id}/save` : '/students/save', fwd);
       if (r.status < 400) return redirect(url('hoc-vien', { msg: r.data.message }));
-      saveDraft(c, id, action, draft);
+      await saveDraft(c, id, action, draft);
       return redirect(url('hoc-vien', { action, id, msg: r.data?.message || 'Không thể lưu hồ sơ học viên.', type: 'error' }));
     }
     return redirect(url('hoc-vien', { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));

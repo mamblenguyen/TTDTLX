@@ -8,10 +8,8 @@ import { extraFeesForm } from './extra-fees';
 const sel = (a: unknown, b: unknown) => (String(a ?? '') === String(b ?? '') ? " selected='selected'" : '');
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
 
-/** Nháp biểu mẫu khi lưu lỗi (student_error → $_SESSION['dtlx_student_draft']); giữ trong bộ nhớ máy chủ 30 phút. */
-type Draft = { id: number; action: string; values: Record<string, any>; at: number };
-const drafts: Map<string, Draft> = ((globalThis as any).__dtlxDrafts ??= new Map());
-export const saveDraft = (c: Ctx, id: number, action: string, values: Record<string, any>) => { for (const [k, v] of drafts) if (v.at < Date.now() - 30 * 60_000) drafts.delete(k); drafts.set(c.me!.csrf, { id, action, values, at: Date.now() }); };
+/** Nháp biểu mẫu khi lưu lỗi (student_error → $_SESSION['dtlx_student_draft']): lưu ở API theo tài khoản, 30 phút, lấy một lần. */
+export const saveDraft = (c: Ctx, id: number, action: string, values: Record<string, any>) => api(c, '/drafts/save', { body: { id, action, values } }).catch(() => undefined);
 
 interface Opt { id: number; name?: string; title?: string; fullName?: string; licenseClass?: string; price?: number; salePrice?: number | null; status?: string }
 
@@ -22,8 +20,8 @@ export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutS
     if (r.status !== 200) return null;
     base = r.data.values; revision = r.data.revision; paid = r.data.paid; hasStudent = true; docForm = r.data.docForm;
   }
-  const dr = drafts.get(c.me!.csrf); drafts.delete(c.me!.csrf);
-  const draft = dr && dr.id === id && dr.action === action ? dr : null;
+  const dr = (await api<any>(c, '/drafts/take', { body: {} })).data;
+  const draft = dr && !dr.none && dr.id === id && dr.action === action ? (dr as { values: Record<string, any> }) : null;
   const m = (k: string): any => draft?.values[k] ?? base[k] ?? '';
   if (!docForm) docForm = (await api<any>(c, '/students/doc-form')).data;
   const [classes, courses, sched, token] = await Promise.all([
