@@ -19,7 +19,7 @@ import { paymentOptions, paymentQuote, paymentAllocation, receiptCode, fmt } fro
 import { EXTRA_FEE_TYPES } from '../common/extra-fees';
 import { centsToDecimal, toCents } from '../common/person';
 import { SessionsService } from '../sessions/sessions.service';
-import { STAGE_LABELS_EXPORT } from '../booking/booking.service';
+import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, legacyStage, newProposal, normalize, stageLabel } from '../common/proposal';
 import { HocPhiService } from '../finance/hoc-phi.service';
 import { SettingsService } from '../common/settings.service';
 
@@ -44,13 +44,13 @@ export class RequestsService {
   private label(s: any) { return `${dbToDate(s.date)} · ${s.startTime}–${s.endTime} · ${s.class?.name ?? ''} · ${s.content ?? ''} · GV: ${s.teacher?.fullName ?? ''}`; }
   private revision(s: any) { return createHash('sha256').update(JSON.stringify([s.classId, dbToDate(s.date), s.startTime, s.endTime, s.teacherId, s.vehicleId, s.type, s.location, lessonKey(s.type, s.content), Number(s.km), s.class?.courseId, s.class?.licenseClass])).digest('hex'); }
   private srcRevision(s: any) { return createHash('sha256').update(JSON.stringify([s.classId, dbToDate(s.date), s.startTime, s.endTime, s.teacherId, s.vehicleId, s.type, s.location])).digest('hex'); }
-  private exchangeOf(r: any) { const p = r.proposedData; return p && typeof p === 'object' && p.exchange_version === 2 ? p : null; }
+  private exchangeOf(r: any): Proposal | null { return kindOf(r.proposedData) === 'swap' ? normalize(r.proposedData) : null; }
   private statusText(r: any) {
     const sb = r.proposedData as any;
-    if (r.status === 'pending' && [3, 4].includes(sb?.exchange_version)) return STAGE_LABELS_EXPORT(sb.approval_stage) ?? 'Chờ duyệt';
+    if (r.status === 'pending' && isSlotProposal(sb)) { const n = normalize(sb)!; return stageLabel(n.kind, n.approval_stage) ?? 'Chờ duyệt'; }
     const p = this.exchangeOf(r);
     if (!p || r.status !== 'pending') return ({ pending: 'Chờ duyệt', approved: 'Đã duyệt', rejected: 'Từ chối', infeasible: 'Không thể thực hiện', withdrawn: 'Đã rút', cancelled: 'Đã hủy' } as any)[r.status] ?? r.status;
-    return (p.approval_stage ?? 'source') === 'source' ? 'Chờ giáo viên buổi gốc duyệt' : 'Chờ giáo viên buổi nhận duyệt';
+    return stageLabel('swap', p.approval_stage) ?? 'Chờ duyệt';
   }
 
   /* ---------------- đổi buổi cùng bài học ---------------- */
@@ -127,7 +127,7 @@ export class RequestsService {
         const src = Number(b.source_session_id) || 0, tgt = Number(b.target_session_id) || 0; if (!src || !tgt) fail('Mã đối tượng không hợp lệ: ' + (src ? 'target_session_id' : 'source_session_id'));
         const p = await this.pair(tx, st, src, tgt);
         for (const r of await tx.request.findMany({ where: { studentId: st.id, requestType: 'reschedule', status: 'pending' } })) if ((r.proposedData as any)?.source_session_id === src) fail('Buổi học này đã có yêu cầu đổi đang chờ duyệt.');
-        const proposal = { exchange_version: 2, approval_stage: 'source', source_session_id: src, target_session_id: tgt, source_revision: this.revision(p.a), target_revision: this.revision(p.b), source_teacher: p.a.teacherId, target_teacher: p.b.teacherId, ngay: dbToDate(p.b.date), gio_bat_dau: p.b.startTime, gio_ket_thuc: p.b.endTime, loai: p.b.type, approvals: [] };
+        const proposal = newProposal('swap', { source_session_id: src, target_session_id: tgt, source_revision: this.revision(p.a), target_revision: this.revision(p.b), source_teacher: p.a.teacherId, target_teacher: p.b.teacherId, ngay: dbToDate(p.b.date), gio_bat_dau: p.b.startTime, gio_ket_thuc: p.b.endTime, loai: p.b.type }, new Date().toISOString());
         const reason = sanitizeText(b.reason).slice(0, 3000) || 'Đề nghị đổi sang buổi cùng bài học đã chọn.';
         const r = await tx.request.create({ data: { studentId: st.id, requestType: 'reschedule', dateFrom: p.b.date, dateTo: p.b.date, reason, status: 'pending', proposedData: proposal, operationToken: tok } });
         await this.audit.log(u, 'create', 'yeu-cau', r.id, 'Yêu cầu đổi lịch', proposal);
@@ -153,11 +153,9 @@ export class RequestsService {
   }
 
   /* ---------------- Duyệt đơn (lich-nghiep-vu) ---------------- */
-  private canReviewExchange(u: AuthUser, r: any, p: any) {
-    if (r.status !== 'pending' || !p || isStudent(u) || !canAccess(u, 'lich-nghiep-vu')) return false;
-    if (isAdmin(u)) return true;
-    const expected = (p.approval_stage ?? 'source') === 'source' ? p.source_teacher : p.target_teacher;
-    return u.role === 'giao_vien' && u.entityId === expected;
+  private canReviewExchange(u: AuthUser, r: any, p: Proposal | null) {
+    if (!p || isStudent(u) || !canAccess(u, 'lich-nghiep-vu')) return false;
+    return canReviewStage(p, r.status === 'pending', { admin: isAdmin(u), scheduler: false, teacher: u.role === 'giao_vien', staffId: u.entityId });
   }
   async inbox(u: AuthUser) {
     if (isStudent(u) || !canAccess(u, 'lich-nghiep-vu')) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.');
@@ -169,11 +167,11 @@ export class RequestsService {
       const p = this.exchangeOf(r);
       if (p) {
         if (!(admin || [p.source_teacher, p.target_teacher].includes(u.entityId))) continue;
-        exchanges.push({ id: r.id, student: r.student.fullName, source: await lab(p.source_session_id), target: await lab(p.target_session_id), reason: r.reason ?? '', status: this.statusText(r), stage: p.approval_stage ?? 'source', canReview: this.canReviewExchange(u, r, p), rejected: r.status === 'rejected' ? r.adminNote ?? '' : '',
-          approvals: (p.approvals ?? []).map((a: any) => `${a.stage === 'admin' ? 'Quản trị viên' : a.stage === 'source' ? 'Giáo viên buổi gốc' : 'Giáo viên buổi nhận'}: ${names.get(a.teacher_id) ?? ''} · ${a.at}${a.note ? ' · ' + a.note : ''}`) });
+        exchanges.push({ id: r.id, student: r.student.fullName, source: await lab(p.source_session_id), target: await lab(p.target_session_id), reason: r.reason ?? '', status: this.statusText(r), stage: legacyStage(p.approval_stage), canReview: this.canReviewExchange(u, r, p), rejected: r.status === 'rejected' ? r.adminNote ?? '' : '',
+          approvals: (p.approvals ?? []).map((a: any) => `${a.stage === 'admin' ? 'Quản trị viên' : a.stage === 'teacher_source' ? 'Giáo viên buổi gốc' : 'Giáo viên buổi nhận'}: ${names.get(a.teacher_id) ?? ''} · ${a.at}${a.note ? ' · ' + a.note : ''}`) });
         continue;
       }
-      if ([3, 4].includes((r.proposedData as any)?.exchange_version)) continue;
+      if (isSlotProposal(r.proposedData)) continue;
       if (!admin) continue;
       const pr: any = r.proposedData ?? {}, src = Number(pr.source_session_id) || 0;
       manual.push([r.id, r.student.fullName, r.requestType, dbToDate(r.dateFrom), r.status, r.makeupSessionId ?? 0, r.reason ?? '', [pr.ngay, pr.gio_bat_dau ? `${pr.gio_bat_dau} – ${pr.gio_ket_thuc ?? ''}` : '', pr.loai, src ? 'Đổi buổi #' + src : ''].filter(Boolean).join(' · ')]);
@@ -239,33 +237,34 @@ export class RequestsService {
     return { message: 'Đã lưu nghiệp vụ.' };
   }
 
-  private async reviewExchange(tx: any, u: AuthUser, r: any, p: any, st: any, approved: boolean, b: any, ntf: any[]) {
+  private async reviewExchange(tx: any, u: AuthUser, r: any, p: Proposal, st: any, approved: boolean, b: any, ntf: any[]) {
     if (!this.canReviewExchange(u, r, p)) fail('Bạn không phải giáo viên đang đến lượt duyệt hoặc đơn đã xử lý.');
-    const stage = p.approval_stage ?? 'source'; if (String(b.approval_stage ?? '') !== stage) fail('Lượt duyệt đã thay đổi. Hãy tải lại trang.');
+    if (canonicalStage(b.approval_stage) !== p.approval_stage) fail('Lượt duyệt đã thay đổi. Hãy tải lại trang.');
     const note = sanitizeTextarea(b.admin_note).trim(); if (!approved && !note) fail('Vui lòng kiểm tra admin_note.');
-    let status = 'pending', session = 0; const np: any = { ...p, approvals: [...(p.approvals ?? [])] };
+    let status = 'pending', session = 0; const np: Proposal = { ...p, approvals: [...p.approvals], history: [...p.history] };
+    let pr: any = null;
     if (approved) {
-      const pr = await this.pair(tx, st, p.source_session_id, p.target_session_id);
+      pr = await this.pair(tx, st, p.source_session_id, p.target_session_id);
       if (this.revision(pr.a) !== p.source_revision || this.revision(pr.b) !== p.target_revision) fail('Buổi học đã thay đổi sau khi gửi đơn. Cần từ chối và gửi lại để đối chiếu.');
       if (pr.a.teacherId !== p.source_teacher || pr.b.teacherId !== p.target_teacher) fail('Phân công giáo viên đã thay đổi.');
-      np.approvals.push({ stage: isAdmin(u) ? 'admin' : stage, teacher_id: u.entityId, account_id: u.accountId, at: new Date().toISOString().slice(0, 19).replace('T', ' '), note });
-      if (!isAdmin(u) && stage === 'source') {
-        np.approval_stage = 'target';
-        if (p.target_teacher) ntf.push(['giao_vien', p.target_teacher, 'Đổi lịch chờ giáo viên buổi nhận duyệt', `${st.fullName} · ${this.label(pr.b)}`, `exchange-${r.id}-target`]);
-      } else {
-        if (!['Đang học', 'Chờ thi'].includes(st.status)) fail('Hồ sơ cần được duyệt và ở trạng thái đang học/chờ thi trước khi đổi buổi.');
-        await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.source_session_id, studentId: st.id, kind: 'excluded' } }, create: { sessionId: p.source_session_id, studentId: st.id, kind: 'excluded' }, update: {} });
-        await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.target_session_id, studentId: st.id, kind: 'guest' } }, create: { sessionId: p.target_session_id, studentId: st.id, kind: 'guest' }, update: {} });
-        if (pr.b.participants.some((x: any) => x.kind === 'participant')) await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.target_session_id, studentId: st.id, kind: 'participant' } }, create: { sessionId: p.target_session_id, studentId: st.id, kind: 'participant' }, update: {} });
-        await tx.sessionParticipant.deleteMany({ where: { sessionId: p.target_session_id, studentId: st.id, kind: 'excluded' } });
-        np.approval_stage = 'complete'; status = 'approved'; session = p.target_session_id;
-        await this.audit.log(u, 'update', 'yeu-cau', p.source_session_id, 'Đổi lịch học', { student_id: st.id, target_session_id: p.target_session_id, approvals: np.approvals });
-      }
-    } else { status = 'rejected'; np.approval_stage = 'rejected'; np.rejection = { stage, teacher_id: u.entityId, at: new Date().toISOString(), note }; }
+    }
+    const out = advance(np, { approve: approved, admin: isAdmin(u), staffId: u.entityId, accountId: u.accountId, note, now: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+    if (out.kind === 'rejected') status = 'rejected';
+    else if (out.kind === 'next') {
+      if (p.target_teacher) ntf.push(['giao_vien', p.target_teacher, 'Đổi lịch chờ giáo viên buổi nhận duyệt', `${st.fullName} · ${this.label(pr.b)}`, `exchange-${r.id}-target`]);
+    } else {
+      if (!['Đang học', 'Chờ thi'].includes(st.status)) fail('Hồ sơ cần được duyệt và ở trạng thái đang học/chờ thi trước khi đổi buổi.');
+      await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.source_session_id, studentId: st.id, kind: 'excluded' } }, create: { sessionId: p.source_session_id, studentId: st.id, kind: 'excluded' }, update: {} });
+      await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.target_session_id, studentId: st.id, kind: 'guest' } }, create: { sessionId: p.target_session_id, studentId: st.id, kind: 'guest' }, update: {} });
+      if (pr.b.participants.some((x: any) => x.kind === 'participant')) await tx.sessionParticipant.upsert({ where: { sessionId_studentId_kind: { sessionId: p.target_session_id, studentId: st.id, kind: 'participant' } }, create: { sessionId: p.target_session_id, studentId: st.id, kind: 'participant' }, update: {} });
+      await tx.sessionParticipant.deleteMany({ where: { sessionId: p.target_session_id, studentId: st.id, kind: 'excluded' } });
+      np.approval_stage = 'complete'; status = 'approved'; session = p.target_session_id;
+      await this.audit.log(u, 'update', 'yeu-cau', p.source_session_id, 'Đổi lịch học', { student_id: st.id, target_session_id: p.target_session_id, approvals: np.approvals });
+    }
     const upd = await tx.request.updateMany({ where: { id: r.id, status: 'pending' }, data: { status, proposedData: np, makeupSessionId: session || null, adminNote: note, handledBy: u.entityId } });
     if (upd.count !== 1) fail('Không thể lưu lượt duyệt.');
     await this.audit.log(u, 'update', 'yeu-cau', r.id, 'Duyệt đổi lịch', { status, proposal: np });
-    ntf.push(['hoc_vien', st.id, 'Cập nhật yêu cầu đổi lịch', status === 'pending' ? 'Giáo viên buổi gốc đã duyệt; đang chờ giáo viên buổi nhận.' : status === 'approved' ? 'Đã chuyển sang buổi đã chọn.' : 'Yêu cầu đã bị từ chối. ' + note, `exchange-${r.id}-${np.approval_stage}`]);
+    ntf.push(['hoc_vien', st.id, 'Cập nhật yêu cầu đổi lịch', status === 'pending' ? 'Giáo viên buổi gốc đã duyệt; đang chờ giáo viên buổi nhận.' : status === 'approved' ? 'Đã chuyển sang buổi đã chọn.' : 'Yêu cầu đã bị từ chối. ' + note, `exchange-${r.id}-${legacyStage(np.approval_stage)}`]);
   }
 
   /* ---------------- xác nhận thanh toán (học viên gửi, quản trị duyệt) ---------------- */

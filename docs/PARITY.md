@@ -52,5 +52,5 @@ Ký hiệu: ✅ có logic + giao diện **và đã test** · 🟡 có một ph�
 - So sánh từng điểm ảnh các trang mới với 74 ảnh trong báo cáo chưa thực hiện; font chính xác của site gốc chưa có (cần tên font từ Customizer của site gốc).
 - Gửi email cần cấu hình `SMTP_HOST/PORT/USER/PASS/FROM` trong `.env` của API và tick "đã xác nhận mailer" trong Cài đặt thông báo; SMS cần API key/secret eSMS. Zalo OA, nhập Google Sheet: hoãn theo yêu cầu.
 - Trang website công khai (hồ sơ giáo viên, bài viết thuê xe) không thuộc phạm vi quản trị này.
-- Ba dạng đề nghị lịch (v2 đổi buổi cùng bài, v3 đổi giờ, v4 đặt giờ) được giữ riêng như bản gốc.
+- Ba dạng đề nghị lịch (đặt giờ, đổi giờ, đổi buổi cùng bài) dùng chung một định dạng lưu (`exchange_version` 5 + `kind`), một máy trạng thái duyệt và một bộ nhãn/quy tắc người duyệt (`common/proposal.ts`); chỉ bước ghi lịch chính thức khác nhau theo loại. Bản ghi kiểu cũ (2/3/4) vẫn đọc và duyệt được.
 - Migration `0002_rental_vehicles` cần được áp lên DB đang dùng (`npm run prisma:deploy -w apps/api`), sau đó chạy `prisma generate` khi API đã dừng.

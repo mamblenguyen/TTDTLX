@@ -301,6 +301,7 @@ describe('Học viên tự đặt giờ / đổi giờ / rút đơn', () => {
     await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot: `${ids.teacher}|${ids.vehicle}|${today}|00:00|01:00` }).expect(400); // quá gần
     const r = await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot }).expect(201);
     bookId = r.body.id;
+    const storedBook = (await prisma.request.findUniqueOrThrow({ where: { id: bookId } })).proposedData as any; expect([storedBook.exchange_version, storedBook.kind, storedBook.approval_stage, storedBook.history.length]).toEqual([5, 'book', 'teacher', 1]);
     const mine = await student.get('/api/booking/mine').expect(200);
     expect(mine.body[0]).toMatchObject({ id: bookId, status: 'pending', stage: 'teacher', canReview: false });
     await student.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot }).expect(400); // khung giờ đã được giữ
@@ -319,6 +320,7 @@ describe('Học viên tự đặt giờ / đổi giờ / rút đơn', () => {
     const p0 = (await student.get('/api/booking/panel').expect(200)).body; expect(Object.keys(p0.moves)).toContain(String(src)); expect([p0.today, p0.until, p0.default_duration]).toEqual([today, d(30), 60]); expect(p0.items.sa_hinh.status).toBe('open');
     await admin.get('/api/booking/panel').expect(403);
     const mv = await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|15:00|16:00` }).expect(201);
+    const storedMove = (await prisma.request.findUniqueOrThrow({ where: { id: mv.body.id } })).proposedData as any; expect([storedMove.exchange_version, storedMove.kind, storedMove.approval_stage]).toEqual([5, 'move', 'teacher_source']);
     const p1 = (await student.get('/api/booking/panel').expect(200)).body; expect(Object.keys(p1.moves)).not.toContain(String(src)); expect(p1.mine.find((x: any) => x.id === mv.body.id)).toMatchObject({ kind: 'move', status: 'pending' }); expect(p1.busy[d(4)].some((t: string) => t.includes('chờ duyệt, đổi lịch'))).toBe(true);
     await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|18:00` }).expect(400); // đã có đơn đổi đang chờ
     await student.post('/api/booking/move').send({ sourceSessionId: src, slot: `${ids.teacher}|${ids.vehicle}|${d(4)}|17:00|17:30` }).expect(400); // sai thời lượng
@@ -1960,11 +1962,16 @@ describe('Đơn trực tuyến, Duyệt đơn, đổi buổi, xác nhận thanh 
     const ex = (b: any = {}) => send({ request_type: 'reschedule', source_session_id: srcSes, target_session_id: tgtSes, reason: '', ...b });
     expect((await ex({ target_session_id: srcSes })).body.message).toBe('Chọn buổi khác buổi gốc.');
     const ok = await ex(); expect(ok.status).toBe(201); pending = ok.body.id;
+    // Định dạng lưu chung: exchange_version 5 + kind + lịch sử + tên bước chuẩn
+    const stored = (await prisma.request.findUniqueOrThrow({ where: { id: pending } })).proposedData as any;
+    expect([stored.exchange_version, stored.kind, stored.approval_stage, stored.history.length]).toEqual([5, 'swap', 'teacher_source', 1]);
+    // Bản ghi kiểu cũ (exchange_version 2, bước 'source', chưa có history) vẫn duyệt được trọn luồng
+    const { kind: _k, history: _h, ...legacy } = stored; await prisma.request.update({ where: { id: pending }, data: { proposedData: { ...legacy, exchange_version: 2, approval_stage: 'source' } } });
     expect((await ex()).body.message).toBe('Buổi học này đã có yêu cầu đổi đang chờ duyệt.');
     const inbox = (await admin.get('/api/requests-inbox')).body; const e = inbox.exchanges.find((x: any) => x.id === pending); expect([e.stage, e.status, e.canReview]).toEqual(['source', 'Chờ giáo viên buổi gốc duyệt', true]);
     expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'target' }, teacher)).body.message).toBe('Lượt duyệt đã thay đổi. Hãy tải lại trang.');
     expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'source', admin_note: 'ok' }, teacher)).status).toBe(201);
-    let r = await prisma.request.findUniqueOrThrow({ where: { id: pending } }); expect([r.status, (r.proposedData as any).approval_stage]).toEqual(['pending', 'target']);
+    let r = await prisma.request.findUniqueOrThrow({ where: { id: pending } }); expect([r.status, (r.proposedData as any).approval_stage, (r.proposedData as any).exchange_version]).toEqual(['pending', 'teacher_target', 5]);
     expect((await review({ request_id: pending, decision: 'approve', approval_stage: 'target', admin_note: 'nhận' }, teacher)).status).toBe(201);
     r = await prisma.request.findUniqueOrThrow({ where: { id: pending } }); expect([r.status, r.makeupSessionId]).toEqual(['approved', tgtSes]);
     const kinds = (id: number) => prisma.sessionParticipant.findMany({ where: { sessionId: id, studentId: sid } }).then((a) => a.map((x) => x.kind).sort());
