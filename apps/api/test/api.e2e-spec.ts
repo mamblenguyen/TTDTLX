@@ -53,6 +53,7 @@ beforeAll(async () => {
   };
   ids.admin = await mk('Quản trị', 'admin', 'admin', { superAdmin: true });
   ids.restricted = await mk('Admin hạn chế', 'admin', 'restricted', { modulePermissions: ['xe-tap-lai'] });
+  await mk('Admin hạn chế 2', 'admin', 'restricted2', { modulePermissions: ['xe-tap-lai', 'hoc-phi'] }); // dùng cho ma trận vai trò trên giao diện
   ids.teacher = await mk('GV Một', 'giao_vien', 'gv1');
   ids.teacher2 = await mk('GV Hai', 'giao_vien', 'gv2');
   ids.sched = await mk('Sắp lịch Một', 'sap_lich', 'sl1');
@@ -2072,6 +2073,38 @@ describe('Tổng quan: thẻ "Việc cần làm của tôi" của Sắp lịch',
     expect([...t.files, ...t.schedule].map((x: any) => x.id)).not.toContain(c.id);
     const sch = t.schedule.find((x: any) => x.id === a.id); if (sch) expect(sch.need.length).toBeGreaterThan(0);
     await prisma.student.deleteMany({ where: { id: { in: [a.id, b.id, c.id] } } });
+  });
+});
+
+describe('Phiên đăng nhập: tài khoản bị tắt, ngừng công tác, đổi mật khẩu giữa phiên', () => {
+  const mkStaff = async (name: string, username: string, role: 'giao_vien' | 'admin') => {
+    const s = await prisma.staff.create({ data: { fullName: name, role } });
+    const a = await prisma.account.create({ data: { username, passwordHash: hashPassword(PW), role, entityId: s.id } });
+    return { staff: s, account: a };
+  };
+  it('tắt tài khoản (active=0) → phiên đang mở bị từ chối ngay ở mọi API, bật lại thì dùng tiếp được', async () => {
+    const { account } = await mkStaff('GV phiên tạm', 'gv_phien', 'giao_vien'), a = await login('gv_phien');
+    await a.get('/api/auth/me').expect(200);
+    await prisma.account.update({ where: { id: account.id }, data: { active: false } });
+    await a.get('/api/auth/me').expect(401); await a.get('/api/notifications').expect(401); await a.get('/api/students').expect(401);
+    expect((await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'gv_phien', password: PW })).status).toBe(401); // không đăng nhập mới được
+    await prisma.account.update({ where: { id: account.id }, data: { active: true } });
+    await a.get('/api/auth/me').expect(200);
+  });
+  it('nhân sự chuyển sang Ngừng công tác → không dùng phiên cũ được', async () => {
+    const { staff } = await mkStaff('GV nghỉ việc', 'gv_nghi', 'giao_vien'), a = await login('gv_nghi');
+    await a.get('/api/auth/me').expect(200);
+    await prisma.staff.update({ where: { id: staff.id }, data: { workStatus: 'Ngừng công tác' } });
+    await a.get('/api/auth/me').expect(401);
+  });
+  it('đổi mật khẩu → phiên cũ hết hiệu lực; vai trò trong tài khoản bị đổi → phiên cũ không giữ quyền cũ', async () => {
+    const { account } = await mkStaff('Admin đổi quyền', 'ad_phien', 'admin'), a = await login('ad_phien');
+    expect((await a.get('/api/auth/me').expect(200)).body.role).toBe('admin');
+    await prisma.account.update({ where: { id: account.id }, data: { role: 'giao_vien' } });
+    expect((await a.get('/api/auth/me').expect(200)).body.role).toBe('giao_vien'); // quyền lấy lại từ DB mỗi lần, không giữ vai trò cũ trong phiên
+    await a.get('/api/students/options').expect(403);
+    await prisma.account.update({ where: { id: account.id }, data: { passwordHash: hashPassword('Mat-khau-moi-9') } });
+    await a.get('/api/auth/me').expect(401);
   });
 });
 

@@ -789,6 +789,8 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     const slugs = allowed.filter((x) => !SKIP.has(x));
     const expected = {
       admin: (p) => !studentOnly.has(p),
+      // Quản trị chưa phải cấp cao, được cấp riêng 2 module (dữ liệu test): chỉ module đó + các trang không cần module
+      restricted2: (p) => !studentOnly.has(p) && (!moduleList.includes(p) || ['xe-tap-lai', 'hoc-phi'].includes(p)),
       gv1: (p) => !officeOnly.has(p) && !studentOnly.has(p) && (!moduleList.includes(p) || p === 'lich-nghiep-vu' || GRANTED_TO_GV1.includes(p)),
       sl1: (p) => schedulerPages.includes(p),
       hv_a: (p) => studentPages.includes(p),
