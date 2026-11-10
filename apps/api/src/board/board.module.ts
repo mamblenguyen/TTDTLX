@@ -43,7 +43,13 @@ export class BoardService {
     const sessions = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { class: { select: { name: true } }, vehicle: { select: { plateNumber: true } }, student: { include: { owner: { select: { id: true, fullName: true } } } }, participants: true } });
     const leaves = await this.prisma.teacherSlot.findMany({ where: { status: 'approved', slotType: 'unavailable', dateFrom: { lte: dateToDb(to) }, dateTo: { gte: dateToDb(from) } } });
     const ids = teachers.map((t) => t.id); for (const s of sessions) if (s.teacherId && !ids.includes(s.teacherId)) { ids.push(s.teacherId); const t = await this.prisma.staff.findUnique({ where: { id: s.teacherId } }); if (t) teachers.push(t); }
-    const owners = [...new Map(sessions.filter((s) => s.student?.owner).map((s) => [s.student!.owner!.id, s.student!.owner!.fullName])).entries()].sort((a, b) => a[0] - b[0]);
+    // Học viên của buổi (flow_session_students): danh sách participants; không có thì học viên đơn của buổi thực hành
+    const studentsOf = (s: (typeof sessions)[number]) => { const p = [...new Set(s.participants.filter((x) => x.kind === 'participant').map((x) => x.studentId))]; return p.length ? p : s.studentId ? [s.studentId] : []; };
+    const singles = [...new Set(sessions.map(studentsOf).filter((a) => a.length === 1).map((a) => a[0]))];
+    const studs = new Map((await this.prisma.student.findMany({ where: { id: { in: singles } }, select: { id: true, fullName: true, dob: true, phone: true, ownerId: true } })).map((x) => [x.id, x]));
+    const sched = new Map((await this.prisma.staff.findMany({ where: { role: 'sap_lich', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const ownerOf = (s: (typeof sessions)[number]) => { const a = studentsOf(s); const o = a.length === 1 ? studs.get(a[0])?.ownerId : 0; return o && sched.has(o) ? o : 0; };
+    const owners = [...new Set(sessions.map(ownerOf).filter(Boolean))].sort((a, b) => a - b).map((id) => [id, sched.get(id)!] as [number, string]);
     const palette = ['FFF2CC', 'F8CBAD', 'BDD7EE', 'C6E0B4', 'E4D2F2', 'FFD966', 'F4B183', '9DC3E6', 'A9D18E', 'D5B8EA', 'F6E1A4', 'FFCCCC'];
     const color = new Map(owners.map(([id], i) => [id, palette[i % palette.length]]));
     const parts: [string, number, number[]][] = [['Sáng', 0, [420, 660]], ['Chiều', 720, [780, 1020]], ['Tối', 1050, [1080, 1260]]];
@@ -62,6 +68,7 @@ export class BoardService {
       for (let c = 1; c <= 2 + teachers.length; c++) ws.getCell(r, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF00E5E5' } }; ws.getRow(r++).height = 6;
       ws.getCell(r, 2).value = 'Buổi'; teachers.forEach((t, i) => (ws.getCell(r, 3 + i).value = t.fullName));
       for (let c = 1; c <= 2 + teachers.length; c++) { const cell = ws.getCell(r, c); cell.font = { bold: true }; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; cell.border = border; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } }; } r++;
+      ws.views = [{ state: 'frozen', xSplit: 2, ySplit: r }];
       teachers.forEach((t, i) => { const c = ws.getCell(r, 3 + i); c.value = t.phone ?? ''; c.alignment = { horizontal: 'center' }; c.font = { size: 9 }; c.border = border; }); r++;
       for (const day of days) {
         const top = r; const dw = weekdayOf(day); const label = `${dn[dw]} (${+day.slice(8)}/${+day.slice(5, 7)})`;
@@ -73,9 +80,9 @@ export class BoardService {
             const lv = leaves.filter((l) => l.teacherId === t.id && dbToDate(l.dateFrom) <= day && dbToDate(l.dateTo) >= day && (!l.weekdays || l.weekdays.split(',').map(Number).includes(dw)) && toMinutes(l.timeFrom) < win[1] && toMinutes(l.timeTo) > win[0]);
             const cell = ws.getCell(r, 3 + i); cell.border = border; cell.alignment = { wrapText: true, vertical: 'middle', horizontal: list.length || !lv.length ? 'left' : 'center' };
             if (list.length) {
-              const txt = list.map((s) => { const st = s.student; const dob = (st as any)?.dob ? dbToDate((st as any).dob).split('-').reverse().join('/') : ''; return [`${s.startTime}–${s.endTime}`, st ? st.fullName : s.participants.length ? `${s.participants.length} học viên` : 'Cả lớp', st ? dob : '', s.class?.name ?? '', st?.phone ?? '', s.content || s.type].map((x) => String(x ?? '').trim()).filter(Boolean).join(' - '); }).concat(lv.map((l) => `Nghỉ (${l.timeFrom}–${l.timeTo})`)).join('\n');
+              const txt = list.map((s) => { const ids = studentsOf(s), st = ids.length === 1 ? studs.get(ids[0]) : undefined; const dob = st?.dob ? dbToDate(st.dob).split('-').reverse().join('/') : ''; return [`${s.startTime}–${s.endTime}`, st ? st.fullName : ids.length ? `${ids.length} học viên` : 'Cả lớp', dob, s.class?.name ?? '', st?.phone ?? '', s.content || s.type].map((x) => String(x ?? '').trim()).filter(Boolean).join(' - '); }).concat(lv.map((l) => `Nghỉ (${l.timeFrom}–${l.timeTo})`)).join('\n');
               cell.value = txt; lines = Math.max(lines, txt.split('\n').length + Math.floor(txt.length / 38));
-              const o = list.find((s) => s.student?.owner)?.student?.owner?.id; if (o) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color.get(o) } };
+              const o = list.map(ownerOf).find(Boolean); if (o) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + color.get(o) } };
             } else if (lv.length) { cell.value = 'NGHỈ ' + lv.map((l) => `${l.timeFrom}–${l.timeTo}`).join(' '); cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } }; }
           });
           ws.getRow(r).height = Math.max(45, 13.5 * lines); r++;

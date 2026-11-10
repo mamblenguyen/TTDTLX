@@ -11,6 +11,7 @@ import { JobsService } from '../src/jobs/jobs.service';
 import { NotifyService } from '../src/common/notify.service';
 import { SettingsService } from '../src/common/settings.service';
 import { isoWeekday } from '../src/common/notify-delivery';
+import * as ExcelJS from 'exceljs';
 
 const PW = 'Mat-khau-test-1';
 const prisma = new PrismaClient();
@@ -2143,6 +2144,63 @@ describe('Đối chiếu quyền bên trong từng màn hình (require_module / 
     expect((await restricted.get('/api/tools/reset-plan')).status).toBe(403);
     expect((await restricted.post('/api/tools/reset').send({ confirm: 'x' })).status).toBe(403);
     expect((await admin.get('/api/tools/reset-plan')).status).toBe(200);
+  });
+});
+
+describe('Xuất Excel Lịch tổng đúng bố cục trang tính của trung tâm', () => {
+  const day = d(120);
+  const load = async (from: string, to: string, a: Agent = admin) => {
+    const x = await a.get(`/api/board/export.xlsx?from=${from}&to=${to}`).buffer(true).parse((res, cb) => { const c: Buffer[] = []; res.on('data', (k: Buffer) => c.push(k)); res.on('end', () => cb(null, Buffer.concat(c))); });
+    expect(x.status).toBe(200);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(x.body as any); return { wb, res: x };
+  };
+  it('mỗi tháng một sheet; giáo viên theo cột; mỗi ngày Sáng/Chiều/Tối + dòng Xe; cố định dòng tiêu đề và 2 cột đầu', async () => {
+    const cls = await prisma.class.findUniqueOrThrow({ where: { id: ids.class } });
+    const hv = await prisma.student.create({ data: { fullName: 'HV xuất Excel', licenseClass: cls.licenseClass ?? 'B', classId: cls.id, status: 'Đang học', phone: '0988777666', dob: new Date('2000-02-03T00:00:00Z'), ownerId: ids.sched } });
+    const date = new Date(day + 'T00:00:00Z');
+    await prisma.session.create({ data: { classId: cls.id, teacherId: ids.teacher, vehicleId: ids.vehicle, studentId: hv.id, date, startTime: '08:00', endTime: '09:00', type: 'Thực hành', category: 'sa_hinh', content: 'Sa hình bài 1' } });
+    await prisma.session.create({ data: { classId: cls.id, teacherId: ids.teacher, date, startTime: '14:00', endTime: '16:00', type: 'Lý thuyết', content: 'Biển báo' } });
+    await prisma.session.create({ data: { classId: cls.id, teacherId: ids.teacher, date, startTime: '18:30', endTime: '20:00', type: 'Lý thuyết', content: 'Tối', participants: { create: [{ studentId: hv.id, kind: 'participant' }, { studentId: ids.studentA, kind: 'participant' }] } } });
+    await prisma.teacherSlot.create({ data: { teacherId: ids.teacher2, slotType: 'unavailable', dateFrom: date, dateTo: date, timeFrom: '13:00', timeTo: '17:00', status: 'approved', reason: 'Việc riêng' } });
+    const { wb } = await load(day, day);
+    const [y, m] = day.split('-'); const ws = wb.getWorksheet(`T${+m}-${y}`)!; expect(ws).toBeTruthy();
+    expect(String(ws.getCell('A1').value)).toBe(`LỊCH TỔNG THÁNG ${+m}/${y}`);
+    expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 2 }); expect((ws.views[0] as any).ySplit).toBeGreaterThanOrEqual(4);
+    // tìm dòng tiêu đề (cột B = "Buổi") và cột của hai giáo viên
+    let head = 0; ws.eachRow((row, n) => { if (!head && row.getCell(2).value === 'Buổi') head = n; }); expect(head).toBeGreaterThan(0);
+    const col = (name: string) => { for (let c = 3; c <= ws.columnCount; c++) if (ws.getCell(head, c).value === name) return c; throw new Error('không thấy cột ' + name); };
+    const c1 = col('GV Một'), c2 = col('GV Hai');
+    expect(String(ws.getCell(head + 1, c1).value ?? '')).toBe(''); // dòng số điện thoại
+    const dnames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], dt = new Date(day + 'T12:00:00Z');
+    const label = `${dnames[dt.getUTCDay()]} (${+day.slice(8)}/${+day.slice(5, 7)})`;
+    const first = head + 2; // dòng "Sáng" của ngày đầu tiên
+    expect([ws.getCell(first, 1).value, ws.getCell(first, 2).value, ws.getCell(first + 1, 2).value, ws.getCell(first + 2, 2).value, ws.getCell(first + 3, 2).value]).toEqual([label, 'Sáng', 'Chiều', 'Tối', 'Xe']);
+    // Sáng: một học viên → giờ - tên - ngày sinh - lớp - sđt - nội dung; tô màu người sắp lịch phụ trách
+    expect(String(ws.getCell(first, c1).value)).toBe(['08:00–09:00', 'HV xuất Excel', '03/02/2000', cls.name, '0988777666', 'Sa hình bài 1'].join(' - '));
+    expect((ws.getCell(first, c1).fill as any).fgColor.argb).toBe('FFFFF2CC');
+    // Chiều: cả lớp (không chọn học viên)
+    expect(String(ws.getCell(first + 1, c1).value)).toBe(['14:00–16:00', 'Cả lớp', cls.name, 'Biển báo'].join(' - '));
+    // Tối: 2 học viên được chọn → "2 học viên"
+    expect(String(ws.getCell(first + 2, c1).value)).toBe(['18:30–20:00', '2 học viên', cls.name, 'Tối'].join(' - '));
+    // Dòng xe
+    expect(String(ws.getCell(first + 3, c1).value)).toMatch(/\S/);
+    // Nghỉ đã duyệt: ô xám "NGHỈ 13:00–17:00" ở buổi Chiều của GV Hai (buổi Sáng không giao với 13–17)
+    expect(String(ws.getCell(first + 1, c2).value)).toBe('NGHỈ 13:00–17:00');
+    expect((ws.getCell(first + 1, c2).fill as any).fgColor.argb).toBe('FFD9D9D9');
+    expect(ws.getCell(first, c2).value ?? '').toBe('');
+    // Chú thích màu liệt kê người sắp lịch phụ trách
+    const legend: string[] = []; ws.eachRow((row, n) => { if (n < head && row.getCell(3).value) legend.push(String(row.getCell(3).value)); });
+    expect(legend).toContain('Sắp lịch Một'); expect(legend).toContain('Chưa gán người phụ trách / cả lớp');
+  });
+  it('khoảng ngày chia sheet theo tháng; chỉ quản trị/sắp lịch được xuất; khoảng sai bị từ chối', async () => {
+    const a = d(150), b = d(185);
+    const { wb } = await load(a, b);
+    const names = new Set<string>(); for (let x = a; x <= b; x = addDays(x, 1)) names.add(`T${+x.slice(5, 7)}-${x.slice(0, 4)}`);
+    expect(wb.worksheets.map((w) => w.name)).toEqual([...names]);
+    await teacher.get(`/api/board/export.xlsx?from=${a}&to=${b}`).expect(403);
+    await admin.get(`/api/board/export.xlsx?from=${b}&to=${a}`).expect(400);
+    await admin.get(`/api/board/export.xlsx?from=${a}&to=${addDays(a, 100)}`).expect(400);
+    expect((await load(d(120), d(120), sched)).res.status).toBe(200);
   });
 });
 
