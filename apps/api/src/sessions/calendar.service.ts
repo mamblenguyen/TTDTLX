@@ -104,6 +104,10 @@ export class CalendarService {
   }
 
   private toInput(b: Record<string, any>): SessionInput {
+    // Số km: bỏ trống = 0; có nhập thì phải là số hợp lệ và không âm (như calendar.php)
+    const rawKm = b.so_km;
+    if (rawKm !== undefined && rawKm !== null && String(rawKm).trim() !== '' && !Number.isFinite(Number(rawKm))) err(409, 'Số km cần là một số hợp lệ.', 'distance');
+    if (Number(rawKm || 0) < 0) err(409, 'Số km phải là số không âm.', 'distance');
     const ids = typeof b.participants_csv === 'string' ? [...new Set(b.participants_csv.split(/[,\s]+/).map(Number).filter((n: number) => n > 0))] as number[] : null;
     const type = sanitizeText(b.loai);
     const single = type === 'Thực hành' && !ids?.length && b.hoc_vien_id ? [Number(b.hoc_vien_id)] : [];
@@ -176,6 +180,7 @@ export class CalendarService {
         const p = this.partsOf(before);
         if (typeof b.participants_csv !== 'string') input.participantIds = p.p;
         input.excludedIds = p.x; input.guestIds = p.g;
+        if (before.type === 'Thực hành' && input.type !== 'Thực hành' && (p.p.length || before.studentId)) err(409, 'Buổi thực hành đã chọn học viên không đổi sang loại buổi khác.', 'type');
         if (Number(input.classId) !== before.classId) err(409, 'Không đổi lớp của buổi học đã tạo. Hãy tạo buổi cho lớp mới và xử lý buổi cũ riêng để tránh chuyển nhầm danh sách điểm danh.', 'class_change');
       }
       const ev = id ? await this.sessions.update(u, id, input) : await this.sessions.create(u, input);

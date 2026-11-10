@@ -2108,6 +2108,44 @@ describe('Phiên đăng nhập: tài khoản bị tắt, ngừng công tác, đ�
   });
 });
 
+describe('Đối chiếu quy tắc gốc (rà soát từng thông báo lỗi của mã PHP)', () => {
+  const cfg = async () => (await admin.get('/api/calendar/config').expect(200)).body;
+  const write = async (b: Record<string, any>) => admin.post('/api/calendar/write').send({ operation_token: (await cfg()).token, ...b });
+  const base = (o: any = {}) => ({ calendar_action: 'save', lop_id: ids.class, loai: 'Lý thuyết', ngay: d(75), gio_bat_dau: '08:00', gio_ket_thuc: '09:00', giao_vien_id: ids.teacher, noi_dung: 'Rà soát', participants_csv: '', so_km: 0, ...o });
+  it('lịch: số km phải là số hợp lệ và không âm (calendar.php)', async () => {
+    expect((await write(base({ so_km: 'abc' }))).body.message).toBe('Số km cần là một số hợp lệ.');
+    expect((await write(base({ so_km: '-5' }))).body.message).toBe('Số km phải là số không âm.');
+    expect((await write(base({ gio_bat_dau: '', gio_ket_thuc: '' }))).body.message).toMatch(/^Cần nhập đầy đủ giờ bắt đầu và kết thúc hợp lệ/);
+  });
+  it('lịch: buổi thực hành đã chọn học viên không được đổi sang loại buổi khác (training-flow.php)', async () => {
+    const r = await write(base({ loai: 'Thực hành', hang_muc: 'sa_hinh', xe_id: ids.vehicle, participants_csv: String(ids.studentA), ngay: d(76), gio_bat_dau: '15:00', gio_ket_thuc: '16:00' }));
+    expect(r.status).toBe(201);
+    const id = r.body.id, revision = r.body.event.revision;
+    const x = await admin.post('/api/calendar/write').send({ calendar_action: 'save', id, revision, lop_id: ids.class, loai: 'Lý thuyết', ngay: d(76), gio_bat_dau: '15:00', gio_ket_thuc: '16:00', giao_vien_id: ids.teacher, noi_dung: 'Đổi loại', participants_csv: '', so_km: 0 });
+    expect(x.body.message).toBe('Buổi thực hành đã chọn học viên không đổi sang loại buổi khác.');
+    await admin.post('/api/calendar/write').send({ calendar_action: 'delete', id, revision, operation_token: (await cfg()).token }).expect(201);
+  });
+});
+
+describe('Đối chiếu quyền bên trong từng màn hình (require_module / require_admin / chỉ cấp cao)', () => {
+  it('Cài đặt giấy tờ theo hạng cần module cai-dat; công cụ dữ liệu: sao lưu chỉ quản trị, đặt lại chỉ cấp cao', async () => {
+    const restricted = await login('restricted2'); // chỉ có xe-tap-lai, hoc-phi
+    expect((await restricted.get('/api/settings/documents')).status).toBe(403);
+    expect((await teacher.get('/api/settings/documents')).status).toBe(403);
+    expect((await admin.get('/api/settings/documents')).status).toBe(200);
+    const gv = await prisma.staff.create({ data: { fullName: 'GV công cụ', role: 'giao_vien', modulePermissions: ['cong-cu'] } });
+    await prisma.account.create({ data: { username: 'gv_congcu', passwordHash: hashPassword(PW), role: 'giao_vien', entityId: gv.id } });
+    const g = await login('gv_congcu');
+    expect((await g.get('/api/tools')).status).toBe(200);              // có module cong-cu: xem/xuất CSV được
+    expect((await g.post('/api/tools/backup')).status).toBe(403);      // nhưng sao lưu/phục hồi chỉ quản trị viên (require_admin)
+    expect((await g.get('/api/tools/reset-plan')).status).toBe(403);   // đặt lại dữ liệu: chỉ quản trị cấp cao
+    expect((await g.post('/api/tools/reset').send({ confirm: 'x' })).status).toBe(403);
+    expect((await restricted.get('/api/tools/reset-plan')).status).toBe(403);
+    expect((await restricted.post('/api/tools/reset').send({ confirm: 'x' })).status).toBe(403);
+    expect((await admin.get('/api/tools/reset-plan')).status).toBe(200);
+  });
+});
+
 describe('Cổng học viên (/portal): tổng quan và chọn lần ghi danh', () => {
   let a: number, b: number, hv: Agent;
   beforeAll(async () => {
