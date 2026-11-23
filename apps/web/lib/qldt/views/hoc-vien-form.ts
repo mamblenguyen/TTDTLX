@@ -33,6 +33,9 @@ export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutS
     ? (draft.values.fee_dates as string[]).map((d, i) => ({ date: d, amount: Number((draft.values.fee_amounts as any[])[i] ?? 0) })).filter((r) => r.date || r.amount) : (base.fee_schedule ?? []);
   const feeChoice = String(draft?.values.fee_installments ?? (feeRows.length ? 'existing' : '0'));
 
+  const bopt = (await api<any>(c, '/branches/options')).data ?? { branches: [], current: 0, multi: false };
+  const curBranch = Number(draft?.values.chi_nhanh ?? base.chi_nhanh ?? 0) || bopt.current;
+  const branchSelect = (bopt.branches as any[]).length ? `<div class="dtlx-qldt-field"><label for="dtlx-hv-branch">Chi nhánh</label><select id="dtlx-hv-branch" name="chi_nhanh">${(bopt.branches as any[]).map((b) => `<option value="${b.id}"${b.id === curBranch ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${base.chi_nhanh && !(bopt.branches as any[]).some((b) => b.id === base.chi_nhanh) ? `<option value="${base.chi_nhanh}" selected>(chi nhánh hiện tại — ngoài phạm vi của bạn)</option>` : ''}</select></div>` : '';
   const f = (label: string, input: string) => `<div class="dtlx-qldt-field"><label>${label}</label>${input}</div>`;
   const hangOptions = LICENSES;
   const courseList = (Array.isArray(courses.data) ? courses.data : []).filter((k) => k.licenseClass && k.status === 'publish');
@@ -58,42 +61,30 @@ export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutS
 ${csrf(c)}${token ? `<input type="hidden" name="operation_token" value="${esc(token.data.token)}">` : ''}
 <input type="hidden" name="revision" value="${esc(revision)}">
 <div class="dtlx-qldt-card">
-<h2>${action === 'them' ? 'Thêm học viên' : 'Sửa thông tin học viên'}</h2>
-<p class="description">Điền thông tin chính, tick/tải giấy tờ ở card Giấy tờ. Khi biểu mẫu báo lỗi, các trường đã nhập được giữ lại; file và mật khẩu cần chọn lại.</p>
+<h2>${action === 'them' ? 'Thêm học viên' : 'Sửa thông tin học viên'} — Thông tin chính</h2>
+<p class="description">Điền thông tin chính ở đây; các mục ít dùng nằm trong phần thu gọn bên dưới (bấm để mở, không mất trường nào). Khi biểu mẫu báo lỗi, các trường đã nhập được giữ lại; file và mật khẩu cần chọn lại.</p>
+${branchSelect}
 <div class="dtlx-qldt-field-row">
 ${f('Họ tên *', `<input type="text" name="ho_ten" value="${esc(draft?.values.ho_ten ?? base.ho_ten ?? '')}" required>`)}
 ${f('Số điện thoại', `<input name="sdt" id="dtlx-hv-sdt" inputmode="tel" value="${esc(m('sdt'))}">`)}
 </div>
 <div class="dtlx-qldt-field-row">
 ${f('Ngày sinh', `<input type="date" name="ngay_sinh" value="${esc(m('ngay_sinh'))}">`)}
-${f('Giới tính', `<select name="gioi_tinh"><option value="">— Chọn —</option>${['Nam', 'Nữ', 'Khác'].map((g) => `<option ${sel(m('gioi_tinh'), g)}>${g}</option>`).join('')}</select>`)}
-</div>
-<div class="dtlx-qldt-field-row">
 ${f('Số CCCD', `<input name="cccd" maxlength="12" inputmode="numeric" value="${esc(m('cccd'))}">`)}
-${f('Ngày cấp CCCD', `<input type="date" name="cccd_ngay_cap" value="${esc(m('cccd_ngay_cap'))}">`)}
 </div>
-<div class="dtlx-qldt-field-row">
-${f('Nơi cấp CCCD', `<input name="cccd_noi_cap" list="dtlx-noi-cap" value="${esc(m('cccd_noi_cap'))}"><datalist id="dtlx-noi-cap"><option value="Cục Cảnh sát quản lý hành chính về trật tự xã hội"><option value="Bộ Công an"></datalist>`)}
 ${f('Địa chỉ', `<input name="dia_chi" value="${esc(m('dia_chi'))}">`)}
-</div>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Quốc tịch</label><select name="quoc_tich"><option value="">Việt Nam</option><option value="Nước ngoài"${sel(m('quoc_tich'), 'Nước ngoài')}>Người nước ngoài</option></select></div><div class="dtlx-qldt-field" data-dtlx-foreign="1"><label>Số hộ chiếu</label><input name="ho_chieu_so" value="${esc(m('ho_chieu_so'))}"></div></div>
-<div class="dtlx-qldt-field-row" data-dtlx-foreign="1"><div class="dtlx-qldt-field"><label>Loại giấy tờ cư trú</label><input name="cu_tru_loai" value="${esc(m('cu_tru_loai'))}" placeholder="Thẻ tạm trú / thẻ thường trú"></div><div class="dtlx-qldt-field"><label>Số giấy tờ cư trú</label><input name="cu_tru_so" value="${esc(m('cu_tru_so'))}"></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạng đăng ký học</label><select id="dtlx-qldt-hang-dang-ky" name="hang_dang_ky"><option value="">— Chọn hạng —</option>${licenseOptions}</select><input type="hidden" name="course_id" id="dtlx-hv-course-id" value="${selId}"></div><div class="dtlx-qldt-field"><label>Lớp học</label><select name="lop_id">${classOptions}</select></div></div>
 ${hasStudent ? statusSelect : ''}
 ${isAdmin(c.me) ? `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Người phụ trách lịch học (Sắp lịch)</label><select name="nguoi_phu_trach"><option value="0">— Chưa gán —</option>\n${(Array.isArray(sched.data) ? sched.data : []).map((s) => `<option value="${s.id}" ${sel(Number(m('nguoi_phu_trach')) || 0, s.id)}>${esc(s.fullName)}</option>`).join('\n')}\n</select></div></div>` : ''}
-<div class="dtlx-qldt-card" data-dtlx-hang="C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE"${m('gplx_cu_hang') !== '' ? ' data-dtlx-keep="1"' : ''}><h2>GPLX đang có (nâng hạng)</h2>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạng GPLX đang có</label><select name="gplx_cu_hang">${hangSelect(String(m('gplx_cu_hang')))}</select></div><div class="dtlx-qldt-field"><label>Số GPLX</label><input name="gplx_cu_so" value="${esc(m('gplx_cu_so'))}"></div></div>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" name="gplx_cu_ngay_cap" value="${esc(m('gplx_cu_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Nơi cấp</label><input name="gplx_cu_noi_cap" value="${esc(m('gplx_cu_noi_cap'))}"></div></div>
-<div class="dtlx-qldt-field"><label>Số năm lái xe an toàn (theo bản khai)</label><input name="nam_lai_xe_an_toan" inputmode="decimal" value="${esc(m('nam_lai_xe_an_toan'))}" placeholder="VD: 3"></div></div>
+<details class="dtlx-qldt-more dtlx-qldt-fold" style="margin-top:10px"><summary>Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
+<div class="dtlx-qldt-field-row">
+${f('Giới tính', `<select name="gioi_tinh"><option value="">— Chọn —</option>${['Nam', 'Nữ', 'Khác'].map((g) => `<option ${sel(m('gioi_tinh'), g)}>${g}</option>`).join('')}</select>`)}
+${f('Ngày cấp CCCD', `<input type="date" name="cccd_ngay_cap" value="${esc(m('cccd_ngay_cap'))}">`)}
 </div>
-${formDocuments(c, docForm.rows, m, draft?.values.docs ?? null)}
-<div class="dtlx-qldt-card"><h2>Giấy khám sức khỏe</h2><p class="description">Bắt buộc khi dự sát hạch (không bắt buộc lúc nhận hồ sơ học). Hạn tự điền 12 tháng từ ngày cấp, có thể sửa.</p>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số giấy</label><input name="gks_so" value="${esc(m('gks_so'))}"></div><div class="dtlx-qldt-field"><label>Cơ sở y tế cấp</label><input name="gks_co_so" value="${esc(m('gks_co_so'))}"></div></div>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" id="dtlx-gks-cap" name="gks_ngay_cap" value="${esc(m('gks_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Hạn sử dụng</label><input type="date" id="dtlx-gks-han" name="gks_han" value="${esc(m('gks_han'))}"></div></div>
-${formGksk(c, docForm.gksk, draft?.values.docs ?? null)}
-</div>
-<div class="dtlx-qldt-card"><h2>Tài khoản đăng nhập học viên</h2><p class="description">Không bắt buộc. Tên đăng nhập tự gợi ý theo số điện thoại; bấm “Tạo mật khẩu” để sinh mật khẩu và gửi cho học viên.</p>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Tên đăng nhập</label><input name="username" id="dtlx-hv-username" autocomplete="off" value="${esc(m('username'))}" placeholder="VD: số điện thoại"></div><div class="dtlx-qldt-field"><label>Mật khẩu ${hasStudent ? '(để trống nếu giữ nguyên)' : '(tối thiểu 6 ký tự)'}</label><div class="dtlx-qldt-inline-input"><input type="password" name="password" id="dtlx-hv-password" minlength="6" autocomplete="new-password"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-hv-genpass">Tạo mật khẩu</button></div></div></div>
+${f('Nơi cấp CCCD', `<input name="cccd_noi_cap" list="dtlx-noi-cap" value="${esc(m('cccd_noi_cap'))}"><datalist id="dtlx-noi-cap"><option value="Cục Cảnh sát quản lý hành chính về trật tự xã hội"><option value="Bộ Công an"></datalist>`)}
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Quốc tịch</label><select name="quoc_tich"><option value="">Việt Nam</option><option value="Nước ngoài"${sel(m('quoc_tich'), 'Nước ngoài')}>Người nước ngoài</option></select></div><div class="dtlx-qldt-field" data-dtlx-foreign="1"><label>Số hộ chiếu</label><input name="ho_chieu_so" value="${esc(m('ho_chieu_so'))}"></div></div>
+<div class="dtlx-qldt-field-row" data-dtlx-foreign="1"><div class="dtlx-qldt-field"><label>Loại giấy tờ cư trú</label><input name="cu_tru_loai" value="${esc(m('cu_tru_loai'))}" placeholder="Thẻ tạm trú / thẻ thường trú"></div><div class="dtlx-qldt-field"><label>Số giấy tờ cư trú</label><input name="cu_tru_so" value="${esc(m('cu_tru_so'))}"></div></div>
+</details>
 </div>
 <div class="dtlx-qldt-card"><h2>Học phí và khoản phí khác</h2>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Tổng học phí (VNĐ)</label><input type="number" step="1" id="dtlx-qldt-hocphi-tong" name="hocphi_tong" value="${esc(m('hocphi_tong') || 0)}"><p class="description">Tự điền theo hạng đã chọn, có thể sửa.</p></div>${hasStudent ? `
@@ -103,33 +94,50 @@ ${formGksk(c, docForm.gksk, draft?.values.docs ?? null)}
 <p class="description">Tính tự động từ tổng các phiếu thu đã lập ở mục Học phí, không sửa tay ở đây được. Vào <a href="${esc(url('hoc-phi'))}">Học phí / Công nợ</a> để lập phiếu thu mới.</p>
 </div>` : ''}</div>
 <div class="dtlx-qldt-card"><h2>Lịch đóng học phí</h2>
-<p class="description">Nếu học viên muốn đóng trước một khoản, nhập ở “Đóng trước” rồi chọn số đợt để chia đều phần còn lại. Có thể sửa số tiền và hạn đóng của bất kỳ đợt nào; tổng các đợt phải bằng tổng học phí. Khi nhận tiền, lập phiếu thu tại Tài chính → Học phí.</p>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label for="dtlx-fee-deposit">Đóng trước (VNĐ)</label><input type="number" min="0" step="1" id="dtlx-fee-deposit" name="fee_deposit" value="${esc(m('fee_deposit'))}" placeholder="Để trống nếu không đóng trước"></div><div class="dtlx-qldt-field"><label for="dtlx-fee-deposit-date">Ngày đóng trước</label><input type="date" id="dtlx-fee-deposit-date" name="fee_deposit_date" value="${esc(m('fee_deposit_date') || today)}"></div></div>
+<p class="description">Đóng trước chính là số đã đóng: khi tạo hồ sơ mới có Đóng trước và ngày đóng trước không ở tương lai, hệ thống tự lập phiếu thu. Phần còn lại chia đều theo số đợt (đợt cuối nhận phần dư). Ngày hạn của các đợt sau đóng trước có thể để trống ("Chưa định ngày"). Tổng các đợt phải bằng tổng học phí.</p>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label for="dtlx-fee-deposit">Đóng trước (VNĐ)</label><input type="number" min="0" step="1" id="dtlx-fee-deposit" name="fee_deposit" value="${esc(m('fee_deposit'))}" placeholder="Để trống nếu không đóng trước"></div><div class="dtlx-qldt-field"><label for="dtlx-fee-deposit-date">Ngày đóng trước</label><input type="date" id="dtlx-fee-deposit-date" name="fee_deposit_date" value="${esc(m('fee_deposit_date') || today)}"></div>${isNew ? `<div class="dtlx-qldt-field"><label for="dtlx-fee-deposit-method">Hình thức thu</label><select id="dtlx-fee-deposit-method" name="fee_deposit_method">${['Tiền mặt', 'Chuyển khoản', 'Thẻ/POS'].map((x) => `<option${sel(String(m('fee_deposit_method') || 'Tiền mặt'), x)}>${x}</option>`).join('')}</select></div>` : ''}</div>
 <div class="dtlx-qldt-field"><label for="dtlx-fee-count">Số đợt đóng (chia phần còn lại sau khi đóng trước)</label><select id="dtlx-fee-count" name="fee_installments">
 ${feeRows.length ? `<option value="existing" ${sel(feeChoice, 'existing')}>Lịch đã lưu — có thể chỉnh sửa (${feeRows.length} đợt)</option>` : ''}
-<option value="0" ${sel(feeChoice, '0')}>Chưa lập lịch đóng</option>
+<option value="0" ${sel(feeChoice, '0')}>Không chia đợt (đóng đủ một lần, hoặc chưa lập lịch)</option>
 ${Array.from({ length: 100 }, (_, i) => `<option value="${i + 1}" ${sel(feeChoice, String(i + 1))}>${i + 1} đợt</option>`).join('\n')}
 </select></div>
-<div id="dtlx-fee-schedule">${feeRows.map((fee, i) => `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạn đóng đợt ${i + 1}</label><input type="date" name="fee_dates[]" value="${esc(fee.date)}" required></div><div class="dtlx-qldt-field"><label>Số tiền đợt (VNĐ)</label><input type="number" min="1" step="1" name="fee_amounts[]" value="${esc(fee.amount)}" required></div></div>`).join('')}</div>
+<div id="dtlx-fee-schedule">${feeRows.map((fee, i) => `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạn đóng đợt ${i + 1} (có thể bỏ trống)</label><input type="date" name="fee_dates[]" value="${esc(fee.date)}"></div><div class="dtlx-qldt-field"><label>Số tiền đợt (VNĐ)</label><input type="number" min="1" step="1" name="fee_amounts[]" value="${esc(fee.amount)}" required></div></div>`).join('')}</div>
 <p id="dtlx-fee-summary" class="description" aria-live="polite"></p>
+<p id="dtlx-fee-explain" class="description" aria-live="polite"></p>
 <noscript>Chức năng tự chia đợt cần JavaScript trên trình duyệt. Lịch đã lưu vẫn được giữ nguyên.</noscript>
 </div>
 <script>${FEE_SCRIPT}</script>
 ${extraFeesForm(m('extra_fees') || [])}
 </div>
-<details class="dtlx-qldt-card dtlx-qldt-more" open>
-<summary>Thông tin khác (không bắt buộc)</summary>
+${formDocuments(c, docForm.rows, m, draft?.values.docs ?? null)}
+<div class="dtlx-qldt-card"><h2>Nguồn và ghi chú</h2>
+<div class="dtlx-qldt-field"><label>Nguồn tuyển sinh</label><input name="source" value="${esc(m('source'))}"></div>
+<div class="dtlx-qldt-field"><label>Ghi chú</label><textarea name="ghi_chu" rows="3" maxlength="5000">${esc(m('ghi_chu'))}</textarea></div>
+</div>
+<details class="dtlx-qldt-card dtlx-qldt-more dtlx-qldt-fold" id="dtlx-more-rare"${draft?.values.username ? ' open' : ''}>
+<summary>Thông tin bổ sung (ít dùng): mã hồ sơ, email, liên hệ khẩn cấp, pháp lý, GPLX, giấy khám sức khỏe, tài khoản đăng nhập</summary>
 <div class="dtlx-qldt-field-row">
 <div class="dtlx-qldt-field"><label>Mã hồ sơ</label><input name="ma_ho_so" value="${esc(m('ma_ho_so'))}" placeholder="Tự sinh nếu để trống"></div>
 <div class="dtlx-qldt-field"><label>Thư điện tử</label><input type="email" name="email" value="${esc(m('email'))}"></div>
 </div>
-<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Nguồn tuyển sinh</label><input name="source" value="${esc(m('source'))}"></div><div class="dtlx-qldt-field"><label>Người liên hệ khẩn cấp</label><input name="emergency_name" value="${esc(m('emergency_name'))}"></div></div>
-<div class="dtlx-qldt-field"><label>Điện thoại khẩn cấp</label><input name="emergency_phone" value="${esc(m('emergency_phone'))}"></div>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Người liên hệ khẩn cấp</label><input name="emergency_name" value="${esc(m('emergency_name'))}"></div><div class="dtlx-qldt-field"><label>Điện thoại khẩn cấp</label><input name="emergency_phone" value="${esc(m('emergency_phone'))}"></div></div>
 ${!hasStudent ? statusSelect : ''}
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày nộp đơn đề nghị học</label><input type="date" name="don_ngay" value="${esc(don)}"></div><div class="dtlx-qldt-field"><label>Từng bị tước quyền sử dụng GPLX</label><select name="tuoc_gplx">${[['', '— Chưa khai —'], ['khong', 'Không'], ['co', 'Có']].map(([v, t]) => `<option value="${v}"${sel(tuoc, v)}>${t}</option>`).join('')}</select></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày chụp ảnh 3×4 (nếu biết)</label><input type="date" name="anh_ngay_chup" value="${esc(m('anh_ngay_chup'))}"></div><div class="dtlx-qldt-field"><label>Ngày ký bản khai thời gian lái xe an toàn</label><input type="date" name="ban_khai_ngay" value="${esc(m('ban_khai_ngay'))}"></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số xác nhận hoàn thành khóa / chứng chỉ</label><input name="xn_hoan_thanh_so" value="${esc(m('xn_hoan_thanh_so'))}"></div><div class="dtlx-qldt-field"><label>Ngày cấp xác nhận</label><input type="date" name="xn_hoan_thanh_ngay" value="${esc(m('xn_hoan_thanh_ngay'))}"></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số GPLX đã cấp</label><input name="gplx_so" value="${esc(m('gplx_so'))}"></div><div class="dtlx-qldt-field"><label>Ngày cấp GPLX</label><input type="date" name="gplx_ngay_cap" value="${esc(m('gplx_ngay_cap'))}"></div></div>
+<div class="dtlx-qldt-card" data-dtlx-hang="C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE"${m('gplx_cu_hang') !== '' ? ' data-dtlx-keep="1"' : ''}><h2>GPLX đang có (nâng hạng)</h2>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạng GPLX đang có</label><select name="gplx_cu_hang">${hangSelect(String(m('gplx_cu_hang')))}</select></div><div class="dtlx-qldt-field"><label>Số GPLX</label><input name="gplx_cu_so" value="${esc(m('gplx_cu_so'))}"></div></div>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" name="gplx_cu_ngay_cap" value="${esc(m('gplx_cu_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Nơi cấp</label><input name="gplx_cu_noi_cap" value="${esc(m('gplx_cu_noi_cap'))}"></div></div>
+<div class="dtlx-qldt-field"><label>Số năm lái xe an toàn (theo bản khai)</label><input name="nam_lai_xe_an_toan" inputmode="decimal" value="${esc(m('nam_lai_xe_an_toan'))}" placeholder="VD: 3"></div></div>
+<div class="dtlx-qldt-card"><h2>Giấy khám sức khỏe</h2><p class="description">Bắt buộc khi dự sát hạch (không bắt buộc lúc nhận hồ sơ học). Hạn tự điền 12 tháng từ ngày cấp, có thể sửa.</p>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số giấy</label><input name="gks_so" value="${esc(m('gks_so'))}"></div><div class="dtlx-qldt-field"><label>Cơ sở y tế cấp</label><input name="gks_co_so" value="${esc(m('gks_co_so'))}"></div></div>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày cấp</label><input type="date" id="dtlx-gks-cap" name="gks_ngay_cap" value="${esc(m('gks_ngay_cap'))}"></div><div class="dtlx-qldt-field"><label>Hạn sử dụng</label><input type="date" id="dtlx-gks-han" name="gks_han" value="${esc(m('gks_han'))}"></div></div>
+${formGksk(c, docForm.gksk, draft?.values.docs ?? null)}
+</div>
+<div class="dtlx-qldt-card"><h2>Tài khoản đăng nhập học viên</h2><p class="description">Không bắt buộc. Tài khoản chỉ được tạo khi nhập tên đăng nhập hoặc bấm “Tạo mật khẩu” (tự điền tên đăng nhập theo số điện thoại). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu.</p>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Tên đăng nhập</label><input name="username" id="dtlx-hv-username" autocomplete="off" value="${esc(m('username'))}" placeholder="VD: số điện thoại"></div><div class="dtlx-qldt-field"><label>Mật khẩu ${hasStudent ? '(để trống nếu giữ nguyên)' : '(tối thiểu 6 ký tự; để trống = tự sinh)'}</label><div class="dtlx-qldt-inline-input"><input type="password" name="password" id="dtlx-hv-password" minlength="6" autocomplete="new-password"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-hv-genpass">Tạo mật khẩu</button></div></div></div>
+</div>
 </details>
 <div class="dtlx-qldt-card">
 <div class="dtlx-qldt-field"><label>Lý do thay đổi / ghi chú tiếp nhận</label><textarea name="change_reason" rows="3">${esc(draft?.values.change_reason ?? '')}</textarea><p class="description">Bắt buộc khi đổi trạng thái, lớp hoặc hạng. Thông tin được lưu vào lịch sử hồ sơ.</p></div>
@@ -140,6 +148,9 @@ ${!hasStudent ? statusSelect : ''}
 </div>
 </form>
 </div>
+<script>(function(){var form=document.querySelector('.dtlx-qldt-student-form form');if(!form)return;function open(el){var d=el.closest('details');while(d){d.open=true;d=d.parentElement&&d.parentElement.closest('details');}}
+form.addEventListener('invalid',function(e){open(e.target);},true);
+if(form.querySelector('[data-dtlx-open-rare]'))document.getElementById('dtlx-more-rare').open=true;})();</script>
 <script>${SYNC_SCRIPT}</script>
 <script>${PRICE_SCRIPT}</script>
 `;
@@ -149,44 +160,64 @@ ${!hasStudent ? statusSelect : ''}
 /* Ba đoạn JS nội tuyến: chép nguyên văn từ views/hoc-vien.php gốc. */
 const FEE_SCRIPT = String.raw`
 (function(){
-var count=document.getElementById('dtlx-fee-count'),total=document.getElementById('dtlx-qldt-hocphi-tong'),box=document.getElementById('dtlx-fee-schedule'),summary=document.getElementById('dtlx-fee-summary');
+var count=document.getElementById('dtlx-fee-count'),total=document.getElementById('dtlx-qldt-hocphi-tong'),box=document.getElementById('dtlx-fee-schedule'),summary=document.getElementById('dtlx-fee-summary'),explain=document.getElementById('dtlx-fee-explain');
+var deposit=document.getElementById('dtlx-fee-deposit'),depositDate=document.getElementById('dtlx-fee-deposit-date');
+function vnd(n){return Number(n).toLocaleString('vi-VN');}
+function say(el,text,bad){el.textContent=text;el.style.color=bad?'#b32d2e':'';}
+function explainSchedule(){
+var rows=Array.from(box.querySelectorAll('.dtlx-qldt-field-row')),money=Number(total.value);
+if(!rows.length){say(explain,'',false);return;}
+var amounts=rows.map(function(r){return Number(r.querySelector('[name="fee_amounts[]"]').value)||0;});
+var sum=amounts.reduce(function(a,b){return a+b;},0),hasDeposit=!!box.querySelector('[data-deposit]'),diff=money-sum;
+if(diff!==0){say(explain,'Tổng các đợt '+vnd(sum)+' đ '+(diff>0?'còn thiếu ':'vượt ')+vnd(Math.abs(diff))+' đ so với tổng học phí '+vnd(money)+' đ.',true);return;}
+if(hasDeposit&&rows.length===1){say(explain,'Đóng đủ một lần: '+vnd(amounts[0])+' đ = tổng học phí. Không còn đợt nào phải đóng sau đó.',false);return;}
+var parts=[],k=hasDeposit?1:0;
+if(hasDeposit)parts.push('đóng trước '+vnd(amounts[0]));
+for(var i=k;i<amounts.length;i++)parts.push('đợt '+(i-k+1)+' '+vnd(amounts[i]));
+var t='Khớp: tổng học phí '+vnd(money)+' đ = '+parts.join(' + ')+'.';
+var n=amounts.length-k;
+if(n>0){var rest=money-(hasDeposit?amounts[0]:0),base=Math.floor(rest/n);t+=' Còn lại '+vnd(rest)+' đ chia '+n+' đợt = '+vnd(base)+' đ/đợt'+(rest%n?' (đợt cuối '+vnd(amounts[amounts.length-1])+' đ gồm phần dư '+vnd(rest%n)+' đ)':'')+'.';}
+say(explain,t,false);
+}
 function checkSum(){
 count.setCustomValidity('');
 var amounts=Array.from(box.querySelectorAll('[name="fee_amounts[]"]'));
-if(!amounts.length){summary.textContent='Chưa lập lịch đóng học phí.';return;}
+if(!amounts.length){say(summary,'Chưa lập lịch đóng học phí.',false);say(explain,'',false);return;}
 var sum=amounts.reduce(function(value,el){return value+Number(el.value);},0),money=Number(total.value);
 var valid=amounts.every(function(el){return el.value!==''&&Number.isSafeInteger(Number(el.value))&&Number(el.value)>0;});
 var difference=money-sum;
-summary.textContent='Tổng '+amounts.length+' đợt: '+sum.toLocaleString('vi-VN')+' VNĐ'+(valid&&difference===0?' — khớp tổng học phí.':(valid?' — '+(difference>0?'còn thiếu ':'vượt ')+Math.abs(difference).toLocaleString('vi-VN')+' VNĐ.':' — cần nhập số tiền nguyên dương cho từng đợt.'));
+summary.textContent='Tổng '+amounts.length+' dòng: '+vnd(sum)+' VNĐ'+(valid&&difference===0?' — khớp tổng học phí.':(valid?' — '+(difference>0?'còn thiếu ':'vượt ')+vnd(Math.abs(difference))+' VNĐ.':' — cần nhập số tiền nguyên dương cho từng đợt.'));
 if(!valid||difference!==0)count.setCustomValidity('Số tiền từng đợt phải là số nguyên dương và tổng các đợt phải bằng tổng học phí.');
+explainSchedule();
 }
-var deposit=document.getElementById('dtlx-fee-deposit'),depositDate=document.getElementById('dtlx-fee-deposit-date');
 function addRow(labelText,dateValue,amountValue,isDeposit){
 var row=document.createElement('div');row.className='dtlx-qldt-field-row';if(isDeposit)row.setAttribute('data-deposit','1');
-var dateField=document.createElement('div');dateField.className='dtlx-qldt-field';var dateLabel=document.createElement('label');dateLabel.textContent=labelText;var date=document.createElement('input');date.type='date';date.name='fee_dates[]';date.value=dateValue||'';date.required=true;dateField.append(dateLabel,date);
-var amountField=document.createElement('div');amountField.className='dtlx-qldt-field';var amountLabel=document.createElement('label');amountLabel.textContent=isDeposit?'Số tiền đóng trước (VNĐ)':'Số tiền đợt (VNĐ)';var amount=document.createElement('input');amount.type='number';amount.name='fee_amounts[]';amount.min='1';amount.step='1';amount.required=true;amount.value=String(amountValue);amountField.append(amountLabel,amount);row.append(dateField,amountField);box.appendChild(row);
+var dateField=document.createElement('div');dateField.className='dtlx-qldt-field';var dateLabel=document.createElement('label');dateLabel.textContent=labelText;var date=document.createElement('input');date.type='date';date.name='fee_dates[]';date.value=dateValue||'';date.required=isDeposit;dateField.append(dateLabel,date);
+var amountField=document.createElement('div');amountField.className='dtlx-qldt-field';var amountLabel=document.createElement('label');amountLabel.textContent=isDeposit?'Số tiền đóng trước (VNĐ) — khóa theo ô Đóng trước':'Số tiền đợt (VNĐ)';var amount=document.createElement('input');amount.type='number';amount.name='fee_amounts[]';amount.min='1';amount.step='1';amount.required=true;amount.value=String(amountValue);if(isDeposit)amount.readOnly=true;amountField.append(amountLabel,amount);row.append(dateField,amountField);box.appendChild(row);
 }
+function bad(el,msg){el.setCustomValidity(msg);box.replaceChildren();say(summary,msg,true);say(explain,'',false);}
 function update(){
 count.setCustomValidity('');deposit.setCustomValidity('');
 var pre=deposit.value===''?0:Number(deposit.value),money=Number(total.value);
-if(count.value==='existing'){checkSum();if(pre>0)summary.textContent+=' Chọn số đợt để chia lại lịch có khoản đóng trước.';return;}
-if(pre>0&&count.value==='0')count.value='1';
+if(count.value==='existing'){checkSum();if(pre>0)say(summary,summary.textContent+' Chọn số đợt để chia lại lịch có khoản đóng trước.',false);return;}
 var dates=Array.from(box.querySelectorAll('.dtlx-qldt-field-row:not([data-deposit]) input[type="date"]')).map(function(el){return el.value;});
 var n=Number(count.value);
-if(!n){box.replaceChildren();summary.textContent='Chưa lập lịch đóng học phí.';return;}
-if(!Number.isSafeInteger(pre)||pre<0){deposit.setCustomValidity('Số tiền đóng trước phải là số nguyên VNĐ không âm.');summary.textContent=deposit.validationMessage;return;}
-if(pre>0&&pre>=money){deposit.setCustomValidity('Số tiền đóng trước phải nhỏ hơn tổng học phí.');summary.textContent=deposit.validationMessage;return;}
-var rest=money-pre;
-if(!Number.isSafeInteger(money)||rest<n||money>9000000000000){count.setCustomValidity('Nhập tổng học phí là số nguyên VNĐ dương, đủ để chia số đợt đã chọn.');summary.textContent=count.validationMessage;return;}
+if(!Number.isSafeInteger(pre)||pre<0){bad(deposit,'Số tiền đóng trước phải là số nguyên VNĐ không âm.');return;}
+if(pre>money){bad(deposit,'Số tiền đóng trước không được lớn hơn tổng học phí.');return;}
+if(pre>0&&pre===money&&n!==0){bad(count,'Đóng trước bằng tổng học phí là đóng đủ một lần: hãy chọn "Không chia đợt".');return;}
+if(pre>0&&pre<money&&n===0){bad(count,'Đóng trước nhỏ hơn tổng học phí: hãy chọn số đợt để chia phần còn lại, hoặc nhập đóng trước bằng tổng học phí.');return;}
 box.replaceChildren();
+if(pre>0&&pre===money&&n===0){addRow('Đóng trước — hạn đóng',depositDate.value,pre,true);checkSum();return;}
+if(n===0){say(summary,'Chưa lập lịch đóng học phí.',false);say(explain,'',false);return;}
+var rest=money-pre;
+if(!Number.isSafeInteger(money)||rest<n||money>9000000000000){bad(count,'Phần học phí còn lại phải là số nguyên VNĐ dương và không nhỏ hơn số đợt đã chọn.');return;}
 if(pre>0)addRow('Đóng trước — hạn đóng',depositDate.value,pre,true);
 var base=Math.floor(rest/n);
-for(var i=0;i<n;i++)addRow('Hạn đóng đợt '+(i+1),dates[i],base+(i===n-1?rest%n:0),false);
+for(var i=0;i<n;i++)addRow('Hạn đóng đợt '+(i+1)+' (có thể bỏ trống)',dates[i],base+(i===n-1?rest%n:0),false);
 checkSum();
-if(pre>0)summary.textContent+=' Gồm đóng trước '+pre.toLocaleString('vi-VN')+' VNĐ + '+n+' đợt chia đều '+rest.toLocaleString('vi-VN')+' VNĐ.';
 }
-count.addEventListener('change',update);total.addEventListener('input',checkSum);box.addEventListener('input',checkSum);
-deposit.addEventListener('input',function(){if(count.value!=='existing')update();else checkSum();});
+count.addEventListener('change',update);total.addEventListener('input',function(){if(count.value==='existing')checkSum();else update();});box.addEventListener('input',checkSum);
+deposit.addEventListener('input',update);
 depositDate.addEventListener('change',function(){var first=box.querySelector('[data-deposit] input[type="date"]');if(first)first.value=depositDate.value;});
 checkSum();
 })();
@@ -213,15 +244,12 @@ var parts = cap.value.split('-');
 han.value = (Number(parts[0]) + 1) + '-' + parts[1] + '-' + (parts[1] === '02' && parts[2] === '29' ? '28' : parts[2]); han.dataset.auto = '1';
 });
 var phone = document.getElementById('dtlx-hv-sdt'), user = document.getElementById('dtlx-hv-username');
-if (phone && user) phone.addEventListener('input', function () {
-if (user.value && user.dataset.auto !== '1') return;
-user.value = phone.value.replace(/\D+/g, ''); user.dataset.auto = '1';
-});
 var gen = document.getElementById('dtlx-hv-genpass'), pass = document.getElementById('dtlx-hv-password');
 if (gen && pass) gen.addEventListener('click', function () {
 var chars = 'abcdefghjkmnpqrstuvwxyz23456789', out = '', rnd = new Uint32Array(8); crypto.getRandomValues(rnd);
 for (var i = 0; i < 8; i++) out += chars[rnd[i] % chars.length];
 pass.type = 'text'; pass.value = out;
+if (user && !user.value && phone) user.value = phone.value.replace(/\D+/g, '');
 });
 })();
 `;

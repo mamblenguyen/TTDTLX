@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** Ngữ cảnh của request hiện tại (IP người dùng) để nhật ký thao tác ghi được địa chỉ mà không đổi chữ ký các hàm. */
-export interface RequestContext { ip: string | null }
+/** Phạm vi chi nhánh của request: ids = null → không lọc; ids có thể chứa 0 (dữ liệu chưa gán = chi nhánh mặc định). current = chi nhánh gán cho bản ghi mới (0 = chưa cấu hình). allowed = chi nhánh người dùng được chọn khi nhập liệu (null = tất cả). */
+export interface BranchScope { ids: number[] | null; current: number; allowed: number[] | null }
+export interface RequestContext { ip: string | null; branch?: BranchScope; cache?: Record<string, number[]>; /** Người thao tác (ghi vào lịch sử đổi lịch) */ actor?: string }
 const store = new AsyncLocalStorage<RequestContext>();
 
 /** IP thật: Next (tầng tin cậy) chuyển qua x-forwarded-for; gọi trực tiếp thì lấy địa chỉ kết nối. */
@@ -14,3 +16,14 @@ export function clientIpOf(headers: Record<string, unknown>, remote?: string | n
 
 export const requestContext = (req: any, _res: any, next: () => void) => store.run({ ip: clientIpOf(req.headers ?? {}, req.socket?.remoteAddress) }, next);
 export const currentIp = () => store.getStore()?.ip ?? null;
+
+export const setBranchScope = (b: BranchScope) => { const st = store.getStore(); if (st) { st.branch = b; st.cache = {}; } };
+export const getRequestContext = () => store.getStore();
+/** Chạy `fn` không lọc chi nhánh (kiểm tra phải nhìn toàn hệ thống: trùng mã, trùng số hợp đồng…). */
+export async function withoutBranchFilter<T>(fn: () => Promise<T>): Promise<T> {
+  const st = store.getStore(); if (!st || !st.branch) return fn();
+  const saved = st.branch; st.branch = { ...saved, ids: null };
+  try { return await fn(); } finally { st.branch = saved; }
+}
+
+export const setActor = (name: string) => { const st = store.getStore(); if (st) st.actor = name; };

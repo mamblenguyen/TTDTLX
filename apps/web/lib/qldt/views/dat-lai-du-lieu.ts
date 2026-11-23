@@ -21,6 +21,6 @@ export const view: View = {
   },
   async post(c, form) {
     const r = await api<any>(c, '/tools/reset', { body: { confirm: String(form.get('confirm') ?? '') } });
-    return redirect(url(SLUG, { msg: r.data?.message || 'Có lỗi xảy ra.', type: r.status < 400 ? 'success' : 'error' }));
+    return redirect(url(SLUG, { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: r.status < 400 ? 'success' : 'error' }));
   },
 };

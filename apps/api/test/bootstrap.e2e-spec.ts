@@ -12,9 +12,11 @@ const prisma = new PrismaClient(); let app: INestApplication;
 beforeAll(async () => {
   const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
   if (db !== TEST_DB || !/_test$/.test(db)) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
-  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
-  for (const t of ['accounts', 'staff', 'notifications', 'audit_logs']) await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``);
-  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const t of ['accounts', 'staff', 'notifications', 'audit_logs']) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); }
+    finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(mod.createNestApplication()); await app.init();
 });

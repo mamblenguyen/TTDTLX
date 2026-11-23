@@ -10,7 +10,7 @@ const redirect = (to: string) => new Response(null, { status: 303, headers: { lo
 export const view: View = {
   async get(c) {
     const r = await api<any>(c, '/settings/documents');
-    if (r.status >= 400) return redirect(url('dashboard', { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    if (r.status >= 400) return redirect(url('dashboard', { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     const { admin, columns, config, catalog } = r.data as { admin: boolean; columns: string[]; config: Record<string, string[]>; catalog: any[] };
     let h = layoutStart(c, 'cai-dat-giay-to', 'Giấy tờ theo hạng') + flash(c);
     h += `<div class="dtlx-qldt-card"><h2>Giấy tờ bắt buộc theo hạng</h2><p>Tick vào ô để đặt giấy tờ là <strong>bắt buộc</strong> với hạng đó. Ô không tick: giấy tờ vẫn hiện để nộp nếu có, nhưng không chặn duyệt hồ sơ/lập đợt thi. Áp dụng cho form thêm/sửa học viên, trang chi tiết và bước kiểm tra hồ sơ. Hồ sơ tiếp nhận trước ${LEGAL_RULES_SINCE} chỉ hiện cảnh báo.</p>`;
@@ -32,6 +32,6 @@ export const view: View = {
     const req: Record<string, string[]> = {};
     for (const [k, v] of form.entries()) { const m = /^req\[(.+)\]\[\]$/.exec(k); if (m) (req[m[1]] ??= []).push(String(v)); }
     const r = await api<any>(c, '/settings/documents', { body: { req, reset: !!form.get('reset') } });
-    return redirect(url('cai-dat-giay-to', r.status < 400 ? { msg: r.data.message } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url('cai-dat-giay-to', r.status < 400 ? { msg: r.data.message } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };

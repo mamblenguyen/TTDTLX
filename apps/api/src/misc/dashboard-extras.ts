@@ -1,11 +1,14 @@
-import { Controller, Get, Injectable } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isScheduler, isStudent } from '../auth/access';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
 import { scheduleBalance } from '../common/fee-schedule';
 import { ScopeService } from '../common/scope.service';
+import { changeParts, recentChange, vnStamp } from '../common/schedule-change';
+import { Prisma } from '@prisma/client';
 import { BookingService } from '../booking/booking.service';
+import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -38,7 +41,15 @@ export class DashboardExtrasService {
     const push = (page: string, id: number, student: string, text: string) => { (out as any)[page]++; out.total++; if (out.items.length < 6) out.items.push({ id, student, text, page }); };
     if (admin) {
       const rows = await this.prisma.request.findMany({ where: { status: 'pending' }, orderBy: { id: 'desc' }, take: 300, include: { student: { select: { fullName: true } } } });
-      for (const r of rows) push(r.requestType === 'payment' ? 'yeu-cau' : 'lich-nghiep-vu', r.id, r.student.fullName, KINDS[r.requestType] ?? r.requestType);
+      // Mỗi loại đơn đếm đúng vào trang xử lý nó: thanh toán → Đơn trực tuyến; nghỉ/học bù/bảo lưu → Duyệt lịch; đặt/đổi giờ thực hành → Đăng ký lịch học (đếm ở dưới theo bước duyệt)
+      for (const r of rows) {
+        if (r.requestType === 'payment') push('yeu-cau', r.id, r.student.fullName, KINDS[r.requestType]);
+        else if (['leave', 'makeup', 'reserve'].includes(r.requestType)) push('lich-nghiep-vu', r.id, r.student.fullName, KINDS[r.requestType] ?? r.requestType);
+      }
+    }
+    {
+      // Đề nghị đặt/đổi giờ đang chờ CHÍNH BẠN duyệt (theo bước: người sắp lịch → giáo viên → quản lý)
+      for (const w of (await this.booking.waiting(u)) as any[]) push('dang-ky-lich', w.id, w.studentName ?? '', w.kind === 'move' ? 'Đề nghị đổi giờ thực hành' : KINDS.booking);
     }
     if (admin || isScheduler(u)) {
       const slots = await this.prisma.teacherSlot.findMany({ where: { slotType: 'unavailable', status: 'pending', dateTo: { gte: dateToDb(today) } }, orderBy: { id: 'desc' }, take: 100, include: { teacher: { select: { fullName: true } } } });
@@ -49,6 +60,70 @@ export class DashboardExtrasService {
       }
     }
     return out;
+  }
+
+  /** Tổng quan riêng của Giáo viên / Sắp lịch: chỉ thông tin công việc của vai trò (không tài chính, không biểu đồ học viên). */
+  async mine(u: AuthUser) {
+    const role = isScheduler(u) ? 'scheduler' : 'teacher';
+    const { date: today, minutes: nowMin } = nowVN();
+    const [wFrom, wTo] = weekOf(today), mFrom = today.slice(0, 8) + '01', next7 = addDays(today, 7);
+    const dur = (s: { startTime: string | null; endTime: string | null }) => { const m = (t: string | null) => { const x = /^(\d{2}):(\d{2})$/.exec(t ?? ''); return x ? +x[1] * 60 + +x[2] : null; }, a = m(s.startTime), b = m(s.endTime); return a !== null && b !== null && b > a ? (b - a) / 60 : 0; };
+    const INC = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true } }, attendance: { select: { id: true } } } as const;
+    const mineOnly = role === 'teacher' ? { teacherId: u.entityId } : {};
+    const shape = (r: any) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime ?? '', end: r.endTime ?? '', type: r.type, content: r.content ?? '', className: r.class?.name ?? (r.student?.fullName ? 'Thực hành: ' + r.student.fullName : ''), teacher: r.teacher?.fullName ?? '', vehicle: r.vehicle?.plateNumber ?? '', place: [r.room, r.location].filter(Boolean).join(' · '), students: (r.participants ?? []).filter((x: any) => x.kind === 'participant').length, attended: (r.attendance?.length ?? 0) > 0, ended: dbToDate(r.date) < today || (dbToDate(r.date) === today && !!r.endTime && /^(\d{2}):(\d{2})$/.test(r.endTime) && +r.endTime.slice(0, 2) * 60 + +r.endTime.slice(3) <= nowMin) });
+    const sessionsOf = (from: string, to: string) => this.prisma.session.findMany({ where: { ...mineOnly, date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: INC });
+    const [todayRows, weekRows, monthRows, upcoming, past] = await Promise.all([
+      sessionsOf(today, today), sessionsOf(wFrom, wTo), sessionsOf(mFrom, today.slice(0, 8) + '31'), sessionsOf(today, next7),
+      this.prisma.session.findMany({ where: { ...mineOnly, date: { gte: dateToDb(addDays(today, -30)), lte: dateToDb(today) } }, orderBy: [{ date: 'desc' }, { startTime: 'desc' }], take: 200, include: INC }),
+    ]);
+    const todayList = todayRows.map(shape);
+    const nextSession = upcoming.map(shape).find((x) => !x.ended) ?? null;
+    const missing = past.map(shape).filter((x) => x.ended && !x.attended && x.type !== 'Thi').slice(0, 8);
+    // Lịch vừa thay đổi trong 14 ngày (đổi ngày/giờ/giáo viên/xe): để người xếp lịch và giáo viên nắm tình hình chính xác
+    const changedRows = await this.prisma.session.findMany({ where: { ...mineOnly, date: { gte: dateToDb(addDays(today, -14)) }, history: { not: Prisma.DbNull } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 300, include: INC });
+    const tn = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), vn = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
+    const changes = changedRows.flatMap((r) => { const ch = recentChange(r.history); return ch ? [{ ...shape(r), changedAt: vnStamp(ch.at), changedIso: ch.at, by: ch.by ?? '', parts: changeParts(ch, tn, vn) }] : []; }).sort((a, b) => b.changedIso.localeCompare(a.changedIso)).slice(0, 12);
+    const out: any = {
+      role, today, week: { from: wFrom, to: wTo }, changes,
+      stats: { changed: changes.filter((x) => x.date >= today).length, today: todayList.length, week: weekRows.length, weekHours: Math.round(weekRows.reduce((a, r) => a + dur(r), 0) * 10) / 10, monthHours: Math.round(monthRows.reduce((a, r) => a + dur(r), 0) * 10) / 10, missing: missing.length },
+      todayList, next: nextSession, missing,
+      agenda: upcoming.map(shape).filter((x) => x.date > today).slice(0, 12),
+      notifications: await this.prisma.notification.findMany({ where: { recipientRole: role === 'teacher' ? 'giao_vien' : 'sap_lich', recipientId: u.entityId, isRead: false }, orderBy: { id: 'desc' }, take: 5, select: { id: true, title: true, message: true, createdAt: true } }).then((l) => l.map((n) => ({ id: n.id, title: n.title, message: n.message ?? '', at: n.createdAt.toISOString() }))),
+    };
+    if (role === 'teacher') {
+      const vis = (await this.scope.visibleClassIds(u)) ?? [];
+      const classes = await this.prisma.class.findMany({ where: { id: { in: vis.length ? vis : [0] }, status: 'Đang mở' }, orderBy: { name: 'asc' }, include: { _count: { select: { students: true } } } });
+      const nextByClass = new Map<number, string>();
+      for (const r of upcoming) if (r.classId && !nextByClass.has(r.classId)) nextByClass.set(r.classId, dbToDate(r.date) + ' ' + (r.startTime ?? ''));
+      out.classes = classes.map((c) => ({ id: c.id, name: c.name, license: c.licenseClass ?? '', students: c._count.students, capacity: c.capacity, next: nextByClass.get(c.id) ?? '' }));
+      out.slots = await this.prisma.teacherSlot.findMany({ where: { teacherId: u.entityId, status: 'pending', dateTo: { gte: dateToDb(today) } }, orderBy: { id: 'desc' }, take: 5 }).then((l) => l.map((x) => ({ id: x.id, from: dbToDate(x.dateFrom), to: dbToDate(x.dateTo), time: `${x.timeFrom}–${x.timeTo}`, type: x.slotType })));
+      out.waiting = ((await this.booking.waiting(u)) as any[]).slice(0, 5).map((w) => ({ id: w.id, student: w.studentName, text: w.kind === 'move' ? 'Đề nghị đổi giờ thực hành' : KINDS.booking }));
+    } else {
+      const pend = await this.pending(u);
+      out.pending = { total: pend.total, 'dang-ky-lich': pend['dang-ky-lich'], 'xin-nghi': pend['xin-nghi'], items: pend.items };
+      out.todo = await this.schedulerTodo(u);
+      const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+      const busyToday = new Set(todayRows.map((r) => r.teacherId).filter(Boolean)), busyWeek = new Set(weekRows.map((r) => r.teacherId).filter(Boolean));
+      out.resources = { teachers: teachers.length, teachersToday: busyToday.size, vehiclesToday: new Set(todayRows.map((r) => r.vehicleId).filter(Boolean)).size, idleWeek: teachers.filter((t) => !busyWeek.has(t.id)).slice(0, 8) };
+      out.gaps = todayList.filter((x) => x.type === 'Thực hành' && (!x.teacher || !x.vehicle)).slice(0, 8);
+      out.alerts = await this.earlyAlerts(today);
+    }
+    return out;
+  }
+
+  /** Cảnh báo sớm cho người sắp lịch: giấy tờ xe / giáo viên / học viên hết hạn trong 30 ngày, và buổi đã qua chưa điểm danh. */
+  private async earlyAlerts(today: string) {
+    const limit = addDays(today, 30), lim = dateToDb(limit), item = (kind: string, name: string, what: string, date: string) => ({ kind, name, what, date, over: date < today });
+    const vehicles: any[] = [], teachers: any[] = [], students: any[] = [];
+    for (const v of await this.prisma.vehicle.findMany({ where: { OR: [{ inspectionExpiry: { lte: lim } }, { insuranceExpiry: { lte: lim } }, { permitExpiry: { lte: lim } }] }, take: 100 }))
+      for (const [what, d] of [['Kiểm định', v.inspectionExpiry], ['Bảo hiểm', v.insuranceExpiry], ['Giấy phép tập lái', v.permitExpiry]] as const) if (d && dbToDate(d) <= limit) vehicles.push(item('xe', v.plateNumber, what, dbToDate(d)));
+    for (const t of await this.prisma.staff.findMany({ where: { role: 'giao_vien', permitExpiry: { lte: lim } }, take: 100 })) if (teacherCanBeReminded(t.workStatus) && t.permitExpiry) teachers.push(item('gv', t.fullName, 'Giấy phép dạy thực hành', dbToDate(t.permitExpiry)));
+    for (const s of await this.prisma.student.findMany({ select: { fullName: true, status: true, data: true }, take: 3000 })) { const g = String(((s.data as any) ?? {}).gks_han ?? ''); if (/^\d{4}-\d{2}-\d{2}$/.test(g) && g <= limit && studentCanBeReminded(s.status)) students.push(item('hv', s.fullName, 'Giấy khám sức khỏe', g)); }
+    const unattended = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(addDays(today, -14)), lte: dateToDb(today) }, attendance: { none: {} } }, include: { class: { select: { name: true } }, teacher: { select: { fullName: true } } }, orderBy: [{ date: 'desc' }, { startTime: 'desc' }], take: 60 });
+    const nowMin = nowVN().minutes, ended = unattended.filter((r) => { const d = dbToDate(r.date); return d < today || (d === today && /^(\d{2}):(\d{2})$/.test(r.endTime ?? '') && +r.endTime.slice(0, 2) * 60 + +r.endTime.slice(3) <= nowMin); });
+    const by = (a: any, b: any) => a.date.localeCompare(b.date);
+    return { vehicles: vehicles.sort(by).slice(0, 8), teachers: teachers.sort(by).slice(0, 8), students: students.sort(by).slice(0, 8), counts: { vehicles: vehicles.length, teachers: teachers.length, students: students.length, unattended: ended.length },
+      unattended: ended.slice(0, 8).map((r) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, className: r.class?.name ?? '', teacher: r.teacher?.fullName ?? '' })) };
   }
 
   async extras(u: AuthUser) {
@@ -69,8 +144,9 @@ export class DashboardExtrasService {
     const tasks: { n: number; label: string; page: string; kind: 'don' | 'item' | 'late' }[] = [];
     let late: { count: number; amount: number } | null = null;
     if (admin) {
-      const [lich, pay] = await Promise.all([this.prisma.request.count({ where: { status: 'pending', requestType: { not: 'payment' } } }), this.prisma.request.count({ where: { status: 'pending', requestType: 'payment' } })]);
-      if (canAccess(u, 'lich-nghiep-vu') && lich) tasks.push({ n: lich, label: 'Duyệt lịch / học bù / đổi lịch', page: 'lich-nghiep-vu', kind: 'don' });
+      const [lich, pay] = await Promise.all([this.prisma.request.count({ where: { status: 'pending', requestType: { in: ['leave', 'makeup', 'reserve'] } } }), this.prisma.request.count({ where: { status: 'pending', requestType: 'payment' } })]);
+      if (canAccess(u, 'lich-nghiep-vu') && lich) tasks.push({ n: lich, label: 'Duyệt xin nghỉ / học bù / bảo lưu', page: 'lich-nghiep-vu', kind: 'don' });
+      if (pending['dang-ky-lich'] > 0) tasks.push({ n: pending['dang-ky-lich'], label: 'Duyệt đăng ký / đổi giờ thực hành', page: 'dang-ky-lich', kind: 'don' });
       if (canAccess(u, 'hoc-phi') && pay) tasks.push({ n: pay, label: 'Đối soát xác nhận chuyển khoản', page: 'yeu-cau', kind: 'don' });
       const defs: [string, string, () => Promise<number>][] = [
         ['ho-so-so', 'Giấy tờ chờ kiểm tra', () => this.prisma.document.count({ where: { status: 'pending' } })],
@@ -130,5 +206,6 @@ export class DashboardExtrasService {
 export class DashboardExtrasController {
   constructor(private s: DashboardExtrasService) {}
   @Get('pending') pending(@CurrentUser() u: AuthUser) { return this.s.pending(u); }
+  @Get('mine') mine(@CurrentUser() u: AuthUser) { if (isAdmin(u) || isStudent(u)) throw new ForbiddenException('Chỉ dành cho giáo viên và Sắp lịch.'); return this.s.mine(u); }
   @Get('extras') extras(@CurrentUser() u: AuthUser) { return this.s.extras(u); }
 }

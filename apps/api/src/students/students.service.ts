@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BranchService } from '../common/branch.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
@@ -24,7 +25,7 @@ export function approvalMissing(s: { cccd?: string | null; dob?: Date | null; ph
 
 @Injectable()
 export class StudentsService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private branches: BranchService) {}
 
   private async where(u: AuthUser, q: any) {
     const and: any[] = [];
@@ -43,11 +44,12 @@ export class StudentsService {
   async list(u: AuthUser, q: any) {
     const where = await this.where(u, q); const { skip, take, page: pg, limit } = page(q);
     const [total, rows] = await Promise.all([this.prisma.student.count({ where }), this.prisma.student.findMany({ where, orderBy: { id: 'desc' }, skip, take, include: { class: { select: { id: true, name: true } }, owner: { select: { id: true, fullName: true } } } })]);
+    const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name])), defBranch = await this.branches.defaultId();
     const showFees = !isScheduler(u);
     const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true }, _count: { _all: true } }) : [];
     const paidMap = new Map(paid.map((p) => [p.studentId, { sum: Number(p._sum.amount ?? 0), n: p._count._all }]));
     const paidOf = (s: any) => { const m = paidMap.get(s.id) ?? { sum: 0, n: 0 }; return paidAmount((s.data as any)?.openingPaid, m.sum, m.n, (s.data as any)?.paidLegacy); };
-    return { total, page: pg, limit, items: rows.map((s) => ({ id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
+    return { total, page: pg, limit, items: rows.map((s) => ({ branch: bnames.get(s.branchId || defBranch) ?? '', note: s.note ?? '', id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
   }
 
   async get(u: AuthUser, id: number) {

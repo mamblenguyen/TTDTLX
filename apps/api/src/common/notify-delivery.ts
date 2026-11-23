@@ -1,6 +1,55 @@
 /** Quy tắc gửi thông báo ra ngoài (email/SMS) – thuần hàm, port của notify.php + lifecycle.php. */
 
-export interface NotifySettings { email_enabled?: any; email_delivery_verified?: any; sms_enabled?: any; sms_api_key?: string; sms_api_secret?: string; sms_brandname?: string; admin_email?: string }
+export interface NotifySettings {
+  email_enabled?: any; email_delivery_verified?: any; sms_enabled?: any; sms_api_key?: string; sms_api_secret?: string; sms_brandname?: string; admin_email?: string;
+  /** Loại thông báo gửi qua email ("" = tất cả); Zalo mặc định chỉ gửi các loại dưới đây. Ví dụ: "debt,installment,schedule" */
+  email_types?: string; zalo_types?: string; push_enabled?: any; push_types?: string;
+  /** Zalo Notification Service (ZNS) của Zalo Official Account: gửi theo SỐ ĐIỆN THOẠI bằng mẫu tin (template) đã được Zalo duyệt. */
+  zalo_oa_enabled?: any; zalo_oa_token?: string; zalo_refresh_token?: string; zalo_app_id?: string; zalo_app_secret?: string; zalo_template_id?: string;
+  zalo_templates?: string; zalo_param_name?: string; zalo_param_title?: string; zalo_param_content?: string; zalo_dev_mode?: any;
+}
+
+/** Loại thông báo gửi Zalo mặc định: báo nợ/nhắc hạn, lịch học (đặt/đổi/hủy/đề nghị), điểm danh. */
+export const ZALO_DEFAULT_TYPES = 'debt,schedule';
+/** `csv` rỗng/undefined: dùng mặc định (`dflt`); "*" hoặc "all" = mọi loại. */
+export function typeAllowed(csv: string | undefined, type: string, dflt = ''): boolean {
+  const list = String(csv ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean), d = dflt.split(',').filter(Boolean);
+  const use = list.length ? list : d;
+  return !use.length || use.includes('*') || use.includes('all') || use.includes(String(type).toLowerCase());
+}
+
+/** 0912… → 84912…; null nếu số không hợp lệ. */
+export function zaloPhone(phone: string | null | undefined): string | null {
+  let p = String(phone ?? '').replace(/[^0-9]/g, '');
+  if (p.startsWith('0')) p = '84' + p.slice(1);
+  return /^84[0-9]{9,10}$/.test(p) ? p : null;
+}
+/** "debt=111,schedule=222" → { debt: '111', schedule: '222' }: mỗi loại thông báo có thể dùng một mẫu tin ZNS riêng (Zalo duyệt mẫu theo mục đích). */
+export function zaloTemplateMap(csv: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of String(csv ?? '').split(/[,;\n]/)) { const m = /^\s*([a-z0-9_]+)\s*[=:]\s*([0-9]+)\s*$/i.exec(part); if (m) out[m[1].toLowerCase()] = m[2]; }
+  return out;
+}
+/** Mẫu tin dùng cho một loại thông báo: mẫu riêng của loại đó, không có thì mẫu mặc định. */
+export const zaloTemplateFor = (s: NotifySettings, type: string): string => zaloTemplateMap(s.zalo_templates)[String(type).toLowerCase()] || String(s.zalo_template_id ?? '');
+export const zaloReady = (s: NotifySettings): boolean => !!(s.zalo_oa_enabled && s.zalo_oa_token && (s.zalo_template_id || Object.keys(zaloTemplateMap(s.zalo_templates)).length));
+
+/** Yêu cầu gửi ZNS (https://business.openapi.zalo.me/message/template). Tên tham số lấy theo cấu hình mẫu tin đã duyệt; giá trị được cắt cho vừa giới hạn của mẫu. */
+export function zaloRequest(s: NotifySettings, phone: string | null | undefined, m: { name: string; title: string; content: string; trackingId: string; type?: string }) {
+  const p = zaloPhone(phone), tpl = zaloTemplateFor(s, m.type ?? '');
+  if (!zaloReady(s) || !p || !tpl) return null;
+  const cut = (v: string, n: number) => [...String(v ?? '')].slice(0, n).join('');
+  const data: Record<string, string> = {};
+  data[s.zalo_param_name || 'ten_hoc_vien'] = cut(m.name, 30) || 'Học viên';
+  data[s.zalo_param_title || 'tieu_de'] = cut(m.title, 100);
+  data[s.zalo_param_content || 'noi_dung'] = cut(m.content, 400);
+  return { url: 'https://business.openapi.zalo.me/message/template', body: { phone: p, template_id: tpl, template_data: data, tracking_id: cut(m.trackingId, 48), ...(s.zalo_dev_mode ? { mode: 'development' } : {}) } };
+}
+export type ZaloRequest = NonNullable<ReturnType<typeof zaloRequest>>;
+
+/** Mã lỗi ZNS cho biết access token hết hạn/không hợp lệ → cần làm mới bằng refresh token. */
+export const zaloTokenExpired = (code: number) => [-124, -216, -14].includes(code);
+export const maskTarget = (t: string) => (t.includes('@') ? t.replace(/^(.{2}).*(@.*)$/, '$1***$2') : t.replace(/^(.*)(.{3})$/, (_m, a, b) => '*'.repeat(Math.min(a.length, 7)) + b));
 
 const STUDENT_NO_REMINDER = ['Bảo lưu', 'Nghỉ', 'Lưu trữ', 'Đã thi đạt', 'Đã cấp GPLX'];
 const TEACHER_NO_REMINDER = ['Tạm ngưng', 'Ngừng công tác'];

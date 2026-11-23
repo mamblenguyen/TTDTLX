@@ -1,7 +1,9 @@
 /** views/dashboard.php – Tổng quan của nhân viên. (Cổng học viên: views/hoc-vien-portal.php, làm ở bước Cổng học viên.) */
 import { dmy, esc, jsonAttr, numberFormat, url } from '../html';
 import { Ctx, api, coQuyenModule, isStudent } from '../session';
+import { isHiddenPage } from '../menu-data';
 import { flash, layoutEnd, layoutStart, notPorted } from '../layout';
+import { btn, card, empty, grid, group, hello, kpi, kpis, list, page, row, tag } from './dash-ui';
 
 interface Overview {
   counts: { students: number; classesOpen: number; classesAll: number; teachers: number };
@@ -13,27 +15,22 @@ interface Overview {
 
 export async function get(c: Ctx): Promise<string> {
   if (isStudent(c.me)) { const r = await (await import('./hoc-vien-portal')).portal(c); return r as any; }
+  if (c.me && (c.me.role === 'giao_vien' || c.me.role === 'sap_lich')) return (await import('./dashboard-staff')).staffDashboard(c);
   const r = await api<Overview>(c, '/dashboard/overview', { query: { dt: c.q.get('dt') ?? undefined, dt_from: c.q.get('dt_from') ?? undefined, dt_to: c.q.get('dt_to') ?? undefined } });
   if (r.status !== 200) return layoutStart(c, 'dashboard', 'Tổng quan') + `<div class="dtlx-qldt-flash dtlx-qldt-flash--error">${esc((r.data as any)?.message || 'Không tải được số liệu Tổng quan.')}</div>` + layoutEnd();
   const o = r.data;
   const custom = o.revenue.preset === 'tuychon';
   let h = layoutStart(c, 'dashboard', 'Tổng quan') + flash(c);
   const ex = (await api<any>(c, "/dashboard/extras")).data;
-  h += financeSummary(ex.finance) + pendingCard(c, ex.pending) + todoCard(ex.todo) + idleCard(ex.idle);
-  h += `<div class="dtlx-qldt-card dtlx-qldt-note">
-<strong>Căn cứ cấu hình nghiệp vụ:</strong>
-Luật Trật tự, an toàn giao thông đường bộ 2024; Nghị định 94/2026/NĐ-CP; Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD); Thông tư 108/2026/TT-BCA về sát hạch.
-Chỉ tiêu giờ, km và mô phỏng được lưu riêng theo từng lớp để quản trị viên cập nhật đúng hạng và thời điểm áp dụng;
-hệ thống không tự coi giá trị mặc định là căn cứ pháp lý.
-</div>
-
-<div class="dtlx-qldt-stats">
-<div class="dtlx-qldt-stat-card"><div class="dtlx-qldt-stat-num">${o.counts.students}</div><div class="dtlx-qldt-stat-label">Tổng học viên</div></div>
-<div class="dtlx-qldt-stat-card"><div class="dtlx-qldt-stat-num">${o.counts.classesOpen} / ${o.counts.classesAll}</div><div class="dtlx-qldt-stat-label">Lớp đang mở / Tổng số lớp</div></div>
-<div class="dtlx-qldt-stat-card"><div class="dtlx-qldt-stat-num">${o.counts.teachers}</div><div class="dtlx-qldt-stat-label">Giảng viên</div></div>
-<div class="dtlx-qldt-stat-card"><div class="dtlx-qldt-stat-num">${o.exam.rate}%</div><div class="dtlx-qldt-stat-label">Tỷ lệ đạt sát hạch (${o.exam.total} lượt)</div></div>
-</div>
-
+  const todayStr = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const todo = [pendingCard(c, ex.pending), todoCard(ex.todo), tasksCard(ex)];
+  const watch = [watchCard(ex.watch), idleCard(ex.idle)].filter(Boolean);
+  let b = hello(c.me!.name, `${dmy(todayStr)} · ${c.me!.superAdmin ? 'Quản trị viên cấp cao' : 'Quản trị viên'}`);
+  b += kpis([kpi('Tổng học viên', String(o.counts.students)), kpi('Lớp đang mở / tổng số lớp', `${o.counts.classesOpen} / ${o.counts.classesAll}`), kpi('Giảng viên', String(o.counts.teachers)), kpi(`Tỷ lệ đạt sát hạch (${o.exam.total} lượt)`, `${o.exam.rate}%`)]);
+  b += group('Cần xử lý') + grid(todo.filter(Boolean));
+  if (watch.length) b += group('Theo dõi') + grid(watch);
+  b += group('Số liệu');
+  b += `
 <div class="dtlx-qldt-dashboard-grid">
 <section class="dtlx-qldt-card dtlx-qldt-chart-card">
 <div class="dtlx-qldt-card-heading">
@@ -52,6 +49,7 @@ hệ thống không tự coi giá trị mặc định là căn cứ pháp lý.
 <div class="dtlx-qldt-chart-wrap">
 <canvas
 data-dtlx-chart
+data-unit="VNĐ"
 data-labels="${jsonAttr(o.revenue.labels)}"
 data-values="${jsonAttr(o.revenue.values)}">
 </canvas>
@@ -64,7 +62,7 @@ data-values="${jsonAttr(o.revenue.values)}">
 <p>Phân bố hồ sơ hiện tại</p>
 </div><a href="${esc(url('hoc-vien'))}">Xem học viên</a>
 </div>
-<div class="dtlx-qldt-chart-wrap"><canvas data-dtlx-chart data-labels="${jsonAttr(['Đang học', 'Bảo lưu', 'Chờ thi', 'Đã đạt', 'Đã cấp'])}" data-values="${jsonAttr(Object.values(o.statusChart))}"></canvas></div>
+<div class="dtlx-qldt-chart-wrap"><canvas data-dtlx-chart data-unit="học viên" data-labels="${jsonAttr(['Đang học', 'Bảo lưu', 'Chờ thi', 'Đã đạt', 'Đã cấp'])}" data-values="${jsonAttr(Object.values(o.statusChart))}"></canvas></div>
 </section>
 </div>
 
@@ -83,18 +81,20 @@ data-values="${jsonAttr(o.revenue.values)}">
 </thead>
 <tbody>
 `;
-  if (o.openClasses.length) for (const l of o.openClasses) h += `<tr><td>${esc(l.name)}</td><td>${esc(l.licenseClass)}</td><td>${esc(l.teacher || '—')}</td><td>${l.studentCount} / ${l.capacity}</td><td>${esc(l.startDate ? dmy(l.startDate) : '—')}</td></tr>\n`;
-  else h += '<tr><td colspan="5" class="dtlx-qldt-table-empty">Chưa có lớp nào đang mở.</td></tr>\n';
-  h += `</tbody>
+  if (o.openClasses.length) for (const l of o.openClasses) b += `<tr><td>${esc(l.name)}</td><td>${esc(l.licenseClass)}</td><td>${esc(l.teacher || '—')}</td><td>${l.studentCount} / ${l.capacity}</td><td>${esc(l.startDate ? dmy(l.startDate) : '—')}</td></tr>\n`;
+  else b += '<tr><td colspan="5" class="dtlx-qldt-table-empty">Chưa có lớp nào đang mở.</td></tr>\n';
+  b += `</tbody>
 </table>
 </div>
 </div>
 `;
-  return h + homeTasks(ex) + layoutEnd();
+  b += financeSummary(ex.finance);
+  b += `<details class="dtlx-qldt-card"><summary style="cursor:pointer;font-weight:700">Căn cứ cấu hình nghiệp vụ</summary>
+<p>Luật Trật tự, an toàn giao thông đường bộ 2024; Nghị định 94/2026/NĐ-CP; Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD); Thông tư 108/2026/TT-BCA về sát hạch. Chỉ tiêu giờ, km và mô phỏng được lưu riêng theo từng lớp để quản trị viên cập nhật đúng hạng và thời điểm áp dụng; hệ thống không tự coi giá trị mặc định là căn cứ pháp lý.</p></details>`;
+  return h + page(b) + layoutEnd();
 }
 
 /* ---------------- Các thẻ phụ của Tổng quan ---------------- */
-const countBadge = (n: number) => (n > 0 ? ` <span class="dtlx-qldt-count" aria-label="${n} đơn cần xử lý">${n > 99 ? '99+' : n}</span>` : '');
 const ymd = (s: string) => dmy(s);
 
 /** finance_summary: thẻ Thu chi (JS gốc thu gọn thành nút "Thu chi từ … đến …"). */
@@ -113,69 +113,63 @@ function financeSummary(f: any): string {
 `;
 }
 
-/** flow_pending_card */
+/** flow_pending_card: đơn chờ xử lý. */
 function pendingCard(c: Ctx, p: any): string {
   if (isStudent(c.me)) return '';
-  let h = `<div class="dtlx-qldt-card dtlx-qldt-pending-card"><h2>Đơn cần xử lý${countBadge(p.total)}</h2>`;
-  if (!p.total) return h + '<p>Hiện không có đơn nào đang chờ bạn.</p></div>';
-  h += '<ul class="dtlx-qldt-pending-list">' + (p.items as any[]).map((i) => `<li><a href="${esc(url(i.page))}"><strong>#${i.id} · ${esc(i.student)}</strong> — ${esc(i.text)}</a></li>`).join('') + '</ul>';
-  if (p.total > p.items.length) h += `<p>Và ${p.total - p.items.length} đơn khác.</p>`;
-  if (p['lich-nghiep-vu']) h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('lich-nghiep-vu'))}">Duyệt đơn (${p['lich-nghiep-vu']})</a> `;
-  if (p['dang-ky-lich']) h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('dang-ky-lich'))}">Duyệt đăng ký lịch học (${p['dang-ky-lich']})</a> `;
-  if (p['yeu-cau']) h += `<a class="dtlx-qldt-btn" href="${esc(url('yeu-cau'))}">Xác nhận thanh toán (${p['yeu-cau']})</a> `;
-  if (p['xin-nghi']) h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('xin-nghi') + '#xu-ly-nghi')}">Xử lý giáo viên nghỉ (${p['xin-nghi']})</a> `;
-  if (p['giao-vien-nghiep-vu']) h += `<a class="dtlx-qldt-btn" href="${esc(url('giao-vien-nghiep-vu') + '#xu-ly-nghi')}">Xử lý xin nghỉ (${p['giao-vien-nghiep-vu']})</a>`;
-  return h + '</div>\n';
+  const items = p.items as any[];
+  const acts: string[] = [];
+  if (p['lich-nghiep-vu']) acts.push(btn(url('lich-nghiep-vu'), `Duyệt đơn (${p['lich-nghiep-vu']})`));
+  if (p['dang-ky-lich']) acts.push(btn(url('dang-ky-lich'), `Duyệt đăng ký lịch học (${p['dang-ky-lich']})`));
+  if (p['yeu-cau']) acts.push(btn(url('yeu-cau'), `Xác nhận thanh toán (${p['yeu-cau']})`));
+  if (p['xin-nghi']) acts.push(btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên nghỉ (${p['xin-nghi']})`));
+  if (p['giao-vien-nghiep-vu']) acts.push(btn(url('giao-vien-nghiep-vu'), `Xử lý xin nghỉ (${p['giao-vien-nghiep-vu']})`));
+  const body = p.total
+    ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đơn khác.</p>` : '') + (acts.length ? `<div class="dd-act" style="margin-top:10px;flex-wrap:wrap">${acts.join('')}</div>` : '')
+    : empty('Hiện không có đơn nào đang chờ bạn.');
+  return card('Đơn cần xử lý', body, { count: p.total || '', tone: 'bad' });
 }
 
 /** scheduler_todo_card (chỉ Sắp lịch) */
 function todoCard(t: any): string {
   if (!t) return '';
-  const count = t.schedule.length + t.files.length, link = (id: number) => url('hoc-vien', { action: 'xem', id });
-  let h = `<div class="dtlx-qldt-card dtlx-qldt-pending-card"><h2>Việc cần làm của tôi${countBadge(count)}</h2><p>Bạn đang phụ trách <strong>${t.mine}</strong> học viên.</p>`;
-  if (!count) h += '<p>Không có việc nào cần xử lý. Học viên của bạn đã được xếp đủ lịch theo tiến độ.</p>';
-  if (t.schedule.length) {
-    h += `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3><ul class="dtlx-qldt-pending-list">${(t.schedule as any[]).slice(0, 12).map((s) => `<li><a href="${esc(link(s.id))}"><strong>${esc(s.name)}</strong></a> — ${esc(s.need.join(' · '))}</li>`).join('')}</ul>`;
-    if (t.schedule.length > 12) h += `<p>Và ${t.schedule.length - 12} học viên khác.</p>`;
-  }
-  if (t.files.length) {
-    h += `<h3>Hồ sơ chờ hoàn thiện hoặc duyệt (${t.files.length})</h3><ul class="dtlx-qldt-pending-list">${(t.files as any[]).slice(0, 12).map((f) => `<li><a href="${esc(link(f.id))}"><strong>${esc(f.name)}</strong></a> — ${esc(f.status)}</li>`).join('')}</ul>`;
-  }
-  return h + `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('lich-tong'))}">Mở lịch tổng để xếp lịch</a> <a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { owner: 'me' }))}">Học viên của tôi</a></div>
-`;
+  const link = (id: number) => url('hoc-vien', { action: 'xem', id });
+  const sched = (t.schedule as any[]).slice(0, 12), files = (t.files as any[]).slice(0, 12), count = t.schedule.length + t.files.length;
+  const body = (count ? '' : empty('Không có việc nào cần xử lý. Học viên của bạn đã được xếp đủ lịch theo tiến độ.'))
+    + (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((s) => row({ title: s.name, meta: [s.need.join(' · ')], act: btn(link(s.id), 'Hồ sơ') })))}${t.schedule.length > 12 ? `<p class="dd-sub">Và ${t.schedule.length - 12} học viên khác.</p>` : ''}` : '')
+    + (files.length ? `<h3>Hồ sơ chờ hoàn thiện hoặc duyệt (${t.files.length})</h3>${list(files.map((f) => row({ title: f.name, meta: [f.status], act: btn(link(f.id), 'Mở') })))}` : '')
+    + `<div class="dd-act" style="margin-top:12px;flex-wrap:wrap">${btn(url('lich-tong'), 'Mở lịch tổng để xếp lịch', true)}${btn(url('hoc-vien', { owner: 'me' }), 'Học viên của tôi')}</div>`;
+  return card('Việc cần làm của tôi', body, { count: count || '', tone: 'bad', sub: `Bạn đang phụ trách ${t.mine} học viên.` });
 }
 
 /** load_idle_card (chỉ admin) */
 function idleCard(i: any): string {
   if (!i) return '';
   const range = `${dmy(i.from).slice(0, 5)}–${dmy(i.to)}`;
-  let h = `<div class="dtlx-qldt-card"><h2>Giáo viên chưa có giờ dạy tuần này${countBadge(i.idle.length)}</h2>`;
-  if (!i.teachers) h += '<p>Chưa có giáo viên nào.</p>';
-  else if (!i.idle.length) h += `<p>Tất cả giáo viên đều đã có giờ dạy trong tuần (${esc(range)}).</p>`;
-  else h += `<p>Tuần ${esc(range)}:</p><ul class="dtlx-qldt-pending-list">${(i.idle as any[]).slice(0, 8).map((t) => `<li><a href="${esc(url('gio-day', { gv: t.id }))}">${esc(t.fullName)}</a></li>`).join('')}</ul>`;
-  return h + `<a class="dtlx-qldt-btn" href="${esc(url('gio-day'))}">Xem giờ dạy giáo viên</a></div>\n`;
+  const body = !i.teachers ? empty('Chưa có giáo viên nào.')
+    : !i.idle.length ? empty(`Tất cả giáo viên đều đã có giờ dạy trong tuần (${range}).`)
+      : list((i.idle as any[]).slice(0, 8).map((t) => row({ title: t.fullName, act: btn(url('gio-day', { gv: t.id }), 'Giờ dạy') })));
+  return card('Giáo viên chưa có giờ dạy tuần này', body, { count: i.idle.length || '', tone: 'warn', sub: i.idle.length ? `Tuần ${range}` : '', more: [url('gio-day'), 'Xem giờ dạy'] });
 }
 
-/** home_tasks: "Việc cần làm" + "Lịch và điểm danh cần theo dõi" */
-function homeTasks(ex: any): string {
-  let h = '';
-  const parts: string[] = [];
-  for (const t of ex.tasks as any[]) parts.push(t.kind === 'don'
-    ? `<div><p><strong>${t.n} đơn chờ</strong> · ${esc(t.label)}</p><a class="dtlx-qldt-btn" href="${esc(url(t.page))}">Mở danh sách xử lý</a></div>`
-    : `<div><p><strong>${t.n}</strong> · ${esc(t.label)}</p><a class="dtlx-qldt-btn" href="${esc(url(t.page))}">Mở danh sách</a></div>`);
-  if (ex.late?.count > 0) parts.push(`<div><p><strong>${ex.late.count} hồ sơ có học phí quá hạn</strong> · ${esc(numberFormat(ex.late.amount))} VNĐ</p><a class="dtlx-qldt-btn" href="${esc(url('hoc-phi'))}">Kiểm tra học phí / công nợ</a></div>`);
-  if (parts.length) h += `<div class="dtlx-qldt-card"><h2>Việc cần làm</h2><div class="dtlx-qldt-field-row">${parts.join('')}</div></div>\n`;
-  const w = ex.watch;
-  if (w) {
-    h += '<div class="dtlx-qldt-card"><h2>Lịch và điểm danh cần theo dõi</h2>';
-    for (const [label, items] of [['Buổi sắp tới trong 7 ngày', w.upcoming], ['Buổi đã kết thúc, chưa điểm danh trong 30 ngày', w.missing]] as [string, any[]][]) {
-      if (!items.length) continue;
-      h += `<h3>${label} (${items.length})</h3>`;
-      for (const i of items.slice(0, 10)) h += `<p><a href="${esc(url('lich-nghiep-vu', { session_id: i.id }))}">${esc(i.text)}</a></p>`;
-      if (items.length > 10) h += '<p>Hiển thị 10 buổi đầu. Mở Lịch học / Điểm danh để xem thêm.</p>';
-    }
-    h += '</div>\n';
-  }
-  return h;
+/** home_tasks (phần "Việc cần làm"): đơn chờ theo loại, hồ sơ học phí quá hạn. */
+function tasksCard(ex: any): string {
+  const rows: string[] = [];
+  for (const t of (ex.tasks as any[]).filter((x) => !isHiddenPage(x.page))) rows.push(row({ title: t.kind === 'don' ? `${t.n} đơn chờ` : `${t.n} · ${t.label}`, meta: t.kind === 'don' ? [t.label] : [], act: btn(url(t.page), t.kind === 'don' ? 'Mở danh sách xử lý' : 'Mở danh sách') }));
+  if (ex.late?.count > 0) rows.push(row({ title: `${ex.late.count} hồ sơ có học phí quá hạn`, tags: [tag(numberFormat(ex.late.amount) + ' VNĐ', 'bad')], act: btn(url('hoc-phi'), 'Kiểm tra công nợ') }));
+  if (!rows.length) return '';
+  return card('Việc cần làm', list(rows), { count: rows.length });
 }
+
+/** home_tasks (phần "Lịch và điểm danh cần theo dõi"). */
+function watchCard(w: any): string {
+  if (!w) return '';
+  let body = '';
+  for (const [label, items] of [['Buổi sắp tới trong 7 ngày', w.upcoming], ['Buổi đã kết thúc, chưa điểm danh trong 30 ngày', w.missing]] as [string, any[]][]) {
+    if (!items.length) continue;
+    body += `<h3>${esc(label)} (${items.length})</h3>${list(items.slice(0, 10).map((i) => row({ title: i.text, act: btn(url('lich-nghiep-vu', { session_id: i.id }), 'Mở') })))}`;
+    if (items.length > 10) body += '<p class="dd-sub">Hiển thị 10 buổi đầu. Mở Lịch học / Điểm danh để xem thêm.</p>';
+  }
+  return card('Lịch và điểm danh cần theo dõi', body || empty('Không có buổi nào cần theo dõi.'), { more: [url('lich-hoc', { bang: 1 }), 'Mở điểm danh'] });
+}
+
 void ymd;

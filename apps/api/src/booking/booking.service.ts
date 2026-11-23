@@ -86,7 +86,7 @@ export class BookingService {
     const t = await db.staff.findUnique({ where: { id: s.teacher } });
     const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', cls.licenseClass, s.date);
     const v = await db.vehicle.findUnique({ where: { id: s.vehicle } });
-    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null }, cls.licenseClass, s.date);
+    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, s.date);
     const av = availabilityErrors(await this.sessions.slotsOf(db, s.teacher, s.date), s.date, s.start, s.end);
     if (issues.length || ve.length || av.length) return [...new Set([...issues, ...ve, ...av])];
     const rows = [...(await this.sessions.dayRows(db, s.date, excludeSession)), ...(await this.holdRows(db, s.date, excludeRequest))];
@@ -110,7 +110,7 @@ export class BookingService {
     const pool = new Set([cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean) as number[]);
     let teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, take: 40 });
     if (pool.size) teachers = teachers.filter((t) => pool.has(t.id));
-    const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null }, cls.licenseClass, q.date).length);
+    const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, q.date).length);
     if (!teachers.length || !vehicles.length) return { teachers: [], rows: [], slots: [], message: 'Hiện chưa có giáo viên hoặc xe phù hợp để đặt giờ.' };
     const rows = [...(await this.sessions.dayRows(this.prisma, q.date, source)), ...(await this.holdRows(this.prisma, q.date))];
     const ctx = await this.sessions.studentsCtx(this.prisma, [studentId]);
@@ -290,7 +290,7 @@ export class BookingService {
     if (result.kind === 'rejected') await this.notify.send('hoc_vien', r.studentId, 'request', 'Đề nghị đặt/đổi giờ học bị từ chối', `${label}. ${note}`, `bk-${id}-no`);
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
-    else { await this.notify.send('hoc_vien', r.studentId, 'request', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
+    else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
     return { ok: true, result: result.kind };
   }

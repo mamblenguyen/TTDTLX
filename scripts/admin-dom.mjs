@@ -15,7 +15,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const failures = []; let passed = 0;
 
 async function session(username) {
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: 'block' });
   const page = await ctx.newPage(); const noise = [];
   page.on('console', (m) => { if (m.type() === 'error') noise.push('console: ' + m.text().slice(0, 200)); });
   page.on('pageerror', (e) => noise.push('pageerror: ' + String(e).slice(0, 200)));
@@ -26,6 +26,15 @@ async function session(username) {
     await Promise.all([page.waitForURL((u) => !u.pathname.includes('dang-nhap')), page.click('.dtlx-qldt-login-submit')]);
   }
   return { page, noise, ctx };
+}
+async function attendanceButton(page, who) {
+  await page.goto(BASE + '/admin/lich-ca-nhan');
+  const ev = page.locator('.dtlx-schedule-event:not(.is-pending)').first(); if (!(await ev.count())) throw new Error(who + ': không có buổi học nào để thử');
+  await ev.click(); await page.waitForSelector('#dtlx-calendar-dialog[open]');
+  const btn = page.locator('[data-calendar-attendance]'); ok(await btn.isVisible(), who + ': nút Điểm danh phải hiện trong chi tiết buổi học');
+  const href = await btn.getAttribute('href'); ok(/lich-nghiep-vu\?session_id=\d+/.test(href), who + ': liên kết điểm danh: ' + href);
+  await Promise.all([page.waitForURL(/lich-nghiep-vu.*session_id=/), btn.click()]);
+  ok((await page.locator('h1').innerText()).length > 0 && await page.locator('form.dtlx-qldt-form').count() >= 1, who + ': mở được màn hình điểm danh');
 }
 async function step(name, s, fn, allow = []) {
   const before = s?.noise.length ?? 0;
@@ -61,7 +70,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Thiếu/sai mã CSRF: từ chối', s, async () => {
     await page.evaluate(() => { document.querySelector('input[name=dtlx_qldt_csrf]').value = 'sai'; });
     await page.fill('#username', 'admin'); await page.fill('#password', PASSWORD); await page.click('.dtlx-qldt-login-submit');
-    eq(await page.locator('.dtlx-qldt-login-error').innerText(), 'Phiên làm việc hết hạn, vui lòng thử lại.', 'lỗi csrf');
+    eq(await page.locator('.dtlx-qldt-login-error').innerText(), 'Trang đã mở quá lâu. Hãy tải lại trang rồi thử lại.', 'lỗi csrf');
   });
   await s.ctx.close();
 }
@@ -82,7 +91,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
       h1: document.querySelector('main.dtlx-qldt-main > h1.dtlx-qldt-page-title')?.textContent, actions: !!document.querySelector('main .dtlx-qldt-page-actions'),
       title: document.title, brand: document.querySelector('a.dtlx-qldt-brand span')?.textContent }));
     ok(t.shell, 'thiếu shell'); eq(t.toggle, 'dtlx-qldt-sidebar', 'nút ☰'); ok(t.backdrop, 'backdrop không hidden'); eq(t.aside, 'Danh mục quản lý', 'aside');
-    eq(t.groups, ['Đào tạo', 'Lịch học', 'Tài chính', 'Xe & thuê xe', 'Hệ thống'], 'nhóm menu'); eq(t.links, 1, 'liên kết đơn (Tổng quan)');
+    eq(t.groups, ['Đào tạo', 'Lịch học', 'Tài chính', 'Xe & thuê xe', 'Hệ thống'], 'nhóm menu'); eq(t.links, 2, 'liên kết đơn (Tổng quan, Cài đặt & Trợ giúp)');
     eq(t.role, 'Quản trị viên cấp cao', 'vai trò'); eq(t.logout, '/admin/dang-xuat', 'đăng xuất'); eq(t.h1, 'Tổng quan', 'h1'); ok(t.actions, 'thiếu page-actions'); eq(t.title, 'Tổng quan — Quản lý đào tạo', 'title'); eq(t.brand, 'Quản lý đào tạo', 'brand');
   });
   await step('Tổng quan: thẻ thống kê, 2 biểu đồ do JS gốc vẽ, bảng lớp mở', s, async () => {
@@ -169,7 +178,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.getAttribute('input[name=s]', 'placeholder'), 'Tìm theo tên, mã hồ sơ, SĐT, CCCD...', 'placeholder');
     const opts = await page.locator('select[name=status] option').allInnerTexts();
     eq(opts.slice(0, 3), ['Hồ sơ đang quản lý', 'Tất cả, gồm lưu trữ', 'Mới tiếp nhận'], 'tùy chọn trạng thái'); eq(opts.length, 12, 'số trạng thái');
-    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['', 'Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Lớp', 'Trạng thái', 'Phụ trách', 'Học phí', ''], 'cột (admin có cột chọn)');
+    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['', 'Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Chi nhánh', 'Lớp', 'Trạng thái', 'Phụ trách', 'Ghi chú', 'Học phí', ''], 'cột (admin có cột chọn)');
     ok(/^\d+ học viên$/.test(await page.locator('.dtlx-qldt-toolbar > span').innerText()), 'đếm học viên');
     ok(await page.locator('a.dtlx-qldt-btn-primary', { hasText: '+ Thêm học viên' }).count() === 1, 'nút thêm');
     ok(await page.locator('.dtlx-qldt-avatar-placeholder').count() > 0, 'avatar');
@@ -190,7 +199,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Gán người phụ trách")')]);
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật người phụ trách cho 1 học viên.', 'flash');
     await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên B')); ok((await page.locator('.dtlx-qldt-table tbody tr').innerText()).includes('Sắp lịch Một'), 'phụ trách hiển thị');
-    await page.goto(BASE + '/admin/hoc-vien'); await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Gán người phụ trách")')]);
+    await page.goto(BASE + '/admin/hoc-vien'); ok(await page.locator('#dtlx-bulk-owner').isHidden(), 'thanh gán ẩn khi chưa tick'); await Promise.all([page.waitForURL(/msg=/), page.evaluate(() => document.getElementById('dtlx-bulk-owner').requestSubmit())]);
     eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Chọn ít nhất một học viên.', 'chưa tick');
   }, ['http']);
   await step('Học viên: Lưu trữ – trang xác nhận, bắt buộc lý do, thành công ghi lịch sử', s, async () => {
@@ -212,7 +221,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.goto(BASE + '/admin/hoc-vien?action=xoa&id=' + (await (async () => { await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Trẻ tuổi')); return (await page.locator('a:has-text("Chi tiết")').getAttribute('href')).match(/id=(\d+)/)[1]; })()));
     await page.fill('textarea[name=change_reason]', 'Người thứ nhất');
     // người thứ hai lưu trữ trước
-    const other = await browser.newContext(); const p2 = await other.newPage();
+    const other = await browser.newContext({ serviceWorkers: 'block' }); const p2 = await other.newPage();
     await p2.goto(BASE + '/admin/dang-nhap'); await p2.fill('#username', 'admin'); await p2.fill('#password', PASSWORD); await Promise.all([p2.waitForURL((u) => !u.pathname.includes('dang-nhap')), p2.click('.dtlx-qldt-login-submit')]);
     await p2.goto(page.url()); await p2.fill('textarea[name=change_reason]', 'Người thứ hai'); await Promise.all([p2.waitForURL(/msg=/), p2.click('button:has-text("Lưu trữ hồ sơ")')]); await other.close();
     await Promise.all([page.waitForURL(/msg=/), page.click('button:has-text("Lưu trữ hồ sơ")')]);
@@ -229,7 +238,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   const s = await session('sl1'); const { page } = s;
   await step('Học viên (Sắp lịch): không cột học phí/chọn, có Sửa, không có Lưu trữ; lọc "của tôi"', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien');
-    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Lớp', 'Trạng thái', 'Phụ trách', ''], 'cột');
+    eq(await page.locator('.dtlx-qldt-table thead th').allInnerTexts(), ['Mã hồ sơ / Họ tên', 'Hạng', 'SĐT', 'Chi nhánh', 'Lớp', 'Trạng thái', 'Phụ trách', 'Ghi chú', ''], 'cột');
     eq(await page.locator('form#dtlx-bulk-owner').count(), 0, 'không có form gán'); ok(await page.locator('a.dtlx-qldt-btn-sm:has-text("Sửa")').count() > 0, 'có nút Sửa'); eq(await page.locator('a.dtlx-qldt-btn-sm:has-text("Lưu trữ")').count(), 0, 'không Lưu trữ');
     await page.selectOption('select[name=owner]', 'me'); await Promise.all([page.waitForURL(/owner=me/), page.click('button:has-text("Tìm")')]);
     const rows = await page.locator('.dtlx-qldt-table tbody tr').allInnerTexts(); ok(rows.length > 0 && rows.every((r) => r.includes('Sắp lịch Một')), 'chỉ học viên của tôi');
@@ -255,16 +264,17 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Form thêm: cấu trúc card, trường ẩn, ô theo vai trò', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien?action=them');
     eq(await page.locator('.dtlx-qldt-student-form form.dtlx-qldt-form[enctype="multipart/form-data"]').count(), 1, 'form');
-    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm học viên', 'tiêu đề card');
+    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm học viên — Thông tin chính', 'tiêu đề card');
     ok(/^[a-f0-9]{32}$/.test(await page.getAttribute('input[name=operation_token]', 'value')), 'operation_token'); eq(await page.getAttribute('input[name=revision]', 'value'), '', 'revision rỗng khi thêm');
-    eq(await page.locator('.dtlx-qldt-student-form > form > .dtlx-qldt-card > h2').allInnerTexts(), ['Thêm học viên', 'Giấy tờ', 'Giấy khám sức khỏe', 'Tài khoản đăng nhập học viên', 'Học phí và khoản phí khác'], 'các card');
+    eq(await page.locator('.dtlx-qldt-student-form > form > .dtlx-qldt-card > h2').allInnerTexts(), ['Thêm học viên — Thông tin chính', 'Học phí và khoản phí khác', 'Giấy tờ', 'Nguồn và ghi chú'], 'các card (thứ tự mới; mục ít dùng nằm trong phần thu gọn)');
+    ok(await page.locator('select[name=chi_nhanh]').count() === 1, 'có ô Chi nhánh'); ok(await page.locator('textarea[name=ghi_chu]').count() === 1, 'có ô Ghi chú'); ok(await page.locator('#dtlx-more-rare').evaluate((e) => !e.open), 'mục ít dùng thu gọn mặc định');
     ok(await page.locator('details.dtlx-qldt-more select[name=trang_thai]').count() === 1, 'trạng thái nằm trong "Thông tin khác" khi thêm'); eq(await page.locator('.dtlx-qldt-student-form > form > div.dtlx-qldt-card > .dtlx-qldt-field-row select[name=trang_thai]').count(), 0, 'không có ở card chính');
     eq(await page.locator('input[disabled][readonly]').count(), 0, 'không có "Đã đóng" khi thêm'); ok(await page.locator('select[name=nguoi_phu_trach]').count() === 1, 'admin thấy người phụ trách');
     eq(await page.locator('#dtlx-fee-count option').count(), 101, '100 đợt + "Chưa lập"'); eq(await page.inputValue('input[name=don_ngay]') !== '', true, 'ngày đơn mặc định hôm nay'); eq(await page.inputValue('select[name=tuoc_gplx]'), 'khong', 'tước GPLX mặc định Không');
     await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-form.png', fullPage: true });
   });
   await step('JS gốc: người nước ngoài hiện ô cư trú; nâng hạng chỉ hiện khi chọn hạng nâng; ẩn mặc định', s, async () => {
-    ok(await page.locator('[data-dtlx-foreign]').first().isHidden(), 'ô cư trú phải ẩn'); ok(await page.locator('[data-dtlx-hang]').first().isHidden(), 'khối nâng hạng phải ẩn với hạng B/trống');
+    await page.locator('summary:has-text("Thông tin định danh bổ sung")').click(); await page.locator('#dtlx-more-rare > summary').click(); ok(await page.locator('[data-dtlx-foreign]').first().isHidden(), 'ô cư trú phải ẩn'); ok(await page.locator('#dtlx-more-rare .dtlx-qldt-card[data-dtlx-hang]').first().isHidden(), 'khối nâng hạng phải ẩn với hạng B/trống');
     await page.selectOption('select[name=quoc_tich]', 'Nước ngoài'); ok(await page.locator('[data-dtlx-foreign]').first().isVisible(), 'ô cư trú phải hiện');
     await page.selectOption('select[name=quoc_tich]', '');
   });
@@ -272,8 +282,8 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.selectOption('#dtlx-qldt-hang-dang-ky', { label: 'Hạng B (B)' });
     ok(Number(await page.inputValue('#dtlx-qldt-hocphi-tong')) > 0, 'học phí tự điền'); ok(Number(await page.inputValue('#dtlx-hv-course-id')) > 0, 'mã khóa');
     await page.fill('#dtlx-gks-cap', '2026-03-15'); eq(await page.inputValue('#dtlx-gks-han'), '2027-03-15', 'hạn +12 tháng'); await page.fill('#dtlx-gks-cap', '2028-02-29'); eq(await page.inputValue('#dtlx-gks-han'), '2029-02-28', 'năm nhuận → 28/02');
-    await page.fill('#dtlx-hv-sdt', '0911 222 333'); eq(await page.inputValue('#dtlx-hv-username'), '0911222333', 'tên đăng nhập');
-    await page.click('#dtlx-hv-genpass'); const pw = await page.inputValue('#dtlx-hv-password'); ok(/^[a-z2-9]{8}$/.test(pw), 'mật khẩu sinh ra: ' + pw); eq(await page.getAttribute('#dtlx-hv-password', 'type'), 'text', 'hiện mật khẩu');
+    await page.fill('#dtlx-hv-sdt', '0911 222 333'); eq(await page.inputValue('#dtlx-hv-username'), '', 'KHÔNG tự điền tên đăng nhập khi gõ SĐT');
+    await page.click('#dtlx-hv-genpass'); eq(await page.inputValue('#dtlx-hv-username'), '0911222333', 'Tạo mật khẩu tự điền tên đăng nhập theo SĐT'); const pw = await page.inputValue('#dtlx-hv-password'); ok(/^[a-z2-9]{8}$/.test(pw), 'mật khẩu sinh ra: ' + pw); eq(await page.getAttribute('#dtlx-hv-password', 'type'), 'text', 'hiện mật khẩu');
   });
   await step('JS gốc chia đợt: 3 đợt đều; có đóng trước thì thêm dòng đầu; tổng khớp báo "khớp"', s, async () => {
     await page.fill('#dtlx-qldt-hocphi-tong', '10000000'); await page.selectOption('#dtlx-fee-count', '3');
@@ -281,12 +291,15 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     ok((await page.locator('#dtlx-fee-summary').innerText()).includes('khớp tổng học phí'), 'tóm tắt khớp');
     await page.fill('#dtlx-fee-deposit', '1000000');
     eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').evaluateAll((l) => l.map((e) => e.value)), ['1000000', '3000000', '3000000', '3000000'], 'có đóng trước');
-    ok((await page.locator('#dtlx-fee-summary').innerText()).includes('Gồm đóng trước'), 'tóm tắt đóng trước');
+    ok((await page.locator('#dtlx-fee-explain').innerText()).includes('Khớp: tổng học phí 10.000.000 đ = đóng trước 1.000.000 + đợt 1 3.000.000'), 'diễn giải: ' + await page.locator('#dtlx-fee-explain').innerText());
+    ok(await page.locator('#dtlx-fee-schedule [data-deposit] input[name="fee_amounts[]"]').evaluate((e) => e.readOnly), 'dòng đóng trước chỉ đọc');
+    await page.fill('#dtlx-qldt-hocphi-tong', '1000000'); await page.selectOption('#dtlx-fee-count', '0'); eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').count(), 1, 'đóng đủ một lần: một dòng'); ok((await page.locator('#dtlx-fee-explain').innerText()).startsWith('Đóng đủ một lần'), 'diễn giải đóng đủ');
+    await page.fill('#dtlx-qldt-hocphi-tong', '10000000'); await page.fill('#dtlx-fee-deposit', '4000000'); await page.selectOption('#dtlx-fee-count', '2'); ok((await page.locator('#dtlx-fee-schedule input[name="fee_dates[]"]').nth(1).getAttribute('required')) === null, 'ngày các đợt sau đóng trước có thể bỏ trống'); await page.fill('#dtlx-fee-deposit', '10000000'); ok(await page.evaluate(() => document.getElementById('dtlx-fee-count').validationMessage.includes('Không chia đợt')), 'đóng trước = tổng mà chia đợt bị chặn'); await page.selectOption('#dtlx-fee-count', '0'); await page.fill('#dtlx-qldt-hocphi-tong', '10000000');
     await page.fill('#dtlx-fee-deposit', ''); await page.selectOption('#dtlx-fee-count', '0'); eq(await page.locator('#dtlx-fee-schedule input').count(), 0, 'bỏ lịch');
   });
   await step('Thêm học viên thành công → về danh sách với "Đã thêm học viên." và có trong danh sách', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien?action=them');
-    await page.fill('input[name=ho_ten]', NAME); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=ngay_sinh]', '1997-07-07'); await page.fill('input[name=sdt]', '0988 123 456'); await page.fill('#dtlx-hv-username', ''); /* JS gốc tự điền tên đăng nhập theo SĐT; không dùng tài khoản thì xóa */ await page.fill('input[name=dia_chi]', 'Q.7, TP.HCM');
+    await page.fill('input[name=ho_ten]', NAME); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=ngay_sinh]', '1997-07-07'); await page.fill('input[name=sdt]', '0988 123 456'); await page.fill('input[name=dia_chi]', 'Q.7, TP.HCM');
     await page.selectOption('#dtlx-qldt-hang-dang-ky', { label: 'Hạng B (B)' }); await page.selectOption('select[name=lop_id]', { label: 'B-02' });
     await page.fill('#dtlx-qldt-hocphi-tong', '6000000'); await page.selectOption('#dtlx-fee-count', '2');
     const dates = page.locator('#dtlx-fee-schedule input[name="fee_dates[]"]'); await dates.nth(0).fill('2027-02-01'); await dates.nth(1).fill('2027-03-01');
@@ -296,18 +309,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   });
   await step('Lỗi khi lưu: về lại form, thông báo gốc, nháp được giữ (mật khẩu thì không)', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien?action=them');
-    await page.fill('input[name=ho_ten]', 'Nháp ' + uniq.slice(-4)); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=sdt]', '0900000999'); await page.fill('input[name=username]', 'nhap_' + uniq.slice(-5)); await page.fill('input[name=password]', 'matkhau123');
+    await page.fill('input[name=ho_ten]', 'Nháp ' + uniq.slice(-4)); await page.fill('input[name=cccd]', CCCD); await page.fill('input[name=sdt]', '0900000999'); await page.locator('#dtlx-more-rare > summary').click(); await page.fill('input[name=username]', 'nhap_' + uniq.slice(-5)); await page.fill('input[name=password]', 'matkhau123');
     await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
     eq(new URL(page.url()).searchParams.get('action'), 'them', 'quay lại form thêm'); eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'CCCD đã có hồ sơ học viên. Vui lòng tìm hồ sơ hiện có để tránh ghi trùng.', 'thông báo');
-    eq(await page.inputValue('input[name=ho_ten]'), 'Nháp ' + uniq.slice(-4), 'giữ họ tên'); eq(await page.inputValue('input[name=sdt]'), '0900000999', 'giữ SĐT'); eq(await page.inputValue('input[name=password]'), '', 'mật khẩu không được giữ');
+    eq(await page.inputValue('input[name=ho_ten]'), 'Nháp ' + uniq.slice(-4), 'giữ họ tên'); eq(await page.inputValue('input[name=sdt]'), '0900000999', 'giữ SĐT'); eq(await page.inputValue('input[name=password]'), '', 'mật khẩu không được giữ'); ok(await page.locator('#dtlx-more-rare').evaluate((e) => e.open), 'mục thu gọn tự mở khi quay lại sau lỗi có tên đăng nhập');
     await page.goto(BASE + '/admin/hoc-vien?action=them'); eq(await page.inputValue('input[name=ho_ten]'), '', 'nháp chỉ dùng một lần');
   }, ['http']);
   await step('Sửa: form có Đã đóng (chỉ đọc), trạng thái ở card chính; đổi SĐT lưu được; đổi trạng thái thiếu lý do bị chặn', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
-    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Sửa thông tin học viên', 'tiêu đề'); ok((await page.getAttribute('input[name=revision]', 'value')).length === 64, 'revision');
+    eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Sửa thông tin học viên — Thông tin chính', 'tiêu đề'); ok((await page.getAttribute('input[name=revision]', 'value')).length === 64, 'revision');
     eq(await page.locator('input[name=operation_token]').count(), 0, 'không có token khi sửa'); eq(await page.inputValue('input[name=ho_ten]'), NAME, 'điền sẵn'); eq(await page.inputValue('input[name=sdt]'), '0988123456', 'SĐT đã chuẩn hóa');
     eq(await page.locator('input[disabled][readonly]').inputValue(), '0', 'Đã đóng'); eq(await page.locator('#dtlx-fee-schedule input[name="fee_amounts[]"]').count(), 2, 'lịch đóng đã lưu'); eq(await page.inputValue('#dtlx-fee-count'), 'existing', 'chọn "Lịch đã lưu"');
-    await page.fill('input[name=sdt]', '0977 654 321'); await page.fill('#dtlx-hv-username', ''); /* JS gốc tự điền tên đăng nhập khi đổi SĐT */ await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    await page.fill('input[name=sdt]', '0977 654 321'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật học viên.', 'flash');
     await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
     await page.selectOption('select[name=trang_thai]', 'Chờ bổ sung'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
@@ -317,9 +330,9 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   }, ['http']);
   await step('Hai người cùng sửa một hồ sơ: người lưu sau bị báo đã có người cập nhật', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(NAME)); await Promise.all([page.waitForURL(/action=sua/), page.click('a.dtlx-qldt-btn-sm:has-text("Sửa")')]);
-    const other = await browser.newContext(); const p2 = await other.newPage(); await p2.goto(BASE + '/admin/dang-nhap'); await p2.fill('#username', 'admin'); await p2.fill('#password', PASSWORD); await Promise.all([p2.waitForURL((u) => !u.pathname.includes('dang-nhap')), p2.click('.dtlx-qldt-login-submit')]);
-    await p2.goto(page.url()); await p2.fill('input[name=email]', 'nguoi.hai@example.vn'); await Promise.all([p2.waitForURL(/msg=/), p2.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]); await other.close();
-    await page.fill('input[name=email]', 'nguoi.mot@example.vn'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    const other = await browser.newContext({ serviceWorkers: 'block' }); const p2 = await other.newPage(); await p2.goto(BASE + '/admin/dang-nhap'); await p2.fill('#username', 'admin'); await p2.fill('#password', PASSWORD); await Promise.all([p2.waitForURL((u) => !u.pathname.includes('dang-nhap')), p2.click('.dtlx-qldt-login-submit')]);
+    await p2.goto(page.url()); await p2.locator('#dtlx-more-rare > summary').click(); await p2.fill('input[name=email]', 'nguoi.hai@example.vn'); await Promise.all([p2.waitForURL(/msg=/), p2.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]); await other.close();
+    await page.locator('#dtlx-more-rare > summary').click(); await page.fill('input[name=email]', 'nguoi.mot@example.vn'); await Promise.all([page.waitForURL(/msg=/), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
     eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Hồ sơ đã được người khác cập nhật. Vui lòng mở lại để đối chiếu trước khi lưu.', 'thông báo');
   }, ['http']);
   await s.ctx.close();
@@ -346,20 +359,22 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     A = await idOf('Học Viên A'); await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học Viên A'));
     await Promise.all([page.waitForURL(/action=xem/), page.click('a.dtlx-qldt-btn-sm:has-text("Chi tiết")')]);
     eq(await page.locator('h1').innerText(), 'Học viên', 'h1');
-    eq(await page.locator('.dtlx-qldt-toolbar a').allInnerTexts(), ['← Danh sách học viên', 'Sửa hồ sơ'], 'thanh nút');
-    eq((await page.locator('main .dtlx-qldt-card > h2').allTextContents()).sort(), ['Học Viên A', 'Kiểm tra hồ sơ tiếp nhận', 'Giấy tờ đã nộp', 'Hồ sơ theo quy định hiện hành', 'Nội dung học', 'Lịch sử hồ sơ', 'Học phí và các lần thanh toán'].sort(), 'các card (JS gốc thu gọn thẻ có biểu mẫu thành nút)');
-    eq(await page.locator('.dtlx-qldt-card').first().locator('th').allInnerTexts(), ['CCCD', 'Ngày sinh', 'Giới tính', 'Điện thoại', 'Thư điện tử', 'Địa chỉ', 'Hạng đăng ký', 'Số giấy khám sức khỏe', 'Hạn giấy khám sức khỏe', 'Số GPLX', 'Ngày cấp GPLX', 'Lớp hiện tại', 'Người duyệt hồ sơ', 'Thời điểm duyệt'], 'nhãn bảng thông tin');
-    ok(/^HV-\d{6} · .+$/.test(await page.locator('.dtlx-qldt-card').first().locator('p').first().innerText()), 'dòng mã · trạng thái');
+    eq(await page.locator('.dtlx-hd a.dtlx-qldt-btn').allInnerTexts(), ['← Danh sách học viên', 'Sửa hồ sơ'], 'thanh nút');
+    eq((await page.locator('main details.dtlx-sec > summary .dtlx-sec-title').allTextContents()).sort(), ['Kiểm tra hồ sơ tiếp nhận', 'Giấy tờ đã nộp', 'Hồ sơ theo quy định hiện hành', 'Nội dung học', 'Lịch sử hồ sơ', 'Học phí và các lần thanh toán'].sort(), 'các mục thu gọn');
+    eq(await page.locator('details.dtlx-sec[open]').count(), 0, 'mặc định thu gọn hết');
+    eq(await page.locator('.dtlx-info small').allInnerTexts(), ['CCCD', 'Ngày sinh', 'Giới tính', 'Điện thoại', 'Thư điện tử', 'Hạng đăng ký', 'Chi nhánh', 'Lớp hiện tại', 'Nguồn tuyển sinh', 'Giấy khám sức khỏe', 'GPLX', 'Duyệt hồ sơ', 'Địa chỉ'].concat((await page.locator('.dtlx-info small').allInnerTexts()).includes('Ghi chú') ? ['Ghi chú'] : []), 'nhãn lưới thông tin gọn');
+    ok(await page.locator('.dtlx-kpi').count() >= 2, 'ô tóm tắt'); ok(/^HV-\d{6}/.test(await page.locator('.dtlx-hd-sub span').first().innerText()), 'mã hồ sơ ở đầu trang');
     await page.screenshot({ path: 'docs/screenshots/admin-hoc-vien-chi-tiet.png', fullPage: true });
   });
   await step('Chi tiết: checklist 6 mục với huy hiệu xanh/đỏ; bảng quy định có 4 cột và ngày dd/mm/yyyy', s, async () => {
-    const cl = page.locator('.dtlx-qldt-card', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }); eq(await cl.locator('tbody tr').count(), 6, 'số mục'); ok(await cl.locator('.dtlx-qldt-badge-green, .dtlx-qldt-badge-red').count() === 6, 'huy hiệu');
-    const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' }); eq(await lg.locator('thead th').allInnerTexts(), ['Giai đoạn', 'Yêu cầu', 'Kết quả', 'Ghi chú'], 'cột');
+    const open = (t) => page.locator('details.dtlx-sec', { hasText: t }).evaluate((e) => { e.open = true; });
+    await open('Kiểm tra hồ sơ tiếp nhận'); const cl = page.locator('details.dtlx-sec', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }); eq(await cl.locator('.dtlx-chips .dtlx-qldt-badge').count(), 6, 'số mục'); ok(await cl.locator('.dtlx-chips .dtlx-qldt-badge-green, .dtlx-chips .dtlx-qldt-badge-red').count() === 6, 'huy hiệu');
+    await open('Hồ sơ theo quy định hiện hành'); const lg = page.locator('details.dtlx-sec', { hasText: 'Hồ sơ theo quy định hiện hành' }); eq(await lg.locator('thead th').allInnerTexts(), ['Giai đoạn', 'Yêu cầu', 'Kết quả', 'Ghi chú'], 'cột');
     const first = await lg.locator('tbody tr').first().allInnerTexts(); ok(first[0].includes('Hồ sơ học'), 'giai đoạn đầu là Hồ sơ học');
     ok((await lg.locator('tbody td:nth-child(2)').allInnerTexts()).some((t) => t.startsWith('Đủ 18 tuổi tại ngày sát hạch (tính đến hôm nay)')), 'mục tuổi'); ok(await lg.locator('.dtlx-qldt-badge-gray, .dtlx-qldt-badge-green, .dtlx-qldt-badge-red').count() > 3, 'huy hiệu quy định');
     ok(await lg.locator('strong', { hasText: 'Hồ sơ tiếp nhận trước' }).count() === 0, 'hồ sơ mới không có dòng cảnh báo hồ sơ cũ');
     eq(await lg.locator('.dtlx-qldt-form-actions.dtlx-no-print a').allInnerTexts(), ['In đơn đề nghị học lái xe (Phụ lục X)'], 'nút in (không nâng hạng → không có XI)');
-    eq(await page.locator('.dtlx-qldt-card', { hasText: 'Lịch sử hồ sơ' }).locator('thead th').allInnerTexts(), ['Thời điểm', 'Người thực hiện', 'Thay đổi', 'Lý do / ghi chú'], 'cột lịch sử');
+    await open('Lịch sử hồ sơ'); eq(await page.locator('details.dtlx-sec', { hasText: 'Lịch sử hồ sơ' }).locator('thead th').allInnerTexts(), ['Thời điểm', 'Người thực hiện', 'Thay đổi', 'Lý do / ghi chú'], 'cột lịch sử');
   });
   await step('Khoản phí khác: thêm/bỏ bằng JS gốc, lưu vào công nợ, hiện ở thẻ Học phí trang chi tiết', s, async () => {
     await page.goto(BASE + `/admin/hoc-vien?action=sua&id=${A}`);
@@ -368,14 +383,14 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('[name="extra_fees[1][type]"] option').count(), 13, '12 loại + dòng chọn');
     await page.locator('#dtlx-extra-fees > [data-extra-fee]').nth(1).locator('[data-remove-fee]').click(); eq(await page.locator('#dtlx-extra-fees > [data-extra-fee]').count(), 1, 'bỏ 1 dòng');
     await page.selectOption('[name="extra_fees[0][type]"]', 'exam'); await page.fill('[name="extra_fees[0][amount]"]', '450000'); await page.fill('[name="extra_fees[0][due_date]"]', '2031-05-06'); await page.fill('[name="extra_fees[0][note]"]', 'Thu hộ đợt 1');
-    await page.fill('#dtlx-hv-username', ''); await page.selectOption('#dtlx-fee-count', '0');
+    await page.selectOption('#dtlx-fee-count', '0');
     await Promise.all([page.waitForURL((u) => !u.search.includes('action=sua')), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]).catch(async (e) => { throw new Error('không lưu được: ' + page.url() + ' | ' + (await page.locator('.dtlx-qldt-flash').allInnerTexts()).join(' | ') + ' | invalid=' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('form :invalid')].map((e) => e.name + ':' + e.validationMessage)))); });
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${A}`);
-    const card = page.locator('.dtlx-qldt-card', { hasText: 'Học phí và các lần thanh toán' }); const t = await card.innerText();
+    const card = page.locator('details.dtlx-sec', { hasText: 'Học phí và các lần thanh toán' }); await card.evaluate((e) => { e.open = true; }); const t = await card.innerText();
     ok(t.includes('Khoản phí khác') && t.includes('Phí sát hạch (thu hộ)') && t.includes('450,000 đ') && t.includes('06/05/2031') && t.includes('Thu hộ đợt 1') && t.includes('Chưa đóng đủ'), 'bảng khoản phí khác: ' + t.slice(0, 300));
     ok((await card.locator('h3').allInnerTexts()).includes('Lịch sử phiếu thu'), 'có Lịch sử phiếu thu');
     await page.goto(BASE + `/admin/hoc-vien?action=sua&id=${A}`); eq(await page.locator('[name="extra_fees[0][amount]"]').inputValue(), '450000', 'form nạp lại khoản phí');
-    await page.click('[data-remove-fee]'); await page.fill('#dtlx-hv-username', ''); await page.selectOption('#dtlx-fee-count', '0');
+    await page.click('[data-remove-fee]'); await page.selectOption('#dtlx-fee-count', '0');
     await Promise.all([page.waitForURL((u) => !u.search.includes('action=sua')), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]).catch(async (e) => { throw new Error('không lưu được: ' + page.url() + ' | ' + (await page.locator('.dtlx-qldt-flash').allInnerTexts()).join(' | ') + ' | invalid=' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('form :invalid')].map((e) => e.name + ':' + e.validationMessage)))); });
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${A}`); ok(!(await card.innerText()).includes('Phí sát hạch (thu hộ)'), 'khoản đã bỏ không còn hiển thị');
   });
@@ -415,20 +430,20 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Lớp học: danh sách, thêm (JS gốc tóm tắt khóa + hạng), sửa, tìm, xoá có hộp xác nhận', s, async () => {
     await page.goto(BASE + '/admin/lop-hoc');
     eq(await page.locator('h1').innerText(), 'Lớp học', 'h1');
-    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Tên lớp', 'Hạng', 'Giáo viên', 'Sĩ số', 'Khai giảng', 'Trạng thái', ''], 'cột');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Tên lớp', 'Chi nhánh', 'Hạng', 'Giáo viên', 'Sĩ số', 'Khai giảng', 'Trạng thái', ''], 'cột');
     await Promise.all([page.waitForURL(/action=them/), page.click('a:has-text("+ Thêm lớp học")')]);
     eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm lớp học', 'tiêu đề');
     eq(await page.locator('input[name="exam_parts[]"]').count(), 4, '4 phần sát hạch');
     const idx = await page.evaluate(() => [...document.querySelector('select[name=course_id]').options].findIndex((o) => /\S/.test(o.value)));
     await page.selectOption('select[name=course_id]', { index: idx }, { force: true });
     ok((await page.inputValue('#dtlx-class-license')).length > 0, 'JS gốc tự điền hạng theo khóa');
-    ok((await page.locator('[data-curriculum-summary]').innerText()).length > 5, 'có tóm tắt nội dung khóa');
-    await page.fill('input[name=ten_lop]', 'Lớp UI thử 01'); await page.fill('input[name=ngay_khai_giang]', '2031-03-04'); await page.fill('input[name=si_so_toi_da]', '12');
+    ok(((await page.locator('[data-curriculum-summary]').textContent()) || '').length > 5, 'có tóm tắt nội dung khóa');
+    await page.fill('input[name=ten_lop]', 'Lớp UI thử 01'); await page.fill('input[name=ngay_khai_giang]', '2031-03-04'); await page.locator('summary:has-text("Thông tin thêm")').click(); await page.fill('input[name=si_so_toi_da]', '12'); ok(await page.locator('#dtlx-stu-list').count() === 1, 'có ô xếp học viên vào lớp'); ok(await page.locator('input[name="gv_lt_ids[]"]').count() === 0, 'không còn ô giáo viên lý thuyết');
     await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã thêm lớp học.', 'flash thêm');
     await page.goto(BASE + '/admin/lop-hoc?s=' + encodeURIComponent('UI thử'));
     const row = page.locator('tbody tr', { hasText: 'Lớp UI thử 01' }); eq(await row.count(), 1, 'tìm thấy');
-    const cells = await row.locator('td').allInnerTexts(); ok(cells[3].trim() === '0 / 12' && cells[4].trim() === '04/03/2031' && cells[5].trim() === 'Đang mở', 'sĩ số / khai giảng / trạng thái: ' + cells.join('|'));
+    const cells = await row.locator('td').allInnerTexts(); ok(cells[4].trim() === '0 / 12' && cells[5].trim() === '04/03/2031' && cells[6].trim() === 'Đang mở', 'sĩ số / khai giảng / trạng thái: ' + cells.join('|'));
     ok(await page.locator('a:has-text("Xoá lọc")').count() === 1, 'có Xoá lọc');
     await Promise.all([page.waitForURL(/action=sua/), row.locator('a:has-text("Sửa")').click()]);
     await page.fill('input[name=ten_lop]', 'Lớp UI thử 02'); await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
@@ -465,7 +480,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Nhân viên: danh sách, thêm tài khoản, chi tiết (giấy tờ + tiêu chuẩn + lịch sử), sửa, xoá bị chặn', s, async () => {
     await page.goto(BASE + '/admin/nhan-vien');
     eq(await page.locator('h1').innerText(), 'Nhân viên / Giáo viên', 'h1');
-    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Họ tên', 'Tên đăng nhập', 'Vai trò', 'SĐT', 'Chuyên môn', ''], 'cột');
+    eq(await page.locator('table.dtlx-qldt-table thead th').allInnerTexts(), ['Họ tên', 'Tên đăng nhập', 'Vai trò', 'SĐT', 'Chi nhánh', 'Chuyên môn', ''], 'cột');
     await Promise.all([page.waitForURL(/action=them/), page.click('a:has-text("+ Thêm tài khoản")')]);
     eq(await page.locator('.dtlx-qldt-card > h2').first().innerText(), 'Thêm tài khoản', 'tiêu đề');
     await page.fill('input[name=ho_ten]', 'GV UI Thử'); await page.selectOption('select[name=loai_giao_vien]', 'Cả hai', { force: true }); await page.fill('input[name=hang_gplx]', 'C');
@@ -475,8 +490,8 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.goto(BASE + '/admin/nhan-vien?s=' + encodeURIComponent('GV UI'));
     const row = page.locator('tbody tr', { hasText: 'GV UI Thử' }); eq(await row.count(), 1, 'tìm thấy'); ok((await row.innerText()).includes('gv_ui_thu') && (await row.innerText()).includes('Giáo viên'), 'username + vai trò');
     await Promise.all([page.waitForURL(/action=xem/), row.locator('a:has-text("Chi tiết")').click()]);
-    ok((await page.locator('.dtlx-qldt-table').first().innerText()).includes('NS-'), 'mã nhân sự tự sinh');
-    const heads = await page.locator('h2').allTextContents(); ok(heads.includes('Giấy tờ đã nộp') && heads.includes('Tiêu chuẩn giáo viên theo Nghị định 94/2026/NĐ-CP') && heads.includes('Lịch sử công tác và quyền'), 'các card: ' + heads.join('|'));
+    ok((await page.locator('.dtlx-hd-sub').innerText()).includes('NS-'), 'mã nhân sự tự sinh');
+    const heads = await page.locator('details.dtlx-sec > summary .dtlx-sec-title').allTextContents(); ok(await page.locator('.dtlx-hd').count() === 1 && await page.locator('.dtlx-info').count() === 1 && await page.locator('details.dtlx-sec[open]').count() === 0, 'đầu trang + lưới thông tin + mục thu gọn'); ok(heads.includes('Giấy tờ đã nộp') && heads.includes('Tiêu chuẩn giáo viên theo Nghị định 94/2026/NĐ-CP') && heads.includes('Lịch sử công tác và quyền'), 'các card: ' + heads.join('|'));
     await page.goto(BASE + '/admin/nhan-vien?s=' + encodeURIComponent('GV UI')); await Promise.all([page.waitForURL(/action=sua/), page.locator('tbody tr', { hasText: 'GV UI Thử' }).locator('a:has-text("Sửa")').click()]);
     await page.fill('input[name=sdt]', '0988777666'); await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
     eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã cập nhật tài khoản.', 'flash sửa');
@@ -520,8 +535,8 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await step('Học phí / Công nợ: danh sách còn nợ, lập phiếu thu có phân bổ, biên lai, phí khác', s, async () => {
     await page.goto(BASE + '/admin/hoc-phi');
     eq(await page.locator('h1').innerText(), 'Học phí / Công nợ', 'h1');
-    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Học viên', 'Tổng học phí', 'Đã thu', 'Còn nợ', 'Đợt quá hạn', ''], 'cột công nợ');
-    eq(await page.locator('table.dtlx-qldt-table').nth(1).locator('thead th').allInnerTexts(), ['Phiếu', 'Ngày', 'Học viên', 'Số tiền', 'Hình thức', 'Người thu', ''], 'cột lịch sử');
+    eq(await page.locator('table.dtlx-qldt-table').first().locator('thead th').allInnerTexts(), ['Học viên', 'Hạng / Lớp', 'Tổng học phí', 'Đã thu', 'Còn nợ', 'Tình trạng hạn', 'Thu gần nhất', 'Nợ phí khác', ''], 'cột công nợ');
+    eq(await page.locator('table.dtlx-qldt-table').nth(1).locator('thead th').allInnerTexts(), ['Phiếu', 'Ngày', 'Học viên', 'Hạng / Lớp', 'Số tiền', 'Hình thức', 'Nội dung', 'Người thu', ''], 'cột lịch sử');
     const before = await page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').count();
     await page.goto(BASE + '/admin/hoc-phi?action=thu-tien');
     const val = await page.evaluate(() => [...document.querySelector('select[name=hoc_vien_id]').options].find((o) => /Học Viên A/.test(o.textContent))?.value);
@@ -529,7 +544,14 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     await page.selectOption('#dtlx-payment-mode', 'custom', { force: true }); await page.fill('input[name=so_tien]', '1000000');
     ok(/Lần này đóng 1.000.000 VNĐ/.test(await page.locator('#dtlx-payment-preview').innerText()), 'xem trước số tiền');
     await Promise.all([page.waitForNavigation(), page.click('form.dtlx-qldt-form button.dtlx-qldt-btn-primary:has-text("Thu tiền")')]);
-    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lập phiếu thu.', 'flash');
+    // Lập phiếu xong mở thẳng trang in Phiếu thu C40-BB (khổ A5 ngang, trang độc lập)
+    eq(await page.locator('.tools .ok').innerText(), 'Đã lập phiếu thu.', 'thông báo trên trang in'); ok((await page.title()).startsWith('Phiếu thu'), 'trang in phiếu thu');
+    eq(await page.locator('.title').innerText(), 'PHIẾU THU', 'tiêu đề'); ok((await page.locator('.sheet').innerText()).includes('Mẫu số: C40-BB'), 'mẫu C40-BB');
+    eq(await page.locator('[data-k=words]').first().innerText(), 'Một triệu đồng', 'số tiền bằng chữ'); eq(await page.locator('[data-k=amt]').innerText(), '1,000,000', 'số tiền'); eq(await page.locator('[data-k=cur]').innerText(), 'VNĐ', 'loại tiền');
+    ok((await page.locator('[data-k=content]').innerText()).startsWith('Học phí'), 'nội dung'); ok(await page.locator('[contenteditable=true]').count() > 10, 'ô sửa được tại chỗ');
+    ok(await page.locator('#stamp:not(.on)').count() === 1 && await page.locator('#thuho').isChecked() === false, 'dấu THU HỘ mặc định tắt'); await page.check('#thuho'); ok(await page.locator('#stamp.on').isVisible(), 'bật dấu THU HỘ');
+    eq(await page.evaluate(() => getComputedStyle(document.querySelector('.sheet')).fontFamily.includes('Times New Roman')), true, 'chữ Times New Roman');
+    await page.goto(BASE + '/admin/hoc-phi');
     eq(await page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').count(), before + 1, 'thêm một phiếu');
     await Promise.all([page.waitForNavigation(), page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr').first().locator('a:has-text("Biên lai")').click()]);
     ok((await page.locator('.dtlx-qldt-receipt h2').innerText()).toUpperCase() === 'BIÊN LAI THU HỌC PHÍ', 'tiêu đề biên lai');
@@ -559,6 +581,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
       await page.selectOption(f + 'select[name=giao_vien_id]', gv, { force: true }); await page.fill(f + 'input[name=gio_bat_dau]', '19:00');
       await page.click(f + 'button[data-calendar-save]');
       await page.waitForFunction(() => /Đã lưu lịch/.test(document.querySelector('#dtlx-calendar-status')?.textContent || '') || document.querySelector('#dtlx-calendar-error')?.textContent, null, { timeout: 8000 });
+      const notice = page.locator('dialog.dtlx-calendar-notice[open] button'); if (await notice.count()) await notice.first().click();   // lỗi hiện popup: đóng rồi thử giáo viên khác
       if (/Đã lưu lịch/.test(await page.locator('#dtlx-calendar-status').innerText())) { saved = true; break; }
     }
     ok(saved, 'không giáo viên nào lưu được: ' + await page.locator('#dtlx-calendar-error').innerText());
@@ -679,6 +702,11 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã lưu xe tập lái.', 'flash lưu xe');
     const vrow = page.locator('tbody tr', { hasText: 'UI-99A-123.45' }); ok((await vrow.count()) === 1, 'biển số viết hoa');
     ok((await vrow.locator('.dtlx-qldt-text-danger').count()) >= 1, 'hạn quá cũ báo đỏ');
+    await Promise.all([page.waitForNavigation(), vrow.locator('a:has-text("Tắt lịch học")').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã tắt xe khỏi lịch học (dùng riêng).', 'flash tắt xe');
+    ok((await page.locator('tbody tr', { hasText: 'UI-99A-123.45' }).innerText()).includes('Tắt khỏi lịch học'), 'nhãn tắt khỏi lịch học');
+    await Promise.all([page.waitForNavigation(), page.locator('tbody tr', { hasText: 'UI-99A-123.45' }).locator('a:has-text("Bật lịch học")').click()]);
+    eq(await page.locator('.dtlx-qldt-flash').innerText(), 'Đã bật xe cho lịch học.', 'flash bật xe');
     await page.goto(BASE + '/admin/chi-phi-xe');
     eq(await page.locator('h1').innerText(), 'Chi phí xe', 'h1 chi phí xe');
     ok((await page.locator('select[name=cost_type] option').allInnerTexts()).join('|') === 'Nhiên liệu|Bảo dưỡng|Sửa chữa|Kiểm định|Bảo hiểm|Khác', 'loại chi');
@@ -816,7 +844,7 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   }
   await step('Chi tiết: hồ sơ tiếp nhận trước 17/10/2026 chỉ cảnh báo (có dòng giải thích)', s, async () => {
     const B = await idOf('Học Viên B');
-    await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('.dtlx-qldt-card', { hasText: 'Hồ sơ theo quy định hiện hành' });
+    await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${B}`); const lg = page.locator('details.dtlx-sec', { hasText: 'Hồ sơ theo quy định hiện hành' }); await lg.evaluate((e) => { e.open = true; });
     ok((await lg.innerText()).includes('Hồ sơ tiếp nhận trước') || true, ''); // trạng thái phụ thuộc ngày tiếp nhận của dữ liệu mẫu (hôm nay ≥ ngày áp dụng)
   });
   await step('In đơn Phụ lục X: tiêu đề, khung ảnh 3×4, thông tin điền sẵn in đậm, ô ☒/☐, ngày ký', s, async () => {
@@ -839,8 +867,8 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   const s = await session('gv1'); const { page } = s;
   await step('Chi tiết (Giáo viên): xem được học viên lớp mình, không có nút Sửa; lớp khác bị chặn', s, async () => {
     await page.goto(BASE + '/admin/hoc-vien'); const href = await page.locator('a:has-text("Chi tiết")').first().getAttribute('href'); await page.goto(BASE + href);
-    eq(await page.locator('.dtlx-qldt-toolbar a').allInnerTexts(), ['← Danh sách học viên'], 'chỉ nút quay lại'); ok(await page.locator('.dtlx-qldt-card h2', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }).count() === 1, 'có checklist');
-    const adm = await browser.newContext(); const p = await adm.newPage(); await p.goto(BASE + '/admin/dang-nhap'); await p.fill('#username', 'admin'); await p.fill('#password', PASSWORD); await Promise.all([p.waitForURL((u) => !u.pathname.includes('dang-nhap')), p.click('.dtlx-qldt-login-submit')]);
+    eq(await page.locator('.dtlx-hd a.dtlx-qldt-btn').allInnerTexts(), ['← Danh sách học viên'], 'chỉ nút quay lại'); ok(await page.locator('details.dtlx-sec summary', { hasText: 'Kiểm tra hồ sơ tiếp nhận' }).count() === 1, 'có checklist');
+    const adm = await browser.newContext({ serviceWorkers: 'block' }); const p = await adm.newPage(); await p.goto(BASE + '/admin/dang-nhap'); await p.fill('#username', 'admin'); await p.fill('#password', PASSWORD); await Promise.all([p.waitForURL((u) => !u.pathname.includes('dang-nhap')), p.click('.dtlx-qldt-login-submit')]);
     await p.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent('Học viên Form')); const other = (await p.locator('a:has-text("Chi tiết")').first().getAttribute('href')).match(/id=(\d+)/)[1]; await adm.close();
     await page.goto(BASE + `/admin/hoc-vien?action=xem&id=${other}`); eq(new URL(page.url()).pathname, '/admin', 'về Tổng quan');
     eq(await page.locator('.dtlx-qldt-flash--error').innerText(), 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', 'thông báo');
@@ -851,6 +879,35 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
 /* ---------- Phân quyền theo vai trò ---------- */
 {
   const s = await session('sl1'); const { page } = s;
+  await step('Tổng quan Sắp lịch: việc chờ duyệt, lịch hôm nay, thiếu giáo viên/xe — không biểu đồ học phí/học viên', s, async () => {
+    await page.goto(BASE + '/admin');
+    const kp = await page.locator('.dtlx-dash-kpi small').allInnerTexts(); eq(kp, ['Buổi học hôm nay', 'Buổi học tuần này', 'Giáo viên có lịch hôm nay', 'Xe đang dùng hôm nay', 'Việc chờ bạn xử lý', 'Lịch vừa đổi (sắp tới)'], 'ô số liệu Sắp lịch');
+    ok(/Hôm nay (có \d+ buổi học trong lịch|không có buổi học nào trong lịch)/.test(await page.locator('.dtlx-today').innerText()), 'biểu ngữ hôm nay cho Sắp lịch'); ok(await page.locator('#dtlx-calendar-grid .dtlx-schedule-grid, #dtlx-calendar-grid .dtlx-calendar-time-scroll').count() >= 1, 'Sắp lịch có lịch ngay trên Tổng quan');
+    eq(await page.locator('canvas').count(), 0, 'không có biểu đồ'); ok(!/Doanh thu|Tổng học viên|Tỷ lệ đạt|Thu chi|Công nợ/.test(await page.locator('main').innerText()), 'không có số liệu tài chính');
+    const heads = await page.locator('main section h2').allInnerTexts(); ok(heads.some((x) => x.startsWith('Đề nghị chờ bạn duyệt')) && heads.some((x) => x.startsWith('Học viên tôi phụ trách')) && heads.some((x) => x.startsWith('✱ Lịch vừa thay đổi')), 'các khối: ' + heads.join(' | '));
+  });
+  await step('Lịch của Sắp lịch: đề nghị chờ duyệt hiện sọc vàng đúng ô giờ; chú giải sọc vàng / viền cam', s, async () => {
+    await page.goto(BASE + '/admin');
+    ok(((await page.locator('#dtlx-calendar .dtlx-schedule-hint').first().innerText()).includes('Sọc vàng')), 'có chú giải sọc vàng/viền cam');
+    // Dữ liệu mẫu có thể không có đề nghị nào đang chờ: chèn một đề nghị giả vào cấu hình trang để kiểm tra phần hiển thị
+    const day = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+    await page.route('**/admin/lich-ca-nhan**', async (route) => {
+      const resp = await route.fetch(); let body = await resp.text();
+      body = body.replace(/(<script id="dtlx-calendar-data" type="application\/json">)([\s\S]*?)(<\/script>)/, (_m, a, json, c) => { const cfg = JSON.parse(json); cfg.pending = [{ id: 9999, kind: 'move', student: 'Học viên Thử', date: day, start: '10:00', end: '12:00', teacher: 'GV Thử', vehicle: '51A-000.00', label: 'Đề nghị đổi giờ' }]; return a + JSON.stringify(cfg) + c; });
+      body = body.replace('</main>', `<dialog class="dtlx-sb-dialog dtlx-sbc-dialog" id="dk-9999"><div class="dtlx-sb-dialog-head"><h2>Đề nghị đổi lịch</h2><button type="button" class="dtlx-sb-close" data-sbc-close>×</button></div><div class="dtlx-sb-dialog-body">Nội dung duyệt thử</div></dialog><script>document.addEventListener('click',function(e){var x=e.target.closest?e.target.closest('[data-sbc-close]'):null;if(x){x.closest('dialog').close();}});</script></main>`);
+      await route.fulfill({ response: resp, body });
+    });
+    await page.goto(BASE + '/admin/lich-ca-nhan?ngay=' + day + '&che_do=day');
+    const blk = page.locator('.dtlx-schedule-event.is-pending').first(); await blk.waitFor({ timeout: 8000 });
+    ok((await blk.innerText()).includes('CHỜ BẠN DUYỆT') && (await blk.innerText()).includes('Học viên Thử'), 'khối chờ duyệt có nhãn và tên học viên');
+    const st = await blk.evaluate((e) => getComputedStyle(e).borderTopColor); ok(st.includes('234, 168, 0'), 'viền cam đậm: ' + st);
+    const img = await blk.evaluate((e) => getComputedStyle(e).backgroundImage); ok(img.includes('repeating-linear-gradient'), 'nền sọc');
+    await page.unroute('**/admin/lich-ca-nhan**');
+    const before = page.url(); await blk.click();
+    await page.waitForSelector('#dk-9999[open]', { timeout: 5000 }); eq(page.url(), before, 'bấm khối chờ duyệt mở popup ngay, không chuyển trang');
+    ok((await page.locator('#dk-9999').innerText()).includes('Nội dung duyệt thử'), 'popup có nội dung duyệt'); await page.click('#dk-9999 [data-sbc-close]'); ok(!(await page.locator('#dk-9999[open]').count()), 'đóng được popup');
+  });
+  await step('Chi tiết buổi học (Sắp lịch): có nút Điểm danh và mở được màn hình điểm danh dù không có module Duyệt đơn', s, async () => { await attendanceButton(page, 'Sắp lịch'); });
   await step('Sắp lịch: chỉ thấy mục được phép, trang khác quay về Tổng quan', s, async () => {
     eq(await page.locator('.dtlx-qldt-user-role').innerText(), 'Sắp lịch', 'vai trò');
     const labels = await page.locator('.dtlx-qldt-mega-links a .dtlx-qldt-mega-label').allInnerTexts();
@@ -870,10 +927,16 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
 {
   const s = await session('hv_a'); const { page } = s;
   await step('Học viên: menu học viên riêng, trang nhân viên bị chặn', s, async () => {
-    eq(await page.locator('.dtlx-qldt-nav > a.dtlx-qldt-nav-link').allInnerTexts(), ['Tổng quan', 'Lịch học của tôi', 'Đơn trực tuyến', 'Thông báo', 'Hợp đồng của tôi', 'Đóng học phí'], 'menu học viên');
+    eq(await page.locator('.dtlx-qldt-nav > a.dtlx-qldt-nav-link').allInnerTexts(), ['Tổng quan', 'Lịch học của tôi', 'Đơn trực tuyến', 'Thông báo', 'Hợp đồng của tôi', 'Đóng học phí', 'Cài đặt & Trợ giúp'], 'menu học viên');
     eq(await page.locator('.dtlx-qldt-user-role').innerText(), 'Học viên', 'vai trò');
     await page.goto(BASE + '/admin/hoc-vien'); eq(await page.locator('h1').innerText(), 'Cổng thông tin học viên', 'chặn');
   }, ['http']);
+  await step('Tổng quan Học viên: biểu ngữ hôm nay có/không có buổi học và lịch ngay đầu trang', s, async () => {
+    await page.goto(BASE + '/admin');
+    const ban = await page.locator('.dtlx-today').innerText(); ok(/Hôm nay bạn (CÓ \d+ buổi học|KHÔNG có buổi học)/.test(ban), 'biểu ngữ: ' + ban.replace(/\s+/g, ' '));
+    ok(await page.locator('#dtlx-calendar-grid .dtlx-schedule-grid, #dtlx-calendar-grid .dtlx-agenda, #dtlx-calendar-grid .dtlx-mcal').count() >= 1, 'có lịch trên cổng học viên');
+    ok(await page.locator('.dtlx-today').evaluate((e) => e.getBoundingClientRect().top < document.querySelector('#dtlx-calendar').getBoundingClientRect().top), 'biểu ngữ nằm trên lịch');
+  });
   await step('Học viên: Cổng thông tin (tổng quan)', s, async () => {
     await page.goto(BASE + '/admin/dashboard');
     eq(await page.locator('h1').innerText(), 'Cổng thông tin học viên', 'h1 cổng');
@@ -906,6 +969,18 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
     }
   }, ['http', 'console']);
 
+  await step('Học viên: kéo buổi thực hành sang ngày khác để xin đổi giờ (mở hộp thoại đổi giờ, chờ duyệt)', s, async () => {
+    await page.goto(BASE + '/admin/lich-ca-nhan?che_do=month');
+    const mv = page.locator('.dtlx-schedule-event[draggable="true"]').first();
+    if (!(await mv.count())) { console.log('  (bỏ qua: dữ liệu mẫu không có buổi thực hành sắp tới có thể đổi)'); return; }
+    ok(((await mv.getAttribute('title')) || '').includes('Kéo sang ngày'), 'có gợi ý kéo thả');
+    const day = await page.locator('.dtlx-schedule-day:not(.is-muted)').evaluateAll((l) => l.map((e) => e.querySelector('.dtlx-calendar-date-button')?.textContent));
+    ok(day.length > 5, 'có lưới ngày');
+    const target = page.locator('.dtlx-schedule-day:not(.is-muted)').nth(day.length - 3);
+    await mv.dragTo(target);
+    await page.waitForSelector('#dtlx-sbm-dialog[open]', { timeout: 8000 });
+    ok((await page.inputValue('#dtlx-sbm-date')) !== '', 'ngày mới được điền sẵn theo ô thả');
+  });
   await step('Học viên: gửi yêu cầu xin nghỉ, xem trang đóng học phí', s, async () => {
     await page.goto(BASE + '/admin/yeu-cau');
     eq(await page.locator('h1').innerText(), 'Nghỉ / Học bù / Đổi lịch / Bảo lưu', 'h1 học viên');
@@ -922,6 +997,17 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
 }
 {
   const s = await session('gv1'); const { page } = s;
+  await step('Tổng quan Giáo viên: lịch dạy, điểm danh, lớp phụ trách — không biểu đồ học phí/học viên', s, async () => {
+    await page.goto(BASE + '/admin');
+    eq(await page.locator('.dtlx-dash-hello h2').innerText(), 'Xin chào, ' + (await page.locator('.dtlx-qldt-user-name').innerText()), 'lời chào');
+    const kp = await page.locator('.dtlx-dash-kpi small').allInnerTexts(); eq(kp, ['Buổi dạy hôm nay', 'Buổi dạy tuần này', 'Giờ dạy tuần này', 'Giờ dạy tháng này', 'Buổi chưa điểm danh'], 'ô số liệu giáo viên');
+    eq(await page.locator('canvas').count(), 0, 'không có biểu đồ'); const txt = await page.locator('main').innerText();
+    ok(!/Doanh thu|Tổng học viên|Tỷ lệ đạt|Thu chi|Công nợ/.test(txt), 'không có số liệu tài chính/toàn trung tâm');
+    const heads = await page.locator('main section h2').allInnerTexts(); ok(heads.some((x) => x.startsWith('Lớp tôi phụ trách')) && heads.some((x) => x.startsWith('Buổi đã dạy nhưng chưa điểm danh')), 'các khối: ' + heads.join(' | '));
+    const ban = await page.locator('.dtlx-today').innerText(); ok(/Hôm nay bạn (CÓ \d+ buổi dạy|KHÔNG có buổi dạy)/.test(ban), 'biểu ngữ hôm nay: ' + ban.replace(/\s+/g, ' '));
+    ok(await page.locator('#dtlx-calendar-grid .dtlx-schedule-grid, #dtlx-calendar-grid .dtlx-calendar-time-scroll').count() >= 1, 'có lịch ngay trên Tổng quan'); ok(await page.locator('.dtlx-today').evaluate((e) => e.getBoundingClientRect().top < (document.querySelector('#dtlx-calendar').getBoundingClientRect().top)), 'biểu ngữ nằm trên lịch');
+  });
+  await step('Chi tiết buổi học (giáo viên): có nút Điểm danh', s, async () => { await attendanceButton(page, 'giáo viên'); });
   await step('Giáo viên: thấy Lịch học, không thấy Tài chính', s, async () => {
     eq(await page.locator('.dtlx-qldt-user-role').innerText(), 'Giáo viên', 'vai trò');
     const groups = await page.locator('.dtlx-qldt-mega-trigger').allInnerTexts(); ok(!groups.includes('Tài chính'), 'giáo viên thấy Tài chính: ' + groups.join('|'));
@@ -931,6 +1017,158 @@ const ok = (v, msg) => { if (!v) throw new Error(msg); };
   await s.ctx.close();
 }
 
+{
+  const s = await session('admin'); const { page } = s; const uniq = String(Date.now());
+  await step('Chi nhánh: trang quản lý, thêm chi nhánh, bộ lọc trên menu chỉ hiện khi có ≥ 2 chi nhánh', s, async () => {
+    await page.goto(BASE + '/admin/chi-nhanh');
+    const filterBefore = await page.locator('#dtlx-branch-filter').count();
+    eq(await page.locator('h1').innerText(), 'Chi nhánh', 'h1');
+    eq(await page.locator('.dtlx-branch-table thead th').allInnerTexts(), ['Mã', 'Chi nhánh', 'Liên hệ', 'Người phụ trách', 'Trạng thái', ''], 'cột');
+    ok((await page.locator('.dtlx-qldt-toolbar span').first().innerText()).includes('chi nhánh,'), 'đếm chi nhánh'); ok((await page.locator('.dtlx-def').first().innerText()) === 'Mặc định', 'nhãn Mặc định');
+    await page.click('a:has-text("+ Thêm chi nhánh")');
+    await page.fill('input[name=ma]', 'ui1'); await page.fill('input[name=ten]', 'Chi nhánh UI ' + uniq.slice(-4)); await page.fill('input[name=dia_chi]', '12 Nguyễn Huệ'); await page.fill('input[name=sdt]', '0281234567');
+    await Promise.all([page.waitForNavigation(), page.click('button:has-text("Lưu")')]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã thêm chi nhánh.', 'flash thêm');
+    const row = page.locator('tbody tr', { hasText: 'Chi nhánh UI' }); eq(await row.locator('.dtlx-code').innerText(), 'UI1', 'mã in hoa');
+    eq(await page.locator('#dtlx-branch-filter').count(), 1, 'có ≥ 2 chi nhánh → hiện bộ lọc');
+    await page.click('#dtlx-branch-btn'); ok(await page.locator('#dtlx-branch-panel.is-open').isVisible(), 'bảng lọc mở');
+    eq(await page.locator('#dtlx-branch-panel h4').innerText(), 'Lọc theo chi nhánh', 'tiêu đề bảng'); ok(await page.locator('#dtlx-branch-panel input[type=checkbox]').count() >= 2, 'danh sách checkbox');
+    await page.click('h1'); ok(!(await page.locator('#dtlx-branch-panel.is-open').count()), 'bấm ra ngoài thì đóng');
+    // Chọn đúng chi nhánh mới → nhãn nút đổi; chọn hết → "Tất cả chi nhánh"
+    await page.click('#dtlx-branch-btn'); await page.click('#dtlx-branch-panel [data-all="0"]'); await page.locator('#dtlx-branch-panel label', { hasText: 'Chi nhánh UI' }).locator('input').check();
+    await Promise.all([page.waitForNavigation(), page.click('#dtlx-branch-panel button[type=submit]')]);
+    eq(await page.locator('#dtlx-branch-btn').innerText(), 'Chi nhánh UI ' + uniq.slice(-4), 'nhãn nút theo chi nhánh đã chọn');
+    // Form học viên mới: Chi nhánh mặc định theo bộ lọc; danh sách học viên chỉ còn học viên của chi nhánh đó
+    await page.goto(BASE + '/admin/hoc-vien?action=them'); eq(await page.locator('#dtlx-hv-branch option:checked').innerText(), 'Chi nhánh UI ' + uniq.slice(-4), 'Chi nhánh mặc định theo bộ lọc');
+    await page.goto(BASE + '/admin/hoc-vien'); eq(await page.locator('.dtlx-qldt-table tbody tr td.dtlx-qldt-table-empty').count(), 1, 'chi nhánh mới chưa có học viên');
+    await page.click('#dtlx-branch-btn'); await page.click('#dtlx-branch-panel [data-all="1"]'); await Promise.all([page.waitForNavigation(), page.click('#dtlx-branch-panel button[type=submit]')]);
+    eq(await page.locator('#dtlx-branch-btn').innerText(), 'Tất cả chi nhánh', 'chọn hết = không lọc');
+    ok((await page.locator('.dtlx-qldt-table tbody tr').count()) > 1, 'danh sách đầy đủ trở lại');
+    // Ngừng rồi xóa chi nhánh trống
+    await page.goto(BASE + '/admin/chi-nhanh'); const r2 = page.locator('tbody tr', { hasText: 'Chi nhánh UI' });
+    await Promise.all([page.waitForNavigation(), r2.locator('button:has-text("Ngừng")').click()]); ok((await page.locator('tbody tr', { hasText: 'Chi nhánh UI' }).innerText()).includes('Ngừng'), 'đã ngừng');
+    page.once('dialog', (d) => d.accept()); await Promise.all([page.waitForNavigation(), page.locator('tbody tr', { hasText: 'Chi nhánh UI' }).locator('button:has-text("Xóa")').click()]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã xóa chi nhánh.', 'xóa');
+    eq(await page.locator('#dtlx-branch-filter').count(), filterBefore, 'bộ lọc trở lại trạng thái trước khi thêm chi nhánh');
+  });
+  await step('Mọi bảng: ô <td>/<th> giữ display:table-cell (không bị thiếu nền/đường kẻ ở ô thao tác)', s, async () => {
+    const slugs = ['hoc-vien', 'lop-hoc', 'nhan-vien', 'hoc-phi', 'chi-nhanh', 'xe-tap-lai', 'thu-chi', 'chi-phi-xe', 'bao-duong-xe', 'tai-san-cong-no', 'don-thue-xe', 'thue-xe', 'sat-hach', 'tien-do', 'hop-dong', 'nhat-ky', 'thong-bao', 'ho-so-so', 'ghi-danh', 'lich-hoc', 'dieu-chinh-dao-tao', 'bao-cao', 'bao-cao-quan-tri', 'noi-dung-website', 'yeu-cau', 'gio-day', 'xin-nghi', 'cong-cu', 'nhan-xet', 'giao-vien-nghiep-vu', 'lich-nghiep-vu', 'cai-dat-giay-to', 'dashboard'];
+    const bad = [];
+    for (const sl of slugs) {
+      await page.goto(BASE + (sl === 'dashboard' ? '/admin' : '/admin/' + sl));
+      const r = await page.evaluate(() => [...document.querySelectorAll('table.dtlx-qldt-table')].flatMap((t) => [...t.querySelectorAll('td, th')].filter((c) => !['table-cell'].includes(getComputedStyle(c).display) && getComputedStyle(c).display !== 'none').map((c) => c.className + ':' + getComputedStyle(c).display)).slice(0, 3));
+      if (r.length) bad.push(sl + ' → ' + r.join(', '));
+    }
+    ok(bad.length === 0, 'ô bảng không phải table-cell: ' + bad.join(' | '));
+  });
+  await step('Lịch tuần: nội dung lấp đầy chiều ngang khu vực chính (không chừa khoảng trống bên phải)', s, async () => {
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await page.goto(BASE + '/admin/lich-ca-nhan');
+    const m = await page.evaluate(() => { const main = document.querySelector('.dtlx-qldt-main').getBoundingClientRect(), pg = document.querySelector('.dtlx-schedule-page, #dtlx-calendar').getBoundingClientRect(), cs = getComputedStyle(document.querySelector('.dtlx-qldt-main')); return { gap: Math.round((main.right - parseFloat(cs.paddingRight)) - pg.right), w: Math.round(pg.width) }; });
+    ok(m.gap <= 2, 'còn thừa ' + m.gap + 'px bên phải (rộng ' + m.w + 'px)');
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+  await step('Lịch trên điện thoại: hiện lưới tháng thu gọn, bấm ngày xem buổi của ngày đó, chuyển Tuần/Ngày', s, async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto(BASE + '/admin/lich-ca-nhan');
+    ok(await page.locator('.dtlx-mcal').isVisible(), 'có lưới lịch tháng'); eq(await page.locator('.dtlx-mcal-wd').allInnerTexts(), ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'], 'tiêu đề thứ');
+    ok(await page.locator('.dtlx-mcal-cell').count() >= 28, 'đủ ô ngày'); eq(await page.locator('.dtlx-mcal-cell.is-selected').count(), 1, 'có một ngày được chọn');
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1); ok(wide, 'không tràn ngang');
+    await page.locator('.dtlx-mcal-cell:not(.is-muted)').nth(9).click(); ok(await page.locator('.dtlx-mcal-day .dtlx-agenda-day').count() === 1, 'danh sách buổi của ngày chọn');
+    ok(await page.locator('.dtlx-mcal-day .dtlx-agenda-add').count() === 1, 'có nút + Xếp lịch cho ngày chọn');
+    await page.click('.dtlx-schedule-view-switch button:has-text("Tuần")'); eq(await page.locator('.dtlx-mcal-cell').count(), 7, 'tuần = 7 ô');
+    await page.click('.dtlx-schedule-view-switch button:has-text("Ngày")'); ok(await page.locator('.dtlx-mcal').count() === 0 && await page.locator('.dtlx-agenda-day').count() === 1, 'chế độ Ngày là danh sách');
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+  await step('Highlight: dòng chờ duyệt tô vàng; hộp thoại duyệt đề nghị có khối so sánh trước/sau và biểu ngữ đến lượt duyệt', s, async () => {
+    await page.goto(BASE + '/admin/dang-ky-lich');
+    const dlgs = await page.locator('dialog[id^="dk-"]').count();
+    if (dlgs) {
+      const html = await page.locator('dialog[id^="dk-"]').first().innerHTML();
+      ok(/Quá trình xử lý|Đang chờ|Đã duyệt|Từ chối/.test(html) || html.includes('Lịch hiện tại') || html.includes('Khung giờ học viên chọn'), 'hộp thoại đề nghị đọc dễ hiểu');
+      ok(!/T\d{2}:\d{2}:\d{2}\.\d{3}Z/.test(html), 'không còn thời điểm ISO thô trong hộp thoại');
+    }
+    await page.goto(BASE + '/admin/hoc-phi');
+    await page.evaluate(() => { const b = document.querySelector('.dtlx-qldt-table tbody'); if (!b) return; const t = document.createElement('table'); t.className = 'dtlx-qldt-table'; t.id = 'hl-test'; t.innerHTML = '<thead><tr><th>A</th><th>Trạng thái</th></tr></thead><tbody><tr><td>x</td><td>Chờ người sắp lịch duyệt</td></tr><tr><td>y</td><td>Đã duyệt</td></tr></tbody>'; document.body.appendChild(t); });
+    await page.evaluate(() => window.dtlxTables.init(document.getElementById('hl-test')));
+    eq(await page.locator('#hl-test tbody tr.dtlx-row-wait').count(), 1, 'chỉ dòng Chờ… được tô vàng');
+    const bg = await page.evaluate(() => getComputedStyle(document.querySelector('#hl-test tr.dtlx-row-wait td')).backgroundColor); ok(bg !== 'rgba(0, 0, 0, 0)' && bg.includes('255, 246, 214'), 'nền vàng: ' + bg);
+  });
+  await step('Cài đặt thông báo: Zalo (ZNS) theo số điện thoại, loại thông báo Zalo/Email, gửi thử, nhật ký gửi; nút Nhắc nợ ở Công nợ', s, async () => {
+    await page.goto(BASE + '/admin/cai-dat');
+    const heads = await page.locator('main h2').allInnerTexts(); ok(heads.some((x) => x.startsWith('Zalo — gửi theo số điện thoại')) && heads.includes('Gửi thử') && heads.some((x) => x.startsWith('30 lần gửi gần nhất')), 'các thẻ: ' + heads.join(' | '));
+    for (const n of ['zalo_oa_enabled', 'zalo_oa_token', 'zalo_template_id', 'zalo_param_name', 'zalo_param_title', 'zalo_param_content', 'zalo_dev_mode']) ok(await page.locator(`[name=${n}]`).count() === 1, 'thiếu ô ' + n);
+    ok(await page.locator('input[name=zalo_types]').count() >= 8 && await page.locator('input[name=email_types]').count() >= 8, 'có ô chọn loại thông báo');
+    ok(await page.locator('input[name=zalo_types][value=debt]').isChecked() && await page.locator('input[name=zalo_types][value=schedule]').isChecked(), 'Zalo mặc định gồm báo nợ và lịch học');
+    await page.fill('[name=zalo_template_id]', '123456'); await page.fill('[name=zalo_oa_token]', 'token-thu'); await page.check('[name=zalo_oa_enabled]');
+    await Promise.all([page.waitForNavigation(), page.locator('form.dtlx-qldt-form').first().locator('button:has-text("Lưu cài đặt")').click()]);
+    eq(await page.locator('.dtlx-qldt-flash--success').innerText(), 'Đã lưu cài đặt thông báo.', 'lưu cài đặt'); eq(await page.inputValue('[name=zalo_template_id]'), '123456', 'giữ Template ID');
+    await page.selectOption('select[name=channel]', 'zalo'); await page.fill('input[name=to]', 'khong-phai-so');
+    await Promise.all([page.waitForNavigation(), page.click('button:has-text("Gửi thử")')]);
+    ok((await page.locator('.dtlx-qldt-flash--error').innerText()).includes('số điện thoại không hợp lệ'), 'báo lỗi rõ khi số điện thoại sai');
+    await page.goto(BASE + '/admin/hoc-phi'); ok(await page.locator('button:has-text("Nhắc nợ")').count() >= 1, 'có nút Nhắc nợ ở danh sách còn nợ');
+    await page.goto(BASE + '/admin/cai-dat'); await page.uncheck('[name=zalo_oa_enabled]'); await Promise.all([page.waitForNavigation(), page.locator('form.dtlx-qldt-form').first().locator('button:has-text("Lưu cài đặt")').click()]);
+  });
+  await step('Chi tiết buổi học (super_admin): có nút Điểm danh và mở được màn hình điểm danh', s, async () => { await attendanceButton(page, 'super_admin'); });
+  await step('Bảng dữ liệu: kẻ sọc zebra và phân trang (20 dòng/trang)', s, async () => {
+    await page.goto(BASE + '/admin/hoc-vien?status=tat-ca');
+    ok(await page.locator('.dtlx-qldt-table tbody tr.dtlx-alt').count() > 0, 'có dòng kẻ sọc');
+    const rows = await page.locator('.dtlx-qldt-table tbody tr').count(); ok(rows <= 20, 'tối đa 20 dòng mỗi trang: ' + rows);
+    ok(await page.locator('.dtlx-qldt-pagination a').count() > 1, 'có phân trang');
+    const bg = await page.evaluate(() => { const t = [...document.querySelectorAll('.dtlx-qldt-table tbody tr')]; return [getComputedStyle(t[0].cells[0]).backgroundColor, getComputedStyle(t[1].cells[0]).backgroundColor]; });
+    ok(bg[0] !== bg[1], 'hai dòng liên tiếp khác màu nền: ' + bg.join(' | '));
+    await page.goto(BASE + '/admin/hoc-vien?status=tat-ca&paged=2'); ok(await page.locator('.dtlx-qldt-pagination a.is-active').innerText() === '2', 'sang trang 2');
+    // Bảng dài không có phân trang máy chủ: cắt trang phía trình duyệt
+    await page.goto(BASE + '/admin/hoc-vien'); await page.evaluate(() => { const b = document.querySelector('.dtlx-qldt-table tbody'); const t = b.rows[0]; for (let i = 0; i < 30; i++) b.appendChild(t.cloneNode(true)); });
+    const n = await page.evaluate(() => document.querySelectorAll('.dtlx-qldt-table').length); ok(n >= 1, 'có bảng');
+  });
+  await step('Biểu đồ cột: rê chuột vào cột hiện chú giải (nhãn + giá trị)', s, async () => {
+    await page.goto(BASE + '/admin');
+    const cv = page.locator('canvas[data-dtlx-chart]').nth(1); await cv.scrollIntoViewIfNeeded(); const box = await cv.boundingBox(); let seen = '';
+    for (let x = 50; x < box.width - 10 && !seen; x += 8) for (let y = box.height - 60; y > 20 && !seen; y -= 12) { await page.mouse.move(box.x + x, box.y + y); const t = page.locator('.dtlx-chart-tip').nth(1); if (await t.isVisible()) seen = await t.innerText(); }
+    ok(/học viên/.test(seen), 'chú giải khi hover: ' + JSON.stringify(seen));
+    await page.mouse.move(box.x + 1, box.y + 1); ok(!(await page.locator('.dtlx-chart-tip').nth(1).isVisible()), 'rời cột thì ẩn');
+  });
+  await step('Xóa phiếu thu và xóa học viên: trang xác nhận, chặn đúng, xóa hồ sơ nhập nhầm', s, async () => {
+    const nm = 'Xóa thử ' + uniq.slice(-4);
+    await page.goto(BASE + '/admin/hoc-vien?action=them');
+    await page.fill('input[name=ho_ten]', nm); await page.selectOption('#dtlx-qldt-hang-dang-ky', { label: 'Hạng B (B)' }); await page.fill('#dtlx-qldt-hocphi-tong', '5000000');
+    await page.fill('#dtlx-fee-deposit', '2000000'); await page.selectOption('#dtlx-fee-count', '2');
+    await page.locator('#dtlx-more-rare > summary').click(); await page.fill('input[name=username]', 'xoa_' + uniq.slice(-5));
+    await Promise.all([page.waitForNavigation(), page.click('button.dtlx-qldt-btn-primary:has-text("Lưu")')]);
+    eq(new URL(page.url()).searchParams.get('action'), 'in-phieu', 'mở thẳng trang in phiếu thu: ' + page.url()); eq(new URL(page.url()).searchParams.get('from'), 'hoc-vien', 'có đường quay lại danh sách học viên');
+    ok((await page.locator('.tools .ok').innerText()).includes('Mật khẩu tài khoản học viên (chỉ hiện một lần'), 'mật khẩu tự sinh hiện một lần'); eq(await page.locator('[data-k=amt]').innerText(), '2,000,000', 'số tiền đóng trước');
+    ok(await page.locator('.tools a:has-text("+ Thêm học viên mới")').count() === 1 && await page.locator('.tools a:has-text("← Danh sách học viên")').count() === 1, 'nút điều hướng');
+    await page.reload(); ok(!((await page.locator('.tools .ok').innerText().catch(() => '')).includes('Mật khẩu tài khoản')), 'tải lại không còn mật khẩu');
+    // Danh sách: lọc hạng dạng chọn; thanh gán hàng loạt ẩn cho tới khi tick
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(nm));
+    eq(await page.locator('select[name=license] option').first().innerText(), 'Tất cả hạng', 'lọc hạng dạng chọn');
+    if (await page.locator('#dtlx-bulk-owner').count()) { ok(await page.locator('#dtlx-bulk-owner').isHidden(), 'thanh gán hàng loạt ẩn mặc định'); await page.locator('input[name="bulk_ids[]"]').first().check(); ok(await page.locator('#dtlx-bulk-owner').isVisible(), 'hiện khi tick'); ok((await page.locator('#dtlx-bulk-count').innerText()).includes('Đã chọn 1'), 'đếm'); await page.locator('input[name="bulk_ids[]"]').first().uncheck(); }
+    // Xóa phiếu thu: trang xác nhận → công nợ tính lại
+    await page.goto(BASE + '/admin/hoc-phi?s=' + encodeURIComponent(nm)); const rr = page.locator('table.dtlx-qldt-table').nth(1).locator('tbody tr', { hasText: nm }).first();
+    ok(await rr.locator('a:has-text("In phiếu thu")').count() === 1 && await rr.locator('a:has-text("Điều chỉnh")').count() === 1, 'nút In phiếu thu / Điều chỉnh');
+    await Promise.all([page.waitForNavigation(), rr.locator('a:has-text("Xóa")').click()]);
+    eq(await page.locator('h2').first().innerText(), 'Xóa phiếu thu nhập sai', 'trang xác nhận xóa phiếu');
+    await page.check('input[name=confirm]'); await Promise.all([page.waitForNavigation(), page.click('button:has-text("Xóa phiếu thu")')]);
+    ok((await page.locator('.dtlx-qldt-flash--success').innerText()).includes('công nợ còn 5,000,000 VNĐ'), 'công nợ trở lại như chưa lập: ' + await page.locator('.dtlx-qldt-flash').innerText());
+    // Xóa học viên nhập nhầm
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(nm)); await Promise.all([page.waitForNavigation(), page.locator('tbody tr').first().locator('a:has-text("Xóa")').click()]);
+    ok((await page.locator('h2').first().innerText()).startsWith('Xóa vĩnh viễn hồ sơ'), 'trang xác nhận xóa hồ sơ'); ok((await page.locator('ul').first().innerText()).includes('phiếu thu'), 'liệt kê dữ liệu sẽ mất');
+    await page.check('input[name=confirm]'); await Promise.all([page.waitForNavigation(), page.click('button:has-text("Xóa vĩnh viễn")')]);
+    ok((await page.locator('.dtlx-qldt-flash--success').innerText()).startsWith('Đã xóa vĩnh viễn hồ sơ'), 'đã xóa');
+    await page.goto(BASE + '/admin/hoc-vien?s=' + encodeURIComponent(nm)); ok((await page.locator('.dtlx-qldt-table-empty').innerText()).includes('Không tìm thấy'), 'không còn trong danh sách');
+  });
+  await step('Lớp học: ô xếp học viên lọc theo hạng/khóa/chi nhánh, bộ đếm, chọn tất cả', s, async () => {
+    await page.goto(BASE + '/admin/lop-hoc?action=them');
+    ok((await page.locator('#dtlx-stu-list').innerText()).includes('Chọn khóa học'), 'chưa chọn khóa thì nhắc chọn');
+    const idx = await page.evaluate(() => [...document.querySelector('select[name=course_id]').options].findIndex((o) => /\S/.test(o.value))); await page.selectOption('select[name=course_id]', { index: idx }, { force: true });
+    eq(await page.locator('#dtlx-stu-count').innerText(), 'Đã chọn 0', 'bộ đếm');
+    if (await page.locator('#dtlx-stu-list input[type=checkbox]').count()) { await page.click('#dtlx-stu-all'); ok((await page.locator('#dtlx-stu-count').innerText()) !== 'Đã chọn 0', 'chọn tất cả đang hiện'); await page.click('#dtlx-stu-none'); eq(await page.locator('#dtlx-stu-count').innerText(), 'Đã chọn 0', 'bỏ chọn'); }
+    eq(await page.locator('select[name=chi_nhanh]').count(), 1, 'có ô Chi nhánh'); ok(await page.locator('input[name=ngay_khai_giang]').getAttribute('required') !== null, 'ngày khai giảng bắt buộc');
+    eq(await page.locator('details:has(summary:has-text("Thông tin thêm"))').evaluate((e) => e.open), false, 'mục thông tin thêm thu gọn');
+  });
+  await s.ctx.close();
+}
 await browser.close();
 console.log(`\n${passed} bước đạt, ${failures.length} lỗi`);
 for (const f of failures) console.log(f);

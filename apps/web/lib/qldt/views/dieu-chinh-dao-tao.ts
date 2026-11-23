@@ -47,6 +47,6 @@ export const view: View = {
     const fwd = new FormData();
     for (const [k, v] of form.entries()) if (!['dtlx_qldt_csrf', 'business_action'].includes(k)) fwd.append(k, v as any);
     const r = act === 'training_propose' ? await apiForm<any>(c, '/training-ops/propose', fwd) : await api<any>(c, '/training-ops/review', { body: Object.fromEntries([...fwd.entries()].map(([k, v]) => [k, String(v)])) });
-    return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };

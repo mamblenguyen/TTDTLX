@@ -6,7 +6,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, canAccess, isAdmin, isOffice } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/access';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { sanitizeTextarea, sanitizeText } from '../common/fee-schedule';
 import { RESULT_OPTIONS, attendanceDefaults, hoursBetween, rosterRevision, sessionEnded, validateAttendance } from '../common/attendance';
@@ -16,7 +16,7 @@ import { pad } from '../common/time';
 import { sessionRevision } from './calendar.service';
 
 const fail = (m: string): never => { throw new BadRequestException(m); };
-const LIMIT = 50;
+const LIMIT = 20;
 const nowHM = () => { const n = nowVN(); return { date: n.date, time: `${pad(Math.floor(n.minutes / 60))}:${pad(n.minutes % 60)}` }; };
 const INC = { participants: true, attendance: true, class: { select: { name: true } }, teacher: { select: { fullName: true } } } as const;
 
@@ -24,7 +24,7 @@ const INC = { participants: true, attendance: true, class: { select: { name: tru
 export class AttendanceService {
   constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService) {}
 
-  private module(u: AuthUser) { if (!canAccess(u, 'lich-nghiep-vu')) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.'); }
+  private module(u: AuthUser) { if (!canAccess(u, 'lich-nghiep-vu') && !isScheduler(u)) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.'); }
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'attendance', accountId: u.accountId } }); return token; }
   private async canEdit(u: AuthUser, s: { classId: number | null; teacherId: number | null }) { return (await this.scope.canSeeClass(u, s.classId)) && (isOffice(u) || s.teacherId === u.entityId); }
   private rowOf(s: any): RowSession { const by = (k: string) => s.participants.filter((p: any) => p.kind === k).map((p: any) => p.studentId); return { id: s.id, label: '', date: dbToDate(s.date), classId: s.classId, teacherId: s.teacherId, vehicleId: s.vehicleId, start: s.startTime, end: s.endTime, room: s.room, studentId: s.studentId, participants: by('participant'), excluded: by('excluded'), guests: by('guest'), attended: s.attendance.map((a: any) => a.studentId) }; }
@@ -83,6 +83,7 @@ export class AttendanceService {
     const parts2 = { p: parts.map((p) => p.studentId).sort((a, b) => a - b), x: s.participants.filter((p) => p.kind === 'excluded').map((p) => p.studentId).sort((a, b) => a - b), g: s.participants.filter((p) => p.kind === 'guest').map((p) => p.studentId).sort((a, b) => a - b) };
     return {
       token: await this.token(u), revision: sessionRevision(s, parts2), rosterRevision: rosterRevision(members.map((m: any) => m.id)),
+      type: s.type, date: lite.date, start: s.startTime, end: s.endTime, duration: Math.round(hoursBetween(lite.start, lite.end) * 100) / 100, teacher: s.teacher?.fullName ?? '',
       title: s.class?.name ?? '', info: `${lite.date} · ${s.startTime}–${s.endTime} · ${s.type} · Giáo viên: ${s.teacher?.fullName ?? ''}`,
       memberCount: members.length, has, validTime, ended, editable: ended && (!has || isAdmin(u)), individual, resultOptions: RESULT_OPTIONS,
       members: members.map((m: any) => {

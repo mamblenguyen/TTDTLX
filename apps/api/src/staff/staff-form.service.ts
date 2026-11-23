@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { BranchService } from '../common/branch.service';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { createHash, randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -21,12 +22,12 @@ const ROLES = ['admin', 'giao_vien', 'sap_lich'];
 const WORK = ['Đang làm việc', 'Tạm ngưng', 'Ngừng công tác'];
 const TEACHER_TYPES = ['Lý thuyết', 'Thực hành', 'Cả hai'];
 const LEVELS = ['Trung cấp', 'Cao đẳng', 'Đại học', 'Thạc sĩ', 'Tiến sĩ', 'Khác'];
-const PER_PAGE = 50;
+const PER_PAGE = 20;
 
 /** Nhân viên / Giáo viên (views/nhan-vien.php + staff-detail.php). Chỉ quản trị có module nhan-vien; thêm/sửa/ngừng chỉ quản trị cấp cao. */
 @Injectable()
 export class StaffFormService {
-  constructor(private prisma: PrismaService, private audit: AuditService, private docs: StudentDocsService, private files: PrivateFilesService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private docs: StudentDocsService, private files: PrivateFilesService, private branches: BranchService) {}
 
   private guard(u: AuthUser) { if (!canAccess(u, 'nhan-vien')) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.'); }
   private revisionOf(s: any) {
@@ -40,7 +41,8 @@ export class StaffFormService {
     const search = String(q.s ?? '').trim(), page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const rows = await this.prisma.staff.findMany({ where: search ? { fullName: { contains: search } } : {}, orderBy: { id: 'desc' }, take: PER_PAGE, skip: (page - 1) * PER_PAGE });
     const acc = new Map((await this.prisma.account.findMany({ where: { role: { in: ROLES }, entityId: { in: rows.map((r) => r.id) } }, select: { entityId: true, username: true } })).map((a) => [a.entityId, a.username]));
-    return { search, page, hasNext: rows.length === PER_PAGE, me: u.entityId, rows: rows.map((s) => ({ id: s.id, name: s.fullName, username: acc.get(s.id) ?? '', role: s.role, phone: s.phone ?? '', specialty: s.specialty ?? '' })) };
+    const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name])), defBranch = await this.branches.defaultId();
+    return { search, page, hasNext: rows.length === PER_PAGE, me: u.entityId, rows: rows.map((s) => ({ id: s.id, name: s.fullName, username: acc.get(s.id) ?? '', role: s.role, phone: s.phone ?? '', specialty: s.specialty ?? '', branches: (Array.isArray(s.branchIds) && (s.branchIds as any[]).length ? (s.branchIds as any[]).map(Number) : [defBranch]).map((i) => bnames.get(i)).filter(Boolean).join(', ') })) };
   }
 
   async form(u: AuthUser, id: number) {
@@ -50,7 +52,7 @@ export class StaffFormService {
     if (id && !s) throw new NotFoundException('Không tìm thấy tài khoản.');
     const d = dataOf(s), m = teacherMeta(s ?? {}, d);
     return {
-      id, revision: s ? this.revisionOf(s) : '', me: u.entityId, modules: Object.entries(MODULES), isSuper: !!u.superAdmin,
+      id, revision: s ? this.revisionOf(s) : '', me: u.entityId, branchOptions: (await this.branches.all()).filter((b) => b.status === 'hoat_dong' || (Array.isArray(s?.branchIds) && (s!.branchIds as any[]).map(Number).includes(b.id))).map((b) => ({ id: b.id, name: b.name })), branchIds: Array.isArray(s?.branchIds) && (s!.branchIds as any[]).length ? (s!.branchIds as any[]).map(Number) : [await this.branches.defaultId()], modules: Object.entries(MODULES), isSuper: !!u.superAdmin,
       docs: s ? await this.docs.listTeacher(this.prisma, id, m as any) : await this.docs.listTeacher(this.prisma, 0, {} as any),
       v: { name: s?.fullName ?? '', role: s?.role ?? 'giao_vien', phone: s?.phone ?? '', email: s?.email ?? '', teacherType: s?.teacherType ?? '', license: s?.licenseClasses ?? '', username: s ? await this.username(id) : '', specialty: s?.specialty ?? '', permitNo: s?.permitNo ?? '', permitExpiry: dbToDate(s?.permitExpiry),
         level: d.trinh_do ?? '', major: d.chuyen_nganh ?? '', pedagogy: d.su_pham ?? '', staffCode: s?.staffCode ?? '', department: s?.department ?? '', jobTitle: s?.jobTitle ?? '', start: dbToDate(s?.employmentStart), end: dbToDate(s?.employmentEnd), licenseNo: d.license_no ?? '', licenseExpiry: d.license_expiry ?? '', work: s?.workStatus ?? 'Đang làm việc',
@@ -104,6 +106,12 @@ export class StaffFormService {
           employmentStart: b.employment_start ? dateToDb(String(b.employment_start)) : null, employmentEnd: b.employment_end ? dateToDb(String(b.employment_end)) : null,
         };
         if (code) row.staffCode = code;
+        // Chi nhánh làm việc (chỉ quản trị cấp cao sửa — form này đã giới hạn): không tick gì = chi nhánh mặc định.
+        if ('chi_nhanh_submitted' in b) {
+          const all = await this.branches.all(), ids = [...new Set((Array.isArray(b.chi_nhanh_ids) ? b.chi_nhanh_ids : b.chi_nhanh_ids ? [b.chi_nhanh_ids] : []).map((x: any) => parseInt(String(x), 10) || 0).filter((x: number) => x > 0))];
+          if (ids.some((x) => !all.some((br) => br.id === x))) fail('Chi nhánh làm việc không hợp lệ.');
+          row.branchIds = ids.length ? (ids as any) : Prisma.DbNull;
+        }
         // Chỉ quản trị cấp cao được đổi cấp cao/phân quyền (đã chắc chắn ở trên); không tự bỏ cấp cao của chính mình.
         if (id !== u.entityId) row.superAdmin = !!b.super_admin;
         if ('module_quyen_submitted' in b && role === 'admin') row.modulePermissions = [...new Set((Array.isArray(b.module_quyen) ? b.module_quyen : []).map(String).filter((k: string) => k in MODULES))] as any;
@@ -156,9 +164,12 @@ export class StaffFormService {
     if (!s) throw new NotFoundException('Hồ sơ nhân sự không hợp lệ.');
     const d = dataOf(s), m: any = teacherMeta(s, d);
     const names = new Map((await this.prisma.staff.findMany({ where: { id: { in: [...new Set<number>((d.staff_events ?? []).map((e: any) => Number(e.actor) || 0))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name]));
     const info: [string, string][] = [['Mã nhân sự', s.staffCode ?? ''], ['Bộ phận', s.department ?? ''], ['Chức danh', s.jobTitle ?? ''], ['Trạng thái công tác', s.workStatus], ['Ngày bắt đầu', dbToDate(s.employmentStart)], ['Ngày kết thúc', dbToDate(s.employmentEnd)], ['Tên đăng nhập', await this.username(id)], ['Loại giáo viên', s.teacherType ?? ''], ['Hạng/chuyên môn được dạy', s.specialty ?? ''], ['Giấy phép dạy thực hành', s.permitNo ?? ''], ['Hạn giấy phép', dbToDate(s.permitExpiry)], ['Số GPLX', d.license_no ?? ''], ['Hạn GPLX', d.license_expiry ?? '']];
     return {
-      id, name: s.fullName, info, documents: await this.docs.listTeacher(this.prisma, id, m), operationToken: await this.newToken(u), items: teacherItems({ ...m, trinh_do: d.trinh_do, chuyen_nganh: d.chuyen_nganh, su_pham: d.su_pham, license_expiry: d.license_expiry }, nowVN().date),
+      id, name: s.fullName, role: s.role, phone: s.phone ?? '', email: s.email ?? '', superAdmin: !!s.superAdmin, workStatus: s.workStatus,
+      branches: (Array.isArray(s.branchIds) && (s.branchIds as any[]).length ? (s.branchIds as any[]).map(Number) : [await this.branches.defaultId()]).map((i) => (bnames.get(i) ?? '')).filter(Boolean),
+      education: { level: d.trinh_do ?? '', major: d.chuyen_nganh ?? '', pedagogy: d.su_pham ?? '' }, info, documents: await this.docs.listTeacher(this.prisma, id, m), operationToken: await this.newToken(u), items: teacherItems({ ...m, trinh_do: d.trinh_do, chuyen_nganh: d.chuyen_nganh, su_pham: d.su_pham, license_expiry: d.license_expiry }, nowVN().date),
       events: [...(d.staff_events ?? [])].reverse().map((e: any) => ({ at: e.at ?? '', actor: names.get(Number(e.actor)) ?? '', from: e.from ?? '', to: e.to ?? '', roleFrom: e.role_from ?? '', roleTo: e.role_to ?? '', reason: e.reason ?? '' })),
     };
   }

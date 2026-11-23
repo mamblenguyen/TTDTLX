@@ -6,11 +6,12 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { CurrentUser } from '../auth/decorators';
-import { AuthUser, canAccess, isAdmin, isOffice, isStudent } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES, SESSION_TYPES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
 import { sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
-import { availabilityErrors, sessionConflicts } from '../common/rules';
+import { changeParts, dayFull, recentChange, vnStamp } from '../common/schedule-change';
+import { availabilityErrors, sessionConflicts, teacherIssues } from '../common/rules';
 import { SessionInput, SessionsService } from './sessions.service';
 
 const err = (status: number, message: string, code: string): never => { throw new HttpException({ message, code }, status); };
@@ -25,6 +26,13 @@ export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: nu
 export class CalendarService {
   constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService) {}
 
+  private namesCache: { at: number; t: Map<number, string>; v: Map<number, string> } | null = null;
+  /** Tên giáo viên/xe để mô tả đổi lịch (nhớ 10 giây để không truy vấn lặp cho từng buổi). */
+  private async nameMaps() {
+    if (this.namesCache && Date.now() - this.namesCache.at < 10_000) return this.namesCache;
+    const t = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), v = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
+    return (this.namesCache = { at: Date.now(), t, v });
+  }
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'calendar', accountId: u.accountId } }); return token; }
 
   private partsOf(r: any) {
@@ -45,9 +53,10 @@ export class CalendarService {
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
-    if (editable && canAccess(u, 'lich-nghiep-vu')) e.attendance_url = `/admin/lich-nghiep-vu?session_id=${r.id}`;
+    const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, m.v) }; }
+    if (editable && (canAccess(u, 'lich-nghiep-vu') || isScheduler(u))) e.attendance_url = `/admin/lich-nghiep-vu?session_id=${r.id}`;
     if (editable && !locked) e.revision = sessionRevision(r, parts);
-    if (locked && isAdmin(u)) e.adjust_revision = sessionRevision(r, parts);
+    if (locked && isOffice(u)) e.adjust_revision = sessionRevision(r, parts);
     return e;
   }
   private static INCLUDE = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: true, attendance: { select: { id: true } } } as const;
@@ -76,7 +85,6 @@ export class CalendarService {
     const rows = events.length ? await this.prisma.session.findMany({ where: { id: { in: events } }, include: CalendarService.INCLUDE, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }) : [];
     const evs = [];
     for (const r of rows) evs.push(await this.toEvent(u, r, visible));
-
     const classes = student ? [] : await this.prisma.class.findMany({ where: visible === null ? {} : { id: { in: visible.length ? visible : [0] } }, orderBy: { name: 'asc' }, include: { teachers: true } });
     const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const vehicles = student ? [] : await this.prisma.vehicle.findMany({ orderBy: { name: 'asc' } });
@@ -87,7 +95,7 @@ export class CalendarService {
       events: evs,
       classes: classes.map((c) => ({ id: c.id, name: c.name, theory_teacher: c.theoryTeacherId ?? 0, teachers_lt: tlist(c, 'lt'), teachers_th: tlist(c, 'th'), practice_teacher: c.practiceTeacherId ?? 0, location: c.location ?? '', license: c.licenseClass ?? '' })),
       teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })),
-      vehicles: vehicles.map((v) => ({ id: v.id, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
+      vehicles: vehicles.map((v) => ({ id: v.id, off: (v.data as any)?.training_off === true, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
       students: student ? [] : await this.studentOptions(u),
       practice_categories: PRACTICE_CATEGORIES, types: SESSION_TYPES,
     };
@@ -116,12 +124,15 @@ export class CalendarService {
   }
 
   /** calendar_notice(): báo học viên của lớp và giáo viên liên quan. */
-  private async notice(id: number, before: any, after: any, action: 'create' | 'save' | 'move' | 'delete') {
+  private async notice(id: number, before: any, after: any, action: 'create' | 'save' | 'move' | 'delete', extra = '') {
     try {
       const label = { create: 'Lịch học mới', save: 'Lịch học đã thay đổi', move: 'Lịch học đã thay đổi', delete: 'Lịch học đã hủy' }[action];
       const m = after ?? before, cls = await this.prisma.class.findUnique({ where: { id: m.classId ?? 0 }, select: { name: true } });
-      let msg = `${cls?.name ?? ''}: ${m.date} ${m.startTime}–${m.endTime}, ${m.type}. ${m.location ?? ''}`;
-      if (before && after) msg += ` Lịch trước: ${before.date} ${before.startTime}–${before.endTime}.`;
+      const tn = m.teacherId ? (await this.prisma.staff.findUnique({ where: { id: m.teacherId }, select: { fullName: true } }))?.fullName : '';
+      const when = (x: any) => `${dayFull(x.date)}, ${x.startTime}–${x.endTime}`;
+      let msg = action === 'delete' ? `Buổi ${m.type} của lớp ${cls?.name ?? ''} vào ${when(m)} đã được hủy.` : `Lớp ${cls?.name ?? ''} · ${m.type}: ${when(m)}${tn ? '. Giáo viên: ' + tn : ''}${m.location ? '. Địa điểm: ' + m.location : ''}.`;
+      if (extra) msg += ' ' + extra;
+      if (before && after && action !== 'delete') msg += ` Lịch cũ: ${when(before)}. Vui lòng sắp xếp thời gian đến học đúng lịch mới.`;
       const src = `calendar-${id}-${randomBytes(6).toString('hex')}`;
       for (const classId of [...new Set([before?.classId, after?.classId].filter(Boolean))] as number[]) {
         const ids = new Set((await this.prisma.student.findMany({ where: { classId, status: { notIn: INACTIVE_STATUSES } }, select: { id: true } })).map((s) => s.id));
@@ -148,15 +159,15 @@ export class CalendarService {
       if (!/^[a-f0-9]{32}$/.test(tok) || !(await this.prisma.businessToken.findUnique({ where: { token: tok } }))) err(409, 'Biểu mẫu đã xử lý hoặc hết hạn. Hãy tải lại lịch.', 'token');
     }
     if (isStudent(u)) err(403, 'Bạn không có quyền thay đổi lịch.', 'forbidden');
-    let savedId = id;
+    let savedId = id; const repeat: { created: number; skipped: string[] } = { created: 0, skipped: [] };
     if (action === 'adjust') await this.adjust(u, id, b, revision);
-    else if (['save', 'move', 'delete'].includes(action)) savedId = await this.writeSession(u, action as any, id, b, revision);
+    else if (['save', 'move', 'delete'].includes(action)) savedId = await this.writeSession(u, action as any, id, b, revision, repeat);
     else err(409, 'Thao tác không hợp lệ.', 'action');
     if (action === 'save' && !id) await this.prisma.businessToken.deleteMany({ where: { token: String(b.operation_token ?? '') } });
-    return { event: action === 'delete' ? null : await this.eventById(u, savedId), id: savedId, operation_token: await this.token(u) };
+    return { event: action === 'delete' ? null : await this.eventById(u, savedId), id: savedId, operation_token: await this.token(u), ...(repeat.created || repeat.skipped.length ? { repeat } : {}) };
   }
 
-  private async writeSession(u: AuthUser, action: 'save' | 'move' | 'delete', id: number, b: Record<string, any>, revision: string): Promise<number> {
+  private async writeSession(u: AuthUser, action: 'save' | 'move' | 'delete', id: number, b: Record<string, any>, revision: string, repeat?: { created: number; skipped: string[] }): Promise<number> {
     if ((action === 'delete' || action === 'move') && !id) err(409, 'Không tìm thấy buổi học.', 'id');
     let before: any = null, beforeSnap: any = null;
     if (id) {
@@ -168,9 +179,10 @@ export class CalendarService {
       if (r!.attendance.length) err(409, 'Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ học.', 'attendance');
       before = r; beforeSnap = this.snap(r);
     }
+    let input: SessionInput | null = null;
     try {
       if (action === 'delete') { await this.sessions.remove(u, id); await this.notice(id, beforeSnap, null, 'delete'); return id; }
-      let input = this.toInput(b);
+      input = this.toInput(b);
       if (!input.teacherId) { const k = input.classId ? await this.prisma.class.findUnique({ where: { id: input.classId }, select: { theoryTeacherId: true, practiceTeacherId: true } }) : null; input.teacherId = isOffice(u) ? (input.type === 'Thực hành' ? k?.practiceTeacherId : k?.theoryTeacherId) ?? 0 : u.entityId; }
       if (action === 'move') {
         const p = this.partsOf(before);
@@ -185,23 +197,40 @@ export class CalendarService {
       }
       const ev = id ? await this.sessions.update(u, id, input) : await this.sessions.create(u, input);
       const after = await this.prisma.session.findUnique({ where: { id: ev.id }, include: CalendarService.INCLUDE });
-      await this.notice(ev.id, beforeSnap, after ? this.snap(after) : null, !id ? 'create' : action);
+      // Lặp hằng tuần (chỉ khi tạo mới, văn phòng): mỗi tuần một buổi cùng giờ; buổi trùng bị bỏ qua và báo lại. Học viên chỉ nhận MỘT thông báo.
+      let extra = '';
+      const weeks = Math.min(12, Math.max(1, parseInt(String(b.lap_tuan ?? '1'), 10) || 1));
+      if (!id && action === 'save' && weeks > 1 && isOffice(u) && repeat) {
+        let last = input.date;
+        for (let i = 1; i < weeks; i++) {
+          const date = addDays(input.date, 7 * i);
+          try { await this.sessions.create(u, { ...input, date }); repeat.created++; last = date; }
+          catch (e: any) { repeat.skipped.push(`${dayFull(date)}: ${String((e.getResponse?.() as any)?.message ?? e.message).slice(0, 120)}`); }
+        }
+        if (repeat.created) extra = `Lịch này lặp lại hằng tuần đến ${dayFull(last)} (thêm ${repeat.created} buổi).`;
+      }
+      await this.notice(ev.id, beforeSnap, after ? this.snap(after) : null, !id ? 'create' : action, extra);
       return ev.id;
     } catch (e: any) {
-      if (e instanceof HttpException && !(e.getResponse() as any)?.code) { const st = e.getStatus() === 403 ? 403 : 409; err(st, String((e.getResponse() as any)?.message ?? e.message), st === 403 ? 'forbidden' : 'conflict'); }
+      if (e instanceof HttpException && !(e.getResponse() as any)?.code) {
+        const st = e.getStatus() === 403 ? 403 : 409, msg = String((e.getResponse() as any)?.message ?? e.message);
+        const suggest = st === 409 && isOffice(u) && input && /trùng/i.test(msg) ? await this.suggest(input, id).catch(() => undefined) : undefined;
+        throw new HttpException({ message: msg, code: st === 403 ? 'forbidden' : 'conflict', ...(suggest ? { suggest } : {}) }, st);
+      }
       throw e;
     }
   }
 
   /** calendar_adjust(): quản trị chỉnh ngày/giờ buổi ĐÃ điểm danh, bắt buộc có lý do. */
   private async adjust(u: AuthUser, id: number, b: Record<string, any>, revision: string) {
-    if (!isAdmin(u)) err(403, 'Chỉ quản lý được điều chỉnh buổi đã điểm danh.', 'forbidden');
+    if (!isOffice(u)) err(403, 'Chỉ quản lý hoặc người sắp lịch được điều chỉnh buổi đã điểm danh.', 'forbidden');
     const reason = sanitizeTextarea(b.adjust_reason).trim();
     if (!reason) err(409, 'Cần ghi lý do điều chỉnh.', 'reason');
     const ngay = sanitizeText(b.ngay), s = sanitizeText(b.gio_bat_dau), e = sanitizeText(b.gio_ket_thuc);
     if (!isDate(ngay)) err(409, 'Ngày học không hợp lệ.', 'date');
     if (!isHM(s) || !isHM(e)) err(409, 'Giờ không hợp lệ.', 'time');
     if (s >= e) err(409, 'Giờ kết thúc phải sau giờ bắt đầu.', 'time');
+    const sync = ['1', 'true', 'on', 'yes'].includes(String(b.sync_hours ?? '').toLowerCase());
     await this.sessions.withLock(async (tx) => {
       const r = await tx.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
       if (!r) err(409, 'Không tìm thấy buổi học.', 'id');
@@ -209,14 +238,44 @@ export class CalendarService {
       if (!r.attendance.length) err(409, 'Buổi chưa điểm danh: hãy sửa lịch trực tiếp.', 'attendance');
       const duration = (toMinutes(e) - toMinutes(s)) / 60;
       const max = Number((await tx.attendance.aggregate({ where: { sessionId: id }, _max: { hours: true } }))._max.hours ?? 0);
-      if (max > duration + 0.001) err(409, `Thời lượng mới ngắn hơn số giờ đã điểm danh (${max} giờ).`, 'duration');
+      const oldDuration = (toMinutes(r.endTime) - toMinutes(r.startTime)) / 60, delta = Math.round((duration - oldDuration) * 100) / 100;
+      if (!sync && max > duration + 0.001) err(409, `Thời lượng mới ngắn hơn số giờ đã điểm danh (${max} giờ).`, 'duration');
       const p = this.partsOf(r);
       const students = await this.sessions.studentsCtx(tx, [...p.p, ...p.x, ...p.g]);
       const conflicts = sessionConflicts({ classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, date: ngay, start: s, end: e, room: r.room, studentIds: p.p }, await this.sessions.dayRows(tx, ngay, id), students);
       if (conflicts.length) err(409, conflicts.join(' | '), 'conflict');
       await tx.session.update({ where: { id }, data: { date: dateToDb(ngay), startTime: s, endTime: e } });
-      await this.audit.log(u, 'update', 'lich-hoc', id, 'Điều chỉnh buổi đã điểm danh', { before: { date: dbToDate(r.date), start: r.startTime, end: r.endTime }, after: { date: ngay, start: s, end: e }, reason });
+      // Tùy chọn: cộng/trừ chênh lệch thời lượng vào số giờ đã điểm danh của học viên có mặt (tiến độ tính theo số giờ này).
+      const hoursChanged: { studentId: number; from: number; to: number }[] = [];
+      if (sync && delta !== 0) for (const a of await tx.attendance.findMany({ where: { sessionId: id, attendanceStatus: 'co_mat' } })) {
+        const from = Number(a.hours), to = Math.min(duration, Math.max(0, Math.round((from + delta) * 100) / 100));
+        if (to !== from) { await tx.attendance.update({ where: { id: a.id }, data: { hours: to } }); hoursChanged.push({ studentId: a.studentId, from, to }); }
+      }
+      await this.audit.log(u, 'update', 'lich-hoc', id, 'Điều chỉnh buổi đã điểm danh', { before: { date: dbToDate(r.date), start: r.startTime, end: r.endTime }, after: { date: ngay, start: s, end: e }, reason, ...(sync ? { hours: hoursChanged } : {}) });
     });
+  }
+
+  /** Gợi ý khi trùng lịch: tối đa 3 khung giờ gần nhất trong ngày (cùng thời lượng) không trùng, và các giáo viên rảnh đúng giờ đã chọn. */
+  private async suggest(input: SessionInput, excludeId: number) {
+    const { date, startTime, endTime } = input as any; if (!isDate(date) || !isHM(startTime) || !isHM(endTime)) return undefined;
+    const dur = toMinutes(endTime) - toMinutes(startTime); if (dur <= 0) return undefined;
+    const want = toMinutes(startTime), pad = (m: number) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const rows = await this.sessions.dayRows(this.prisma, date, excludeId), ids = (input.participantIds ?? []) as number[];
+    const students = await this.sessions.studentsCtx(this.prisma, ids), slots = input.teacherId ? await this.sessions.slotsOf(this.prisma, input.teacherId, date) : [];
+    const cands: number[] = []; for (let m = 360; m + dur <= 1290; m += 30) if (m !== want) cands.push(m);
+    cands.sort((a, b) => Math.abs(a - want) - Math.abs(b - want));
+    const slotsOut: { start: string; end: string }[] = [];
+    for (const m of cands) {
+      const a = pad(m), z = pad(m + dur);
+      if (input.teacherId && availabilityErrors(slots, date, a, z).length) continue;
+      if (sessionConflicts({ classId: input.classId ?? null, teacherId: input.teacherId ?? null, vehicleId: input.vehicleId ?? null, date, start: a, end: z, room: input.room ?? '', studentIds: ids }, rows, students).length) continue;
+      slotsOut.push({ start: a, end: z }); if (slotsOut.length >= 3) break;
+    }
+    const cls = input.classId ? await this.prisma.class.findUnique({ where: { id: input.classId }, select: { licenseClass: true } }) : null, kind = input.type === 'Thực hành' ? 'Thực hành' : 'Lý thuyết';
+    const free = (await this.freeTeachers(date, startTime, endTime, excludeId, 0, String(input.type ?? ''))).filter((t) => t.free && t.id !== input.teacherId);
+    const staff = new Map((await this.prisma.staff.findMany({ where: { id: { in: free.map((t) => t.id) } } })).map((t) => [t.id, t]));
+    const teachers = free.filter((t) => { const r = staff.get(t.id); return !!r && !teacherIssues({ id: r.id, role: r.role, workStatus: r.workStatus, teacherType: r.teacherType, specialty: r.specialty, permitExpiry: dbToDate(r.permitExpiry) || null, employmentStart: dbToDate(r.employmentStart) || null, employmentEnd: dbToDate(r.employmentEnd) || null }, kind, cls?.licenseClass ?? null, date).length; }).slice(0, 5).map((t) => ({ id: t.id, name: t.name }));
+    return slotsOut.length || teachers.length ? { date, slots: slotsOut, teachers } : undefined;
   }
 
   /** load_free_teachers(). */

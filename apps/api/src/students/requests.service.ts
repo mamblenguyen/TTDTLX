@@ -8,7 +8,7 @@ import { NotifyService } from '../common/notify.service';
 import { ScopeService } from '../common/scope.service';
 import { PrivateFilesService } from '../common/private-files.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, canAccess, isAdmin, isStudent } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isScheduler, isStudent } from '../auth/access';
 import { dateToDb, dbToDate, isDate, isHM, nowVN } from '../common/time';
 import { sanitizeText, sanitizeTextarea, scheduleBalance } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
@@ -97,7 +97,11 @@ export class RequestsService {
     const student = isStudent(u), st = student ? await this.prisma.student.findUnique({ where: { id: u.entityId } }) : null;
     let where: any = {};
     if (student) where = { studentId: u.entityId };
-    else { const vis = await this.scope.visibleClassIds(u); if (vis !== null) where = { student: { classId: { in: vis.length ? vis : [0] } } }; }
+    else {
+      if (isScheduler(u)) throw new ForbiddenException('Bạn không có quyền truy cập mục này.');
+      const vis = await this.scope.visibleClassIds(u); if (vis !== null) where = { student: { classId: { in: vis.length ? vis : [0] } } };
+      if (!canAccess(u, 'hoc-phi')) where = { ...where, requestType: { not: 'payment' } }; // yêu cầu xác nhận thanh toán chỉ dành cho người có quyền Học phí
+    }
     const rows = await this.prisma.request.findMany({ where, orderBy: { id: 'desc' }, include: { student: { select: { fullName: true } } } });
     const out: any = { student, admin: isAdmin(u), token: await this.token(u), today: nowVN().date, types: TYPES.map((k) => [k, TYPE_LABEL[k]]), sessionTypes: SESSION_TYPES,
       rows: rows.map((r) => ({ id: r.id, student: r.student.fullName, type: TYPE_LABEL[r.requestType] ?? r.requestType, kind: r.requestType, from: dbToDate(r.dateFrom), to: dbToDate(r.dateTo), at: new Date(r.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' '), reason: r.reason ?? '', proof: r.attachmentId || 0, status: r.status, statusText: this.statusText(r), note: r.adminNote ?? '' })) };

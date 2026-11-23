@@ -15,3 +15,7 @@ pushd apps/web >/dev/null; API_URL=http://localhost:4100 NEXT_DIST_DIR=.next-ui 
 trap 'kill $API $WEB 2>/dev/null || true' EXIT
 for i in $(seq 1 30); do curl -s -o /dev/null localhost:3100/login && curl -s -o /dev/null localhost:4100/api/auth/me && break; sleep 1; done
 UI_BASE=http://localhost:3100 node scripts/admin-dom.mjs
+UI_BASE=http://localhost:3100 node scripts/responsive-audit.mjs   # không trang nào được cuộn ngang / tràn khung ở 320–768px
+UI_BASE=http://localhost:3100 node scripts/pwa-check.mjs   # PWA: manifest, service worker, đệm không chứa dữ liệu riêng tư, ngoại tuyến
+UI_FS=3 UI_BASE=http://localhost:3100 node scripts/responsive-audit.mjs   # cỡ chữ "Rất lớn" cũng không tràn
+UI_BASE=http://localhost:3100 node scripts/features-check.mjs   # tính năng mới: thanh trên, cỡ chữ, hướng dẫn, điểm danh một tay + mất mạng, gợi ý trùng lịch, lặp tuần, quên mật khẩu, thẻ trên điện thoại

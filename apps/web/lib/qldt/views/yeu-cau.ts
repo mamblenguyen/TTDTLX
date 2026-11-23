@@ -45,11 +45,11 @@ export const yeuCau: View = {
     const body: Record<string, string> = {}; for (const [k, v] of form.entries()) if (typeof v === 'string' && !['dtlx_qldt_csrf', 'business_action'].includes(k)) body[k] = v;
     if (action === 'create') {
       const r = await api<any>(c, '/requests-create', { body });
-      return redirect(url('yeu-cau', r.status < 400 ? { msg: 'Đã gửi yêu cầu.' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url('yeu-cau', r.status < 400 ? { msg: 'Đã gửi yêu cầu.' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     if (action === 'handle') {
       const r = await api<any>(c, '/requests-handle', { body: { ...body, id } });
-      return redirect(url('yeu-cau', r.status < 400 ? { msg: 'Đã xử lý yêu cầu.' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url('yeu-cau', r.status < 400 ? { msg: 'Đã xử lý yêu cầu.' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     return redirect(url('yeu-cau', { msg: 'Biểu mẫu cũ đã hết hạn, vui lòng tải lại.', type: 'error' }));
   },
@@ -65,7 +65,7 @@ export const thanhToan: View = {
     const qr = [d.bank, d.account, d.holder, note].join('|').trim();
     let h = layoutStart(c, 'thanh-toan', 'Đóng học phí') + flash(c);
     h += `<div class="dtlx-qldt-stats">${[['Tổng học phí', d.total], ['Đã đóng', d.paid], ['Còn phải đóng (VNĐ)', d.debt]].map(([l, v]) => `<div class="dtlx-qldt-stat-card"><div class="dtlx-qldt-stat-num">${numberFormat(v as number)}</div><div class="dtlx-qldt-stat-label">${l}</div></div>`).join('')}</div>`;
-    if ((d.schedule as any[]).length) h += `<div class="dtlx-qldt-card"><h2>Lịch đóng học phí</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Hạn đóng</th><th>Số tiền</th><th>Đã phân bổ</th><th>Còn thiếu</th></tr></thead><tbody>${(d.schedule as any[]).map((f) => `<tr><td>${esc(f.date + (f.overdue ? ' · Quá hạn' : ''))}</td><td>${numberFormat(f.amount)}</td><td>${numberFormat(f.paid)}</td><td>${numberFormat(f.remaining)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    if ((d.schedule as any[]).length) h += `<div class="dtlx-qldt-card"><h2>Lịch đóng học phí</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Hạn đóng</th><th>Số tiền</th><th>Đã phân bổ</th><th>Còn thiếu</th></tr></thead><tbody>${(d.schedule as any[]).map((f) => `<tr><td>${esc((f.date || 'Chưa định ngày') + (f.overdue ? ' · Quá hạn' : ''))}</td><td>${numberFormat(f.amount)}</td><td>${numberFormat(f.paid)}</td><td>${numberFormat(f.remaining)}</td></tr>`).join('')}</tbody></table></div></div>`;
     if ((d.options as any[]).length) {
       h += `<div class="dtlx-qldt-card"><h2>Chuyển khoản / VietQR</h2>${d.bank && d.account ? `<p><strong>Ngân hàng:</strong> ${esc(d.bank)}<br><strong>Số tài khoản:</strong> ${esc(d.account)}<br><strong>Chủ tài khoản:</strong> ${esc(d.holder)}<br><strong>Nội dung:</strong> ${esc(note)}</p><img width="220" height="220" alt="Mã QR chuyển khoản" src="https://quickchart.io/qr?size=220&amp;text=${encodeURIComponent(qr)}">` : '<p>Trung tâm chưa cấu hình thông tin VietQR. Vui lòng liên hệ trung tâm để được hướng dẫn thanh toán.</p>'}</div>`;
       const payments = (await import('./hoc-phi')).paymentFields;
@@ -76,6 +76,6 @@ export const thanhToan: View = {
   async post(c, form) {
     const fd = new FormData(); for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf') fd.append(k === 'amount' ? 'so_tien' : k, v as any);
     const r = await apiForm<any>(c, '/pay-confirm', fd);
-    return redirect(url('thanh-toan', r.status < 400 ? { msg: 'Đã gửi xác nhận thanh toán. Trung tâm sẽ đối soát trước khi ghi nhận đã thu tiền.' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url('thanh-toan', r.status < 400 ? { msg: 'Đã gửi xác nhận thanh toán. Trung tâm sẽ đối soát trước khi ghi nhận đã thu tiền.' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };

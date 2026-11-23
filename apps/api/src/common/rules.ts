@@ -91,10 +91,11 @@ export function teacherIssues(t: TeacherLite | null | undefined, kind: string, h
   return issues;
 }
 
-export interface VehicleLite { plateNumber: string; licenseClass?: string | null; inspectionExpiry?: string | null; insuranceExpiry?: string | null; permitExpiry?: string | null }
+export interface VehicleLite { plateNumber: string; licenseClass?: string | null; inspectionExpiry?: string | null; insuranceExpiry?: string | null; permitExpiry?: string | null; trainingOff?: boolean }
 export function vehicleErrors(v: VehicleLite | null | undefined, classHang: string | null | undefined, date: string): string[] {
   if (!v) return ['Xe tập lái không hợp lệ.'];
   const e: string[] = [];
+  if (v.trainingOff) e.push(`Xe ${v.plateNumber} đang tắt khỏi lịch học (dùng riêng), không xếp được. Hãy chọn xe khác hoặc bật lại xe ở mục Xe tập lái.`);
   if (v.inspectionExpiry && v.inspectionExpiry < date) e.push('Xe hết hạn kiểm định tại ngày học.');
   if (v.insuranceExpiry && v.insuranceExpiry < date) e.push('Xe hết hạn bảo hiểm tại ngày học.');
   if (v.permitExpiry && v.permitExpiry < date) e.push('Xe hết hạn giấy phép tập lái tại ngày học.');

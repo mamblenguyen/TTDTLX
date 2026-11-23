@@ -1,4 +1,5 @@
 /** Tài sản / công nợ, báo cáo quản trị, đơn thuê xe, đối soát tiền dạy, hồ sơ giáo viên (port của business-finance.php, business-reporting.php, business-resources.php). */
+import { BranchService } from '../common/branch.service';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { randomBytes } from 'crypto';
@@ -25,7 +26,7 @@ const hm = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0
 
 @Injectable()
 export class AccountingService {
-  constructor(private prisma: PrismaService, private audit: AuditService, private files: PrivateFilesService, private ledger: LedgerService, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private files: PrivateFilesService, private ledger: LedgerService, private settings: SettingsService, private branches: BranchService) {}
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'accounting', accountId: u.accountId } }); return token; }
   private async consume(tx: any, b: any) { const t = String(b?.operation_token ?? ''); if (!/^[a-f0-9]{32}$/.test(t) || (await tx.businessToken.deleteMany({ where: { token: t } })).count === 0) fail('Biểu mẫu đã xử lý hoặc hết hạn.'); return t; }
   private module(u: AuthUser, slug: string, admin = false) { if (!canAccess(u, slug) || (admin && !isAdmin(u))) throw new ForbiddenException('Bạn không có quyền thực hiện nghiệp vụ này.'); }
@@ -231,7 +232,7 @@ export class AccountingService {
     const id = Number(q.id) || 0, v = id ? await this.prisma.rentalVehicle.findUnique({ where: { id } }) : null;
     const loai = await this.loaiOptions(); if (v?.vehicleType && !loai.includes(v.vehicleType)) loai.push(v.vehicleType);
     const defaults = { tieu_de: '', hotline: '', video_nen: '', tieu_de_xe: '', cf7_tai_xe: '', cf7_tu_lai: '', cf7_thue_tx: '' };
-    return { items: (await this.prisma.rentalVehicle.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })).map((x) => ({ id: x.id, name: x.name, type: x.vehicleType ?? '', price: x.price ?? '', order: x.sortOrder, image: x.imageFileId })), vehicle: v ? { id: v.id, name: v.name, type: v.vehicleType ?? '', price: v.price ?? '', order: v.sortOrder, image: v.imageFileId } : null, loai, loaiList: await this.loaiOptions(), settings: { ...defaults, ...((await this.settings.get<Record<string, string>>('dtlx_thuexe_settings')) ?? {}) } };
+    return { items: (await this.prisma.rentalVehicle.findMany({ orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] })).map((x) => ({ id: x.id, name: x.name, type: x.vehicleType ?? '', price: x.price ?? '', order: x.sortOrder, image: x.imageFileId, branch: x.branchId })), vehicle: v ? { branch: v.branchId || await this.branches.defaultId(), id: v.id, name: v.name, type: v.vehicleType ?? '', price: v.price ?? '', order: v.sortOrder, image: v.imageFileId } : null, loai, loaiList: await this.loaiOptions(), branchOptions: (await this.branches.options(u)).branches, defaultBranch: (await this.branches.options(u)).current, settings: { ...defaults, ...((await this.settings.get<Record<string, string>>('dtlx_thuexe_settings')) ?? {}) } };
   }
   async rentalVehicleSave(u: AuthUser, b: any, files: Express.Multer.File[]) {
     this.module(u, 'thue-xe');
@@ -239,6 +240,7 @@ export class AccountingService {
     const created: string[] = [], f = files.find((x) => x.fieldname === 'anh_xe' && x.size > 0);
     try {
       const data: any = { name, vehicleType: sanitizeText(b.loai_xe), price: sanitizeText(b.gia), sortOrder: parseInt(String(b.thu_tu ?? '0'), 10) || 0 };
+      if (String(b.chi_nhanh ?? '') !== '') data.branchId = await this.branches.pick(b.chi_nhanh, id ? (await this.prisma.rentalVehicle.findUnique({ where: { id }, select: { branchId: true } }))?.branchId ?? 0 : 0);
       const row = id ? await this.prisma.rentalVehicle.update({ where: { id }, data }) : await this.prisma.rentalVehicle.create({ data });
       if (f) await this.prisma.rentalVehicle.update({ where: { id: row.id }, data: { imageFileId: await this.files.store(this.prisma, f.buffer, f.originalname || 'anh-xe', 'rental_vehicle', row.id, u.entityId, created) } });
       await this.audit.log(u, id ? 'update' : 'create', 'thue-xe', row.id, name);

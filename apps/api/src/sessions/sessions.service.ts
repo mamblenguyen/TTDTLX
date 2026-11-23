@@ -4,6 +4,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
+import { withNamedLock } from '../common/lock';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
 import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, categoryOf, sessionConflicts, simulationCategory, teacherIssues, vehicleErrors } from '../common/rules';
 import { dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
@@ -24,11 +25,7 @@ export class SessionsService {
 
   /** Chạy trong giao dịch có khóa toàn cục để hai người không xếp trùng cùng lúc (tương đương GET_LOCK của bản cũ). */
   async withLock<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      const got = (await tx.$queryRaw<{ l: number | bigint | null }[]>`SELECT GET_LOCK(${SESSION_LOCK}, 5) AS l`)[0]?.l;
-      if (Number(got) !== 1) throw new BadRequestException('Lịch đang được xử lý. Vui lòng thử lại.');
-      try { return await fn(tx); } finally { await tx.$queryRaw`SELECT RELEASE_LOCK(${SESSION_LOCK}) AS l`; }
-    }, { timeout: 20000, maxWait: 8000 });
+    return withNamedLock(this.prisma, SESSION_LOCK.replace(/^dtlx-/, ''), fn);
   }
 
   slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
@@ -83,7 +80,7 @@ export class SessionsService {
       if (!(PRACTICE_CATEGORIES as readonly string[]).includes(category)) throw new BadRequestException('Buổi thực hành chỉ thuộc sa hình, đường trường (DAT) hoặc thi thử.');
       if (!vehicleId) throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
       const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
-      const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null }, cls.licenseClass, date);
+      const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, date);
       if (ve.length) throw new BadRequestException(ve.join(' '));
     } else {
       if (category && SESSION_CATEGORIES[category]?.[1] !== type) throw new BadRequestException('Hạng mục không phù hợp loại buổi học.');
@@ -110,7 +107,11 @@ export class SessionsService {
 
   private async hasAttendance(db: Db, id: number) { return (await db.attendance.count({ where: { sessionId: id } })) > 0; }
 
+  /** Giờ bắt đầu đã qua (giờ Việt Nam) thì không xếp mới và không đổi sang mốc đó. */
+  private isPast(date: string, start: string) { const n = nowVN(); return date < n.date || (date === n.date && toMinutes(start) < n.minutes); }
+
   async create(u: AuthUser, input: SessionInput) {
+    if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể xếp lịch vào thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
     const id = await this.withLock(async (tx) => {
       const v = await this.validate(tx, u, input);
       const s = await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } });
@@ -127,6 +128,11 @@ export class SessionsService {
       if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
       if (!isOffice(u) && cur.teacherId !== u.entityId) throw new ForbiddenException('Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.');
       if (await this.hasAttendance(tx, id)) throw new BadRequestException('Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ.');
+      const curDate = dbToDate(cur.date), moved = String(input.date) !== curDate || String(input.startTime) !== cur.startTime || String(input.endTime) !== cur.endTime;
+      if (moved) {
+        if (this.isPast(curDate, cur.startTime)) throw new BadRequestException('Buổi học đã diễn ra, không thể đổi ngày giờ.');
+        if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể đổi lịch sang thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
+      }
       const v = await this.validate(tx, u, input, id);
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
       await tx.session.update({ where: { id }, data: { ...v.data, participants: { create: v.participants } } });

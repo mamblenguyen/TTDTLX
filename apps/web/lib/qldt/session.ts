@@ -6,7 +6,7 @@ export interface Me {
   id: number; name: string; username: string; role: 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien'; superAdmin: boolean; isStudent: boolean;
   access: string[]; csrf: string; schedulerPages?: string[];
 }
-export interface Ctx { req: Request; q: URLSearchParams; me: Me | null; cookie: string; siteName: string; /** flow_pending_counts của người đang xem (menu + thẻ Đơn cần xử lý) */ pending?: any }
+export interface Ctx { req: Request; q: URLSearchParams; me: Me | null; cookie: string; siteName: string; /** flow_pending_counts của người đang xem (menu + thẻ Đơn cần xử lý) */ pending?: any; /** Bộ lọc chi nhánh trên thanh menu (chỉ hiện khi có từ 2 chi nhánh) */ branchFilter?: { show: boolean; branches: { id: number; name: string }[]; selected: number[] } }
 export interface ApiResult<T = any> { status: number; data: T; setCookies: string[] }
 
 const API = () => process.env.API_URL || 'http://localhost:4000';
@@ -40,7 +40,8 @@ export async function makeCtx(req: Request): Promise<Ctx> {
   const r = cookie ? await callApi<Me>(cookie, '/auth/me', { ip: clientIp(req) }).catch(() => null) : null;
   const me = r && r.status === 200 ? r.data : null;
   const pending = me && !me.isStudent ? await callApi(cookie, '/dashboard/pending').then((x) => (x.status === 200 ? x.data : undefined)).catch(() => undefined) : undefined;
-  return { req, q, cookie, siteName: siteName(), me, pending };
+  const branchFilter = me && !me.isStudent ? await callApi(cookie, '/branches/filter').then((x) => (x.status === 200 ? x.data : undefined)).catch(() => undefined) : undefined;
+  return { req, q, cookie, siteName: siteName(), me, pending, branchFilter };
 }
 
 export const api = <T = any>(c: Ctx, path: string, init: Parameters<typeof callApi>[2] = {}) => callApi<T>(c.cookie, path, { ip: clientIp(c.req), ...init });

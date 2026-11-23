@@ -18,7 +18,7 @@ export const view: View = {
     if (action === 'add' || action === 'edit') {
       const r = await api<any>(c, id && action === 'edit' ? `/documents-hub/${id}/form` : '/documents-hub/form');
       if (r.status === 404) return back('Không tìm thấy tài liệu.');
-      if (r.status >= 400) return back(r.data?.message || 'Có lỗi xảy ra.');
+      if (r.status >= 400) return back(r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.');
       const f = r.data, d = f.doc ?? null;
       const owners = f.owners.map((g: any) => `<optgroup label="${esc(g.label)}">${g.items.map((i: any) => `<option value="${esc(i.value)}"${d && d.owner === i.value ? " selected='selected'" : ''}>${esc(i.name)}</option>`).join('')}</optgroup>`).join('');
       const sel = (v: string) => (d && d.type === v ? " selected='selected'" : '');
@@ -45,7 +45,7 @@ export const view: View = {
 ` + layoutEnd();
     }
     const r = await api<any>(c, '/documents-hub');
-    if (r.status >= 400) return back(r.data?.message || 'Có lỗi xảy ra.');
+    if (r.status >= 400) return back(r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.');
     const l = r.data;
     const review = l.isAdmin ? bizForm(c.me!.csrf, l.token, 'Kiểm tra / duyệt tài liệu', 'document_review', {
       document_id: { label: 'Mã tài liệu', type: 'select', required: true, options: [['', '— Chọn —'], ...l.pending.map((p: any): [string, string] => [String(p.id), ['#' + p.id, p.type, p.no, bizLabel(p.status)].filter((x) => x !== '').join(' · ')])], value: c.q.get('review_id') ?? '' },
@@ -86,6 +86,6 @@ export const view: View = {
     const fwd = new FormData();
     for (const [k, v] of form.entries()) if (!['dtlx_qldt_csrf', 'business_action'].includes(k)) fwd.append(k, v as any);
     const r = act === 'document_save' ? await apiForm<any>(c, '/documents-hub/save', fwd) : await api<any>(c, '/documents-hub/review', { body: Object.fromEntries([...fwd.entries()].map(([k, v]) => [k, String(v)])) });
-    return r.status < 400 ? back('Đã lưu nghiệp vụ.', 'success') : back(r.data?.message || 'Có lỗi xảy ra.');
+    return r.status < 400 ? back('Đã lưu nghiệp vụ.', 'success') : back(r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.');
   },
 };

@@ -1,0 +1,6 @@
+# Các file chạy trên Linux/CI phải luôn dùng LF (tránh lỗi "\r" khi sửa trên Windows)
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+.github/** text eol=lf
+deploy/** text eol=lf

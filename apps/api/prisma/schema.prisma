@@ -62,6 +62,7 @@ model Staff {
   theoryClasses   Class[]        @relation("ClassTheoryTeacher")
   practiceClasses Class[]        @relation("ClassPracticeTeacher")
   payments        Payment[]
+  branchIds       Json?          @map("branch_ids") // danh sách chi nhánh được làm việc; chưa cấu hình = chi nhánh mặc định
 
   @@index([role])
   @@map("staff")
@@ -94,21 +95,21 @@ model Course {
 }
 
 model Class {
-  id                 Int       @id @default(autoincrement())
-  wpPostId           Int?      @unique @map("wp_post_id")
-  name               String    @db.VarChar(255)
-  licenseClass       String?   @map("license_class") @db.VarChar(20) // hang_dao_tao
-  courseId           Int?      @map("course_id")
-  theoryTeacherId    Int?      @map("theory_teacher_id")
-  practiceTeacherId  Int?      @map("practice_teacher_id")
-  status             String    @default("Đang mở") @db.VarChar(50)
-  capacity           Int       @default(0) // si_so_toi_da
-  startDate          DateTime? @map("start_date") @db.Date
-  endDate            DateTime? @map("end_date") @db.Date
-  location           String?   @db.VarChar(1000) // san_tap
-  data               Json?
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  id                Int       @id @default(autoincrement())
+  wpPostId          Int?      @unique @map("wp_post_id")
+  name              String    @db.VarChar(255)
+  licenseClass      String?   @map("license_class") @db.VarChar(20) // hang_dao_tao
+  courseId          Int?      @map("course_id")
+  theoryTeacherId   Int?      @map("theory_teacher_id")
+  practiceTeacherId Int?      @map("practice_teacher_id")
+  status            String    @default("Đang mở") @db.VarChar(50)
+  capacity          Int       @default(0) // si_so_toi_da
+  startDate         DateTime? @map("start_date") @db.Date
+  endDate           DateTime? @map("end_date") @db.Date
+  location          String?   @db.VarChar(1000) // san_tap
+  data              Json?
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
 
   course          Course?        @relation(fields: [courseId], references: [id], onDelete: SetNull)
   theoryTeacher   Staff?         @relation("ClassTheoryTeacher", fields: [theoryTeacherId], references: [id], onDelete: SetNull)
@@ -116,8 +117,10 @@ model Class {
   teachers        ClassTeacher[]
   students        Student[]
   sessions        Session[]
+  branchId        Int            @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([courseId])
+  @@index([branchId])
   @@map("classes")
 }
 
@@ -163,6 +166,7 @@ model Student {
   emergencyName      String?   @map("emergency_name") @db.VarChar(150)
   emergencyPhone     String?   @map("emergency_phone") @db.VarChar(30)
   photoFileId        Int?      @map("photo_file_id")
+  note               String?   @db.Text // ghi chú của hồ sơ
   data               Json? // giấy tờ pháp lý, GKSK, bằng cũ… (trường ít dùng)
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -175,11 +179,13 @@ model Student {
   requests     Request[]
   participants SessionParticipant[]
   sessions     Session[]            @relation("SessionStudent")
+  branchId     Int                  @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([classId])
   @@index([ownerId])
   @@index([status])
   @@index([fullName])
+  @@index([branchId])
   @@map("students")
 }
 
@@ -199,33 +205,36 @@ model Vehicle {
 
   sessions Session[]
 
+  branchId Int @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
+  @@index([branchId])
   @@map("vehicles")
 }
 
 /// Buổi học. Thực hành cá nhân: 1 học viên (studentId) + 1 giáo viên + 1 xe; buổi cả lớp: classId, participants tùy chọn.
 model Session {
-  id             Int       @id @default(autoincrement())
-  wpPostId       Int?      @unique @map("wp_post_id")
-  classId        Int?      @map("class_id")
-  teacherId      Int?      @map("teacher_id")
-  vehicleId      Int?      @map("vehicle_id")
-  studentId      Int?      @map("student_id") // thực hành cá nhân
-  date           DateTime  @db.Date
-  startTime      String    @map("start_time") @db.VarChar(5) // HH:MM (24 giờ)
-  endTime        String    @map("end_time") @db.VarChar(5)
-  type           String    @db.VarChar(30) // Lý thuyết | Thực hành | Mô phỏng | Thi
-  category       String?   @db.VarChar(40) // hang_muc: sa_hinh | duong_truong | thi_thu | cam_ung | cam_ung_duong_truong | ly_thuyet | thi
-  content        String?   @db.VarChar(1000)
-  location       String?   @db.VarChar(1000)
-  room           String?   @db.VarChar(100)
-  km             Decimal   @default(0) @db.Decimal(10, 2)
-  allocationMode String?   @map("allocation_mode") @db.VarChar(20)
-  requestId      Int?      @map("request_id")
-  completed      Boolean   @default(false)
+  id             Int      @id @default(autoincrement())
+  wpPostId       Int?     @unique @map("wp_post_id")
+  classId        Int?     @map("class_id")
+  teacherId      Int?     @map("teacher_id")
+  vehicleId      Int?     @map("vehicle_id")
+  studentId      Int?     @map("student_id") // thực hành cá nhân
+  date           DateTime @db.Date
+  startTime      String   @map("start_time") @db.VarChar(5) // HH:MM (24 giờ)
+  endTime        String   @map("end_time") @db.VarChar(5)
+  type           String   @db.VarChar(30) // Lý thuyết | Thực hành | Mô phỏng | Thi
+  category       String?  @db.VarChar(40) // hang_muc: sa_hinh | duong_truong | thi_thu | cam_ung | cam_ung_duong_truong | ly_thuyet | thi
+  content        String?  @db.VarChar(1000)
+  location       String?  @db.VarChar(1000)
+  room           String?  @db.VarChar(100)
+  km             Decimal  @default(0) @db.Decimal(10, 2)
+  allocationMode String?  @map("allocation_mode") @db.VarChar(20)
+  requestId      Int?     @map("request_id")
+  completed      Boolean  @default(false)
   history        Json? // lich_su_doi
   data           Json?
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
   class        Class?               @relation(fields: [classId], references: [id], onDelete: SetNull)
   teacher      Staff?               @relation(fields: [teacherId], references: [id], onDelete: SetNull)
@@ -233,12 +242,14 @@ model Session {
   student      Student?             @relation("SessionStudent", fields: [studentId], references: [id], onDelete: SetNull)
   participants SessionParticipant[]
   attendance   Attendance[]
+  branchId     Int                  @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([date])
   @@index([teacherId, date])
   @@index([vehicleId, date])
   @@index([classId, date])
   @@index([studentId, date])
+  @@index([branchId])
   @@map("sessions")
 }
 
@@ -304,22 +315,22 @@ model TeacherSlot {
 
 /// Yêu cầu của học viên: nghỉ, học bù, bảo lưu, đặt giờ (booking), đổi giờ (reschedule), xác nhận thanh toán.
 model Request {
-  id              Int      @id @default(autoincrement())
-  studentId       Int      @map("student_id")
-  requestType     String   @map("request_type") @db.VarChar(30)
+  id              Int       @id @default(autoincrement())
+  studentId       Int       @map("student_id")
+  requestType     String    @map("request_type") @db.VarChar(30)
   dateFrom        DateTime? @map("date_from") @db.Date
   dateTo          DateTime? @map("date_to") @db.Date
-  reason          String?  @db.Text
-  makeupSessionId Int?     @map("makeup_session_id")
-  paymentAmount   Decimal  @default(0) @map("payment_amount") @db.Decimal(15, 2)
-  attachmentId    Int?     @map("attachment_id")
-  status          String   @default("pending") @db.VarChar(30)
-  adminNote       String?  @map("admin_note") @db.Text
-  proposedData    Json?    @map("proposed_data") // exchange_version 3 (đổi giờ) / 4 (đặt giờ)…
-  operationToken  String?  @unique @map("operation_token") @db.VarChar(32)
-  handledBy       Int?     @map("handled_by")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  reason          String?   @db.Text
+  makeupSessionId Int?      @map("makeup_session_id")
+  paymentAmount   Decimal   @default(0) @map("payment_amount") @db.Decimal(15, 2)
+  attachmentId    Int?      @map("attachment_id")
+  status          String    @default("pending") @db.VarChar(30)
+  adminNote       String?   @map("admin_note") @db.Text
+  proposedData    Json?     @map("proposed_data") // exchange_version 3 (đổi giờ) / 4 (đặt giờ)…
+  operationToken  String?   @unique @map("operation_token") @db.VarChar(32)
+  handledBy       Int?      @map("handled_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
@@ -342,132 +353,145 @@ model Payment {
 
   student   Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
   collector Staff?  @relation(fields: [collectorId], references: [id], onDelete: SetNull)
+  branchId  Int     @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([studentId, paidDate])
+  @@index([branchId])
   @@map("payments")
 }
 
 // ===================== TÀI CHÍNH, HỒ SƠ, VẬN HÀNH (chuyển nguyên từ bản cũ) =====================
 
 model ExamSession {
-  id Int @id @default(autoincrement())
-  wpPostId Int? @unique @map("wp_post_id")
-  examDate DateTime? @db.Date @map("exam_date")
-  location String? @db.VarChar(255)
-  data Json?
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id        Int       @id @default(autoincrement())
+  wpPostId  Int?      @unique @map("wp_post_id")
+  examDate  DateTime? @map("exam_date") @db.Date
+  location  String?   @db.VarChar(255)
+  data      Json?
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  branchId  Int       @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
+  @@index([branchId])
   @@map("exam_sessions")
 }
 
 model ExamResult {
-  id Int @id @default(autoincrement())
-  wpPostId Int? @unique @map("wp_post_id")
-  examSessionId Int @map("exam_session_id")
-  studentId Int @map("student_id")
-  overallResult String? @db.VarChar(20) @map("overall_result")
-  attemptNo Int @default(1) @map("attempt_no")
-  data Json?
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id            Int      @id @default(autoincrement())
+  wpPostId      Int?     @unique @map("wp_post_id")
+  examSessionId Int      @map("exam_session_id")
+  studentId     Int      @map("student_id")
+  overallResult String?  @map("overall_result") @db.VarChar(20)
+  attemptNo     Int      @default(1) @map("attempt_no")
+  data          Json?
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  branchId      Int      @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@index([examSessionId, studentId])
   @@index([examSessionId, studentId, attemptNo])
+  @@index([branchId])
   @@map("exam_results")
 }
 
 model AuditLog {
-  id Int @id @default(autoincrement())
-  accountId Int @default(0) @map("account_id")
-  actorName String? @db.VarChar(255) @map("actor_name")
-  actionName String @db.VarChar(30) @map("action_name")
-  moduleName String @db.VarChar(50) @map("module_name")
-  entityId Int @default(0) @map("entity_id")
-  entityTitle String? @db.VarChar(255) @map("entity_title")
-  ipAddress String? @db.VarChar(45) @map("ip_address")
-  createdAt DateTime @default(now()) @map("created_at")
+  id          Int      @id @default(autoincrement())
+  accountId   Int      @default(0) @map("account_id")
+  actorName   String?  @map("actor_name") @db.VarChar(255)
+  actionName  String   @map("action_name") @db.VarChar(30)
+  moduleName  String   @map("module_name") @db.VarChar(50)
+  entityId    Int      @default(0) @map("entity_id")
+  entityTitle String?  @map("entity_title") @db.VarChar(255)
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  createdAt   DateTime @default(now()) @map("created_at")
+
   @@index([createdAt])
   @@index([accountId, moduleName])
   @@map("audit_logs")
 }
 
 model Contract {
-  id Int @id @default(autoincrement())
-  studentId Int @map("student_id")
-  contractNo String @db.VarChar(100) @map("contract_no")
-  signedDate DateTime? @db.Date @map("signed_date")
-  tuitionAmount Decimal @db.Decimal(15,2) @default(0) @map("tuition_amount")
-  status String @db.VarChar(30) @default("draft")
-  signatureData Json? @map("signature_data")
-  privateFileId Int @default(0) @map("private_file_id")
-  attachmentId Int @default(0) @map("attachment_id")
-  terms String? @db.LongText
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id            Int       @id @default(autoincrement())
+  studentId     Int       @map("student_id")
+  contractNo    String    @map("contract_no") @db.VarChar(100)
+  signedDate    DateTime? @map("signed_date") @db.Date
+  tuitionAmount Decimal   @default(0) @map("tuition_amount") @db.Decimal(15, 2)
+  status        String    @default("draft") @db.VarChar(30)
+  signatureData Json?     @map("signature_data")
+  privateFileId Int       @default(0) @map("private_file_id")
+  attachmentId  Int       @default(0) @map("attachment_id")
+  terms         String?   @db.LongText
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
   @@unique([contractNo])
   @@index([studentId])
   @@map("contracts")
 }
 
 model Document {
-  id Int @id @default(autoincrement())
-  ownerType String @db.VarChar(30) @map("owner_type")
-  ownerId Int @map("owner_id")
-  documentType String @db.VarChar(80) @map("document_type")
-  documentNo String? @db.VarChar(100) @map("document_no")
-  issueDate DateTime? @db.Date @map("issue_date")
-  expiryDate DateTime? @db.Date @map("expiry_date")
-  issuer String? @db.VarChar(255)
-  attachmentId Int @default(0) @map("attachment_id")
-  status String @db.VarChar(30) @default("valid")
-  privateFileId Int @default(0) @map("private_file_id")
-  supersedesId Int @default(0) @map("supersedes_id")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  reviewedAt DateTime? @map("reviewed_at")
-  reviewNote String? @db.Text @map("review_note")
-  note String? @db.Text
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id            Int       @id @default(autoincrement())
+  ownerType     String    @map("owner_type") @db.VarChar(30)
+  ownerId       Int       @map("owner_id")
+  documentType  String    @map("document_type") @db.VarChar(80)
+  documentNo    String?   @map("document_no") @db.VarChar(100)
+  issueDate     DateTime? @map("issue_date") @db.Date
+  expiryDate    DateTime? @map("expiry_date") @db.Date
+  issuer        String?   @db.VarChar(255)
+  attachmentId  Int       @default(0) @map("attachment_id")
+  status        String    @default("valid") @db.VarChar(30)
+  privateFileId Int       @default(0) @map("private_file_id")
+  supersedesId  Int       @default(0) @map("supersedes_id")
+  reviewedBy    Int       @default(0) @map("reviewed_by")
+  reviewedAt    DateTime? @map("reviewed_at")
+  reviewNote    String?   @map("review_note") @db.Text
+  note          String?   @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
   @@index([ownerType, ownerId])
   @@index([expiryDate])
   @@map("documents")
 }
 
 model Notification {
-  id Int @id @default(autoincrement())
-  recipientRole String @db.VarChar(30) @default("admin") @map("recipient_role")
-  recipientId Int @default(0) @map("recipient_id")
-  notificationType String @db.VarChar(50) @map("notification_type")
-  title String @db.VarChar(255)
-  message String? @db.Text
-  sourceKey String? @db.VarChar(191) @map("source_key")
-  isRead Boolean @default(false) @map("is_read")
-  createdAt DateTime @default(now()) @map("created_at")
+  id               Int      @id @default(autoincrement())
+  recipientRole    String   @default("admin") @map("recipient_role") @db.VarChar(30)
+  recipientId      Int      @default(0) @map("recipient_id")
+  notificationType String   @map("notification_type") @db.VarChar(50)
+  title            String   @db.VarChar(255)
+  message          String?  @db.Text
+  sourceKey        String?  @map("source_key") @db.VarChar(191)
+  isRead           Boolean  @default(false) @map("is_read")
+  createdAt        DateTime @default(now()) @map("created_at")
+
   @@unique([sourceKey])
   @@index([recipientRole, recipientId, isRead])
   @@map("notifications")
 }
 
 model VehicleCost {
-  id Int @id @default(autoincrement())
-  vehicleId Int @map("vehicle_id")
-  costType String @db.VarChar(40) @map("cost_type")
-  costDate DateTime @db.Date @map("cost_date")
-  amount Decimal @db.Decimal(15,2) @default(0)
-  odometer Decimal @db.Decimal(12,2) @default(0)
-  quantity Decimal @db.Decimal(12,2) @default(0)
-  note String? @db.Text
-  attachmentId Int @default(0) @map("attachment_id")
-  createdBy Int @default(0) @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
-  status String @db.VarChar(20) @default("posted")
-  classId Int @default(0) @map("class_id")
-  counterparty String? @db.VarChar(255)
-  method String? @db.VarChar(30)
-  voucherNo String? @db.VarChar(100) @map("voucher_no")
-  privateFileId Int @default(0) @map("private_file_id")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  reviewedAt DateTime? @map("reviewed_at")
-  reversalOf Int? @map("reversal_of")
-  sourceId Int @default(0) @map("source_id")
-  operationToken String? @db.VarChar(32) @map("operation_token")
+  id             Int       @id @default(autoincrement())
+  vehicleId      Int       @map("vehicle_id")
+  costType       String    @map("cost_type") @db.VarChar(40)
+  costDate       DateTime  @map("cost_date") @db.Date
+  amount         Decimal   @default(0) @db.Decimal(15, 2)
+  odometer       Decimal   @default(0) @db.Decimal(12, 2)
+  quantity       Decimal   @default(0) @db.Decimal(12, 2)
+  note           String?   @db.Text
+  attachmentId   Int       @default(0) @map("attachment_id")
+  createdBy      Int       @default(0) @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  status         String    @default("posted") @db.VarChar(20)
+  classId        Int       @default(0) @map("class_id")
+  counterparty   String?   @db.VarChar(255)
+  method         String?   @db.VarChar(30)
+  voucherNo      String?   @map("voucher_no") @db.VarChar(100)
+  privateFileId  Int       @default(0) @map("private_file_id")
+  reviewedBy     Int       @default(0) @map("reviewed_by")
+  reviewedAt     DateTime? @map("reviewed_at")
+  reversalOf     Int?      @map("reversal_of")
+  sourceId       Int       @default(0) @map("source_id")
+  operationToken String?   @map("operation_token") @db.VarChar(32)
+
   @@unique([reversalOf])
   @@unique([operationToken])
   @@index([vehicleId, costDate])
@@ -475,298 +499,353 @@ model VehicleCost {
 }
 
 model StudentFeedback {
-  id Int @id @default(autoincrement())
-  studentId Int @map("student_id")
-  sessionId Int @default(0) @map("session_id")
-  teacherId Int @default(0) @map("teacher_id")
-  feedbackDate DateTime? @db.Date @map("feedback_date")
-  content String @db.Text
-  completionStatus String? @db.VarChar(30) @map("completion_status")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id               Int       @id @default(autoincrement())
+  studentId        Int       @map("student_id")
+  sessionId        Int       @default(0) @map("session_id")
+  teacherId        Int       @default(0) @map("teacher_id")
+  feedbackDate     DateTime? @map("feedback_date") @db.Date
+  content          String    @db.Text
+  completionStatus String?   @map("completion_status") @db.VarChar(30)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
   @@index([studentId, feedbackDate])
   @@index([sessionId])
   @@map("feedback")
 }
 
 model VehicleMaintenance {
-  id Int @id @default(autoincrement())
-  vehicleId Int @map("vehicle_id")
-  maintenanceType String @db.VarChar(100) @map("maintenance_type")
-  dueDate DateTime? @db.Date @map("due_date")
-  dueOdometer Decimal @db.Decimal(12,2) @default(0) @map("due_odometer")
-  lastDate DateTime? @db.Date @map("last_date")
-  status String @db.VarChar(30) @default("planned")
-  note String? @db.Text
-  createdBy Int @default(0) @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id              Int       @id @default(autoincrement())
+  vehicleId       Int       @map("vehicle_id")
+  maintenanceType String    @map("maintenance_type") @db.VarChar(100)
+  dueDate         DateTime? @map("due_date") @db.Date
+  dueOdometer     Decimal   @default(0) @map("due_odometer") @db.Decimal(12, 2)
+  lastDate        DateTime? @map("last_date") @db.Date
+  status          String    @default("planned") @db.VarChar(30)
+  note            String?   @db.Text
+  createdBy       Int       @default(0) @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
   @@index([vehicleId, dueDate, status])
   @@map("maintenance")
 }
 
 model QrToken {
-  id Int @id @default(autoincrement())
-  sessionId Int @map("session_id")
-  tokenHash String @db.VarChar(255) @map("token_hash")
+  id        Int      @id @default(autoincrement())
+  sessionId Int      @map("session_id")
+  tokenHash String   @map("token_hash") @db.VarChar(255)
   expiresAt DateTime @map("expires_at")
-  active Boolean @default(true)
-  createdBy Int @default(0) @map("created_by")
+  active    Boolean  @default(true)
+  createdBy Int      @default(0) @map("created_by")
   createdAt DateTime @default(now()) @map("created_at")
+
   @@unique([sessionId])
   @@index([expiresAt])
   @@map("qr_tokens")
 }
 
 model DataVersion {
-  id Int @id @default(autoincrement())
-  moduleName String @db.VarChar(50) @map("module_name")
-  entityId Int @map("entity_id")
-  actionName String @db.VarChar(30) @map("action_name")
-  snapshot Json?
-  accountId Int @default(0) @map("account_id")
-  createdAt DateTime @default(now()) @map("created_at")
+  id         Int      @id @default(autoincrement())
+  moduleName String   @map("module_name") @db.VarChar(50)
+  entityId   Int      @map("entity_id")
+  actionName String   @map("action_name") @db.VarChar(30)
+  snapshot   Json?
+  accountId  Int      @default(0) @map("account_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
   @@index([moduleName, entityId])
   @@index([createdAt])
   @@map("data_versions")
 }
 
 model Backup {
-  id Int @id @default(autoincrement())
-  fileName String @db.VarChar(255) @map("file_name")
-  filePath String @db.Text @map("file_path")
-  fileSize Int @default(0) @map("file_size")
-  checksum String? @db.VarChar(64)
-  keyMaterial String? @db.VarChar(64) @map("key_material")
-  createdBy Int @default(0) @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
+  id          Int      @id @default(autoincrement())
+  fileName    String   @map("file_name") @db.VarChar(255)
+  filePath    String   @map("file_path") @db.Text
+  fileSize    Int      @default(0) @map("file_size")
+  checksum    String?  @db.VarChar(64)
+  keyMaterial String?  @map("key_material") @db.VarChar(64)
+  createdBy   Int      @default(0) @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+
   @@index([createdAt])
   @@map("backups")
 }
 
 model FinanceEntry {
-  id Int @id @default(autoincrement())
-  direction String @db.VarChar(10)
-  category String @db.VarChar(100)
-  entryDate DateTime @db.Date @map("entry_date")
-  amount Decimal @db.Decimal(15,2)
-  note String? @db.Text
-  operationToken String @db.VarChar(32) @map("operation_token")
-  reversalOf Int? @map("reversal_of")
-  sourceId Int @default(0) @map("source_id")
-  obligationId Int @default(0) @map("obligation_id")
-  rentalOrderId Int @default(0) @map("rental_order_id")
-  cashAmount Decimal? @db.Decimal(15,2) @map("cash_amount")
-  status String @db.VarChar(20) @default("posted")
-  classId Int @default(0) @map("class_id")
-  studentId Int @default(0) @map("student_id")
-  counterparty String? @db.VarChar(255)
-  method String? @db.VarChar(30)
-  voucherNo String? @db.VarChar(100) @map("voucher_no")
-  privateFileId Int @default(0) @map("private_file_id")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  reviewedAt DateTime? @map("reviewed_at")
-  categoryId Int @default(0) @map("category_id")
-  createdBy Int @default(0) @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
+  id             Int       @id @default(autoincrement())
+  direction      String    @db.VarChar(10)
+  category       String    @db.VarChar(100)
+  entryDate      DateTime  @map("entry_date") @db.Date
+  amount         Decimal   @db.Decimal(15, 2)
+  note           String?   @db.Text
+  operationToken String    @map("operation_token") @db.VarChar(32)
+  reversalOf     Int?      @map("reversal_of")
+  sourceId       Int       @default(0) @map("source_id")
+  obligationId   Int       @default(0) @map("obligation_id")
+  rentalOrderId  Int       @default(0) @map("rental_order_id")
+  cashAmount     Decimal?  @map("cash_amount") @db.Decimal(15, 2)
+  status         String    @default("posted") @db.VarChar(20)
+  classId        Int       @default(0) @map("class_id")
+  studentId      Int       @default(0) @map("student_id")
+  counterparty   String?   @db.VarChar(255)
+  method         String?   @db.VarChar(30)
+  voucherNo      String?   @map("voucher_no") @db.VarChar(100)
+  privateFileId  Int       @default(0) @map("private_file_id")
+  reviewedBy     Int       @default(0) @map("reviewed_by")
+  reviewedAt     DateTime? @map("reviewed_at")
+  categoryId     Int       @default(0) @map("category_id")
+  createdBy      Int       @default(0) @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  branchId       Int       @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@unique([operationToken])
   @@unique([reversalOf])
   @@index([entryDate])
   @@index([status, entryDate])
+  @@index([branchId])
   @@map("finance_entries")
 }
 
 model Person {
-  id Int @id @default(autoincrement())
-  primaryStudentId Int @map("primary_student_id")
-  cccd String @db.VarChar(12)
-  fullName String @db.VarChar(255) @map("full_name")
-  data Json?
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id               Int      @id @default(autoincrement())
+  primaryStudentId Int      @map("primary_student_id")
+  cccd             String   @db.VarChar(12)
+  fullName         String   @map("full_name") @db.VarChar(255)
+  data             Json?
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
   @@unique([cccd])
   @@unique([primaryStudentId])
   @@map("people")
 }
 
 model BusinessOperation {
-  id Int @id @default(autoincrement())
-  kind String @db.VarChar(30)
-  entityId Int @default(0) @map("entity_id")
-  status String @db.VarChar(20) @default("pending")
-  payload Json?
-  reason String @db.Text
-  attachmentId Int @default(0) @map("attachment_id")
-  privateFileId Int @default(0) @map("private_file_id")
-  requestedBy Int @map("requested_by")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  reviewNote String? @db.Text @map("review_note")
-  createdAt DateTime @default(now()) @map("created_at")
-  reviewedAt DateTime? @map("reviewed_at")
+  id            Int       @id @default(autoincrement())
+  kind          String    @db.VarChar(30)
+  entityId      Int       @default(0) @map("entity_id")
+  status        String    @default("pending") @db.VarChar(20)
+  payload       Json?
+  reason        String    @db.Text
+  attachmentId  Int       @default(0) @map("attachment_id")
+  privateFileId Int       @default(0) @map("private_file_id")
+  requestedBy   Int       @map("requested_by")
+  reviewedBy    Int       @default(0) @map("reviewed_by")
+  reviewNote    String?   @map("review_note") @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at")
+  reviewedAt    DateTime? @map("reviewed_at")
+
   @@index([entityId, kind, status])
   @@map("business_operations")
 }
 
 model BusinessToken {
-  token String @db.VarChar(32) @id
-  actionName String @db.VarChar(60) @map("action_name")
-  accountId Int @default(0) @map("account_id")
-  createdAt DateTime @default(now()) @map("created_at")
+  token      String   @id @db.VarChar(32)
+  actionName String   @map("action_name") @db.VarChar(60)
+  accountId  Int      @default(0) @map("account_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
   @@map("business_tokens")
 }
 
 model PrivateFile {
-  id Int @id @default(autoincrement())
-  ownerType String @db.VarChar(30) @map("owner_type")
-  ownerId Int @map("owner_id")
-  storageName String @db.VarChar(100) @map("storage_name")
-  originalName String @db.VarChar(255) @map("original_name")
-  mimeType String @db.VarChar(100) @map("mime_type")
-  fileSize Int @map("file_size")
-  checksum String @db.VarChar(64)
-  createdBy Int @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
+  id           Int      @id @default(autoincrement())
+  ownerType    String   @map("owner_type") @db.VarChar(30)
+  ownerId      Int      @map("owner_id")
+  storageName  String   @map("storage_name") @db.VarChar(100)
+  originalName String   @map("original_name") @db.VarChar(255)
+  mimeType     String   @map("mime_type") @db.VarChar(100)
+  fileSize     Int      @map("file_size")
+  checksum     String   @db.VarChar(64)
+  createdBy    Int      @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+
   @@unique([storageName])
   @@index([ownerType, ownerId])
   @@map("private_files")
 }
 
 model Payroll {
-  id Int @id @default(autoincrement())
-  teacherId Int @map("teacher_id")
-  dateFrom DateTime @db.Date @map("date_from")
-  dateTo DateTime @db.Date @map("date_to")
-  rate Decimal @db.Decimal(15,2)
-  hours Decimal @db.Decimal(10,2)
-  amount Decimal @db.Decimal(15,2)
-  sessionIds Json? @map("session_ids")
-  status String @db.VarChar(20) @default("pending")
-  financeEntryId Int @default(0) @map("finance_entry_id")
-  obligationId Int @default(0) @map("obligation_id")
-  createdBy Int @map("created_by")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id             Int      @id @default(autoincrement())
+  teacherId      Int      @map("teacher_id")
+  dateFrom       DateTime @map("date_from") @db.Date
+  dateTo         DateTime @map("date_to") @db.Date
+  rate           Decimal  @db.Decimal(15, 2)
+  hours          Decimal  @db.Decimal(10, 2)
+  amount         Decimal  @db.Decimal(15, 2)
+  sessionIds     Json?    @map("session_ids")
+  status         String   @default("pending") @db.VarChar(20)
+  financeEntryId Int      @default(0) @map("finance_entry_id")
+  obligationId   Int      @default(0) @map("obligation_id")
+  createdBy      Int      @map("created_by")
+  reviewedBy     Int      @default(0) @map("reviewed_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
   @@index([teacherId, dateFrom, dateTo, status])
   @@map("payroll")
 }
 
 model Obligation {
-  id Int @id @default(autoincrement())
-  direction String @db.VarChar(10)
-  counterparty String @db.VarChar(255)
-  description String @db.Text
-  amount Decimal @db.Decimal(15,2)
-  settledAmount Decimal @db.Decimal(15,2) @default(0) @map("settled_amount")
-  dueDate DateTime @db.Date @map("due_date")
-  incurredDate DateTime @db.Date @map("incurred_date")
-  classId Int @default(0) @map("class_id")
-  status String @db.VarChar(20) @default("open")
-  createdBy Int @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
+  id            Int      @id @default(autoincrement())
+  direction     String   @db.VarChar(10)
+  counterparty  String   @db.VarChar(255)
+  description   String   @db.Text
+  amount        Decimal  @db.Decimal(15, 2)
+  settledAmount Decimal  @default(0) @map("settled_amount") @db.Decimal(15, 2)
+  dueDate       DateTime @map("due_date") @db.Date
+  incurredDate  DateTime @map("incurred_date") @db.Date
+  classId       Int      @default(0) @map("class_id")
+  status        String   @default("open") @db.VarChar(20)
+  createdBy     Int      @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+  branchId      Int      @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@index([dueDate, status])
+  @@index([branchId])
   @@map("obligations")
 }
 
 model Asset {
-  id Int @id @default(autoincrement())
-  vehicleId Int @map("vehicle_id")
-  cost Decimal @db.Decimal(15,2)
-  residual Decimal @db.Decimal(15,2) @default(0)
-  usefulMonths Int @map("useful_months")
-  startDate DateTime @db.Date @map("start_date")
-  endDate DateTime? @db.Date @map("end_date")
-  classId Int @default(0) @map("class_id")
-  note String? @db.Text
-  createdAt DateTime @default(now()) @map("created_at")
+  id           Int       @id @default(autoincrement())
+  vehicleId    Int       @map("vehicle_id")
+  cost         Decimal   @db.Decimal(15, 2)
+  residual     Decimal   @default(0) @db.Decimal(15, 2)
+  usefulMonths Int       @map("useful_months")
+  startDate    DateTime  @map("start_date") @db.Date
+  endDate      DateTime? @map("end_date") @db.Date
+  classId      Int       @default(0) @map("class_id")
+  note         String?   @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+
   @@unique([vehicleId])
   @@map("assets")
 }
 
 model RentalOrder {
-  id Int @id @default(autoincrement())
-  vehicleId Int @map("vehicle_id")
-  customerName String @db.VarChar(255) @map("customer_name")
-  customerPhone String @db.VarChar(30) @map("customer_phone")
-  dateFrom DateTime @map("date_from")
-  dateTo DateTime @map("date_to")
-  rentalFee Decimal @db.Decimal(15,2) @map("rental_fee")
-  extras Decimal @db.Decimal(15,2) @default(0)
-  depositRequired Decimal @db.Decimal(15,2) @default(0) @map("deposit_required")
-  status String @db.VarChar(20) @default("reserved")
-  handoverOut String? @db.LongText @map("handover_out")
-  handoverIn String? @db.LongText @map("handover_in")
-  terms String? @db.Text
-  privateFileId Int @default(0) @map("private_file_id")
-  createdBy Int @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id              Int      @id @default(autoincrement())
+  vehicleId       Int      @map("vehicle_id")
+  customerName    String   @map("customer_name") @db.VarChar(255)
+  customerPhone   String   @map("customer_phone") @db.VarChar(30)
+  dateFrom        DateTime @map("date_from")
+  dateTo          DateTime @map("date_to")
+  rentalFee       Decimal  @map("rental_fee") @db.Decimal(15, 2)
+  extras          Decimal  @default(0) @db.Decimal(15, 2)
+  depositRequired Decimal  @default(0) @map("deposit_required") @db.Decimal(15, 2)
+  status          String   @default("reserved") @db.VarChar(20)
+  handoverOut     String?  @map("handover_out") @db.LongText
+  handoverIn      String?  @map("handover_in") @db.LongText
+  terms           String?  @db.Text
+  privateFileId   Int      @default(0) @map("private_file_id")
+  createdBy       Int      @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
   @@index([vehicleId, dateFrom, dateTo, status])
   @@map("rental_orders")
 }
 
 model RentalMovement {
-  id Int @id @default(autoincrement())
-  orderId Int @map("order_id")
-  movementType String @db.VarChar(30) @map("movement_type")
-  amount Decimal @db.Decimal(15,2)
-  movementDate DateTime @db.Date @map("movement_date")
-  reference String @db.VarChar(100)
-  note String? @db.Text
-  financeEntryId Int @default(0) @map("finance_entry_id")
-  createdBy Int @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
-  @@index([orderId, movementType])
+  id             Int      @id @default(autoincrement())
+  orderId        Int      @map("order_id")
+  movementType   String   @map("movement_type") @db.VarChar(30)
+  amount         Decimal  @db.Decimal(15, 2)
+  movementDate   DateTime @map("movement_date") @db.Date
+  reference      String   @db.VarChar(100)
+  note           String?  @db.Text
+  financeEntryId Int      @default(0) @map("finance_entry_id")
+  createdBy      Int      @map("created_by")
+  createdAt      DateTime @default(now()) @map("created_at")
+
   @@unique([orderId, movementType, reference])
+  @@index([orderId, movementType])
   @@map("rental_movements")
 }
 
 model RevenueEntry {
-  id Int @id @default(autoincrement())
-  sourceKind String @db.VarChar(20) @map("source_kind")
-  entityId Int @map("entity_id")
-  classId Int @default(0) @map("class_id")
-  amount Decimal @db.Decimal(15,2)
-  recognitionDate DateTime @db.Date @map("recognition_date")
-  reason String @db.Text
-  operationToken String @db.VarChar(32) @map("operation_token")
-  createdBy Int @map("created_by")
-  createdAt DateTime @default(now()) @map("created_at")
+  id              Int      @id @default(autoincrement())
+  sourceKind      String   @map("source_kind") @db.VarChar(20)
+  entityId        Int      @map("entity_id")
+  classId         Int      @default(0) @map("class_id")
+  amount          Decimal  @db.Decimal(15, 2)
+  recognitionDate DateTime @map("recognition_date") @db.Date
+  reason          String   @db.Text
+  operationToken  String   @map("operation_token") @db.VarChar(32)
+  createdBy       Int      @map("created_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+  branchId        Int      @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@unique([operationToken])
   @@index([sourceKind, entityId])
   @@index([recognitionDate])
+  @@index([branchId])
   @@map("revenue_entries")
 }
 
 model BankTransaction {
-  id Int @id @default(autoincrement())
-  bankAccount String @db.VarChar(100) @map("bank_account")
-  reference String @db.VarChar(100)
-  transactionDate DateTime @db.Date @map("transaction_date")
-  amount Decimal @db.Decimal(15,2)
-  direction String @db.VarChar(10)
-  counterparty String? @db.VarChar(255)
-  status String @db.VarChar(20) @default("unmatched")
-  matchedKind String? @db.VarChar(20) @map("matched_kind")
-  matchedId Int? @map("matched_id")
-  reviewedBy Int @default(0) @map("reviewed_by")
-  reviewNote String? @db.Text @map("review_note")
-  reviewedAt DateTime? @map("reviewed_at")
-  createdAt DateTime @default(now()) @map("created_at")
+  id              Int       @id @default(autoincrement())
+  bankAccount     String    @map("bank_account") @db.VarChar(100)
+  reference       String    @db.VarChar(100)
+  transactionDate DateTime  @map("transaction_date") @db.Date
+  amount          Decimal   @db.Decimal(15, 2)
+  direction       String    @db.VarChar(10)
+  counterparty    String?   @db.VarChar(255)
+  status          String    @default("unmatched") @db.VarChar(20)
+  matchedKind     String?   @map("matched_kind") @db.VarChar(20)
+  matchedId       Int?      @map("matched_id")
+  reviewedBy      Int       @default(0) @map("reviewed_by")
+  reviewNote      String?   @map("review_note") @db.Text
+  reviewedAt      DateTime? @map("reviewed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  branchId        Int       @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@unique([bankAccount, reference, direction])
   @@unique([matchedKind, matchedId])
+  @@index([branchId])
   @@map("bank_transactions")
 }
+
 /// Xe cho thuê (dịch vụ thuê xe trên website) – dtlx_xethue.
 model RentalVehicle {
-  id Int @id @default(autoincrement())
-  name String @db.VarChar(255)
-  vehicleType String? @db.VarChar(100) @map("vehicle_type")
-  price String? @db.VarChar(100)
-  sortOrder Int @default(0) @map("sort_order")
-  imageFileId Int @default(0) @map("image_file_id")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(255)
+  vehicleType String?  @map("vehicle_type") @db.VarChar(100)
+  price       String?  @db.VarChar(100)
+  sortOrder   Int      @default(0) @map("sort_order")
+  imageFileId Int      @default(0) @map("image_file_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  branchId    Int      @default(0) @map("branch_id") // 0 = chi nhánh mặc định
+
   @@index([sortOrder])
+  @@index([branchId])
   @@map("rental_vehicles")
+}
+
+/// Chi nhánh dùng riêng cho /admin. Chi nhánh mặc định = chi nhánh tạo sớm nhất; dòng dữ liệu branch_id = 0 thuộc chi nhánh mặc định.
+model Branch {
+  id          Int       @id @default(autoincrement())
+  code        String    @unique @db.VarChar(30)
+  name        String    @unique @db.VarChar(190)
+  address     String?   @db.VarChar(500)
+  phone       String?   @db.VarChar(30)
+  email       String?   @db.VarChar(190)
+  managerId   Int?      @map("manager_id")
+  foundedDate DateTime? @map("founded_date") @db.Date
+  licenseNo   String?   @map("license_no") @db.VarChar(100)
+  taxCode     String?   @map("tax_code") @db.VarChar(50)
+  note        String?   @db.Text
+  status      String    @default("hoat_dong") @db.VarChar(20) // hoat_dong | ngung
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@map("branches")
+}
+
+/// Khóa nghiệp vụ đặt tên (xem src/common/lock.ts): giữ bằng SELECT ... FOR UPDATE trong giao dịch, tự nhả khi COMMIT.
+model AppLock {
+  name String @id @db.VarChar(100)
+
+  @@map("app_locks")
 }

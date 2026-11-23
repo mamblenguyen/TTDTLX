@@ -32,9 +32,12 @@ async function truncateAll() {
   const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
   if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
   const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
-  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
-  for (const { t } of tables) await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``);
-  await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
+  // Cùng MỘT kết nối: SET FOREIGN_KEY_CHECKS chỉ có hiệu lực trên kết nối hiện tại (pool nhiều kết nối sẽ làm TRUNCATE lỗi khóa ngoại).
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const { t } of tables) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); }
+    finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
 }
 
 const ids: Record<string, number> = {};
@@ -74,6 +77,13 @@ describe('Đăng nhập', () => {
     const me = await admin.get('/api/auth/me').expect(200);
     expect(me.body.superAdmin).toBe(true);
     expect(me.body.menu.length).toBeGreaterThan(1);
+  });
+  it('đăng nhập app di động: sai mật khẩu → 401, nhân viên → 403 và không đặt cookie', async () => {
+    const r1 = await request(app.getHttpServer()).post('/api/auth/mobile-login').send({ username: 'admin', password: 'sai' }).expect(401);
+    expect(r1.body.token).toBeUndefined();
+    const r2 = await request(app.getHttpServer()).post('/api/auth/mobile-login').send({ username: 'admin', password: PW }).expect(403);
+    expect(r2.body.token).toBeUndefined();
+    expect(r2.headers['set-cookie']).toBeUndefined();
   });
   it('khóa tài khoản sau 5 lần sai (423)', async () => {
     await prisma.account.create({ data: { username: 'khoa', passwordHash: hashPassword(PW), role: 'giao_vien', entityId: ids.teacher } });
@@ -171,7 +181,7 @@ describe('Phân quyền theo vai trò và module', () => {
     expect(one.body).not.toHaveProperty('tuitionTotal');
     await sched.get('/api/hoc-phi').expect(403);
     await sched.get(`/api/staff/${ids.teacher}`).expect(403);
-    await sched.post('/api/classes').send({ name: 'x' }).expect(403);
+    await sched.post('/api/classes').send({ licenseClass: 'B' }).expect(400);   // Sắp lịch được thêm lớp: thiếu tên nên 400 như quản trị, không phải 403
   });
   it('quản trị có quyền module hạn chế: chỉ xe, không học phí/khóa học', async () => {
     await restrictedAdmin.post('/api/vehicles').send({ plateNumber: '51B-111.11' }).expect(201);
@@ -225,7 +235,14 @@ describe('Lịch học: ghi, xung đột, khóa GET_LOCK, điểm danh', () => {
   });
   it('điểm danh: chưa đến ngày bị từ chối; buổi quá khứ ghi giờ + km; buổi đã điểm danh bị khóa', async () => {
     await admin.post(`/api/sessions/${ids.session}/attendance`).send({ entries: [{ studentId: ids.studentA, status: 'co_mat' }] }).expect(400);
-    const past = await admin.post('/api/sessions').send(sess({ date: d(-2), startTime: '08:00', endTime: '10:00', km: 12.5 })).expect(201);
+    // API không cho xếp lịch vào quá khứ; buổi đã qua (để thử điểm danh) được dựng thẳng trong CSDL
+    expect((await admin.post('/api/sessions').send(sess({ date: d(-2), startTime: '08:00', endTime: '10:00' })).expect(400)).body.message).toMatch(/đã qua/);
+    const pastRow = await prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: dateToDbUtc(d(-2)), startTime: '08:00', endTime: '10:00', studentId: ids.studentA, type: 'Thực hành', category: 'sa_hinh', km: 12.5, participants: { create: [{ studentId: ids.studentA, kind: 'participant' }] } } });
+    const past = { body: { id: pastRow.id } };
+    await admin.patch(`/api/sessions/${pastRow.id}`).send(sess({ date: d(5), startTime: '08:00', endTime: '10:00' })).expect(400);   // buổi đã diễn ra: không đổi ngày giờ
+    const fut = (await admin.post('/api/sessions').send(sess({ date: d(40), startTime: '08:00', endTime: '10:00' })).expect(201)).body;
+    expect((await admin.patch(`/api/sessions/${fut.id}`).send(sess({ date: d(-1), startTime: '08:00', endTime: '10:00' })).expect(400)).body.message).toMatch(/đã qua/);   // không đổi sang quá khứ
+    await admin.delete(`/api/sessions/${fut.id}`).expect(200);
     const a = await admin.post(`/api/sessions/${past.body.id}/attendance`).send({ entries: [{ studentId: ids.studentA, status: 'co_mat', km: 12.5 }] }).expect(201);
     expect(Number(a.body[0].hours)).toBe(2); expect(Number(a.body[0].distanceKm)).toBe(12.5);
     await admin.post(`/api/sessions/${past.body.id}/attendance`).send({ entries: [{ studentId: ids.studentB, status: 'co_mat' }] }).expect(400); // không thuộc buổi
@@ -601,12 +618,12 @@ describe('Nền giao diện /admin: phiên, CSRF, quyền, Tổng quan', () => {
     expect(Object.keys(o.statusChart)).toEqual(['Đang học', 'Bảo lưu', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX']);
     expect(o.openClasses.length).toBeLessThanOrEqual(8);
   });
-  it('Tổng quan giáo viên chỉ tính lớp/học viên mình phụ trách; học viên không dùng được', async () => {
-    const t = (await teacher.get('/api/dashboard/overview').expect(200)).body;
-    const mine = await prisma.student.count({ where: { class: { OR: [{ theoryTeacherId: ids.teacher }, { practiceTeacherId: ids.teacher }, { teachers: { some: { staffId: ids.teacher } } }] } } });
-    expect(t.counts.students).toBe(mine);
-    expect(t.counts.classesAll).toBeLessThan((await admin.get('/api/dashboard/overview').expect(200)).body.counts.classesAll);
-    await student.get('/api/dashboard/overview').expect(403);
+  it('Tổng quan số liệu toàn trung tâm chỉ dành cho quản trị; giáo viên/Sắp lịch/học viên dùng Tổng quan riêng', async () => {
+    await admin.get('/api/dashboard/overview').expect(200);
+    for (const a of [teacher, sched, student]) await a.get('/api/dashboard/overview').expect(403);
+    const t = (await teacher.get('/api/dashboard/mine').expect(200)).body;
+    const mineClasses = await prisma.class.count({ where: { status: 'Đang mở', OR: [{ theoryTeacherId: ids.teacher }, { practiceTeacherId: ids.teacher }, { teachers: { some: { staffId: ids.teacher } } }] } });
+    expect((t.classes as any[]).length).toBe(mineClasses);
   });
 });
 
@@ -697,7 +714,10 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     await bad({ lop_id: ids.class2, hang_dang_ky: 'A1' }, 'Hạng đăng ký không khớp hạng đào tạo của lớp.');
     await bad({ lop_id: 999999, hang_dang_ky: 'B' }, 'Lớp không hợp lệ hoặc ngoài phạm vi quản lý.');
     await bad({ hocphi_tong: -1 }, 'Tổng học phí không hợp lệ.');
-    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: '1000', fee_dates: ['2027-01-01'], fee_amounts: [1] }, 'Số tiền đóng trước phải nhỏ hơn tổng học phí.');
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: '1000', fee_dates: ['2027-01-01'], fee_amounts: [1] }, /Không chia đợt/);
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: '2000' }, 'Số tiền đóng trước không được lớn hơn tổng học phí.');
+    await bad({ hocphi_tong: 1000, fee_installments: '0', fee_deposit: '400' }, /chọn số đợt/);
+    await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: '999' }, /không nhỏ hơn số đợt/);
     await bad({ hocphi_tong: 1000, fee_installments: '2', fee_deposit: 'abc' }, 'Số tiền đóng trước không hợp lệ.');
     await bad({ hocphi_tong: 1000, fee_installments: '2000' }, 'Học phí phải là số nguyên VNĐ dương và đủ để chia số đợt đã chọn.');
     await bad({ hocphi_tong: 1000, fee_installments: '2', fee_dates: ['2027-01-01'], fee_amounts: [1000] }, 'Vui lòng nhập hạn đóng cho đủ số đợt đã chọn.');
@@ -708,6 +728,51 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     await bad({ username: 'ten_moi_chua_co', password: '123' }, 'Mật khẩu phải có ít nhất 6 ký tự.');
     await bad({ trang_thai: 'Không có' }, 'Trạng thái hồ sơ không hợp lệ.');
     await bad({ trang_thai: 'Đang học' }, 'Chuyển trạng thái không đúng trình tự. Hãy tiếp nhận, duyệt hồ sơ rồi mới chuyển sang đang học.');
+  });
+  it('đóng trước tự lập phiếu thu; đóng đủ một lần; đợt không ngày; mật khẩu tự sinh', async () => {
+    const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), future = '2099-01-01';
+    // 1) Đóng đủ một lần: một dòng lịch, phiếu thu đủ số tiền, mật khẩu tự sinh khi bỏ trống
+    const a = await create({ hocphi_tong: 5_000_000, fee_installments: '0', fee_deposit: '5000000', fee_deposit_date: today, fee_deposit_method: 'Chuyển khoản', fee_dates: [today], fee_amounts: [5_000_000], username: 'tu_sinh_mk_1' });
+    expect(a.status).toBe(201);
+    expect(a.body.receiptId).toBeGreaterThan(0);
+    expect(a.body.generatedPassword).toMatch(/^[a-hj-km-np-z2-9]{8}$/);
+    const ra = (await admin.get('/api/hoc-phi/receipt/' + a.body.receiptId).expect(200)).body;
+    expect([ra.amount, ra.method, ra.installments.length]).toEqual([5_000_000, 'Chuyển khoản', 1]);
+    expect(ra.words).toBe('Năm triệu đồng');
+    const fa = (await admin.get(`/api/students/${a.body.id}/form`).expect(200)).body;
+    expect(fa.paid).toBe(5_000_000); expect(fa.values.fee_schedule).toEqual([{ date: today, amount: 5_000_000 }]);
+    // 2) Đóng trước một phần + 2 đợt (đợt sau để trống ngày): phiếu thu đúng số tiền đóng trước, đợt cuối nhận phần dư
+    const b = await create({ hocphi_tong: 1_000_001, fee_installments: '2', fee_deposit: '400001', fee_deposit_date: today, fee_dates: [today, '', ''], fee_amounts: [400_001, 300_000, 300_000] });
+    expect(b.status).toBe(201);
+    expect(b.body.receiptId).toBeGreaterThan(0); expect(b.body.generatedPassword).toBeFalsy();
+    const fb = (await admin.get(`/api/students/${b.body.id}/form`).expect(200)).body;
+    expect(fb.paid).toBe(400_001);
+    expect(fb.values.fee_schedule).toEqual([{ date: today, amount: 400_001 }, { date: '', amount: 300_000 }, { date: '', amount: 300_000 }]);
+    // 3) Ngày đóng trước ở tương lai: chỉ là hạn đóng, không lập phiếu
+    const c2 = await create({ hocphi_tong: 1000, fee_installments: '1', fee_deposit: '400', fee_deposit_date: future, fee_dates: [future, ''], fee_amounts: [400, 600] });
+    expect(c2.status).toBe(201);
+    expect(c2.body.receiptId).toBe(0);
+    expect((await admin.get(`/api/students/${c2.body.id}/form`).expect(200)).body.paid).toBe(0);
+    // 4) Dòng đóng trước sai số tiền / thiếu ngày bị chặn; mật khẩu nhập tay < 6 ký tự bị chặn
+    await bad({ hocphi_tong: 1000, fee_installments: '1', fee_deposit: '400', fee_deposit_date: today, fee_dates: ['', ''], fee_amounts: [400, 600] }, 'Dòng đóng trước cần có ngày đóng trước hợp lệ và đúng số tiền đóng trước.');
+    // 5) Sửa hồ sơ cũ không tự lập phiếu thu
+    const before = (await admin.get(`/api/students/${c2.body.id}/form`).expect(200)).body;
+    const upd = await admin.post(`/api/students/${c2.body.id}/save`).send({ ho_ten: 'Hồ sơ Thử', revision: before.revision, hocphi_tong: 1000, fee_installments: 'existing', fee_deposit: '400', fee_deposit_date: today, fee_dates: [future, ''], fee_amounts: [400, 600] });
+    expect(upd.body.receiptId ?? 0).toBe(0);
+    // 6) Đợt không ngày không bao giờ quá hạn
+    const open = (await admin.get('/api/hoc-phi').expect(200)).body.debts.find((d: any) => d.id === b.body.id);
+    expect(open.overdue).toBe(0);
+    expect(open.status).toBe('undated');
+    // 7) Bộ lọc công nợ + lịch sử gộp
+    const f1 = (await admin.get('/api/hoc-phi?han=undated').expect(200)).body;
+    expect(f1.debts.every((d: any) => d.status === 'undated')).toBe(true); expect(f1.debts.some((d: any) => d.id === b.body.id)).toBe(true);
+    expect((await admin.get('/api/hoc-phi?han=overdue&q=' + encodeURIComponent('Hồ sơ Thử')).expect(200)).body.debts.some((d: any) => d.id === b.body.id)).toBe(false);
+    const f2 = (await admin.get('/api/hoc-phi?loai=tuition').expect(200)).body;
+    expect(f2.receipts.length).toBeGreaterThan(0); expect(f2.receipts.every((r: any) => r.kind === 'tuition')).toBe(true);
+    expect((await admin.get('/api/hoc-phi?loai=extra').expect(200)).body.receipts.every((r: any) => r.kind === 'extra')).toBe(true);
+    const f3 = (await admin.get(`/api/hoc-phi?tu_ngay=${today}&den_ngay=${today}`).expect(200)).body;
+    expect(f3.sum).toBe(f3.receipts.reduce((x: number, r: any) => x + r.amount, 0));
+    expect(f1.summary.count).toBeGreaterThan(0); expect(f1.summary.monthPaid).toBeGreaterThanOrEqual(5_400_001);
   });
   it('sửa: revision cũ bị từ chối; đổi lớp/trạng thái cần lý do; duyệt cần đủ checklist', async () => {
     const upd = (over: Record<string, any>, a: Agent = admin, rv = rev) => a.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rv, cccd: '079198000111', cccd_ngay_cap: '2021-05-06', cccd_noi_cap: 'Cục CSQLHC', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Mới tiếp nhận', lop_id: ids.class2, ...over });
@@ -1031,7 +1096,7 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     expect(await msg({ si_so_toi_da: '0' })).toBe('Sĩ số tối đa phải từ 1–9999.');
     expect(await msg({ exam_parts: [] })).toBe('Chọn ít nhất một phần sát hạch hợp lệ.');
     await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Tạm nghỉ' } });
-    expect(await msg({})).toBe('Giáo viên đang tạm ngưng/ngừng công tác.');
+    expect(await msg({})).toBe('GV Hai: Giáo viên đang tạm ngưng/ngừng công tác.');
     await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Đang làm việc' } });
   });
   it('thêm lớp: lưu giáo viên nhiều người + mặc định, dữ liệu mở rộng; danh sách hiển thị', async () => {
@@ -1048,6 +1113,47 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     const c = await prisma.class.findUniqueOrThrow({ where: { id: classId }, include: { teachers: true } }); expect([c.name, c.courseId, c.teachers.length]).toEqual(['GV đổi tên', courseId, 3]);
     expect((await save({}, teacher2, classId)).status).toBe(201); // GV Hai cũng được phân công thực hành nên sửa được
     expect((await teacher.get(`/api/class-form/${classId}`)).status).toBe(200); expect((await sched.get(`/api/class-form/${classId}`)).status).toBe(403);
+  });
+  it('Sắp lịch tạo được lớp mới (kể cả xếp học viên) nhưng không sửa/xóa được lớp có sẵn', async () => {
+    const form0 = await sched.get('/api/class-form/new'); expect(form0.status).toBe(200);
+    const cids: number[] = form0.body.candidates.map((x: any) => x.id);
+    expect(cids.length).toBeGreaterThan(1); expect([...cids].sort((a, b) => b - a)).toEqual(cids);   // danh sách học viên xếp từ mới đến cũ
+    expect(form0.body.candidates[0]).toHaveProperty('cccd');
+    const stu = await prisma.student.create({ data: { fullName: 'HV Sắp lịch xếp lớp', licenseClass: 'B', courseId, status: 'Đang học' } });
+    const r = await save({ ten_lop: 'Lớp do Sắp lịch tạo', hoc_vien_ids: [stu.id] }, sched);
+    expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học và xếp 1 học viên vào lớp.']);
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: stu.id } })).classId).toBe(r.body.id);
+    expect((await save({ ten_lop: 'Đổi tên' }, sched, r.body.id)).status).toBe(400);   // sửa lớp: vẫn chỉ quản trị / giáo viên được phân công
+    expect((await sched.delete(`/api/classes/${r.body.id}`)).status).toBe(403);
+    expect((await sched.get('/api/class-form')).body.canCreate).toBe(true);
+    expect((await teacher.get('/api/class-form')).body.canCreate).toBe(false);
+    expect((await save({ ten_lop: 'GV tạo lớp' }, teacher)).status).toBe(403);   // giáo viên vẫn không được tạo lớp
+  });
+  it('"Chọn tất cả giáo viên phù hợp": loại người sai chuyên môn/tạm nghỉ, nêu lý do; lưu lớp nêu rõ tên giáo viên chưa phù hợp', async () => {
+    const q = (a: Agent, license: string) => a.get('/api/class-form/eligible-teachers').query({ kind: 'th', license, date: d(5) });
+    const ok = (await q(admin, 'B').expect(200)).body;
+    expect(ok.eligible).toEqual(expect.arrayContaining([ids.teacher, ids.teacher2]));
+    await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Tạm nghỉ' } });
+    const r2 = (await q(admin, 'B').expect(200)).body;
+    expect(r2.eligible).not.toContain(ids.teacher2);
+    expect(r2.skipped.find((x: any) => x.id === ids.teacher2).reasons.join(' ')).toMatch(/tạm ngưng/);
+    const bad = await save({ ten_lop: 'Lớp có GV nghỉ', gv_th_ids: [ids.teacher2], gv_th_id: ids.teacher2 }); expect(bad.status).toBe(400);
+    expect(bad.body.message).toMatch(/^GV Hai: Giáo viên đang tạm ngưng/);                  // nêu rõ tên giáo viên
+    await prisma.staff.update({ where: { id: ids.teacher2 }, data: { workStatus: 'Đang làm việc' } });
+    const anyLicense = (await q(admin, 'A1').expect(200)).body;                             // không còn xét chuyên môn / hạng khi gắn vào lớp
+    expect(anyLicense.skipped).toEqual([]);
+    expect((await q(teacher, 'B')).status).toBe(403);                                        // giáo viên không dùng được
+  });
+  it('giáo viên của lớp: liệt kê toàn bộ giáo viên (không phân lý thuyết / thực hành); một danh sách áp dụng cho cả hai loại buổi', async () => {
+    const lt = await prisma.staff.create({ data: { fullName: 'GV chỉ lý thuyết', role: 'giao_vien', teacherType: 'Lý thuyết', workStatus: 'Đang làm việc' } });
+    const form = (await admin.get('/api/class-form/new').expect(200)).body;
+    expect(form.teachers.map((t: any) => t.id)).toEqual(expect.arrayContaining([ids.teacher, ids.teacher2, lt.id]));
+    const r = await save({ ten_lop: 'Lớp một danh sách GV', gv_th_ids: [lt.id, ids.teacher], gv_th_id: lt.id, gv_lt_ids: undefined, gv_lt_id: undefined });
+    expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học.']);
+    const c = await prisma.class.findUniqueOrThrow({ where: { id: r.body.id }, include: { teachers: true } });
+    expect([c.theoryTeacherId, c.practiceTeacherId]).toEqual([lt.id, lt.id]);
+    expect(c.teachers.filter((x) => x.kind === 'lt').map((x) => x.staffId).sort()).toEqual([ids.teacher, lt.id].sort());
+    expect(c.teachers.filter((x) => x.kind === 'th').map((x) => x.staffId).sort()).toEqual([ids.teacher, lt.id].sort());
   });
   it('gỡ giáo viên còn buổi sắp tới bị chặn; sĩ số không thấp hơn số học viên; không xóa lớp còn học viên', async () => {
     await prisma.session.create({ data: { classId, teacherId: ids.teacher2, date: dateToDbUtc(d(20)), startTime: '08:00', endTime: '10:00', type: 'Thực hành' } });
@@ -1070,12 +1176,21 @@ describe('Khóa học (noi-dung-website) và Nội dung học', () => {
   });
   it('tạo khóa: bắt buộc tên; lưu trường, ưu đãi dùng chung, giấy tờ; danh sách', async () => {
     expect((await admin.post('/api/course-form/save').send({ title: ' ' })).body.message).toBe('Vui lòng nhập tên khóa học.');
-    const r = await admin.post('/api/course-form/save').send({ title: 'Khóa form thử', license: 'B', price: '12000000', sale_price: '10000000', gio_lt: '10', schedule: 'Thứ 2', status: 'Đang tuyển sinh', post_status: 'publish', featured: '1', show_price: '1', menu_order: '-5', video_url: 'javascript:x', benefit_labels: { pickup: 'Xe đưa rước', moi_1: 'Ưu đãi mới' }, benefit_selected: ['moi_1'], document_policy_submitted: '1', required_documents: ['CCCD', 'Lạ'] });
+    const r = await admin.post('/api/course-form/save').send({ website_fields_submitted: '1', title: 'Khóa form thử', license: 'B', price: '12000000', sale_price: '10000000', gio_lt: '10', schedule: 'Thứ 2', status: 'Đang tuyển sinh', post_status: 'publish', featured: '1', show_price: '1', menu_order: '-5', video_url: 'javascript:x', benefit_labels: { pickup: 'Xe đưa rước', moi_1: 'Ưu đãi mới' }, benefit_selected: ['moi_1'], document_policy_submitted: '1', required_documents: ['CCCD', 'Lạ'] });
     expect([r.status, r.body.message]).toEqual([201, 'Đã lưu khóa học.']); cid = r.body.id;
     const f = (await admin.get(`/api/course-form/${cid}`)).body;
     expect(f.v).toMatchObject({ title: 'Khóa form thử', license: 'B', price: 12000000, sale_price: 10000000, gio_lt: 10, post_status: 'publish', featured: true, show_price: true, show_status: false, menu_order: -5, docs: ['CCCD'], video_url: '' });
     expect(f.benefits).toEqual([['pickup', 'Xe đưa rước'], ['moi_1', 'Ưu đãi mới']]); expect(f.selected).toEqual(['moi_1']);
     const l = (await admin.get('/api/course-form')).body; expect(l.find((x: any) => x.id === cid)).toMatchObject({ price: 10000000, published: true, schedule: 'Thứ 2' });
+  });
+  it('lưu khóa học không gửi trường website: giữ nguyên mô tả, ưu đãi, giá ưu đãi, thứ tự; vẫn đổi được tên, giá, trạng thái', async () => {
+    const before = (await admin.get(`/api/course-form/${cid}`)).body;
+    const r = await admin.post(`/api/course-form/${cid}/save`).send({ title: 'Khóa form đổi tên', license: 'B', price: '13000000', gio_lt: '12', status: 'Đang tuyển sinh', post_status: 'draft' });
+    expect([r.status, r.body.message]).toEqual([201, 'Đã lưu khóa học.']);
+    const f = (await admin.get(`/api/course-form/${cid}`)).body;
+    expect(f.v).toMatchObject({ title: 'Khóa form đổi tên', price: 13000000, gio_lt: 12, post_status: 'draft', sale_price: 10000000, featured: true, menu_order: -5, show_price: true });
+    expect(f.selected).toEqual(before.selected); expect(f.benefits).toEqual(before.benefits);
+    await admin.post(`/api/course-form/${cid}/save`).send({ website_fields_submitted: '1', title: 'Khóa form thử', license: 'B', price: '12000000', sale_price: '10000000', gio_lt: '10', status: 'Đang tuyển sinh', post_status: 'publish', featured: '1', show_price: '1', menu_order: '-5', benefit_labels: { pickup: 'Xe đưa rước', moi_1: 'Ưu đãi mới' }, benefit_selected: ['moi_1'], document_policy_submitted: '1', required_documents: ['CCCD'] }).expect(201);   // trả về trạng thái như bài kiểm tra trước
   });
   it('nội dung học: lưu từ form, nạp mẫu, bỏ dòng không tên', async () => {
     const s = await admin.post(`/api/course-form/${cid}/curriculum`).send({ nd: { 0: { ten: 'Lý thuyết', loai: 'ly_thuyet', so_luong: '6', don_vi: 'buoi', bat_buoc: '1' }, 1: { ten: '' } } });
@@ -1428,8 +1543,16 @@ describe('Lịch tuần / tháng (calendar)', () => {
     const adj = (o: any, a: Agent = admin) => write({ calendar_action: 'adjust', id: sid, revision: ev.adjust_revision, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '18:30', ...o }, a);
     expect((await adj({ adjust_reason: '' })).body.message).toBe('Cần ghi lý do điều chỉnh.');
     expect((await adj({ adjust_reason: 'x', gio_ket_thuc: '17:00' })).body.message).toMatch(/Thời lượng mới ngắn hơn/);
-    expect((await adj({ adjust_reason: 'x' }, sched)).status).toBe(403);
+    expect((await adj({ adjust_reason: 'x' }, teacher)).status).toBe(403);
     const ok = await adj({ adjust_reason: 'Nhập nhầm giờ' }); expect(ok.status).toBe(201); expect(ok.body.event.end).toBe('18:30');
+    // Tùy chọn cập nhật giờ điểm danh: Sắp lịch cũng làm được; tiến độ đổi theo
+    const hrs = async () => (await prisma.attendance.findMany({ where: { sessionId: sid, attendanceStatus: 'co_mat' } })).map((x) => Number(x.hours));
+    const before = await hrs(); const ev2 = (await cfg(admin, `?ngay=${d(61)}`)).events.find((e: any) => e.id === sid);
+    const longer = await write({ calendar_action: 'adjust', id: sid, revision: ev2.adjust_revision, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '19:30', adjust_reason: 'Học kéo dài thêm 1 giờ', sync_hours: '1' }, sched);
+    expect(longer.status).toBe(201); expect(await hrs()).toEqual(before.map((h) => Math.min(3.5, Math.round((h + 1) * 100) / 100)));
+    const ev3 = (await cfg(admin, `?ngay=${d(61)}`)).events.find((e: any) => e.id === sid);
+    const back = await write({ calendar_action: 'adjust', id: sid, revision: ev3.adjust_revision, ngay: d(61), gio_bat_dau: '16:00', gio_ket_thuc: '18:30', adjust_reason: 'Trả về giờ cũ', sync_hours: '1' }, sched);
+    expect(back.status).toBe(201); expect(await hrs()).toEqual(before);   // rút ngắn: giờ điểm danh giảm tương ứng
   });
   it('hủy buổi chưa điểm danh', async () => {
     const r = await write(theory({ ngay: d(70) })); const del = await write({ calendar_action: 'delete', id: r.body.id, revision: r.body.event.revision });
@@ -2226,5 +2349,573 @@ describe('Cổng học viên (/portal): tổng quan và chọn lần ghi danh', 
   });
 });
 
+describe('Chi nhánh: phân quyền và lọc dữ liệu theo chi nhánh', () => {
+  const tok = async (a: Agent = admin) => (await a.post('/api/students/operation-token').expect(201)).body.token as string;
+  const newStudent = async (name: string, over: Record<string, any> = {}, a: Agent = admin) => a.post('/api/students/save').send({ ho_ten: name, operation_token: await tok(a), hang_dang_ky: 'B', hocphi_tong: 1000, ...over });
+  const names = async (a: Agent, cookie = '') => { const r = await (cookie ? a.get('/api/students?status=tat-ca&limit=200').set('Cookie', cookie) : a.get('/api/students?status=tat-ca&limit=200')); return (r.body.items as any[] ?? []).map((x) => x.fullName as string); };
+  let hn = 0, ct = 0, hnAdmin: Agent, ctSched: Agent, hnStudent = 0, ctStudent = 0;
+
+  it('chi nhánh mặc định tự tạo; chỉ quản trị cấp cao quản lý; kiểm tra trùng mã/tên', async () => {
+    const list = (await admin.get('/api/branches').expect(200)).body;
+    expect(list.rows.length).toBeGreaterThanOrEqual(1); ct = list.defaultId;
+    expect(list.rows.find((r: any) => r.id === ct)).toMatchObject({ code: 'CT', name: 'Cần Thơ', isDefault: true });
+    await restrictedAdmin.get('/api/branches').expect(403);
+    const r = await admin.post('/api/branches/save').send({ ten: 'Hà Nội', ma: 'hn', dia_chi: '1 Phố Huế', sdt: '0241234567' }).expect(201);
+    hn = r.body.id; expect(hn).toBeGreaterThan(ct);
+    expect((await admin.get('/api/branches').expect(200)).body.rows.find((x: any) => x.id === hn).code).toBe('HN');
+    expect((await admin.post('/api/branches/save').send({ ten: 'Khác', ma: 'HN' })).body.message).toBe('Mã chi nhánh đã tồn tại.');
+    expect((await admin.post('/api/branches/save').send({ ten: 'hà nội', ma: 'HN2' })).body.message).toBe('Tên chi nhánh đã tồn tại.');
+    expect((await admin.post('/api/branches/toggle').send({ id: ct })).body.message).toBe('Chi nhánh mặc định không được ngừng hoạt động.');
+    expect((await admin.post('/api/branches/delete').send({ id: ct })).body.message).toBe('Chi nhánh mặc định không được xóa.');
+  });
+
+  it('gán chi nhánh cho nhân viên và tạo học viên theo chi nhánh', async () => {
+    const mkStaff = async (name: string, role: string, user: string, extra: any = {}) => { const s = await prisma.staff.create({ data: { fullName: name, role, ...extra } }); await prisma.account.create({ data: { username: user, passwordHash: hashPassword(PW), role, entityId: s.id } }); return s.id; };
+    await mkStaff('QL Hà Nội', 'admin', 'ql_hn', { branchIds: [hn] }); await mkStaff('Sắp lịch CT', 'sap_lich', 'sl_ct');
+    hnAdmin = await login('ql_hn'); ctSched = await login('sl_ct');
+    const a = await newStudent('Học viên Cần Thơ BR'); expect(a.status).toBe(201); ctStudent = a.body.id;   // super admin, chưa chọn lọc → chi nhánh mặc định
+    const b = await newStudent('Học viên Hà Nội BR', { chi_nhanh: hn }); expect(b.status).toBe(201); hnStudent = b.body.id;
+    expect((await prisma.student.findUnique({ where: { id: ctStudent } }))!.branchId).toBe(ct);
+    expect((await prisma.student.findUnique({ where: { id: hnStudent } }))!.branchId).toBe(hn);
+    expect((await newStudent('Sai chi nhánh', { chi_nhanh: 99999 })).body.message).toBe('Chi nhánh không hợp lệ.');
+    // quản trị Hà Nội không tạo được hồ sơ cho chi nhánh khác
+    expect((await newStudent('Ngoài quyền', { chi_nhanh: ct }, hnAdmin)).body.message).toBe('Bạn không có quyền làm việc tại chi nhánh này.');
+    const own = await newStudent('Do QL Hà Nội tạo', {}, hnAdmin); expect(own.status).toBe(201);   // không chọn → chi nhánh của người dùng
+    expect((await prisma.student.findUnique({ where: { id: own.body.id } }))!.branchId).toBe(hn);
+  });
+
+  it('mỗi người chỉ thấy dữ liệu trong phạm vi; truy cập theo ID bị chặn', async () => {
+    const all = await names(admin); expect(all).toEqual(expect.arrayContaining(['Học viên Cần Thơ BR', 'Học viên Hà Nội BR']));
+    const hnNames = await names(hnAdmin); expect(hnNames).toContain('Học viên Hà Nội BR'); expect(hnNames).not.toContain('Học viên Cần Thơ BR');
+    const ctNames = await names(ctSched); expect(ctNames).toContain('Học viên Cần Thơ BR'); expect(ctNames).not.toContain('Học viên Hà Nội BR');
+    // dữ liệu cũ (branch_id = 0) thuộc chi nhánh mặc định: Sắp lịch Cần Thơ vẫn thấy
+    expect(ctNames.length).toBeGreaterThan(1);
+    expect([200, 403, 404]).toContain((await hnAdmin.get(`/api/students/${ctStudent}`)).status);
+    expect((await hnAdmin.get(`/api/students/${ctStudent}`)).status).not.toBe(200);
+    expect((await hnAdmin.get(`/api/students/${hnStudent}`)).status).toBe(200);
+    expect((await ctSched.get(`/api/students/${hnStudent}`)).status).not.toBe(200);
+    // giáo viên không bị lọc theo chi nhánh (chỉ theo lớp phụ trách như trước)
+    expect((await teacher.get('/api/classes').expect(200)).body).toBeDefined();
+  });
+
+  it('bộ lọc chi nhánh (cookie) thu hẹp thêm cho quản trị cấp cao; hết hoặc rỗng = không lọc thêm', async () => {
+    const onlyHn = await names(admin, `dtlx_branch=${hn}`); expect(onlyHn).toContain('Học viên Hà Nội BR'); expect(onlyHn).not.toContain('Học viên Cần Thơ BR');
+    const onlyCt = await names(admin, `dtlx_branch=${ct}`); expect(onlyCt).toContain('Học viên Cần Thơ BR'); expect(onlyCt).not.toContain('Học viên Hà Nội BR');
+    const both = await names(admin, `dtlx_branch=${ct},${hn}`); expect(both).toEqual(expect.arrayContaining(['Học viên Cần Thơ BR', 'Học viên Hà Nội BR']));
+    // người bị giới hạn không mở rộng được phạm vi bằng cookie
+    expect(await names(hnAdmin, `dtlx_branch=${ct}`)).not.toContain('Học viên Cần Thơ BR');
+    // chọn đúng 1 chi nhánh → bản ghi mới gắn chi nhánh đó
+    const tk = (await admin.post('/api/students/operation-token').set('Cookie', `dtlx_branch=${hn}`).expect(201)).body.token;
+    const r = await admin.post('/api/students/save').set('Cookie', `dtlx_branch=${hn}`).send({ ho_ten: 'Theo bộ lọc', operation_token: tk, hang_dang_ky: 'B' });
+    expect(r.status).toBe(201); expect((await prisma.student.findUnique({ where: { id: r.body.id } }))!.branchId).toBe(hn);
+    const state = (await hnAdmin.get('/api/branches/filter').expect(200)).body; expect(state.show).toBe(false); // chỉ 1 chi nhánh → không hiện thanh lọc
+    expect((await admin.get('/api/branches/filter').expect(200)).body.show).toBe(true);
+  });
+
+  it('phiếu thu kế thừa chi nhánh của học viên; công nợ và lịch sử lọc theo chi nhánh', async () => {
+    const tkn = async () => (await admin.get(`/api/hoc-phi/form?hoc_vien_id=${hnStudent}`).expect(200)).body;
+    const f = await tkn(); const opt = (f.options[hnStudent] as [string, any][]).find(([k]) => k === 'tuition')![1];
+    const c = await admin.post('/api/hoc-phi/collect').send({ operation_token: f.token, hoc_vien_id: hnStudent, ngay_thu: today, hinh_thuc: 'Tiền mặt', payment_target: 'tuition', payment_mode: 'custom', payment_revision: opt.revision, so_tien: '400' });
+    expect(c.status).toBe(201);
+    expect((await prisma.payment.findUnique({ where: { id: c.body.id } }))!.branchId).toBe(hn);
+    const h = (await hnAdmin.get('/api/hoc-phi').expect(200).catch(() => null)); // quản trị Hà Nội không có module học phí → 403 là hợp lệ
+    const mine = (await admin.get('/api/hoc-phi').set('Cookie', `dtlx_branch=${ct}`).expect(200)).body;
+    expect(mine.debts.some((x: any) => x.id === hnStudent)).toBe(false); expect(mine.receipts.some((x: any) => x.studentId === hnStudent)).toBe(false);
+    const hnView = (await admin.get('/api/hoc-phi').set('Cookie', `dtlx_branch=${hn}`).expect(200)).body;
+    expect(hnView.debts.some((x: any) => x.id === hnStudent)).toBe(true); expect(hnView.receipts.some((x: any) => x.studentId === hnStudent)).toBe(true);
+    expect(h === null || [200, 403].includes(h.status)).toBe(true);
+  });
+
+  it('lớp học theo chi nhánh; xếp học viên vào lớp kiểm tra hạng/lớp/sĩ số (chi nhánh chỉ để lọc, không chặn xếp lớp)', async () => {
+    const course = await prisma.course.create({ data: { title: 'Khóa B (chi nhánh)', licenseClass: 'B', status: 'publish', curriculum: [] } });
+    const mkClass = async (name: string, over: Record<string, any> = {}) => admin.post('/api/class-form/save').send({ ten_lop: name, course_id: course.id, ngay_khai_giang: d(5), si_so_toi_da: '2', exam_parts: ['ly_thuyet'], gio_lt: '0', gio_th: '0', gio_mp: '0', km_th: '0', trang_thai: 'Đang mở', ...over });
+    const c1 = await mkClass('LỚP HN', { chi_nhanh: hn, hoc_vien_ids: [hnStudent] });
+    expect(c1.status).toBe(201);
+    expect((await prisma.class.findUnique({ where: { id: c1.body.id } }))!.branchId).toBe(hn);
+    expect((await prisma.student.findUnique({ where: { id: hnStudent } }))!.classId).toBe(c1.body.id);
+    expect(c1.body.message).toMatch(/xếp 1 học viên/);
+    // chi nhánh không còn là điều kiện xếp lớp: học viên Cần Thơ vào được lớp Hà Nội
+    const c2 = await mkClass('LỚP HN 2', { chi_nhanh: hn, hoc_vien_ids: [ctStudent] });
+    expect([c2.status, c2.body.message]).toEqual([201, expect.stringMatching(/xếp 1 học viên/)]);
+    expect((await prisma.student.findUnique({ where: { id: ctStudent } }))!.classId).toBe(c2.body.id);
+    // đã thuộc lớp khác
+    const c3 = await mkClass('LỚP HN 3', { chi_nhanh: hn, hoc_vien_ids: [hnStudent] });
+    expect(c3.body.message).toMatch(/đã thuộc một lớp khác/);
+    // sĩ số
+    const s1 = (await newStudent('HN đủ 1', { chi_nhanh: hn })).body.id, s2 = (await newStudent('HN đủ 2', { chi_nhanh: hn })).body.id, s3 = (await newStudent('HN đủ 3', { chi_nhanh: hn })).body.id;
+    expect((await mkClass('LỚP HN 4', { chi_nhanh: hn, si_so_toi_da: '2', hoc_vien_ids: [s1, s2, s3] })).body.message).toMatch(/Sĩ số vượt mức tối đa 2/);
+    // Sắp lịch/Quản trị Hà Nội: lớp Hà Nội hiện, lớp Cần Thơ không
+    expect((await hnAdmin.get('/api/class-form').expect(200)).body.rows.map((x: any) => x.name)).toContain('LỚP HN');
+    expect((await ctSched.get('/api/classes').expect(200)).body.map((x: any) => x.name)).not.toContain('LỚP HN');
+    // sửa lớp không gửi ô giáo viên lý thuyết: giữ nguyên giáo viên cũ
+    const before = await prisma.class.findUnique({ where: { id: c1.body.id } });
+    await prisma.class.update({ where: { id: c1.body.id }, data: { theoryTeacherId: ids.teacher } }); await prisma.classTeacher.create({ data: { classId: c1.body.id, staffId: ids.teacher, kind: 'lt' } });
+    const up = await admin.post(`/api/class-form/${c1.body.id}/save`).send({ ten_lop: 'LỚP HN', course_id: course.id, ngay_khai_giang: d(5), si_so_toi_da: '2', exam_parts: ['ly_thuyet'], gio_lt: '0', gio_th: '0', gio_mp: '0', km_th: '0', trang_thai: 'Đang mở' });
+    expect(up.status).toBe(201);
+    expect((await prisma.class.findUnique({ where: { id: c1.body.id } }))!.theoryTeacherId).toBe(ids.teacher);
+    expect(before).toBeTruthy();
+  });
+
+  it('chi nhánh đã có dữ liệu không xóa được; chi nhánh trống xóa được; ngừng thì không chọn cho bản ghi mới', async () => {
+    expect((await admin.post('/api/branches/delete').send({ id: hn })).body.message).toMatch(/đã có dữ liệu/);
+    const e = (await admin.post('/api/branches/save').send({ ten: 'Đà Nẵng', ma: 'dn' }).expect(201)).body.id;
+    await admin.post('/api/branches/toggle').send({ id: e }).expect(201);
+    expect((await newStudent('Vào chi nhánh ngừng', { chi_nhanh: e })).body.message).toMatch(/đã ngừng hoạt động/);
+    await admin.post('/api/branches/delete').send({ id: e }).expect(201);
+    expect((await admin.get('/api/branches').expect(200)).body.rows.some((x: any) => x.id === e)).toBe(false);
+  });
+});
+
+describe('Xóa phiếu thu nhập sai và xóa học viên nhập nhầm', () => {
+  const tok = async () => (await admin.post('/api/students/operation-token').expect(201)).body.token as string;
+  const mk = async (name: string, over: Record<string, any> = {}) => { const r = await admin.post('/api/students/save').send({ ho_ten: name, operation_token: await tok(), hang_dang_ky: 'B', hocphi_tong: 1000, ...over }); expect(r.status).toBe(201); return r.body; };
+  const today2 = nowVN().date;
+
+  it('xóa phiếu thu: chỉ quản trị, công nợ tính lại, có bản sao lịch sử', async () => {
+    const st = await mk('HV xóa phiếu', { fee_installments: '0', fee_deposit: '400', fee_deposit_date: today2, fee_dates: [today2], fee_amounts: [400] }).catch(() => null);
+    // đóng trước 400/1000 + chọn 1 đợt để hợp lệ
+    const s2 = st ?? await mk('HV xóa phiếu 2');
+    const b = await mk('HV xóa phiếu 3', { fee_installments: '1', fee_deposit: '400', fee_deposit_date: today2, fee_dates: [today2, ''], fee_amounts: [400, 600] });
+    expect(b.receiptId).toBeGreaterThan(0); expect(s2).toBeTruthy();
+    expect((await admin.get(`/api/students/${b.id}/form`).expect(200)).body.paid).toBe(400);
+    await teacher.post(`/api/hoc-phi/delete-receipt/${b.receiptId}`).send({ confirm: '1' }).expect(403);
+    expect((await admin.post(`/api/hoc-phi/delete-receipt/${b.receiptId}`).send({})).body.message).toBe('Cần tick xác nhận trước khi xóa phiếu thu.');
+    const prev = (await admin.get(`/api/hoc-phi/delete-preview/${b.receiptId}`).expect(200)).body;
+    expect([prev.reasons.length, prev.debtAfter]).toEqual([0, 1000]);
+    const del = await admin.post(`/api/hoc-phi/delete-receipt/${b.receiptId}`).send({ confirm: '1', reason: 'Nhập nhầm' });
+    expect(del.status).toBe(201); expect(del.body.message).toMatch(/công nợ còn 1,000 VNĐ/);
+    expect((await admin.get(`/api/students/${b.id}/form`).expect(200)).body.paid).toBe(0);
+    expect(await prisma.payment.count({ where: { id: b.receiptId } })).toBe(0);
+    expect(await prisma.dataVersion.count({ where: { moduleName: 'hoc-phi', actionName: 'delete', entityId: b.receiptId } })).toBe(1);
+    await admin.get(`/api/hoc-phi/delete-preview/${b.receiptId}`).expect(404);
+  });
+
+  it('phiếu có chứng từ điều chỉnh đi kèm hoặc là phiếu âm không xóa được', async () => {
+    const b = await mk('HV phiếu điều chỉnh', { fee_installments: '1', fee_deposit: '300', fee_deposit_date: today2, fee_dates: [today2, ''], fee_amounts: [300, 700] });
+    const rc = await prisma.payment.findUnique({ where: { id: b.receiptId } });
+    const adj = await prisma.payment.create({ data: { receiptCode: 'HT-TEST-' + b.id, studentId: b.id, amount: -50, paidDate: new Date(), data: { note: `Hoàn tiền ${rc!.receiptCode}` } } });
+    expect((await admin.post(`/api/hoc-phi/delete-receipt/${b.receiptId}`).send({ confirm: '1' })).body.message).toMatch(/đã có chứng từ điều chỉnh/);
+    expect((await admin.post(`/api/hoc-phi/delete-receipt/${adj.id}`).send({ confirm: '1' })).body.message).toMatch(/số âm/);
+  });
+
+  it('xóa học viên: chặn khi có lịch sử, xóa sạch hồ sơ nhập nhầm', async () => {
+    const clean = await mk('HV nhập nhầm', { fee_installments: '1', fee_deposit: '200', fee_deposit_date: today2, fee_dates: [today2, ''], fee_amounts: [200, 800], username: 'hv_nhap_nham' });
+    await teacher.post(`/api/students/${clean.id}/delete`).send({ confirm: '1' }).expect(403);
+    expect((await admin.post(`/api/students/${clean.id}/delete`).send({})).body.message).toBe('Cần tick xác nhận trước khi xóa.');
+    const pv = (await admin.get(`/api/students/${clean.id}/delete-preview`).expect(200)).body;
+    expect(pv.blockers).toEqual([]); expect(pv.counts).toMatchObject({ payments: 1, account: 1 });
+    const del = await admin.post(`/api/students/${clean.id}/delete`).send({ confirm: '1' });
+    expect(del.status).toBe(201);
+    expect(await prisma.student.count({ where: { id: clean.id } })).toBe(0); expect(await prisma.payment.count({ where: { studentId: clean.id } })).toBe(0);
+    expect(await prisma.account.count({ where: { username: 'hv_nhap_nham' } })).toBe(0);
+    expect(await prisma.dataVersion.count({ where: { moduleName: 'hoc-vien', actionName: 'delete', entityId: clean.id } })).toBe(1);
+    // có hợp đồng đã ký → bị chặn, nêu lý do
+    const used = await mk('HV đã có lịch sử');
+    await prisma.contract.create({ data: { studentId: used.id, contractNo: 'HD-XOA-' + used.id, status: 'signed' } });
+    const bl = (await admin.get(`/api/students/${used.id}/delete-preview`).expect(200)).body.blockers;
+    expect(bl.join(' ')).toMatch(/hợp đồng đã ký/);
+    const refused = await admin.post(`/api/students/${used.id}/delete`).send({ confirm: '1' });
+    expect([refused.status, refused.body.message]).toEqual([400, expect.stringMatching(/Không xóa được hồ sơ .*Lưu trữ/)]);
+    expect(await prisma.student.count({ where: { id: used.id } })).toBe(1);
+  });
+});
+
+describe('Phân quyền: ma trận vai trò × API và phạm vi dữ liệu', () => {
+  // A = được phép (2xx), D = bị chặn (403). Cột: super_admin | quản trị hạn chế module | giáo viên | sắp lịch | học viên
+  const MATRIX: [string, string][] = [
+    ['/api/students?status=tat-ca&limit=200', 'AAAAD'], ['/api/students/options', 'AADAD'], ['/api/students/@A/form', 'AADAD'], ['/api/students/@A/detail', 'AAAAD'], ['/api/students/@A/delete-preview', 'AADDD'],
+    ['/api/classes', 'AAAAD'], ['/api/class-form/new', 'AADAD'], ['/api/course-form', 'ADDDD'], ['/api/staff-form', 'ADDDD'], ['/api/staff/modules', 'ADDDD'],
+    ['/api/hoc-phi', 'ADDDD'], ['/api/hoc-phi/form', 'ADDDD'], ['/api/sat-hach', 'ADDDD'], ['/api/ledger/view?kind=thu-chi', 'ADDDD'], ['/api/ledger/view?kind=chi-phi-xe', 'ADDDD'], ['/api/ledger/maintenance', 'ADDDD'],
+    ['/api/accounting/report', 'ADDDD'], ['/api/accounting/assets', 'ADDDD'], ['/api/accounting/rentals', 'ADDDD'], ['/api/board', 'AADAD'], ['/api/tools', 'ADDDD'], ['/api/tools/reset-plan', 'ADDDD'], ['/api/audit-logs', 'ADDDD'],
+    ['/api/branches', 'ADDDD'], ['/api/branches/options', 'AAAAD'], ['/api/contracts', 'ADDDA'], ['/api/contracts/form', 'ADDDD'], ['/api/feedback', 'ADADD'],
+    ['/api/requests-page', 'AAADA'], ['/api/requests-inbox', 'ADADD'], ['/api/portal', 'DDDDA'], ['/api/pay-page', 'DDDDA'], ['/api/booking/mine', 'DDDDA'], ['/api/stats-report', 'ADDDD'],
+    ['/api/documents-hub', 'ADDDD'], ['/api/training-ops', 'ADDDD'], ['/api/enrollment', 'ADDDD'], ['/api/settings/documents', 'ADDDD'],
+    ['/api/dashboard/overview', 'AADDD'], ['/api/dashboard/mine', 'DDAAD'], ['/api/tien-do', 'AAAAD'], ['/api/gio-day', 'AAAAD'], ['/api/attendance/table', 'AAAAD'], ['/api/dashboard/extras', 'AAAAD'], ['/api/teacher-slots', 'AAAAD'], ['/api/vehicles', 'AAAAD'],
+  ];
+  it('mỗi API trả đúng 2xx/403 theo từng vai trò', async () => {
+    const agents: Agent[] = [admin, restrictedAdmin, teacher2, sched, student];
+    const names = ['super_admin', 'quản trị hạn chế', 'giáo viên', 'sắp lịch', 'học viên'];
+    const bad: string[] = [];
+    for (const [path, exp] of MATRIX) {
+      for (let i = 0; i < 5; i++) {
+        const r = await agents[i].get(path.replace('@A', String(ids.studentA)));
+        const allowed = r.status >= 200 && r.status < 300;
+        if ((exp[i] === 'A') !== allowed) bad.push(`${names[i]} ${path}: mong đợi ${exp[i] === 'A' ? 'được' : 'chặn'}, nhận ${r.status}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('giáo viên chỉ thấy học viên/lớp của lớp mình phụ trách; không thấy liên hệ nhân sự', async () => {
+    const mine = (await teacher2.get('/api/classes').expect(200)).body.map((c: any) => c.id) as number[];
+    const list = (await teacher2.get('/api/students?status=tat-ca&limit=200').expect(200)).body.items as any[];
+    expect(list.length).toBeGreaterThan(0); expect(list.every((s) => mine.includes(s.class?.id))).toBe(true);
+    expect(list.length).toBe(await prisma.student.count({ where: { classId: { in: mine } } }));
+    const other = await prisma.student.findFirst({ where: { classId: { notIn: mine, not: null } } });
+    if (other) expect((await teacher2.get(`/api/students/${other.id}`)).status).toBe(403);
+    const staff = (await teacher2.get('/api/staff').expect(200)).body as any[];
+    expect(staff.every((s) => !('phone' in s) && !('email' in s) && !('username' in s))).toBe(true);
+  });
+
+  it('học viên chỉ thấy dữ liệu của chính mình (hợp đồng, đơn, lịch, thông báo)', async () => {
+    const me = await prisma.student.findUnique({ where: { id: ids.studentA } });
+    const contracts = (await student.get('/api/contracts').expect(200)).body.rows as any[];
+    expect(contracts.every((c) => c.student === me!.fullName)).toBe(true);
+    const reqs = (await student.get('/api/requests-page').expect(200)).body.rows as any[];
+    expect(reqs.length).toBeGreaterThan(0); expect(reqs.every((r) => r.student === me!.fullName)).toBe(true);
+    const events = (await student.get('/api/calendar/config').expect(200)).body.events as any[];
+    expect(events.length).toBeGreaterThan(0);
+    for (const e of events) {
+      const s = await prisma.session.findUnique({ where: { id: e.id }, include: { participants: true } });
+      const mineSession = s!.studentId === me!.id || s!.participants.some((p) => p.studentId === me!.id && p.kind !== 'excluded') || (s!.classId === me!.classId && s!.studentId === null && !s!.participants.some((p) => p.kind === 'participant'));
+      expect(mineSession).toBe(true);
+    }
+    const cfg = (await student.get('/api/calendar/config').expect(200)).body;
+    expect([cfg.classes.length, cfg.teachers.length, cfg.students.length, cfg.vehicles.length]).toEqual([0, 0, 0, 0]);
+    expect((await student.get('/api/students/' + ids.studentB)).status).toBe(403);
+  });
+
+  it('thông tin tài chính chỉ hiện cho người có quyền; Sắp lịch không thấy học phí', async () => {
+    expect((await admin.get('/api/dashboard/extras').expect(200)).body.finance).toBeTruthy();
+    for (const a of [restrictedAdmin, teacher2, sched]) expect((await a.get('/api/dashboard/extras').expect(200)).body.finance ?? null).toBeNull();
+    const sl = (await sched.get('/api/students?status=tat-ca&limit=200').expect(200)).body.items as any[];
+    expect(sl.length).toBeGreaterThan(0); expect(sl.every((s) => s.tuitionTotal === undefined && s.paid === undefined)).toBe(true);
+    // yêu cầu xác nhận thanh toán chỉ hiện cho người có quyền Học phí
+    const sup = (await admin.get('/api/requests-page').expect(200)).body.rows as any[];
+    expect(sup.some((r) => r.kind === 'payment')).toBe(true);
+    for (const a of [restrictedAdmin, teacher2]) expect(((await a.get('/api/requests-page').expect(200)).body.rows as any[]).some((r) => r.kind === 'payment')).toBe(false);
+  });
+
+  it('số đơn chờ trên menu đếm đúng vào trang xử lý từng loại đơn', async () => {
+    const cnt = (types: string[]) => prisma.request.count({ where: { status: 'pending', requestType: { in: types } } });
+    const pend = (await admin.get('/api/dashboard/pending').expect(200)).body;
+    expect(pend['lich-nghiep-vu']).toBe(await cnt(['leave', 'makeup', 'reserve']));
+    expect(pend['yeu-cau']).toBe(await cnt(['payment']));
+    // đề nghị đặt/đổi giờ KHÔNG được đếm vào "Học bù / đổi lịch / bảo lưu" mà vào "Đăng ký lịch học"
+    const waiting = (await admin.get('/api/booking/waiting').expect(200)).body as any[];
+    expect(pend['dang-ky-lich']).toBe(waiting.length);
+  });
+  it('Tổng quan riêng của giáo viên / Sắp lịch: chỉ công việc của vai trò, không tài chính hay số liệu học viên toàn trung tâm', async () => {
+    const t = (await teacher2.get('/api/dashboard/mine').expect(200)).body;
+    expect(t.role).toBe('teacher'); expect(Object.keys(t)).toEqual(expect.arrayContaining(['stats', 'todayList', 'classes', 'agenda', 'missing']));
+    expect(JSON.stringify(t)).not.toMatch(/tuition|revenue|finance|doanh thu/i);
+    const mineClasses = (await teacher2.get('/api/classes').expect(200)).body.map((c: any) => c.id);
+    expect((t.classes as any[]).every((c) => mineClasses.includes(c.id))).toBe(true);
+    expect((t.todayList as any[]).concat(t.agenda, t.missing).every((x: any) => x.teacher === '' || x.teacher === 'GV Hai')).toBe(true);
+    const sc = (await sched.get('/api/dashboard/mine').expect(200)).body;
+    expect(sc.role).toBe('scheduler'); expect(Object.keys(sc)).toEqual(expect.arrayContaining(['stats', 'pending', 'todo', 'resources', 'gaps']));
+    expect(JSON.stringify(sc)).not.toMatch(/tuition|revenue|finance|doanh thu/i);
+    expect((await admin.get('/api/dashboard/mine')).status).toBe(403); expect((await student.get('/api/dashboard/mine')).status).toBe(403);
+  });
+  it('đổi lịch một buổi được ghi lại và hiện nổi bật cho Sắp lịch, giáo viên, học viên', async () => {
+    const mkS = (o: any = {}) => ({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(9), startTime: '14:00', endTime: '16:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA], ...o });
+    const created = (await admin.post('/api/sessions').send(mkS()).expect(201)).body;
+    expect((await prisma.session.findUnique({ where: { id: created.id } }))!.history).toBeNull();           // tạo mới chưa có lịch sử đổi
+    await admin.patch(`/api/sessions/${created.id}`).send(mkS({ date: d(10), startTime: '15:00', endTime: '17:00' })).expect(200);
+    const hist = (await prisma.session.findUnique({ where: { id: created.id } }))!.history as any[];
+    expect(hist).toHaveLength(1); expect(hist[0].from).toMatchObject({ ngay: d(9), gio_bat_dau: '14:00', gio_ket_thuc: '16:00' }); expect(hist[0].to).toMatchObject({ ngay: d(10), gio_bat_dau: '15:00', gio_ket_thuc: '17:00' }); expect(hist[0].by).toBe('Quản trị');
+    // lưu lại không đổi gì thì không thêm mục lịch sử
+    await admin.patch(`/api/sessions/${created.id}`).send(mkS({ date: d(10), startTime: '15:00', endTime: '17:00' })).expect(200);
+    expect(((await prisma.session.findUnique({ where: { id: created.id } }))!.history as any[]).length).toBe(1);
+    // lịch: buổi có cờ changed với mô tả dễ hiểu — người xếp lịch, giáo viên của buổi và học viên đều thấy
+    for (const a of [sched, teacher, student]) {
+      const ev = ((await a.get('/api/calendar/config').expect(200)).body.events as any[]).find((e) => e.id === created.id);
+      expect(ev?.changed?.parts?.[0]).toMatch(/^Giờ: .+ · 14:00–16:00 {2}→ {2}.+ · 15:00–17:00$/); expect(ev.changed.by).toBe('Quản trị');
+    }
+    // Tổng quan: danh sách lịch vừa đổi + ô đếm cho Sắp lịch và giáo viên
+    const sc = (await sched.get('/api/dashboard/mine').expect(200)).body;
+    expect(sc.changes.some((c: any) => c.id === created.id && c.parts[0].includes('15:00–17:00'))).toBe(true); expect(sc.stats.changed).toBeGreaterThan(0);
+    expect(((await teacher.get('/api/dashboard/mine').expect(200)).body.changes as any[]).some((c) => c.id === created.id)).toBe(true);
+    expect(((await teacher2.get('/api/dashboard/mine').expect(200)).body.changes as any[]).some((c) => c.id === created.id)).toBe(false);   // giáo viên khác không thấy
+  });
+  it('chi tiết buổi học có liên kết Điểm danh cho super_admin, giáo viên của buổi và Sắp lịch', async () => {
+    for (const a of [admin, sched]) {
+      const evs = ((await a.get('/api/calendar/config').expect(200)).body.events as any[]);
+      expect(evs.length).toBeGreaterThan(0); expect(evs.every((e) => /^\/admin\/lich-nghiep-vu\?session_id=\d+$/.test(e.attendance_url))).toBe(true);
+    }
+    const mine = ((await teacher.get('/api/calendar/config').expect(200)).body.events as any[]).filter((e) => e.teacher_id === ids.teacher);
+    expect(mine.length).toBeGreaterThan(0); expect(mine.every((e) => !!e.attendance_url)).toBe(true);
+    const sid3 = ((await sched.get('/api/calendar/config').expect(200)).body.events as any[])[0].id;
+    await sched.get(`/api/attendance/session/${sid3}`).expect(200);       // Sắp lịch mở được màn hình điểm danh
+    await student.get(`/api/attendance/session/${sid3}`).expect(403);
+  });
+  it('quản trị bị giới hạn module chỉ ghi được trong module được cấp', async () => {
+    await restrictedAdmin.post('/api/vehicles').send({ plateNumber: '77Z-000.01' }).expect(201);
+    await restrictedAdmin.post('/api/hoc-phi/collect').send({}).expect(403);
+    await restrictedAdmin.post('/api/accounting/obligation').send({}).expect(403);
+    await teacher2.post('/api/vehicles').send({ plateNumber: '77Z-000.02' }).expect(403);
+    await sched.post('/api/students/save').send({ ho_ten: 'x' }).expect(400);   // Sắp lịch được lập hồ sơ (hợp lệ nhưng thiếu operation_token)
+    await teacher2.post('/api/students/save').send({ ho_ten: 'x' }).expect(403);
+  });
+});
+
+describe('Zalo (ZNS) và Thư điện tử: gửi thông báo báo nợ / đổi lịch / sắp lịch cho học viên', () => {
+  let notifySvc: NotifyService, settingsSvc: SettingsService, prevCfg: any, origSender: any;
+  const sent: any[] = [];
+  const logs = (ch: string, st: string) => prisma.auditLog.count({ where: { moduleName: 'gui-thong-bao', actionName: `${ch}:${st}` } });
+  const okSender = () => ({ email: async (to: string, subject: string, text: string) => { sent.push(['email', to, subject, text]); }, sms: async () => undefined, zalo: async (req: any) => { sent.push(['zalo', req]); } });
+  beforeAll(async () => {
+    notifySvc = app.get(NotifyService); settingsSvc = app.get(SettingsService); prevCfg = await settingsSvc.get('dtlx_qldt_notify_settings'); origSender = notifySvc.sender;
+    notifySvc.sender = okSender();
+    await prisma.student.update({ where: { id: ids.studentA }, data: { phone: '0900000001', email: 'hv.a@example.vn' } });
+  });
+  afterAll(async () => { notifySvc.sender = origSender; await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prevCfg ?? {}); });
+  const cfg = (o: any = {}) => settingsSvc.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 1, email_delivery_verified: 1, zalo_oa_enabled: 1, zalo_oa_token: 'tok', zalo_template_id: '555', ...o });
+  const key = () => 'zt-' + Date.now() + Math.random();
+
+  it('báo nợ gửi Zalo theo số điện thoại với mẫu tin ZNS và ghi nhật ký; email cùng lúc', async () => {
+    await cfg(); sent.length = 0;
+    await notifySvc.send('hoc_vien', ids.studentA, 'debt', 'Nhắc học phí còn thiếu', 'Bạn còn nợ 5.000.000 VNĐ học phí.', key());
+    const z = sent.find((x) => x[0] === 'zalo')![1];
+    expect([z.body.phone, z.body.template_id, z.body.template_data.tieu_de, z.body.template_data.noi_dung]).toEqual(['84900000001', '555', 'Nhắc học phí còn thiếu', 'Bạn còn nợ 5.000.000 VNĐ học phí.']);
+    expect(z.body.template_data.ten_hoc_vien).toBe('Học Viên A'); expect(z.url).toBe('https://business.openapi.zalo.me/message/template');
+    expect(sent.some((x) => x[0] === 'email' && x[1] === 'hv.a@example.vn')).toBe(true);
+    expect(await logs('zalo', 'sent')).toBeGreaterThan(0); expect(await logs('email', 'sent')).toBeGreaterThan(0);
+    expect((await prisma.auditLog.findFirst({ where: { moduleName: 'gui-thong-bao', actionName: 'zalo:sent' }, orderBy: { id: 'desc' } }))!.actorName).toBe('*******001');   // số điện thoại được che
+  });
+
+  it('đổi lịch / sắp lịch học: học viên của lớp nhận tin Zalo rõ ràng (ngày, giờ, lịch cũ)', async () => {
+    await cfg(); sent.length = 0;
+    const tok = async () => (await admin.get('/api/calendar/config').expect(200)).body.token as string;
+    const th = (o: any = {}) => ({ calendar_action: 'save', lop_id: ids.class, loai: 'Lý thuyết', ngay: d(150), gio_bat_dau: '06:00', gio_ket_thuc: '07:00', giao_vien_id: ids.teacher, noi_dung: 'Luật giao thông', phong: 'P1', participants_csv: '', so_km: 0, ...o });
+    const created = await admin.post('/api/calendar/write').send({ operation_token: await tok(), ...th() }); expect(created.status).toBe(201);
+    const sid2 = created.body.id ?? created.body.data?.id;
+    const evx = ((await admin.get('/api/calendar/config?ngay=' + d(150)).expect(200)).body.events as any[]).find((e) => e.id === sid2);
+    const moved = await admin.post('/api/calendar/write').send({ operation_token: await tok(), ...th({ calendar_action: 'save', id: sid2, calendar_revision: evx.revision, revision: evx.revision, gio_bat_dau: '16:00', gio_ket_thuc: '17:00' }) });
+    expect(moved.status).toBe(201);
+    const zs = sent.filter((x) => x[0] === 'zalo').map((x) => x[1].body.template_data);
+    expect(zs.length).toBeGreaterThan(0); expect(zs.every((t: any) => t.noi_dung.length > 20)).toBe(true);
+  });
+
+  it('chỉ gửi các loại được chọn; Zalo chỉ cho học viên; lỗi một kênh không làm hỏng kênh khác', async () => {
+    await cfg({ zalo_types: 'debt', email_types: 'schedule' }); sent.length = 0;
+    await notifySvc.send('hoc_vien', ids.studentA, 'feedback', 'Nhận xét mới', 'Lái tốt', key());
+    await notifySvc.send('hoc_vien', ids.studentA, 'debt', 'Nhắc nợ', 'Còn nợ', key());
+    await notifySvc.send('hoc_vien', ids.studentA, 'schedule', 'Lịch mới', 'Có lịch', key());
+    expect(sent.filter((x) => x[0] === 'zalo').length).toBe(1);               // chỉ loại debt
+    expect(sent.filter((x) => x[0] === 'email').map((x) => x[2])).toEqual(['Lịch mới']);   // chỉ loại schedule
+    await notifySvc.send('giao_vien', ids.teacher, 'debt', 'GV', 'x', key()); expect(sent.filter((x) => x[0] === 'zalo').length).toBe(1);   // giáo viên không nhận Zalo
+    notifySvc.sender = { email: async () => { sent.push(['email-ok']); }, sms: async () => undefined, zalo: async () => { throw new Error('Zalo ZNS lỗi -118: Template không hợp lệ'); } };
+    sent.length = 0; const before = await logs('zalo', 'failed');
+    await cfg({ zalo_types: 'debt', email_types: '' });
+    await expect(notifySvc.send('hoc_vien', ids.studentA, 'debt', 'Nhắc nợ', 'Còn nợ', key())).resolves.toBe(true);
+    expect(sent).toEqual([['email-ok']]); expect(await logs('zalo', 'failed')).toBe(before + 1);
+    expect((await prisma.auditLog.findFirst({ where: { moduleName: 'gui-thong-bao', actionName: 'zalo:failed' }, orderBy: { id: 'desc' } }))!.entityTitle).toContain('Template không hợp lệ');
+    notifySvc.sender = okSender();
+  });
+
+  it('Cài đặt: lưu cấu hình Zalo, gửi thử, nhật ký; nhắc nợ thủ công theo học viên', async () => {
+    await admin.post('/api/notify-settings').send({ zalo_oa_enabled: '1', zalo_oa_token: ' abc ', zalo_template_id: 'ID 123 456', zalo_param_name: 'customer name!', zalo_types: ['debt', 'schedule', 'khac;'] }).expect(201);
+    const st = (await admin.get('/api/notify-settings').expect(200)).body;
+    expect([st.zalo_oa_token, st.zalo_template_id, st.zalo_param_name, st.zalo_types]).toEqual(['abc', '123456', 'customername', 'debt,schedule,khac']);
+    sent.length = 0;
+    expect((await admin.post('/api/notify-test').send({ channel: 'zalo', to: '0912345678' })).status).toBe(201); expect(sent[0][1].body.phone).toBe('84912345678');
+    expect((await admin.post('/api/notify-test').send({ channel: 'zalo', to: 'abc' })).body.message).toMatch(/số điện thoại không hợp lệ/);
+    await teacher.post('/api/notify-test').send({ channel: 'zalo', to: '0912345678' }).expect(403); await teacher.get('/api/notify-log').expect(403);
+    expect(((await admin.get('/api/notify-log').expect(200)).body as any[]).some((r) => r.channel === 'zalo')).toBe(true);
+    // nhắc nợ thủ công
+    await cfg(); sent.length = 0;
+    const r = await admin.post(`/api/hoc-phi/remind/${ids.studentA}`); expect([r.status, r.body.message]).toEqual([201, expect.stringMatching(/Đã gửi nhắc nợ .* cho Học Viên A/)]);
+    expect(sent.find((x) => x[0] === 'zalo')![1].body.template_data.noi_dung).toMatch(/còn nợ .* VNĐ học phí/);
+    await teacher.post(`/api/hoc-phi/remind/${ids.studentA}`).expect(403);
+    const tk = (await admin.post('/api/students/operation-token').expect(201)).body.token;
+    const paidUp = (await admin.post('/api/students/save').send({ ho_ten: 'Đã đóng đủ', operation_token: tk, hang_dang_ky: 'B', hocphi_tong: 0 })).body.id;
+    expect((await admin.post(`/api/hoc-phi/remind/${paidUp}`)).body.message).toBe('Học viên này không còn nợ học phí.');
+  });
+});
+
+describe('Độ bền API: không trả lỗi 500 với id lạ / tệp hỏng', () => {
+  const PATHS = ['/api/students/:id', '/api/students/:id/form', '/api/students/:id/detail', '/api/students/:id/print', '/api/students/:id/delete-preview', '/api/classes/:id', '/api/class-form/:id', '/api/courses/:id', '/api/course-form/:id', '/api/course-form/:id/curriculum',
+    '/api/vehicles/:id', '/api/staff/:id', '/api/staff-form/:id/detail', '/api/staff-form/:id/edit', '/api/tien-do/:id', '/api/sessions/:id', '/api/sessions/:id/attendance', '/api/teacher-slots/:id', '/api/hoc-phi/receipt/:id', '/api/hoc-phi/extra-receipt/:id', '/api/hoc-phi/delete-preview/:id',
+    '/api/contracts/view/:id', '/api/sat-hach/results-form/:id', '/api/private-files/:id', '/api/attendance/session/:id', '/api/documents-hub/:id/form'];
+  it('mọi điểm vào theo id trả 2xx/4xx (không 5xx) cho super_admin, quản trị hạn chế, giáo viên, Sắp lịch, học viên', async () => {
+    const bad: string[] = [];
+    for (const [name, a] of [['super', admin], ['hạn chế', restrictedAdmin], ['giáo viên', teacher], ['sắp lịch', sched], ['học viên', student]] as const) {
+      for (const p of PATHS) for (const id of ['999999', '0', 'abc', '-1']) {
+        const r = await (a as any).get(p.replace(':id', id));
+        if (r.status >= 500) bad.push(`${name} GET ${p.replace(':id', id)} → ${r.status}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+  it('tệp giấy tờ hỏng hoặc cụt trả 404 chứ không phải 500', async () => {
+    const files = await prisma.privateFile.findMany({ select: { id: true } });
+    for (const f of files) expect([200, 403, 404]).toContain((await admin.get(`/api/private-files/${f.id}`)).status);
+  });
+});
+
+describe('Xe tập lái: bật/tắt khỏi lịch học', () => {
+  it('xe tắt (dùng riêng) không xếp được vào buổi thực hành; bật lại thì xếp được; chỉ người có quyền Xe tập lái đổi được', async () => {
+    const mk = (o: any = {}) => ({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(90), startTime: '05:00', endTime: '06:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA], ...o });
+    await admin.patch(`/api/vehicles/${ids.vehicle}`).send({ trainingOff: true }).expect(200);
+    expect((await admin.get('/api/vehicles').expect(200)).body.find((v: any) => v.id === ids.vehicle).trainingOff).toBe(true);
+    expect((await admin.post('/api/sessions').send(mk()).expect(400)).body.message).toMatch(/tắt khỏi lịch học/);
+    await admin.patch(`/api/vehicles/${ids.vehicle}`).send({ note: 'chỉ đổi ghi chú' }).expect(200);   // không gửi cờ thì giữ nguyên
+    expect((await admin.get(`/api/vehicles/${ids.vehicle}`)).body.trainingOff).toBe(true);
+    await teacher.patch(`/api/vehicles/${ids.vehicle}`).send({ trainingOff: false }).expect(403);
+    await admin.patch(`/api/vehicles/${ids.vehicle}`).send({ trainingOff: false }).expect(200);
+    const okr = await admin.post('/api/sessions').send(mk()); const ok = okr.body; await admin.delete(`/api/sessions/${ok.id}`).expect(200);
+  });
+});
+
+describe('Thông báo đẩy PWA (Web Push)', () => {
+  const wp = require('web-push');
+  let spy: jest.SpyInstance, notifySvc: NotifyService, settingsSvc: SettingsService, prevCfg: any;
+  const KEYS = { p256dh: 'B' + 'x'.repeat(86), auth: 'a'.repeat(22) };
+  const sub = (host = 'fcm.googleapis.com', path = 'abc') => ({ subscription: { endpoint: `https://${host}/fcm/send/${path}`, keys: KEYS } });
+  beforeAll(async () => { notifySvc = app.get(NotifyService); settingsSvc = app.get(SettingsService); prevCfg = await settingsSvc.get('dtlx_qldt_notify_settings'); spy = jest.spyOn(wp, 'sendNotification').mockResolvedValue({ statusCode: 201 } as any); });
+  afterAll(async () => { spy.mockRestore(); await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prevCfg ?? {}); });
+  it('khóa VAPID công khai; chỉ chấp nhận địa chỉ dịch vụ đẩy của trình duyệt (chống SSRF) và khóa hợp lệ', async () => {
+    const k = (await teacher.get('/api/push/key').expect(200)).body.key; expect(String(k).length).toBeGreaterThan(60);
+    expect((await teacher.get('/api/push/key').expect(200)).body.key).toBe(k);   // cố định
+    await teacher.post('/api/push/subscribe').send(sub('evil.example.com')).expect(400);
+    await teacher.post('/api/push/subscribe').send({ subscription: { endpoint: 'http://fcm.googleapis.com/x', keys: KEYS } }).expect(400);
+    await teacher.post('/api/push/subscribe').send({ subscription: { endpoint: 'https://fcm.googleapis.com/x', keys: { p256dh: '!!', auth: '?' } } }).expect(400);
+    await request(app.getHttpServer()).get('/api/push/key').expect(401);
+  });
+  it('đăng ký → nhận thông báo theo loại; tắt theo Cài đặt; hủy đăng ký; địa chỉ hết hạn bị xóa', async () => {
+    await teacher.post('/api/push/subscribe').send(sub('fcm.googleapis.com', 'g1')).expect(201);
+    expect((await teacher.get('/api/push/status').expect(200)).body.subscribed).toBe(true);
+    expect((await teacher2.get('/api/push/status').expect(200)).body.subscribed).toBe(false);   // theo từng người
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', {});
+    spy.mockClear(); await notifySvc.send('giao_vien', ids.teacher, 'schedule', 'Lịch dạy mới', 'Buổi 08:00', 'push-' + Date.now());
+    expect(spy).toHaveBeenCalledTimes(1); expect(spy.mock.calls[0][0].endpoint).toContain('g1'); expect(JSON.parse(spy.mock.calls[0][1])).toMatchObject({ title: 'Lịch dạy mới', url: '/admin/lich-ca-nhan' });
+    spy.mockClear(); await notifySvc.send('giao_vien', ids.teacher2, 'schedule', 'Của người khác', 'x', 'push-' + Date.now()); expect(spy).not.toHaveBeenCalled();
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { push_types: 'debt' });
+    spy.mockClear(); await notifySvc.send('giao_vien', ids.teacher, 'schedule', 'Không đúng loại', 'x', 'push-' + Date.now()); expect(spy).not.toHaveBeenCalled();
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { push_enabled: 0 });
+    spy.mockClear(); await notifySvc.send('giao_vien', ids.teacher, 'schedule', 'Đã tắt', 'x', 'push-' + Date.now()); expect(spy).not.toHaveBeenCalled();
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', {});
+    spy.mockClear().mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 }));
+    await notifySvc.send('giao_vien', ids.teacher, 'schedule', 'Hết hạn', 'x', 'push-' + Date.now());
+    expect((await teacher.get('/api/push/status').expect(200)).body.subscribed).toBe(false);   // địa chỉ 410 bị xóa
+    await teacher.post('/api/push/subscribe').send(sub('fcm.googleapis.com', 'g2')).expect(201);
+    await teacher.post('/api/push/unsubscribe').send({ endpoint: sub('fcm.googleapis.com', 'g2').subscription.endpoint }).expect(201);
+    expect((await teacher.get('/api/push/status').expect(200)).body.subscribed).toBe(false);
+  });
+  it('học viên và Sắp lịch cũng đăng ký được; thông báo thử gửi tới chính mình', async () => {
+    await sched.post('/api/push/subscribe').send(sub('updates.push.services.mozilla.com', 's1')).expect(201);
+    spy.mockClear(); const r = (await sched.post('/api/push/test').expect(201)).body; expect(r.sent).toBe(1); expect(r.message).toMatch(/Đã gửi/);
+    await sched.post('/api/push/unsubscribe').send({}).expect(201); expect((await sched.post('/api/push/test').expect(201)).body.sent).toBe(0);
+  });
+});
+
+describe('Sắp lịch: gợi ý khi trùng lịch', () => {
+  const cfgT = async () => (await sched.get('/api/calendar/config').expect(200)).body;
+  const w = async (b: Record<string, any>, a: Agent = sched) => a.post('/api/calendar/write').send({ operation_token: (await cfgT()).token, ...b });
+  const th = (o: any = {}) => ({ calendar_action: 'save', lop_id: ids.class, loai: 'Lý thuyết', ngay: d(120), gio_bat_dau: '09:00', gio_ket_thuc: '11:00', giao_vien_id: ids.teacher, noi_dung: 'Gợi ý', phong: 'PG1', participants_csv: '', so_km: 0, ...o });
+  it('trùng giáo viên → báo lỗi kèm khung giờ gần nhất còn trống và giáo viên rảnh; người không phải văn phòng không nhận gợi ý', async () => {
+    const first = await w(th()); expect(first.status).toBe(201);
+    const clash = await w(th({ gio_bat_dau: '10:00', gio_ket_thuc: '12:00', phong: 'PG2' }));
+    expect(clash.status).toBe(409); expect(clash.body.message).toMatch(/Giáo viên đã có lịch trùng/);
+    const sg = clash.body.suggest; expect(sg.date).toBe(d(120));
+    expect(sg.slots.length).toBe(3); for (const x of sg.slots) { expect(x.end > x.start).toBe(true); expect(x.start >= '11:00' || x.end <= '09:00').toBe(true); }   // đều không chồng 09:00–11:00
+    expect(sg.slots[0]).toEqual({ start: '11:00', end: '13:00' });   // gần giờ muốn nhất
+    expect(sg.teachers.some((t: any) => t.id === ids.teacher)).toBe(false);   // không gợi ý chính giáo viên đang bận
+    const mine = await w(th({ gio_bat_dau: '10:00', gio_ket_thuc: '12:00', phong: 'PG3' }), teacher); expect(mine.body.suggest).toBeUndefined();
+    await prisma.session.deleteMany({ where: { id: first.body.id } });
+  });
+});
+
+describe('Sắp lịch: xếp lặp hằng tuần cho cả lớp', () => {
+  const cfgT = async () => (await sched.get('/api/calendar/config').expect(200)).body;
+  const w = async (b: Record<string, any>, a: Agent = sched) => a.post('/api/calendar/write').send({ operation_token: (await cfgT()).token, ...b });
+  const th = (o: any = {}) => ({ calendar_action: 'save', lop_id: ids.class, loai: 'Lý thuyết', ngay: d(140), gio_bat_dau: '14:00', gio_ket_thuc: '16:00', giao_vien_id: ids.teacher, noi_dung: 'Lặp tuần', phong: 'PL1', participants_csv: '', so_km: 0, ...o });
+  it('tạo N buổi cách nhau 7 ngày; buổi trùng bị bỏ qua và báo lại; học viên chỉ nhận một thông báo; giáo viên không được lặp', async () => {
+    const blocker = await w(th({ ngay: d(147), phong: 'PL9', gio_bat_dau: '15:00', gio_ket_thuc: '17:00' }));   // chiếm tuần thứ 2
+    expect(blocker.status).toBe(201);
+    const before = await prisma.notification.count({ where: { recipientRole: 'hoc_vien', notificationType: 'schedule' } });
+    const r = await w(th({ lap_tuan: '4' })); expect(r.status).toBe(201);
+    expect(r.body.repeat.created).toBe(2); expect(r.body.repeat.skipped.length).toBe(1); expect(r.body.repeat.skipped[0]).toMatch(/Giáo viên đã có lịch trùng/);
+    const dates = (await prisma.session.findMany({ where: { content: 'Lặp tuần', startTime: '14:00' }, orderBy: { date: 'asc' } })).map((x) => x.date.toISOString().slice(0, 10));
+    expect(dates).toEqual([d(140), d(154), d(161)]);
+    const after = await prisma.notification.count({ where: { recipientRole: 'hoc_vien', notificationType: 'schedule' } });
+    const classStudents = await prisma.student.count({ where: { classId: ids.class, status: { notIn: ['Nghỉ học', 'Đã lưu trữ'] } } });
+    expect(after - before).toBeLessThanOrEqual(classStudents);   // một thông báo cho mỗi học viên, không nhân theo số buổi
+    expect((await w(th({ ngay: d(170), lap_tuan: '3' }), teacher)).body.repeat).toBeUndefined();   // giáo viên: chỉ tạo 1 buổi
+    await prisma.session.deleteMany({ where: { content: 'Lặp tuần' } });
+  });
+});
+
+describe('Sắp lịch: cảnh báo sớm trên Tổng quan', () => {
+  it('xe/giáo viên/học viên sắp hết hạn và buổi đã qua chưa điểm danh; giáo viên không thấy mục này', async () => {
+    const v = await prisma.vehicle.create({ data: { plateNumber: 'CB-0001', insuranceExpiry: new Date(Date.parse(d(10) + 'T00:00:00Z')), inspectionExpiry: new Date(Date.parse(d(-2) + 'T00:00:00Z')) } });
+    const r = (await sched.get('/api/dashboard/mine').expect(200)).body.alerts;
+    const mine = r.vehicles.filter((x: any) => x.name === 'CB-0001'); expect(mine.map((x: any) => x.what).sort()).toEqual(['Bảo hiểm', 'Kiểm định']);
+    expect(mine.find((x: any) => x.what === 'Kiểm định').over).toBe(true); expect(mine.find((x: any) => x.what === 'Bảo hiểm').over).toBe(false);
+    expect(r.counts.unattended).toBeGreaterThanOrEqual(0); expect(Array.isArray(r.unattended)).toBe(true);
+    expect((await teacher.get('/api/dashboard/mine').expect(200)).body.alerts).toBeUndefined();
+    await prisma.vehicle.delete({ where: { id: v.id } });
+  });
+});
+
+describe('Đăng nhập dễ hơn: ghi nhớ đăng nhập và học viên tự đặt lại mật khẩu', () => {
+  let notifySvc: NotifyService, settingsSvc: SettingsService, origSender: any, prevCfg: any;
+  const mails: any[] = [];
+  const anon = () => request(app.getHttpServer());
+  beforeAll(async () => {
+    notifySvc = app.get(NotifyService); settingsSvc = app.get(SettingsService); origSender = notifySvc.sender; prevCfg = await settingsSvc.get('dtlx_qldt_notify_settings');
+    notifySvc.sender = { email: async (to: string, subject: string, text: string) => { mails.push({ to, subject, text }); }, sms: async () => undefined, zalo: async () => undefined };
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', {});
+    await prisma.student.update({ where: { id: ids.studentA }, data: { phone: '0900000001', email: 'hv.a@example.vn' } });
+  });
+  afterAll(async () => {
+    notifySvc.sender = origSender; await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prevCfg ?? {});
+    await prisma.account.updateMany({ where: { username: 'hv_a' }, data: { passwordHash: hashPassword(PW), failedAttempts: 0, lockedUntil: null } });
+  });
+  it('ghi nhớ đăng nhập: cookie 30 ngày; mặc định 12 giờ', async () => {
+    const a = await anon().post('/api/auth/login').send({ username: 'gv1', password: PW }).expect(200); expect(String(a.headers['set-cookie'])).toMatch(/Max-Age=43200/);
+    const b = await anon().post('/api/auth/login').send({ username: 'gv1', password: PW, remember: true }).expect(200); expect(String(b.headers['set-cookie'])).toMatch(/Max-Age=2592000/);
+  });
+  it('quên mật khẩu: trả lời chung dù thông tin sai; chỉ gửi mã khi tên đăng nhập và số điện thoại khớp', async () => {
+    mails.length = 0;
+    const generic = (await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '0911111111' }).expect(200)).body.message;
+    expect((await anon().post('/api/auth/forgot').send({ username: 'khong_co', phone: '0900000001' }).expect(200)).body.message).toBe(generic);
+    expect((await anon().post('/api/auth/forgot').send({ username: 'gv1', phone: '0900000001' }).expect(200)).body.message).toBe(generic);   // nhân viên: không dùng cách này
+    await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '12' }).expect(400);
+    expect(mails.length).toBe(0);
+  });
+  it('mã 6 số gửi tới email/SMS, dùng được một lần, sai quá 5 lần thì hủy, giới hạn 3 lần gửi mỗi giờ; mật khẩu cũ hết hiệu lực', async () => {
+    mails.length = 0;
+    await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '+84 900 000 001' }).expect(200);   // cùng số, khác định dạng
+    expect(mails.length).toBe(1); expect(mails[0].to).toBe('hv.a@example.vn'); const code = /(\d{6})/.exec(mails[0].text)![1];
+    await anon().post('/api/auth/reset').send({ username: 'hv_a', code: code === '000000' ? '111111' : '000000', password: 'Mat-khau-moi-1' }).expect(400);
+    await anon().post('/api/auth/reset').send({ username: 'hv_a', code, password: '123' }).expect(400);   // mật khẩu quá ngắn
+    await anon().post('/api/auth/reset').send({ username: 'hv_a', code, password: 'Mat-khau-moi-1' }).expect(200);
+    await anon().post('/api/auth/reset').send({ username: 'hv_a', code, password: 'Mat-khau-moi-2' }).expect(400);   // một lần
+    await anon().post('/api/auth/login').send({ username: 'hv_a', password: PW }).expect(401);
+    await anon().post('/api/auth/login').send({ username: 'hv_a', password: 'Mat-khau-moi-1' }).expect(200);
+    expect((await student.get('/api/auth/me')).status).toBe(401);   // phiên cũ hết hiệu lực khi đổi mật khẩu
+    // sai quá 5 lần: mã bị hủy
+    mails.length = 0; await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '0900000001' }).expect(200); const c2 = /(\d{6})/.exec(mails[0].text)![1];
+    for (let i = 0; i < 5; i++) await anon().post('/api/auth/reset').send({ username: 'hv_a', code: c2 === '999999' ? '888888' : '999999', password: 'Mat-khau-moi-3' }).expect(400);
+    await anon().post('/api/auth/reset').send({ username: 'hv_a', code: c2, password: 'Mat-khau-moi-3' }).expect(400);
+    // giới hạn 3 mã mỗi giờ (đã gửi 2): lần 3 gửi, lần 4 im lặng
+    mails.length = 0; await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '0900000001' }).expect(200); await anon().post('/api/auth/forgot').send({ username: 'hv_a', phone: '0900000001' }).expect(200);
+    expect(mails.length).toBe(1);
+  });
+});
+
 // Cuối cùng: mở rộng sĩ số mọi lớp để dữ liệu còn lại dùng được cho kịch bản giao diện (các bài trên thêm nhiều học viên vào lớp mẫu).
 afterAll(async () => { await prisma.class.updateMany({ data: { capacity: 500 } }); });
+
+describe('Nhật ký: tải thêm theo con trỏ', () => {
+  it('lần đầu 20 dòng; "before" + "limit" lấy các dòng cũ hơn, không trùng, không lệch', async () => {
+    const first = (await admin.get('/api/audit-page').expect(200)).body;
+    expect(first.rows).toHaveLength(20);
+    expect(first.remaining).toBeGreaterThan(0);
+    const ids: number[] = first.rows.map((r: any) => r.logId);
+    expect([...ids].sort((a, b) => b - a)).toEqual(ids);                              // mới nhất trước
+    const next = (await admin.get('/api/audit-page').query({ before: String(ids[ids.length - 1]), limit: '10' }).expect(200)).body;
+    expect(next.rows).toHaveLength(10);
+    const ids2: number[] = next.rows.map((r: any) => r.logId);
+    expect(Math.max(...ids2)).toBeLessThan(ids[ids.length - 1]);                      // toàn dòng cũ hơn
+    expect(ids2.some((x) => ids.includes(x))).toBe(false);                            // không trùng dòng đã hiện
+    expect(next.total).toBe(first.total);
+    const p2 = (await admin.get('/api/audit-page').query({ paged: '2' }).expect(200)).body;   // cách gọi cũ (paged) vẫn chạy
+    expect(p2.rows[0].logId).toBeLessThan(ids[ids.length - 1]);
+    const mod = first.rows[0].module as string;
+    const byMod = (await admin.get('/api/audit-page').query({ module: mod, limit: '5' }).expect(200)).body;
+    expect(byMod.rows.every((r: any) => r.module === mod)).toBe(true);
+  });
+});

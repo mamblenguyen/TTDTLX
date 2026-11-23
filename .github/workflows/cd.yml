@@ -1,7 +1,8 @@
 name: CD
 
-# Bước 2: merge vào dev  -> kiểm tra -> build image -> deploy server DEV (để test)
-# Bước 3: merge vào production -> kiểm tra -> build image -> (chờ duyệt) -> deploy PRODUCTION -> tạo release
+# Không có server dev: nhánh dev chỉ để tích hợp + test (ở local và trên CI).
+# Bước 2: merge vào dev        -> kiểm tra -> build image -> smoke (chạy thử cả quy trình deploy trên runner). KHÔNG deploy.
+# Bước 3: merge vào production -> kiểm tra -> build image -> smoke -> deploy lên SERVER (runner tự host trên server) -> kiểm tra -> tạo release
 on:
   push:
     branches: [dev, production]
@@ -61,59 +62,121 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
-  deploy:
+  # Chạy thử NGUYÊN quy trình deploy (deploy.sh + docker-compose) trên runner với image vừa build:
+  # MySQL -> migrate -> API -> web, kiểm tra healthcheck, rồi deploy lần 2 để thử đường sao lưu + cập nhật.
+  # Lỗi cấu hình/image/migration bị bắt ở đây, trước khi chạm vào server thật.
+  smoke:
     needs: [meta, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # production: cấu hình "Required reviewers" ở Settings -> Environments để buộc duyệt tay trước khi chạy
-    environment:
-      name: ${{ needs.meta.outputs.environment }}
-      url: ${{ vars.APP_URL }}
-    env:
-      SSH_HOST: ${{ secrets.SSH_HOST }}
-      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-      SSH_USER: ${{ secrets.SSH_USER }}
-      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: deploy
-      - name: Chuẩn bị SSH
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy thử lần 1 (cài mới) và lần 2 (cập nhật, có sao lưu)
+        working-directory: deploy
+        env:
+          PREFIX: ${{ needs.meta.outputs.prefix }}
+          TAG: ${{ needs.meta.outputs.tag }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          cat > ~/.ssh/config <<EOF
-          Host target
-            HostName $SSH_HOST
-            Port $SSH_PORT
-            User $SSH_USER
-            IdentityFile ~/.ssh/id_deploy
-            IdentitiesOnly yes
-            StrictHostKeyChecking yes
-            ServerAliveInterval 30
+          cat > .env <<EOF
+          APP_ENV=smoke
+          WEB_ORIGIN=http://localhost:3000
+          WEB_PORT=3000
+          MYSQL_ROOT_PASSWORD=smokeRoot123
+          MYSQL_PASSWORD=smokeDb123
+          JWT_SECRET=smoke-jwt-secret-smoke-jwt-secret-1234
+          JOBS_DISABLED=1
           EOF
-      - name: Đồng bộ file triển khai (không đụng .env trên server)
+          chmod +x deploy.sh
+          ./deploy.sh "$PREFIX" "$TAG"
+          ./deploy.sh "$PREFIX" "$TAG"
+          ls -l backups/
+          chmod +x dc.sh
+          ./dc.sh ps
+          test "$(cat .current-tag)" = "$TAG" || { echo "::error::dc.sh/.current-tag không khớp"; exit 1; }
+          test -n "$(ls backups/db-*.sql.gz 2>/dev/null)" || { echo "::error::Không có file sao lưu sau lần deploy thứ 2"; exit 1; }
+      - name: Kiểm tra ứng dụng chạy thật
         run: |
-          tar -C deploy --exclude='./.env' -cf - . | ssh target "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xf - && chmod +x '$DEPLOY_PATH/deploy.sh'"
+          curl -fsS --max-time 15 http://localhost:3000/api/auth/status | tee /dev/stderr | grep -q hasStaff
+          curl -fsS --max-time 15 -o /dev/null -w "login page: %{http_code}\n" http://localhost:3000/admin/dang-nhap
+          curl -fsS --max-time 15 -o /dev/null -w "manifest: %{http_code}\n" http://localhost:3000/admin/manifest.webmanifest
+      - name: Nhật ký khi lỗi
+        if: failure()
+        working-directory: deploy
+        run: |
+          export IMAGE_PREFIX='${{ needs.meta.outputs.prefix }}' TAG='${{ needs.meta.outputs.tag }}'
+          docker compose ps -a || true
+          docker compose logs --tail=150 || true
+
+  # Chỉ nhánh production mới deploy. Job chạy TRÊN server bằng runner tự host (runner chủ động kết nối ra GitHub:
+  # không cần mở cổng vào, không cần SSH hay Tailscale).
+  deploy:
+    needs: [meta, build, smoke]
+    if: github.ref_name == 'production'
+    runs-on: [self-hosted, ttdtlx-prod]
+    timeout-minutes: 25
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_URL: ${{ vars.APP_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+      - name: Kiểm tra đã khai báo đủ biến của environment
+        run: |
+          miss=0
+          for v in DEPLOY_PATH APP_URL; do
+            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu biến $v (Settings -> Environments)"; miss=1; fi
+          done
+          exit $miss
+      - name: Đồng bộ file triển khai (không đụng .env)
+        run: |
+          mkdir -p "$DEPLOY_PATH"
+          cp -a deploy/. "$DEPLOY_PATH/"
+          chmod +x "$DEPLOY_PATH/deploy.sh" "$DEPLOY_PATH/dc.sh"
+      - name: Kiểm tra server trước khi triển khai
+        run: |
+          docker compose version >/dev/null 2>&1 || { echo "::error::Chưa có Docker Compose v2 hoặc runner không có quyền docker"; exit 1; }
+          cd "$DEPLOY_PATH"
+          [ -f .env ] || { echo "::error::Thiếu $DEPLOY_PATH/.env (tạo theo hướng dẫn, mục .env)"; exit 1; }
+          if grep -Eq "^COMPOSE_PROFILES=.*tunnel" .env; then
+            grep -Eq "^TUNNEL_TOKEN=.+" .env || { echo "::error::.env bật profile tunnel nhưng thiếu TUNNEL_TOKEN"; exit 1; }
+          fi
+          for k in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD JWT_SECRET WEB_ORIGIN; do
+            grep -Eq "^$k=.+" .env || { echo "::error::.env thiếu giá trị $k"; exit 1; }
+          done
+          echo "Server sẵn sàng"
       - name: Deploy
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREFIX: ${{ needs.meta.outputs.prefix }}
           TAG: ${{ needs.meta.outputs.tag }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | ssh target "cd '$DEPLOY_PATH' && docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null && { ./deploy.sh '$PREFIX' '$TAG'; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc; }"
-      - name: Kiểm tra sau triển khai
-        if: vars.APP_URL != ''
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          cd "$DEPLOY_PATH"
+          ./deploy.sh "$PREFIX" "$TAG"
+      - name: Kiểm tra sau triển khai (từ bên ngoài, qua tên miền)
         run: |
           for i in $(seq 1 12); do
-            if curl -fsS --max-time 10 "${{ vars.APP_URL }}/api/auth/status" >/dev/null && curl -fsS --max-time 10 -o /dev/null "${{ vars.APP_URL }}/admin/dang-nhap"; then
+            if curl -fsS --max-time 10 "$APP_URL/api/auth/status" >/dev/null && curl -fsS --max-time 10 -o /dev/null "$APP_URL/admin/dang-nhap"; then
               echo "OK"; exit 0
             fi
             echo "chưa sẵn sàng ($i/12)..."; sleep 10
           done
-          echo "::error::Không truy cập được ${{ vars.APP_URL }} sau khi deploy"; exit 1
+          echo "::error::Không truy cập được $APP_URL sau khi deploy (đã làm bước thêm hostname vào tunnel chưa? Xem hướng dẫn)"; exit 1
 
   release:
     needs: [meta, deploy]

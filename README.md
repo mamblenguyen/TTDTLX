@@ -15,7 +15,7 @@ cp .env.example .env            # sửa JWT_SECRET và DATABASE_URL
 # rồi đặt DATABASE_URL trong .env, ví dụ mysql://USER:PASSWORD@127.0.0.1:PORT/TEN_DB
 npm install
 npm run prisma:generate -w apps/api
-npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+npx prisma migrate deploy --schema apps/api/prisma/schema.prisma   # gồm 0003_branches (chi nhánh)
 SEED_ADMIN_PASSWORD='mật-khẩu-mạnh' npx ts-node -P apps/api/tsconfig.json apps/api/prisma/seed.ts
 npm run dev:api                 # http://localhost:4000/api
 npm run dev:web                 # http://localhost:3000

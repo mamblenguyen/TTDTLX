@@ -3,20 +3,22 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, isAdmin } from '../auth/access';
-import { dateToDb, dbToDate, nowVN } from '../common/time';
+import { AuthUser, isAdmin, isOffice, isScheduler } from '../auth/access';
+import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { sanitizeText } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
+import { BranchService } from '../common/branch.service';
+import { studentChanges } from '../common/student-rules';
 import { EXAM_PARTS, REQ_KEYS, classTeacherIds, normalizeTeacherPick, teacherIssues, teacherNames, validateClass } from '../common/class-rules';
 
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const dataOf = (c: any): Record<string, any> => (c?.data && typeof c.data === 'object' && !Array.isArray(c.data) ? { ...c.data } : {});
-const PER_PAGE = 50;
+const PER_PAGE = 20;
 
 /** Lớp học theo views/lop-hoc.php: danh sách có tìm kiếm + phân trang, form thêm/sửa, lưu có đầy đủ kiểm tra. */
 @Injectable()
 export class ClassFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService) {}
 
   /** Giáo viên chỉ sửa được lớp mình được phân công. */
   private async teacherCanEdit(u: AuthUser, id: number) {
@@ -33,12 +35,14 @@ export class ClassFormService {
     const page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const [total, rows] = await Promise.all([this.prisma.class.count({ where }), this.prisma.class.findMany({ where, orderBy: { id: 'desc' }, take: PER_PAGE, skip: (page - 1) * PER_PAGE, include: { teachers: { include: { staff: { select: { fullName: true } } } }, _count: { select: { students: true } } } })]);
     const out = [];
+    const bmap = new Map((await this.branches.all()).map((b) => [b.id, b.name]));
+    const defId = await this.branches.defaultId();
     for (const c of rows) {
       const names = (k: string) => c.teachers.filter((t) => t.kind === k).map((t) => t.staff.fullName);
       const extra = await this.defaultNames(c);
-      out.push({ id: c.id, name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', canEdit: isAdmin(u) || (await this.teacherCanEdit(u, c.id)) });
+      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', canEdit: isAdmin(u) || (await this.teacherCanEdit(u, c.id)) });
     }
-    return { isAdmin: isAdmin(u), total, page, perPage: PER_PAGE, search, rows: out };
+    return { isAdmin: isAdmin(u), canCreate: isOffice(u), total, page, perPage: PER_PAGE, search, rows: out };
   }
   private async defaultNames(c: { theoryTeacherId: number | null; practiceTeacherId: number | null }) {
     const ids = [c.theoryTeacherId, c.practiceTeacherId].filter((x): x is number => !!x);
@@ -48,7 +52,7 @@ export class ClassFormService {
 
   /** Dữ liệu vẽ form thêm/sửa. */
   async form(u: AuthUser, id: number) {
-    if (!id && !isAdmin(u)) throw new ForbiddenException('Không có quyền.');
+    if (!id && !isOffice(u)) throw new ForbiddenException('Không có quyền.');
     let c: any = null;
     if (id) {
       c = await this.prisma.class.findUnique({ where: { id }, include: { teachers: true } });
@@ -56,23 +60,66 @@ export class ClassFormService {
       if (!isAdmin(u) && !(await this.teacherCanEdit(u, id))) throw new ForbiddenException('Giáo viên chỉ sửa được lớp mình được phân công.');
     }
     const courses = await this.prisma.course.findMany({ where: { status: { in: ['publish', 'draft'] } }, orderBy: { title: 'asc' }, take: 100, select: { id: true, title: true, licenseClass: true, curriculum: true } });
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', teacherType: { in: ['Lý thuyết', 'Thực hành', 'Cả hai'] } }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const d = dataOf(c);
+    // Lớp mới: điền sẵn khóa học của lớp tạo gần nhất và ngày khai giảng = thứ Hai tới, để người dùng gần như chỉ cần chọn học viên.
+    let defCourse = 0, defStart = '';
+    if (!c) {
+      const last = await this.prisma.class.findFirst({ where: { courseId: { not: null } }, orderBy: { id: 'desc' }, select: { courseId: true } });
+      defCourse = last?.courseId && courses.some((k) => k.id === last.courseId) ? last.courseId : (courses.length === 1 ? courses[0].id : 0);
+      const t = nowVN().date, dow = new Date(t + 'T12:00:00Z').getUTCDay();   // 0 = Chủ nhật
+      defStart = addDays(t, ((8 - dow) % 7) || 7);
+    }
+    const classNames = (await this.prisma.class.findMany({ select: { name: true }, take: 3000 })).map((x) => x.name);
     const sel = (k: 'lt' | 'th') => (c ? classTeacherIds(c.teachers, { lt: c.theoryTeacherId, th: c.practiceTeacherId }, k) : []);
     const known = new Set(teachers.map((t) => t.id));
     const extra = [...new Set([...sel('lt'), ...sel('th')])].filter((x) => !known.has(x));
     const more = extra.length ? await this.prisma.staff.findMany({ where: { id: { in: extra } }, select: { id: true, fullName: true } }) : [];
     return {
-      id, isAdmin: isAdmin(u),
-      values: c ? { name: c.name, courseId: c.courseId ?? 0, license: c.licenseClass ?? '', location: c.location ?? '', start: dbToDate(c.startDate), end: dbToDate(c.endDate), capacity: c.capacity || 30, status: c.status || 'Đang mở', parts: Array.isArray(d.exam_parts) ? d.exam_parts : EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, Number(d[k]) || 0])) } : { name: '', courseId: 0, license: '', location: '', start: '', end: '', capacity: 30, status: 'Đang mở', parts: EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, 0])) },
+      classNames, id, isAdmin: isAdmin(u), canAssign: isAdmin(u) || !id,   // Sắp lịch được tạo lớp mới và xếp học viên ngay khi tạo; sửa lớp có sẵn vẫn là việc của quản trị/giáo viên được phân công
+      values: c ? { name: c.name, courseId: c.courseId ?? 0, license: c.licenseClass ?? '', location: c.location ?? '', start: dbToDate(c.startDate), end: dbToDate(c.endDate), capacity: c.capacity || 30, status: c.status || 'Đang mở', parts: Array.isArray(d.exam_parts) ? d.exam_parts : EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, Number(d[k]) || 0])) } : { name: '', courseId: defCourse, license: '', location: '', start: defStart, end: '', capacity: 30, status: 'Đang mở', parts: EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, 0])) },
+      branch: c ? c.branchId || (await this.branches.defaultId()) : (await this.branches.options(u)).current, branchOptions: (await this.branches.options(u)).branches,
+      candidates: isAdmin(u) || !id ? await this.candidates(id) : [],
+      owners: isAdmin(u) || !id ? await this.owners() : [], defaultOwner: isScheduler(u) ? u.entityId : 0,
       examParts: EXAM_PARTS, teachers: [...teachers, ...more], selected: { lt: sel('lt'), th: sel('th') }, defaults: { lt: c?.theoryTeacherId ?? 0, th: c?.practiceTeacherId ?? 0 },
       courses: courses.map((k) => ({ id: k.id, title: k.title, license: k.licenseClass, curriculum: Array.isArray(k.curriculum) ? k.curriculum : [] })),
     };
   }
 
+  /** Người sắp lịch (người phụ trách hồ sơ) để lọc danh sách học viên khi xếp lớp. */
+  private async owners() {
+    const rows = await this.prisma.staff.findMany({ where: { role: 'sap_lich', workStatus: { not: 'Ngừng công tác' } }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    return rows.map((r) => ({ id: r.id, name: r.fullName }));
+  }
+
+  /** Học viên có thể xếp vào lớp (xếp từ MỚI đến CŨ): chưa nghỉ/lưu trữ và chưa thuộc lớp nào (hoặc đang ở lớp này). Bộ lọc hạng/khóa/chi nhánh/người sắp lịch làm ở trình duyệt; chi nhánh chỉ để lọc, không ràng buộc việc xếp lớp. */
+  private async candidates(classId: number) {
+    const defId = await this.branches.defaultId();
+    const rows = await this.prisma.student.findMany({ where: { status: { notIn: ['Nghỉ', 'Lưu trữ'] }, OR: [{ classId: null }, ...(classId ? [{ classId }] : [])] }, orderBy: { id: 'desc' }, take: 5000, select: { id: true, fullName: true, phone: true, licenseClass: true, courseId: true, branchId: true, classId: true, ownerId: true, cccd: true } });
+    return rows.map((s) => ({ id: s.id, name: s.fullName, phone: s.phone ?? '', license: s.licenseClass ?? '', course: s.courseId ?? 0, branch: s.branchId || defId, owner: s.ownerId ?? 0, cccd: s.cccd ?? '', inClass: s.classId === classId && !!classId }));
+  }
+
+  /** Dữ kiện giáo viên dùng để kiểm tra chuyên môn / giấy phép / thời gian công tác. */
+  private factsOf(s: any) {
+    return { exists: !!s, type: s?.teacherType ?? '', workStatus: s?.workStatus ?? '', start: dbToDate(s?.employmentStart), end: dbToDate(s?.employmentEnd), permitExpiry: dbToDate(s?.permitExpiry), licenseExpiry: String(dataOf(s).license_expiry ?? ''), specialty: s?.specialty ?? '' };
+  }
+
+  /** Giáo viên có thể gắn vào lớp (còn làm việc và trong thời gian công tác tại ngày khai giảng; không phân lý thuyết / thực hành) và lý do của những người bị loại. Dùng cho nút "Chọn tất cả giáo viên phù hợp". */
+  async eligibleTeachers(u: AuthUser, q: { kind?: string; license?: string; date?: string }) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const license = sanitizeText(q.license ?? ''), date = isDate(String(q.date ?? '')) ? String(q.date) : nowVN().date;
+    const rows: any[] = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' } });
+    const eligible: number[] = [], skipped: { id: number; name: string; reasons: string[] }[] = [];
+    for (const t of rows) {
+      const issues = teacherIssues({ ...this.factsOf(t), type: '' }, 'Lý thuyết', license, date);
+      if (issues.length) skipped.push({ id: t.id, name: t.fullName, reasons: issues }); else eligible.push(t.id);
+    }
+    return { eligible, skipped };
+  }
+
   /** Lưu lớp (thêm: id=null). Mọi kiểm tra theo thứ tự của views/lop-hoc.php. */
   async save(u: AuthUser, id: number | null, b: Record<string, any>) {
-    if (!id && !isAdmin(u)) throw new ForbiddenException('Không có quyền.');
+    if (!id && !isOffice(u)) throw new ForbiddenException('Không có quyền.');
     if (id && !isAdmin(u) && !(await this.teacherCanEdit(u, id))) fail('Giáo viên chỉ sửa được lớp mình được phân công.');
     const name = sanitizeText(b.ten_lop);
     if (!name) fail('Vui lòng nhập Tên lớp.');
@@ -85,6 +132,11 @@ export class ClassFormService {
         body.course_id = before.courseId ?? 0;
         body.gv_lt_ids = before.teachers.filter((t: any) => t.kind === 'lt').map((t: any) => t.staffId); body.gv_th_ids = before.teachers.filter((t: any) => t.kind === 'th').map((t: any) => t.staffId);
         body.gv_lt_id = before.theoryTeacherId ?? 0; body.gv_th_id = before.practiceTeacherId ?? 0;
+      }
+      // Một danh sách giáo viên chung cho lớp (không phân lý thuyết / thực hành): danh sách tick và người mặc định áp dụng cho cả hai loại buổi.
+      if (body.gv_th_ids !== undefined && body.gv_lt_ids === undefined) { body.gv_lt_ids = body.gv_th_ids; body.gv_lt_id = body.gv_th_id; }
+      if (before && isAdmin(u) && body.gv_lt_ids === undefined && body.gv_lt_id === undefined) { // form không còn ô giáo viên lý thuyết: giữ nguyên giá trị cũ
+        body.gv_lt_ids = before.teachers.filter((t: any) => t.kind === 'lt').map((t: any) => t.staffId); body.gv_lt_id = before.theoryTeacherId ?? 0;
       }
       const courseId = Math.max(0, parseInt(String(body.course_id ?? '0'), 10) || 0);
       const course: any = courseId ? await tx.course.findUnique({ where: { id: courseId }, select: { licenseClass: true } }) : null;
@@ -109,8 +161,8 @@ export class ClassFormService {
       const pickLt = normalizeTeacherPick(body.gv_lt_ids, body.gv_lt_id, new Set(byId.keys())), pickTh = normalizeTeacherPick(body.gv_th_ids, body.gv_th_id, new Set(byId.keys()));
       for (const [ids, kind] of [[pickLt.ids, 'Lý thuyết'], [pickTh.ids, 'Thực hành']] as const) for (const t of ids) {
         const s: any = byId.get(t);
-        const issues = teacherIssues({ exists: !!s, type: s?.teacherType ?? '', workStatus: s?.workStatus ?? '', start: dbToDate(s?.employmentStart), end: dbToDate(s?.employmentEnd), permitExpiry: dbToDate(s?.permitExpiry), licenseExpiry: String(dataOf(s).license_expiry ?? ''), specialty: s?.specialty ?? '' }, kind, v.grade, v.from || today);
-        if (issues.length) fail(issues.join(' '));
+        const issues = teacherIssues({ ...this.factsOf(s), type: '' }, 'Lý thuyết', v.grade, v.from || today);   // gắn vào lớp không xét chuyên môn / giấy phép; các điều đó kiểm tra khi xếp từng buổi
+        if (issues.length) fail(`${s?.fullName ? s.fullName + ': ' : ''}${issues.join(' ')}`);   // nêu rõ giáo viên nào chưa phù hợp
       }
       if (before) { // gỡ giáo viên khỏi lớp khi còn buổi sắp tới
         const old = classTeacherIds(before.teachers, { lt: before.theoryTeacherId, th: before.practiceTeacherId });
@@ -124,14 +176,48 @@ export class ClassFormService {
       }
       const legacyHours = !!before && Math.max(...REQ_KEYS.map((k) => Number(bd[k]) || 0)) > 0;
       const data = { ...bd, exam_parts: v.parts, curriculum_mode: legacyHours ? Number(bd.curriculum_mode) || 0 : 1, ...v.req, giao_vien_id: Math.max(0, parseInt(String(body.giao_vien_id ?? bd.giao_vien_id ?? '0'), 10) || 0) };
-      const row = { name: name.slice(0, 255), licenseClass: v.grade, courseId, location: sanitizeText(body.san_tap) || null, startDate: dateToDb(v.from), endDate: v.to ? dateToDb(v.to) : null, capacity: v.size, status: v.status, theoryTeacherId: pickLt.def || null, practiceTeacherId: pickTh.def || null, data };
+      const row = { name: name.slice(0, 255), licenseClass: v.grade, courseId, location: sanitizeText(body.san_tap) || null, startDate: dateToDb(v.from), endDate: v.to ? dateToDb(v.to) : null, capacity: v.size, status: v.status, theoryTeacherId: pickLt.def || null, practiceTeacherId: pickTh.def || null, data,
+        branchId: before && !String(body.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(body.chi_nhanh, before?.branchId ?? 0) };
       const saved = id ? await tx.class.update({ where: { id }, data: row }) : await tx.class.create({ data: row });
       await tx.classTeacher.deleteMany({ where: { classId: saved.id } });
       const rows = [...pickLt.ids.map((staffId) => ({ classId: saved.id, staffId, kind: 'lt' })), ...pickTh.ids.map((staffId) => ({ classId: saved.id, staffId, kind: 'th' }))];
       if (rows.length) await tx.classTeacher.createMany({ data: rows });
+      const assigned = isAdmin(u) || !id ? await this.assignStudents(tx, u, saved, body.hoc_vien_ids, v.size, today) : 0;
       await this.audit.log(u, id ? 'update' : 'create', 'lop-hoc', saved.id, name);
+      if (assigned) return { id: saved.id, message: (id ? 'Đã cập nhật lớp học' : 'Đã thêm lớp học') + ` và xếp ${assigned} học viên vào lớp.` };
       return { id: saved.id, message: id ? 'Đã cập nhật lớp học.' : 'Đã thêm lớp học.' };
     });
+  }
+
+  /** Xếp học viên vào lớp ngay trong form lớp (quản trị, hoặc Sắp lịch khi tạo lớp mới). Vi phạm bất kỳ điều kiện nào → báo lỗi nêu tên và lý do, không lưu gì (giao dịch bị hủy). */
+  private async assignStudents(tx: any, u: AuthUser, cls: any, raw: unknown, capacity: number, today: string): Promise<number> {
+    const ids = [...new Set((Array.isArray(raw) ? raw : raw === undefined || raw === '' ? [] : [raw]).map((x: any) => parseInt(String(x), 10) || 0).filter((x: number) => x > 0))];
+    if (!ids.length) return 0;
+    const students: any[] = await tx.student.findMany({ where: { id: { in: ids } } });
+    const byId = new Map<number, any>(students.map((s) => [s.id, s]));
+    const toAdd: any[] = [];
+    for (const id of ids) {
+      const s = byId.get(id);
+      if (!s) return fail('Hồ sơ học viên không hợp lệ hoặc ngoài phạm vi quyền của bạn.');
+      if (s.classId === cls.id) continue; // đã trong lớp: giữ nguyên (chuyển lớp làm ở hồ sơ học viên)
+      const why = (m: string) => fail(`Học viên ${s.fullName}: ${m}`);
+      if (['Nghỉ', 'Lưu trữ'].includes(s.status)) why(`đang ở trạng thái ${s.status}, không xếp lớp được.`);
+      if ((s.licenseClass ?? '') !== (cls.licenseClass ?? '')) why(`hạng ${s.licenseClass || 'chưa chọn'} khác hạng ${cls.licenseClass || ''} của lớp.`);
+      if (s.courseId && cls.courseId && s.courseId !== cls.courseId) why('thuộc khóa học khác với khóa của lớp.');
+      if (s.classId) why('đã thuộc một lớp khác (chuyển lớp thực hiện ở hồ sơ học viên).');
+      toAdd.push(s);
+    }
+    if (!toAdd.length) return 0;
+    const current = await tx.student.count({ where: { classId: cls.id, status: { notIn: ['Nghỉ', 'Lưu trữ'] } } });
+    if (capacity > 0 && current + toAdd.length > capacity) fail(`Sĩ số vượt mức tối đa ${capacity}: lớp đang có ${current} học viên, chọn thêm ${toAdd.length}.`);
+    for (const s of toAdd) {
+      const d = dataOf(s);
+      d.events = [...(Array.isArray(d.events) ? d.events : []), { at: new Date().toISOString(), actor: u.entityId, name: s.fullName, reason: 'Xếp lớp từ form lớp học', changes: studentChanges({ classId: s.classId, licenseClass: s.licenseClass, status: s.status }, { classId: cls.id, licenseClass: s.licenseClass, status: s.status }) }];
+      d.studentRevision = (Number(d.studentRevision) || 0) + 1;
+      await tx.student.update({ where: { id: s.id }, data: { classId: cls.id, courseId: s.courseId ?? cls.courseId ?? null, classJoinedAt: dateToDb(today), data: d } });
+      await this.audit.log(u, 'update', 'hoc-vien', s.id, s.fullName, { class_id: cls.id, reason: 'Xếp lớp từ form lớp học' });
+    }
+    return toAdd.length;
   }
 
   async remove(u: AuthUser, id: number) {
@@ -151,6 +237,7 @@ export class ClassFormController {
   constructor(private s: ClassFormService) {}
   @Get() list(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
   @Get('new') formNew(@CurrentUser() u: AuthUser) { return this.s.form(u, 0); }
+  @Get('eligible-teachers') eligible(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.eligibleTeachers(u, q); }
   @Get(':id') form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.form(u, id); }
   @Post('save') create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.save(u, null, b); }
   @Post(':id/save') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.save(u, id, b); }

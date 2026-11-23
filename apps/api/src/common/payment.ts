@@ -18,7 +18,7 @@ export function paymentOptions(total: number, paid: number, feeSchedule: { date:
   const revision = sha([total, paid, schedule]);
   const out: [string, PayOption][] = [];
   let sum = 0;
-  schedule.forEach((r, i) => { if (r.remaining > 0) { sum += r.remaining; out.push([`through:${i}`, { kind: 'tuition', label: `Đóng đến hết đợt ${i + 1} (hạn ${r.date})`, remaining: Math.min(sum, debt), limit: debt, revision, installment: i + 1 }]); } });
+  schedule.forEach((r, i) => { if (r.remaining > 0) { sum += r.remaining; out.push([`through:${i}`, { kind: 'tuition', label: `Đóng đến hết đợt ${i + 1} (${r.date ? 'hạn ' + r.date : 'chưa định ngày'})`, remaining: Math.min(sum, debt), limit: debt, revision, installment: i + 1 }]); } });
   if (debt > 0) out.push(['tuition', { kind: 'tuition', label: 'Toàn bộ học phí còn nợ', remaining: debt, limit: debt, schedule, revision }]);
   for (const o of extras) {
     if (o.direction !== 'income' || o.status !== 'open' || o.amount <= o.settled) continue;

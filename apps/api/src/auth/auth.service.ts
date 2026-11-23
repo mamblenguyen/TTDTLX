@@ -29,7 +29,7 @@ export class AuthService {
   constructor(private prisma: PrismaService, private jwt: JwtService) {}
 
   /** Đăng nhập: khóa 15 phút sau 5 lần sai; trả về token hoặc mã lỗi. */
-  async login(username: string, password: string): Promise<{ token?: string; user?: AuthUser; error?: 'invalid' | 'locked' }> {
+  async login(username: string, password: string, remember = false): Promise<{ token?: string; user?: AuthUser; error?: 'invalid' | 'locked' }> {
     const name = String(username ?? '').trim();
     if (!name || !password) return { error: 'invalid' };
     const account = await this.prisma.account.findFirst({ where: { username: name, active: true } });
@@ -44,7 +44,7 @@ export class AuthService {
     await this.prisma.account.update({ where: { id: account.id }, data: { failedAttempts: 0, lockedUntil: null, lastLogin: new Date() } });
     const user = await this.loadUser(account.id);
     if (!user) return { error: 'invalid' };
-    return { token: this.jwt.sign({ sub: account.id, ah: passwordStamp(account.passwordHash) }), user };
+    return { token: this.jwt.sign({ sub: account.id, ah: passwordStamp(account.passwordHash) }, remember ? { expiresIn: '30d' } : undefined), user };
   }
 
   /** Hệ thống đã có nhân viên chưa (chưa có thì trang đăng nhập hiện form tạo quản trị viên đầu tiên). */
@@ -80,7 +80,7 @@ export class AuthService {
     const st = await this.prisma.staff.findUnique({ where: { id: a.entityId } });
     if (!st || st.workStatus === 'Ngừng công tác') return null;
     const perms = Array.isArray(st.modulePermissions) ? (st.modulePermissions as string[]) : null;
-    return { accountId: a.id, role: a.role, entityId: a.entityId, name: st.fullName, username: a.username, superAdmin: a.role === ROLES.ADMIN ? await this.isSuperAdmin(st.id, st.superAdmin) : false, modulePermissions: perms };
+    return { accountId: a.id, role: a.role, entityId: a.entityId, name: st.fullName, username: a.username, superAdmin: a.role === ROLES.ADMIN ? await this.isSuperAdmin(st.id, st.superAdmin) : false, modulePermissions: perms, branchIds: Array.isArray(st.branchIds) ? (st.branchIds as any[]).map(Number).filter((x) => x > 0) : null };
   }
 
   /** Quản trị viên cấp cao: được đánh dấu, hoặc (khi chưa ai được đánh dấu) quản trị viên tạo sớm nhất. */

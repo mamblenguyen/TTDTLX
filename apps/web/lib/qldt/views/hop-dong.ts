@@ -20,11 +20,11 @@ export const view: View = {
     const action = c.q.get('action') ?? 'list', id = parseInt(c.q.get('id') ?? '0', 10) || 0, csrf = c.me!.csrf, student = c.me!.role === 'hoc_vien';
     if (action === 'delete' && !student && id && c.q.get('_wpnonce') === csrf) {
       const r = await api<any>(c, '/contracts/delete', { body: { id } });
-      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã xóa hợp đồng.' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã xóa hợp đồng.' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     if (!student && (action === 'add' || action === 'edit')) {
       const r = await api<any>(c, '/contracts/form', { query: { id: id ? String(id) : undefined } });
-      if (r.status >= 400) return redirect(url(SLUG, { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      if (r.status >= 400) return redirect(url(SLUG, { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
       const d = r.data, row = d.row;
       let h = layoutStart(c, SLUG, 'Hợp đồng đào tạo') + flash(c);
       h += `<div class="dtlx-qldt-card"><h2>${id ? 'Cập nhật' : 'Lập'} hợp đồng</h2><form method="post" enctype="multipart/form-data" class="dtlx-qldt-form" id="dtlx-hop-dong-form" action="${esc(url(SLUG, { action: 'save', id }))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(csrf)}"><input type="hidden" name="operation_token" value="${esc(d.token)}"><input type="hidden" name="business_action" value="contract_save"><input type="hidden" name="contract_id" value="${id}">`;
@@ -47,7 +47,7 @@ export const view: View = {
       h += `<p><strong>BÊN B (HỌC VIÊN):</strong> ${esc(d.name)}<br>Ngày sinh: ${esc(fmtDay(B.ngay_sinh))}<br>CCCD số: ${dots(B.cccd)} — Ngày cấp: ${esc(fmtDay(B.cccd_ngay_cap))} — Nơi cấp: ${dots(B.cccd_noi_cap)}<br>Địa chỉ: ${dots(B.dia_chi)}<br>Điện thoại: ${dots(B.sdt)}</p><p>Hai bên thống nhất ký kết hợp đồng đào tạo lái xe với các điều khoản sau:</p>`;
       h += `<p><strong>ĐIỀU 1. NỘI DUNG ĐÀO TẠO</strong><br>Bên A nhận đào tạo cho Bên B khóa học lái xe hạng ${B.hang ? esc(B.hang) : '.....................'}${d.className ? ', lớp ' + esc(d.className) : ''}, với chương trình đào tạo gồm:<br>- Số giờ học lý thuyết: ${num(P.gio_lt)} giờ<br>- Số giờ học thực hành: ${num(P.gio_th)} giờ<br>- Số giờ học mô phỏng: ${num(P.gio_mp)} giờ<br>- Quãng đường thực hành: ${num(P.km_th)} km<br>Thời gian, địa điểm học cụ thể theo lịch học/lịch thi do Bên A bố trí và thông báo cho Bên B.</p>`;
       h += `<p><strong>ĐIỀU 2. HỌC PHÍ VÀ PHƯƠNG THỨC THANH TOÁN</strong><br>Tổng học phí khóa học: ${esc(numberFormat(d.amount))} VNĐ (đã bao gồm chi phí tài liệu, giờ thực hành, mô phỏng theo chương trình tại Điều 1; chưa bao gồm lệ phí sát hạch, cấp giấy phép lái xe theo quy định của cơ quan sát hạch).<br>Bên B có thể đóng học phí một lần hoặc nhiều lần theo tiến độ khóa học; mỗi lần đóng được Bên A lập phiếu thu xác nhận.</p>`;
-      if ((d.fees as any[]).length) h += `<p><strong>Lịch đóng học phí đã thỏa thuận:</strong><br>${(d.fees as any[]).map((f) => esc(fmtDay(f.date) + ': ' + numberFormat(f.amount) + ' VNĐ')).join('<br>')}<br></p>`;
+      if ((d.fees as any[]).length) h += `<p><strong>Lịch đóng học phí đã thỏa thuận:</strong><br>${(d.fees as any[]).map((f) => esc((f.date ? fmtDay(f.date) : 'Chưa định ngày') + ': ' + numberFormat(f.amount) + ' VNĐ')).join('<br>')}<br></p>`;
       h += `<div class="dtlx-qldt-contract-terms">${autop(d.terms)}</div>`;
       if (d.file) h += `<p><a href="${esc(url('tep-ho-so', { id: d.file }))}">Tải bản hợp đồng đã ký</a></p>`;
       h += `<div class="dtlx-qldt-print-signrow"><div><strong>ĐẠI DIỆN BÊN A</strong><br><em>(Ký, ghi rõ họ tên)</em></div><div><strong>BÊN B (HỌC VIÊN)</strong><br><em>(Ký, ghi rõ họ tên)</em>${d.signature ? `<br><img class="dtlx-qldt-signature-image" src="${esc(d.signature)}" alt="Chữ ký">` : ''}</div></div>`;
@@ -72,12 +72,12 @@ export const view: View = {
     if (act === 'contract_save') {
       const fd = new FormData(); for (const [k, v] of form.entries()) if (!['dtlx_qldt_csrf', 'business_action'].includes(k)) fd.append(k, v as any);
       const r = await apiForm<any>(c, '/contracts/save', fd);
-      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     if (act === 'contract_sign') {
       const body: Record<string, string> = {}; for (const [k, v] of form.entries()) if (typeof v === 'string' && !['dtlx_qldt_csrf', 'business_action'].includes(k)) body[k] = v;
       const r = await api<any>(c, '/contracts/sign', { body });
-      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã ghi nhận chữ ký.', type: 'success' } : { action: 'xem', id, msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã ghi nhận chữ ký.', type: 'success' } : { action: 'xem', id, msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     return redirect(url(SLUG, { msg: 'Biểu mẫu cũ đã hết hạn; vui lòng tải lại.', type: 'error' }));
   },

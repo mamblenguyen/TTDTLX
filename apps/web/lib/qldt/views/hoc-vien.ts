@@ -11,12 +11,16 @@ const redirect = (to: string) => new Response(null, { status: 303, headers: { lo
 const csrf = (c: Ctx) => `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">`;
 const NOT_FOUND = 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.';
 
-interface Item { id: number; profileCode: string | null; fullName: string; licenseClass: string | null; phone: string | null; class: { name: string } | null; status: string; owner: { name: string } | null; tuitionTotal?: number; paid?: number }
+interface Item { branch?: string; note?: string; id: number; profileCode: string | null; fullName: string; licenseClass: string | null; phone: string | null; class: { name: string } | null; status: string; owner: { name: string } | null; tuitionTotal?: number; paid?: number }
 
-async function list(c: Ctx): Promise<string> {
+/** Mỗi lần chỉ tải 10 học viên; nút "Tải thêm" lấy 10 người kế tiếp (không tải lại trang). */
+const PER = 10;
+
+async function list(c: Ctx): Promise<string | Response> {
   const q = c.q;
   const search = (q.get('s') ?? '').trim();
-  const page = Math.max(1, parseInt(q.get('paged') ?? '1', 10) || 1);
+  const partial = q.get('partial') === '1';   // yêu cầu lấy thêm các dòng kế tiếp (JSON), không phải cả trang
+  const page = partial ? Math.max(1, parseInt(q.get('paged') ?? '1', 10) || 1) : 1;
   let status = (q.get('status') ?? '').trim();
   if (status && status !== 'tat-ca' && !STUDENT_STATUSES.includes(status)) status = '';
   const classId = Math.max(0, parseInt(q.get('class_id') ?? '0', 10) || 0);
@@ -24,23 +28,49 @@ async function list(c: Ctx): Promise<string> {
   const ownerMe = isOffice(c.me) && q.get('owner') === 'me';
 
   const [r, classes, sched] = await Promise.all([
-    api<{ total: number; items: Item[] }>(c, '/students', { query: { q: search || undefined, status: status || undefined, classId: classId ? String(classId) : undefined, license: license || undefined, owner: ownerMe ? 'me' : undefined, page: String(page) } }),
+    api<{ total: number; items: Item[] }>(c, '/students', { query: { q: search || undefined, status: status || undefined, classId: classId ? String(classId) : undefined, license: license || undefined, owner: ownerMe ? 'me' : undefined, page: String(page), limit: String(PER) } }),
     api<{ id: number; name: string }[]>(c, '/classes'),
     isAdmin(c.me) ? api<{ id: number; fullName: string }[]>(c, '/staff', { query: { role: 'sap_lich' } }) : Promise.resolve({ data: [] as any[] }),
   ]);
-  const total = r.data.total ?? 0, rows = r.data.items ?? [], limit = 50;
+  const total = r.data.total ?? 0, rows = r.data.items ?? [];
   const schedAccounts = Array.isArray(sched.data) ? sched.data : [];
   const showBulk = isAdmin(c.me) && schedAccounts.length > 0;
   const hasFilter = !!(search || status || classId || license || ownerMe);
 
-  let h = layoutStart(c, 'hoc-vien', 'Học viên') + flash(c);
+  const rowHtml = (s: Item): string => {
+      const tt = s.status || 'Đang học';
+      const badge = tt === 'Đang học' ? 'blue' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(tt) ? 'green' : 'gray';
+      return `<tr>
+${showBulk ? `<td><input type="checkbox" name="bulk_ids[]" value="${s.id}" form="dtlx-bulk-owner" aria-label="Chọn học viên"></td>` : ''}
+<td><div class="dtlx-qldt-person"><span class="dtlx-qldt-avatar-placeholder">${esc([...s.fullName][0] ?? '')}</span><span><small>${esc(s.profileCode ?? '')}</small><br><strong>${esc(s.fullName)}</strong></span></div></td>
+<td>${esc(s.licenseClass ?? '')}</td>
+<td>${esc(s.phone ?? '')}</td>
+<td>${esc(s.branch || '—')}</td>
+<td>${s.class ? esc(s.class.name) : '—'}</td>
+<td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badge}">${esc(tt)}</span></td>
+<td>${s.owner ? esc(s.owner.name) : '—'}</td>
+<td>${s.note ? `<span style="display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom" title="${esc(s.note)}">${esc(s.note)}</span>` : '—'}</td>
+${!isScheduler(c.me) ? `<td>${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}</td>` : ''}
+<td class="dtlx-qldt-row-actions">
+<a href="${esc(url('hoc-vien', { action: 'xem', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Chi tiết</a>
+${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a>${isAdmin(c.me) && tt !== 'Lưu trữ' ? `<a href="${esc(url('hoc-vien', { action: 'xoa', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Lưu trữ</a><a href="${esc(url('hoc-vien', { action: 'xoa-han', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e;border-color:#b32d2e">Xóa</a>` : ''}` : ''}
+</td>
+</tr>
+`;
+  };
+  if (partial) {
+    const shown = Math.min(total, page * PER);
+    return new Response(JSON.stringify({ html: rows.map(rowHtml).join(''), shown, total, hasMore: shown < total }), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+  const note = (await api<any>(c, '/drafts/note-take', { body: {} }).catch(() => null))?.data?.text;
+  let h = layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + (note ? `<div class="dtlx-qldt-flash dtlx-qldt-flash--success">${esc(note)}</div>` : '');
   h += `<div class="dtlx-qldt-toolbar">
 <form method="get" class="dtlx-qldt-inline-filter">
 <input type="hidden" name="dtlx_qldt" value="hoc-vien">
 <input type="text" name="s" value="${esc(search)}" placeholder="Tìm theo tên, mã hồ sơ, SĐT, CCCD...">
 <select name="status" aria-label="Trạng thái"><option value="">Hồ sơ đang quản lý</option><option value="tat-ca" ${status === 'tat-ca' ? "selected='selected'" : ''}>Tất cả, gồm lưu trữ</option>${STUDENT_STATUSES.map((t) => `<option ${status === t ? "selected='selected'" : ''}>${esc(t)}</option>`).join('')}</select>
 <select name="class_id" aria-label="Lớp"><option value="">Tất cả lớp</option>${(Array.isArray(classes.data) ? classes.data : []).map((k) => `<option value="${k.id}" ${classId === k.id ? "selected='selected'" : ''}>${esc(k.name)}</option>`).join('')}</select>
-<input name="license" value="${esc(license)}" placeholder="Lọc hạng đăng ký" aria-label="Hạng đăng ký">
+<select name="license" aria-label="Hạng đăng ký"><option value="">Tất cả hạng</option>${['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'].map((x) => `<option ${license === x ? "selected='selected'" : ''}>${x}</option>`).join('')}</select>
 ${isOffice(c.me) ? `<select name="owner" aria-label="Người phụ trách"><option value="">Tất cả học viên</option><option value="me" ${ownerMe ? "selected='selected'" : ''}>Học viên của tôi</option></select>` : ''}
 <button class="dtlx-qldt-btn">Tìm</button>
 ${hasFilter ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">Xoá lọc</a>` : ''}
@@ -49,48 +79,54 @@ ${hasFilter ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">Xoá lọ
 ${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'them' }))}" class="dtlx-qldt-btn dtlx-qldt-btn-primary">+ Thêm học viên</a>` : ''}
 </div>
 `;
-  if (showBulk) h += `<form method="post" id="dtlx-bulk-owner" class="dtlx-qldt-inline-filter">${csrf(c)}<input type="hidden" name="bulk_action" value="gan-phu-trach">
+  if (showBulk) h += `<form method="post" id="dtlx-bulk-owner" class="dtlx-qldt-inline-filter" hidden>${csrf(c)}<input type="hidden" name="bulk_action" value="gan-phu-trach">
+<style>#dtlx-bulk-owner[hidden]{display:none!important}</style><strong id="dtlx-bulk-count">Đã chọn 0 học viên</strong>
 <label>Gán học viên đã tick cho <select name="bulk_owner"><option value="0">— Bỏ người phụ trách —</option>${schedAccounts.map((s) => `<option value="${s.id}">${esc(s.fullName)}</option>`).join('')}</select></label>
-<button class="dtlx-qldt-btn" type="submit">Gán người phụ trách</button> <label><input type="checkbox" onclick="document.querySelectorAll('input[name=\\'bulk_ids[]\\']').forEach(function(c){c.checked=this.checked}.bind(this))"> Chọn tất cả trên trang</label>
+<button class="dtlx-qldt-btn" type="submit">Gán người phụ trách</button>
 </form>
+<script>(function(){var bar=document.getElementById('dtlx-bulk-owner'),all=document.getElementById('dtlx-bulk-all'),cnt=document.getElementById('dtlx-bulk-count');function boxes(){return Array.prototype.slice.call(document.querySelectorAll('input[name="bulk_ids[]"]'));}function upd(){var n=boxes().filter(function(c){return c.checked}).length;bar.hidden=n===0;cnt.textContent='Đã chọn '+n+' học viên';if(all)all.checked=n>0&&n===boxes().length;}document.addEventListener('change',function(e){if(e.target===all){boxes().forEach(function(c){c.checked=all.checked});upd();}else if(e.target.name==='bulk_ids[]')upd();});})();</script>
 `;
   h += `<div class="dtlx-qldt-table-wrap">
-<table class="dtlx-qldt-table">
+<table class="dtlx-qldt-table" data-no-page>
 <thead>
-<tr>${showBulk ? '<th></th>' : ''}<th>Mã hồ sơ / Họ tên</th><th>Hạng</th><th>SĐT</th><th>Lớp</th><th>Trạng thái</th><th>Phụ trách</th>${!isScheduler(c.me) ? '<th>Học phí</th>' : ''}<th></th></tr>
+<tr>${showBulk ? '<th><input type="checkbox" id="dtlx-bulk-all" aria-label="Chọn tất cả trên trang"></th>' : ''}<th>Mã hồ sơ / Họ tên</th><th>Hạng</th><th>SĐT</th><th>Chi nhánh</th><th>Lớp</th><th>Trạng thái</th><th>Phụ trách</th><th>Ghi chú</th>${!isScheduler(c.me) ? '<th>Học phí</th>' : ''}<th></th></tr>
 </thead>
 <tbody>
 `;
   if (rows.length) {
-    for (const s of rows) {
-      const tt = s.status || 'Đang học';
-      const badge = tt === 'Đang học' ? 'blue' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(tt) ? 'green' : 'gray';
-      h += `<tr>
-${showBulk ? `<td><input type="checkbox" name="bulk_ids[]" value="${s.id}" form="dtlx-bulk-owner" aria-label="Chọn học viên"></td>` : ''}
-<td><div class="dtlx-qldt-person"><span class="dtlx-qldt-avatar-placeholder">${esc([...s.fullName][0] ?? '')}</span><span><small>${esc(s.profileCode ?? '')}</small><br><strong>${esc(s.fullName)}</strong></span></div></td>
-<td>${esc(s.licenseClass ?? '')}</td>
-<td>${esc(s.phone ?? '')}</td>
-<td>${s.class ? esc(s.class.name) : '—'}</td>
-<td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badge}">${esc(tt)}</span></td>
-<td>${s.owner ? esc(s.owner.name) : '—'}</td>
-${!isScheduler(c.me) ? `<td>${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}</td>` : ''}
-<td class="dtlx-qldt-row-actions">
-<a href="${esc(url('hoc-vien', { action: 'xem', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Chi tiết</a>
-${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a>${isAdmin(c.me) && tt !== 'Lưu trữ' ? `<a href="${esc(url('hoc-vien', { action: 'xoa', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Lưu trữ</a>` : ''}` : ''}
-</td>
-</tr>
-`;
-    }
-  } else h += `<tr><td colspan="9" class="dtlx-qldt-table-empty">${search ? 'Không tìm thấy học viên phù hợp.' : 'Chưa có học viên nào.'}</td></tr>\n`;
+    for (const s of rows) h += rowHtml(s);
+  } else h += `<tr><td colspan="11" class="dtlx-qldt-table-empty">${search ? 'Không tìm thấy học viên phù hợp.' : 'Chưa có học viên nào.'}</td></tr>\n`;
   h += `</tbody>
 </table>
 </div>
 `;
-  if (total > limit) {
-    h += '<div class="dtlx-qldt-pagination">\n';
-    for (let i = 1; i <= Math.ceil(total / limit); i++) h += `<a class="${i === page ? 'is-active' : ''}" href="${esc(url('hoc-vien', { s: search, status, class_id: classId, license, paged: i }))}">${i}</a>\n`;
-    h += '</div>\n';
+  if (rows.length) {
+    const more = rows.length < total;
+    const base = url('hoc-vien', { s: search, status, class_id: classId, license, owner: ownerMe ? 'me' : '', partial: 1 });
+    h += `<div class="dtlx-loadmore dtlx-no-print" id="dtlx-loadmore" data-url="${esc(base)}">
+<style>.dtlx-loadmore{display:flex;flex-direction:column;align-items:center;gap:8px;margin:16px 0}.dtlx-loadmore button{min-width:240px;justify-content:center}.dtlx-loadmore button[hidden]{display:none!important}.dtlx-loadmore-info{color:#667085;font-size:13px}@media(max-width:640px){.dtlx-loadmore button{width:100%}}</style>
+<button type="button" class="dtlx-qldt-btn"${more ? '' : ' hidden'}>Tải thêm ${PER} học viên</button><span class="dtlx-loadmore-info">Đang hiện ${rows.length} / ${numberFormat(total)} học viên</span></div>
+<script>(function(){var box=document.getElementById('dtlx-loadmore');if(!box)return;var btn=box.querySelector('button'),info=box.querySelector('.dtlx-loadmore-info'),table=document.querySelector('table.dtlx-qldt-table'),tb=table&&table.tBodies[0],next=2,busy=false,label=btn.textContent;if(!tb)return;
+btn.addEventListener('click',function(){if(busy)return;busy=true;btn.disabled=true;btn.textContent='Đang tải…';
+fetch(box.dataset.url+'&paged='+next,{credentials:'same-origin',headers:{accept:'application/json'}}).then(function(r){if(!r.ok)throw new Error('x');return r.json();}).then(function(d){tb.insertAdjacentHTML('beforeend',d.html);next++;info.textContent='Đang hiện '+d.shown+' / '+d.total+' học viên';if(d.hasMore){btn.textContent=label;btn.disabled=false;}else{btn.hidden=true;}delete table.dataset.mobileDone;if(window.dtlxMobile)window.dtlxMobile.refresh();if(window.dtlxTables)window.dtlxTables.init(table);}).catch(function(){btn.textContent='Không tải được, bấm để thử lại';btn.disabled=false;}).then(function(){busy=false;});});})();</script>
+`;
   }
+  return h + layoutEnd();
+}
+
+/** Trang xác nhận XÓA VĨNH VIỄN (chỉ hồ sơ chưa có lịch sử đào tạo): liệt kê chính xác dữ liệu sẽ mất. */
+async function deletePage(c: Ctx, id: number): Promise<string | Response> {
+  const r = await api<any>(c, `/students/${id}/delete-preview`);
+  if (r.status >= 400) return redirect(url('hoc-vien', { msg: r.data?.message || NOT_FOUND, type: 'error' }));
+  const d = r.data, n = d.counts;
+  let h = layoutStart(c, 'hoc-vien', 'Xóa hồ sơ học viên') + flash(c);
+  h += `<div class="dtlx-qldt-card"><h2>Xóa vĩnh viễn hồ sơ: ${esc(d.name)}</h2><p>${esc((d.code || '') + ' · ' + d.status)}</p>`;
+  if (d.blockers.length) {
+    h += `<div class="dtlx-qldt-flash dtlx-qldt-flash--error"><strong>Không xóa được hồ sơ này vì đã có lịch sử đào tạo:</strong><br>${(d.blockers as string[]).map(esc).join('<br>')}</div><p>Hãy dùng <strong>Lưu trữ</strong> để giữ lại lịch sử.</p><div class="dtlx-qldt-form-actions"><a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('hoc-vien', { action: 'xoa', id }))}">Lưu trữ hồ sơ</a><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">← Danh sách học viên</a></div></div>`;
+    return h + layoutEnd();
+  }
+  h += `<p>Hồ sơ chưa có lịch sử đào tạo nên có thể xóa. <strong>Dữ liệu sau sẽ mất:</strong></p><ul><li>Hồ sơ học viên và hồ sơ cá nhân${n.person ? ' (người dùng chung)' : ''}</li><li>${n.payments} phiếu thu (tổng ${numberFormat(n.paymentTotal)} VNĐ)${(d.payments as any[]).length ? ': ' + (d.payments as any[]).map((p) => esc(p.code)).join(', ') : ''}</li><li>${n.requests} đơn từ, ${n.contracts} hợp đồng (chưa ký)</li><li>${n.account} tài khoản đăng nhập và thông báo của học viên</li><li>${n.openFees} khoản phụ phí chưa thu (bị hủy)</li></ul><p>Bản sao đầy đủ được lưu vào lịch sử thay đổi trước khi xóa.</p>
+<form method="post" class="dtlx-qldt-form" action="${esc(url('hoc-vien', { action: 'xoa-han', id }))}">${csrf(c)}<label><input type="checkbox" name="confirm" value="1" required> Tôi hiểu hồ sơ và các dữ liệu trên sẽ bị xóa vĩnh viễn.</label><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-danger">Xóa vĩnh viễn</button><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">Huỷ</a></div></form></div>`;
   return h + layoutEnd();
 }
 
@@ -122,12 +158,13 @@ export const view: View = {
     const action = (c.q.get('action') ?? 'danh-sach').toLowerCase().replace(/[^a-z0-9_-]/g, '');
     const id = idOf(c);
     if (action === 'them' && id) return redirect(url('hoc-vien', { msg: 'Thêm hồ sơ không được sử dụng ID của hồ sơ cũ.', type: 'error' }));
-    if (['sua', 'xoa', 'xem', 'in-don'].includes(action)) {
+    if (['sua', 'xoa', 'xoa-han', 'xem', 'in-don'].includes(action)) {
       const r = await api(c, `/students/${id}`);
       if (r.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' }));
     }
     if (['them', 'sua'].includes(action) && !isOffice(c.me)) return redirect(url('dashboard'));
     if (action === 'xoa') return archivePage(c, id);
+    if (action === 'xoa-han') return isAdmin(c.me) ? deletePage(c, id) : redirect(url('dashboard'));
     if (action === 'them' || action === 'sua') {
       const form = await renderForm(c, action, id, layoutStart as any, flash(c));
       return (form ?? layoutStart(c, 'hoc-vien', 'Học viên') + flash(c) + '<p>Không tìm thấy học viên.</p>\n') + layoutEnd();
@@ -147,13 +184,13 @@ export const view: View = {
       if (chk.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' }));
       const fwd = new FormData(); for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf') fwd.append(k, v as any);
       const r = await apiForm<any>(c, `/students/${id}/documents-intake`, fwd);
-      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
+      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.';
       return redirect(back + (back.includes('?') ? '&' : '?') + `msg=${encodeURIComponent(msg)}&type=${r.status < 400 ? 'success' : 'error'}#giay-to`);
     }
     if (action === 'xem' && id && form.get('business_action') === 'online_hours') {
       const back = url('hoc-vien', { action: 'xem', id });
       const r = await api<any>(c, `/students/${id}/online-hours`, { body: { operation_token: String(form.get('operation_token') ?? ''), online_hours: String(form.get('online_hours') ?? '') } });
-      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
+      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.';
       return redirect(back + `&msg=${encodeURIComponent(msg)}&type=${r.status < 400 ? 'success' : 'error'}#noi-dung-hoc`);
     }
     if (action === 'danh-sach' && form.get('bulk_action') === 'gan-phu-trach') {
@@ -162,15 +199,21 @@ export const view: View = {
       const owner = parseInt(String(form.get('bulk_owner') ?? '0'), 10) || 0;
       if (!ids.length) return redirect(url('hoc-vien', { msg: 'Chọn ít nhất một học viên.', type: 'error' }));
       const r = await api<any>(c, '/students/bulk-owner', { body: { ids, ownerId: owner || null } });
-      if (r.status >= 400) return redirect(url('hoc-vien', { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      if (r.status >= 400) return redirect(url('hoc-vien', { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
       return redirect(url('hoc-vien', { msg: `Đã cập nhật người phụ trách cho ${r.data.updated} học viên.` }));
+    }
+    if (action === 'xoa-han' && id) {
+      if (!isAdmin(c.me)) return redirect(url('dashboard'));
+      const r = await api<any>(c, `/students/${id}/delete`, { body: { confirm: String(form.get('confirm') ?? '') } });
+      if (r.status >= 400) return redirect(url('hoc-vien', { action: 'xoa-han', id, msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
+      return redirect(url('hoc-vien', { msg: r.data.message }));
     }
     if (action === 'xoa' && id) {
       const chk = await api(c, `/students/${id}`);
       if (chk.status !== 200) return redirect(url('dashboard', { msg: NOT_FOUND, type: 'error' }));
       if (!isAdmin(c.me)) return redirect(url('dashboard'));
       const r = await api<any>(c, `/students/${id}/archive`, { body: { revision: String(form.get('revision') ?? ''), reason: String(form.get('change_reason') ?? '') } });
-      if (r.status >= 400) return redirect(url('hoc-vien', { action: 'xoa', id, msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      if (r.status >= 400) return redirect(url('hoc-vien', { action: 'xoa', id, msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
       return redirect(url('hoc-vien', { msg: 'Đã lưu trữ hồ sơ; lịch sử được giữ lại.' }));
     }
     if ((action === 'them' || action === 'sua') && isOffice(c.me)) {
@@ -182,12 +225,16 @@ export const view: View = {
         if (typeof v === 'string' && !['password', 'operation_token', 'csrf', 'revision'].includes(k)) setNested(draft, k, v);
       }
       const r = await apiForm<any>(c, action === 'sua' ? `/students/${id}/save` : '/students/save', fwd);
-      if (r.status < 400) return redirect(url('hoc-vien', { msg: r.data.message }));
+      if (r.status < 400) {
+        if (action === 'them' && r.data.generatedPassword) await api(c, '/drafts/note-save', { body: { text: `Mật khẩu tài khoản học viên (chỉ hiện một lần, hãy ghi lại và gửi cho học viên): ${r.data.generatedPassword}` } }).catch(() => undefined);
+        if (action === 'them' && r.data.receiptId) return redirect(url('hoc-phi', { action: 'in-phieu', id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
+        return redirect(url('hoc-vien', { msg: r.data.message }));
+      }
       await saveDraft(c, id, action, draft);
       return redirect(url('hoc-vien', { action, id, msg: r.data?.message || 'Không thể lưu hồ sơ học viên.', type: 'error' }));
     }
     return redirect(url('hoc-vien', { msg: 'Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.', type: 'error' }));
   },
   /** Bản gốc: bulk → "Phiên làm việc hết hạn." về danh sách; lưu trữ → quay lại trang lưu trữ. */
-  csrfFail: (c) => (c.q.get('action') === 'xem' ? url('hoc-vien', { action: 'xem', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) + '#giay-to' : ['them', 'sua'].includes(c.q.get('action') ?? '') ? url('hoc-vien', { msg: 'Phiên làm việc hết hạn, vui lòng thử lại.', type: 'error' }) : c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
+  csrfFail: (c) => (c.q.get('action') === 'xem' ? url('hoc-vien', { action: 'xem', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) + '#giay-to' : ['them', 'sua'].includes(c.q.get('action') ?? '') ? url('hoc-vien', { msg: 'Trang đã mở quá lâu. Hãy tải lại trang rồi thử lại.', type: 'error' }) : c.q.get('action') === 'xoa' ? url('hoc-vien', { action: 'xoa', id: idOf(c), msg: 'Phiên làm việc hết hạn.', type: 'error' }) : url('hoc-vien', { msg: 'Phiên làm việc hết hạn.', type: 'error' })),
 };

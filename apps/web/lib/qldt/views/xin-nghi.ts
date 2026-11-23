@@ -3,6 +3,7 @@ import { esc, url } from '../html';
 import { api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
+import { teacherBar } from './today-banner';
 
 const SLUG = 'xin-nghi';
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
@@ -21,6 +22,7 @@ export const view: View = {
     const [list, cfg] = await Promise.all([api<any>(c, '/teacher-slots', { query: { type: 'unavailable' } }), admin ? api<any>(c, '/calendar/config') : Promise.resolve({ data: { teachers: [] } } as any)]);
     const rows: any[] = (list.data ?? []).slice(0, 50), today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
     let h = layoutStart(c, SLUG, 'Xin nghỉ dạy') + flash(c);
+    h += c.me!.role === 'giao_vien' ? teacherBar('nghi', (x) => url(x)) : '';
     h += `<div class="dtlx-qldt-card"><h2>${sched ? 'Ghi lịch nghỉ cho giáo viên' : 'Gửi đề nghị nghỉ dạy'}</h2><p>Chọn ngày và giờ nghỉ. Nếu trùng buổi đã xếp, quản lý sẽ thay giáo viên dạy hoặc dời lịch rồi mới duyệt nghỉ; học viên bị ảnh hưởng được thông báo.</p><form method="post" class="dtlx-revenue-filter dtlx-leave-request">${csrf(c)}<input type="hidden" name="business_action" value="slot_create"><input type="hidden" name="slot_type" value="unavailable">`;
     h += admin ? `<div class="dtlx-qldt-field"><label>Giáo viên *</label><select name="teacher_id" required><option value="">— Chọn —</option>${(cfg.data.teachers as any[]).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : `<input type="hidden" name="teacher_id" value="${me.id}">`;
     h += `<div class="dtlx-qldt-field"><label for="xn-from">Từ ngày</label><input type="date" id="xn-from" name="date_from" min="${today}" value="${today}" required></div><div class="dtlx-qldt-field"><label for="xn-to">Đến ngày</label><input type="date" id="xn-to" name="date_to" min="${today}" value="${today}" required></div><div class="dtlx-qldt-field"><label for="xn-tf">Từ giờ</label><input type="time" id="xn-tf" name="time_from" value="07:00" required></div><div class="dtlx-qldt-field"><label for="xn-tt">Đến giờ</label><input type="time" id="xn-tt" name="time_to" value="09:00" required></div><div class="dtlx-qldt-field"><label>&nbsp;</label><button type="button" class="dtlx-qldt-btn" id="xn-allday">Nghỉ cả ngày</button></div><div class="dtlx-qldt-field" style="flex:1 1 100%"><label for="xn-reason">Lý do</label><input type="text" id="xn-reason" name="reason" maxlength="300" required placeholder="VD: Việc gia đình"></div><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">${sched ? 'Ghi lịch nghỉ' : 'Gửi đề nghị nghỉ'}</button></form>${SCRIPT_ALLDAY}</div>`;
@@ -60,7 +62,7 @@ export const view: View = {
 
   async post(c, form) {
     const act = String(form.get('business_action') ?? ''), f = (k: string) => String(form.get(k) ?? '');
-    const done = (r: any, ok: string) => redirect(url(SLUG, r.status < 400 ? { msg: ok, type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    const done = (r: any, ok: string) => redirect(url(SLUG, r.status < 400 ? { msg: ok, type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     if (act === 'slot_create') {
       const r = await api<any>(c, '/teacher-slots', { body: { teacherId: Number(f('teacher_id')), slotType: f('slot_type'), dateFrom: f('date_from'), dateTo: f('date_to'), timeFrom: f('time_from'), timeTo: f('time_to'), reason: f('reason') } });
       return done(r, 'Đã lưu nghiệp vụ.');

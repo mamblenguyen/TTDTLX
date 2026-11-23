@@ -62,5 +62,5 @@ export async function inboxPost(c: Ctx, form: FormData): Promise<Response> {
   if (act !== 'booking_review') return redirect(url(SLUG, { msg: 'Thao tác không thuộc màn hình này.', type: 'error' }));
   const body: Record<string, string> = {}; for (const [k, v] of form.entries()) if (typeof v === 'string' && !['dtlx_qldt_csrf', 'business_action'].includes(k)) body[k] = v;
   const r = await api<any>(c, '/requests-review', { body });
-  return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+  return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
 }

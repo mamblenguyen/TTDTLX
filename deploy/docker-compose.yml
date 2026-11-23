@@ -8,7 +8,9 @@ services:
   mysql:
     <<: *restart
     image: mysql:8.0
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    # Tiết kiệm RAM cho server dùng chung với WordPress: tắt performance_schema, buffer pool nhỏ, giới hạn bộ nhớ container
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--performance_schema=OFF", "--innodb-buffer-pool-size=${MYSQL_BUFFER_POOL:-128M}", "--max-connections=60"]
+    mem_limit: ${MYSQL_MEM:-512m}
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Thiếu MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-ttdtlx}
@@ -37,8 +39,10 @@ services:
   api:
     <<: *restart
     image: ${IMAGE_PREFIX}-api:${TAG}
+    mem_limit: ${API_MEM:-384m}
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=256
       TZ: Asia/Ho_Chi_Minh
       PORT: "4000"
       DATABASE_URL: mysql://${MYSQL_USER:-ttdtlx}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-ttdtlx}
@@ -61,13 +65,46 @@ services:
   web:
     <<: *restart
     image: ${IMAGE_PREFIX}-web:${TAG}
+    mem_limit: ${WEB_MEM:-384m}
     environment:
       TZ: Asia/Ho_Chi_Minh
+      NODE_OPTIONS: --max-old-space-size=256
+      # Trang /admin gọi API từ phía server lúc chạy (đọc process.env.API_URL), nên phải đặt cả ở đây
+      API_URL: http://api:4000
     depends_on:
       api: { condition: service_healthy }
-    # Chỉ mở ra localhost: nếu không dùng Caddy kèm theo, đặt Nginx/Caddy ngoài trỏ vào đây.
+    # Mặc định chỉ mở ở localhost. Nếu cổng vào (Cloudflare Tunnel/proxy) nằm ở máy khác trong mạng nội bộ, đặt WEB_BIND=<IP nội bộ của server>.
     ports:
-      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
+
+  # Trang quản trị CSDL (phpMyAdmin) - mặc định TẮT. Bật bằng COMPOSE_PROFILES=dbadmin trong .env.
+  # Chỉ mở ở 127.0.0.1; phải đặt sau Nginx + lớp bảo vệ (xem docs/HUONG-DAN-TRIEN-KHAI.md mục N).
+  phpmyadmin:
+    <<: *restart
+    profiles: ["dbadmin"]
+    image: phpmyadmin:5.2
+    mem_limit: ${DBADMIN_MEM:-192m}
+    environment:
+      PMA_HOST: mysql
+      PMA_ABSOLUTE_URI: ${DBADMIN_URL:-}
+      UPLOAD_LIMIT: 128M
+    depends_on:
+      mysql: { condition: service_healthy }
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${DBADMIN_PORT:-8081}:80"
+
+  # Cloudflare Tunnel RIÊNG của dự án (không dùng chung tunnel nào khác). Bật bằng COMPOSE_PROFILES có "tunnel" + TUNNEL_TOKEN trong .env.
+  # Đường vào cấu hình trên Cloudflare: admin.<domain> -> http://web:3000 ; inet-phpmyadmin.<domain> -> http://phpmyadmin:80
+  cloudflared:
+    <<: *restart
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    mem_limit: ${TUNNEL_MEM:-128m}
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
 
   # Bật bằng COMPOSE_PROFILES=proxy trong .env (HTTPS tự động qua Let's Encrypt).
   caddy:
@@ -75,7 +112,7 @@ services:
     profiles: ["proxy"]
     image: caddy:2-alpine
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?Thiếu SITE_ADDRESS}
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

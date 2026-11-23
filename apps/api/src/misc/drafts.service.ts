@@ -23,6 +23,11 @@ export class DraftsService {
     return { ok: true };
   }
 
+  private notes = new Map<number, { text: string; at: number }>();
+  /** Thông báo hiện một lần (ví dụ mật khẩu tự sinh): lưu theo tài khoản người thao tác, lấy ra một lần, không đi qua URL. */
+  saveNote(u: AuthUser, text: unknown, now = Date.now()) { this.notes.set(u.accountId, { text: String(text ?? '').slice(0, 500), at: now }); return { ok: true }; }
+  takeNote(u: AuthUser, now = Date.now()) { const n = this.notes.get(u.accountId); this.notes.delete(u.accountId); return n && n.at >= now - TTL_MS ? { text: n.text } : { text: '' }; }
+
   /** Lấy nháp của tài khoản (xóa luôn); null nếu không có hoặc hết hạn. */
   take(u: AuthUser, now = Date.now()) {
     const d = this.drafts.get(u.accountId);
@@ -35,5 +40,7 @@ export class DraftsService {
 export class DraftsController {
   constructor(private s: DraftsService) {}
   @Post('save') save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.save(u, b); }
+  @Post('note-save') noteSave(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveNote(u, b?.text); }
+  @Post('note-take') noteTake(@CurrentUser() u: AuthUser) { return this.s.takeNote(u); }
   @Post('take') take(@CurrentUser() u: AuthUser) { return this.s.take(u) ?? { none: true }; }
 }

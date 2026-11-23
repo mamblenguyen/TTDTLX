@@ -54,7 +54,7 @@ export const view: View = {
   async post(c, form) {
     const act = String(form.get('business_action') ?? ''), body: Record<string, any> = {};
     for (const [k, v] of form.entries()) { if (typeof v !== 'string' || ['dtlx_qldt_csrf', 'business_action'].includes(k)) continue; if (k === 'weekdays[]') (body.weekdays ??= []).push(v); else body[k] = v; }
-    const done = (r: any) => redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    const done = (r: any) => redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     switch (act) {
       case 'slot_weekly': return done(await api<any>(c, '/teacher-hub/weekly', { body }));
       case 'slot_review': return done(await api<any>(c, '/teacher-hub/slot-review', { body }));

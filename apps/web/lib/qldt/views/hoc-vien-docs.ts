@@ -1,5 +1,6 @@
 /** Giấy tờ học viên – port của legal_doc_row / legal_render_documents / legal_form_documents / legal_form_gksk_row (legal-rules.php). */
 import { dmy, esc, url } from '../html';
+import { isHiddenPage } from '../menu-data';
 import { Ctx, isOffice } from '../session';
 
 export interface FileRow { id: number; status: string; privateFileId: number; createdAt: string; documentNo: string | null; issueDate: string; expiryDate: string; issuer: string | null }
@@ -36,7 +37,7 @@ export function docRow(i: number, type: string, label: string, note: string, bad
   for (const [name, f] of Object.entries(files)) {
     if (!f.privateFileId) continue;
     h += `<a href="${esc(url('tep-ho-so', { id: f.privateFileId }))}" target="_blank" rel="noopener">${esc(name === 'File' ? 'Xem file' : 'Xem ' + lower(name))}</a> <small>(${esc(f.status === 'valid' ? 'đã xác nhận' : 'chờ kiểm tra')}${f.createdAt ? ', ' + esc(f.createdAt.slice(0, 10)) : ''})</small><br>`;
-    if (admin && f.status === 'pending') h += `<a href="${esc(url('ho-so-so', { review_id: f.id }))}">Kiểm tra tài liệu #${f.id}</a><br>`;
+    if (admin && !isHiddenPage('ho-so-so') && f.status === 'pending') h += `<a href="${esc(url('ho-so-so', { review_id: f.id }))}">Kiểm tra tài liệu #${f.id}</a><br>`;
   }
   if (admin) {
     if (sides) h += `<label class="dtlx-qldt-doc-file">Mặt trước <input type="file" name="doc_file_${i}" accept="${ACCEPT}"></label><label class="dtlx-qldt-doc-file">Mặt sau <input type="file" name="doc_file_${i}_b" accept="${ACCEPT}"></label>`;
