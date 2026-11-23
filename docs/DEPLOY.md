@@ -1,5 +1,7 @@
 # Triển khai (CI/CD) – GitHub Actions + Docker + SSH
 
+> **Hướng dẫn từng bước cho server có sẵn nhiều site (Nginx/Apache + subdomain): xem [HUONG-DAN-TRIEN-KHAI.md](HUONG-DAN-TRIEN-KHAI.md).**
+
 ## Luồng 3 bước
 
 ```
