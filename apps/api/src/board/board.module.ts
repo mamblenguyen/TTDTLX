@@ -32,7 +32,7 @@ export class BoardService {
       const a = toMinutes(s.timeFrom), b = toMinutes(s.timeTo);
       if (s.slotType === 'unavailable') blocks.push({ teacher: s.teacherId, a, b, reason: s.reason ?? '' }); else (windows[s.teacherId] ??= []).push([a, b]);
     }
-    const vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, take: 100 })).map((v) => ({ id: v.id, name: v.plateNumber, hang: (v.licenseClass ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean) }));
+    const vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, take: 100 })).filter((v) => (v.data as any)?.training_off !== true).map((v) => ({ id: v.id, name: v.plateNumber, hang: (v.licenseClass ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean) }));
     return { teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), sessions, blocks, windows, vehicles, today: nowVN().date, nowMinutes: nowVN().minutes };
   }
 
