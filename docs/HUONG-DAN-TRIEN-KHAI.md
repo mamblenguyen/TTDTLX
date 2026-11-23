@@ -1,64 +1,74 @@
-# Hướng dẫn triển khai từng bước (server có sẵn nhiều site WordPress)
+# Hướng dẫn triển khai từng bước (server nằm sau NAT, vào qua Cloudflare Tunnel + Tailscale)
 
 ## Mô hình
 
 ```
-nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ SERVER
-   (code)        (test ở local     (tự động deploy
-                  + CI trên GitHub)  lên server)
+nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ GitHub Actions ──(Tailscale + SSH)──▶ SERVER
+   (code)        (test ở local     (tự deploy)                                         │
+                  + CI trên GitHub)                          người dùng ──Cloudflare Tunnel──▶ cổng 8100
 ```
 
-- **Chỉ có MỘT server: production.** Không có server dev.
-- **`dev` chỉ là nhánh tích hợp để test**: bạn test ở máy local; GitHub chạy CI (kiểm tra kiểu, test, e2e trên MySQL thật) và `smoke` (chạy thử toàn bộ quy trình deploy trên máy ảo của GitHub) nhưng **không deploy**.
-- **Merge vào `production` = deploy lên server ngay** (gói GitHub Free + repo private không có bước duyệt tay).
-- Bạn push **từng thay đổi một** qua cả 3 bước; mỗi lần đều đi đúng vòng đó (xem mục J).
+- **Chỉ có MỘT server: production.** `dev` chỉ là nhánh tích hợp để test ở local; GitHub chạy CI + `smoke` cho `dev` nhưng **không deploy**.
+- **Merge vào `production` = deploy ngay** (gói GitHub Free + repo private không có bước duyệt tay).
+- Mỗi thay đổi đi qua đủ 3 bước, push từng lần (mục J).
 
-| | Giá trị (ví dụ – thay bằng thật) |
+### Hiện trạng server đã khảo sát (để tham khảo)
+- Debian 13, x86_64, 10 nhân, RAM 3,8 GB (còn ~1,8 GB), đĩa còn 23 GB. Docker 29.x và Compose v5 **đã cài**, `khang` đã trong nhóm `docker`.
+- Server `192.168.100.5` (mạng nội bộ) + Tailscale `100.97.170.24`. **Không có cổng 443**; các site WordPress chạy trong Docker ở cổng `8094`, `8095`, `8096`, `8098`, được đưa ra Internet qua **Cloudflare Tunnel `inet_tunnel`** (bộ kết nối chạy ở máy khác). Nginx trên máy chủ chỉ phục vụ site Laravel `365home.vn`, **không liên quan** đến các site này và dự án này cũng **không dùng/đụng** nó.
+- Vì server nằm sau NAT nên GitHub Actions không SSH trực tiếp được → dùng **Tailscale** (đã có sẵn trên server) để máy chạy CI vào tailnet tạm thời.
+
+### Giá trị dùng trong hướng dẫn
+
+| | Giá trị |
 |---|---|
-| Subdomain | `qldt.trungtamdaylaixe.vn` |
+| Subdomain | `admin.trungtamdaylaixe.vn` |
 | Thư mục trên server | `/opt/ttdtlx/prod` |
-| Cổng nội bộ (chỉ localhost) | `3000` |
+| Cổng của dự án trên server | `8100` (đã kiểm tra còn trống; đang dùng: 8094, 8095, 8096, 8098) |
+| IP Tailscale của server | `100.97.170.24` |
 | Environment GitHub | `production` |
 
-> Thay `trungtamdaylaixe.vn`, `SERVER_IP` và email bằng giá trị thật. Làm **lần lượt từ A đến I**.
+**Không ảnh hưởng `trungtamdaylaixe.vn` và `trungtamdaylaixe.vn/admin` cũ:** dự án chỉ thêm một hostname mới (`admin.…`) vào Tunnel; các route và site hiện có không bị sửa. Đường dẫn `/admin` ở tên miền chính và subdomain `admin.` là hai thứ độc lập.
 
-**Nguyên tắc an toàn vì server đang chạy WordPress thật:** dự án KHÔNG chiếm cổng 80/443 và KHÔNG đụng MySQL/Nginx hiện có. Nó chạy trong Docker, chỉ mở `127.0.0.1:3000`; Nginx sẵn có chuyển tiếp subdomain vào đó. MySQL của dự án là container riêng, không mở ra ngoài. Site chính `trungtamdaylaixe.vn` (và `/admin` cũ của nó) không bị ảnh hưởng vì dự án nằm ở subdomain khác.
+Làm **lần lượt từ A đến I**. Mỗi lệnh đều có cách kiểm tra; dừng lại và hỏi nếu kết quả khác mô tả.
 
 ---
 
-## A. Khảo sát server (chỉ xem, không thay đổi gì)
+## A. Kiểm tra trước khi làm (chỉ đọc)
 
+Trên server:
 ```bash
-whoami && sudo -v && echo "sudo OK"          # phải có quyền sudo
-uname -m                                       # PHẢI là x86_64 (xem ghi chú 1)
-cat /etc/os-release | head -2
-nproc; free -h; df -h /
-sudo ss -ltnp | grep -E ':(80|443|3000)\b'     # ai đang giữ các cổng này
-systemctl is-active nginx apache2 httpd lsws 2>/dev/null
-command -v docker nginx certbot
-sudo grep -R "server_name\|default_server" /etc/nginx | head -40
-sudo ufw status 2>/dev/null | head -5
+tailscale ip -4                                  # phải ra 100.97.170.24
+tailscale debug prefs 2>/dev/null | grep -i runssh   # "RunSSH": false là đúng (xem ghi chú 1)
+ss -ltn | grep -E ':(8100|8081)\b' || echo "8100 va 8081 con trong"
 ```
-1. `uname -m` ra `aarch64`/`arm64` thì **dừng lại** và báo: image hiện build cho x86_64, cần thêm bản ARM.
-2. Cần RAM trống khoảng **1 GB** và đĩa trống **10 GB** (dự án đã giới hạn bộ nhớ: MySQL 512 MB, API 384 MB, web 384 MB).
-3. Cổng 3000 phải **chưa** có ai nghe; nếu bị chiếm, chọn cổng khác (ví dụ 3100) và dùng đúng cổng đó ở mục E và F.
-4. Trong kết quả `grep`: nếu có `server_name *.trungtamdaylaixe.vn` hoặc `default_server` thì báo trước khi làm tiếp. Nếu server dùng bảng điều khiển (aaPanel, CyberPanel, Plesk, CloudPanel…) cũng báo để chỉnh mục F.
-5. **Sao lưu cấu hình Nginx trước khi sửa:** `sudo cp -a /etc/nginx /etc/nginx.bak-$(date +%F)`
+1. Nếu `RunSSH` là `true` (Tailscale SSH đang bật) thì báo tôi: cách đăng nhập SSH sẽ khác.
+2. Trên Cloudflare, mục **DNS**: tìm bản ghi tên `admin` của `trungtamdaylaixe.vn`. **Phải chưa có.** Nếu đã có, báo tôi (thêm route Tunnel sẽ bị xung đột).
+3. Trên Cloudflare, mở **một route đang chạy** (ví dụ `dangky.trungtamdaylaixe.vn`) chỉ để **xem** cột *Service/URL* (đừng bấm Save). Ghi lại dạng của nó, ví dụ `http://192.168.100.5:8096`. IP trong URL đó là **IP mà bộ kết nối Tunnel dùng để vào server**, và là giá trị `WEB_BIND` ở mục E:
+   - `192.168.100.5` → `WEB_BIND=192.168.100.5`
+   - `100.97.170.24` → `WEB_BIND=100.97.170.24`
+   - `localhost` / `127.0.0.1` → `WEB_BIND=127.0.0.1`
 
 ---
 
-## B. Trỏ DNS (Cloudflare)
+## B. Chuẩn bị Tailscale cho CI (trên trang quản trị Tailscale)
 
-1. Lấy IP thật của server: trong Cloudflare xem bản ghi `A` của `trungtamdaylaixe.vn` (hoặc chạy `curl ifconfig.me` trên server). Không lấy từ `nslookup` nếu bản ghi đang bật proxy.
-2. Cloudflare → DNS → *Add record*: Type `A`, Name `qldt`, IPv4 = IP server, Proxy status **DNS only (mây xám)** (để xin chứng chỉ HTTPS ở mục F).
-3. Kiểm tra: `nslookup qldt.trungtamdaylaixe.vn` → ra đúng IP server (chờ vài phút nếu chưa ra).
+GitHub Actions sẽ vào tailnet bằng một **OAuth client** (không hết hạn như auth key), gắn thẻ `tag:ci`, rồi SSH tới `100.97.170.24`.
 
-Sau khi xong mục F, có thể bật **Proxied (mây cam)** và đặt SSL/TLS = **Full (strict)** (không bắt buộc).
-Tên subdomain nên là một cấp (`qldt`, không phải `a.qldt`) vì chứng chỉ miễn phí của Cloudflare không phủ cấp hai.
+1. Mở `https://login.tailscale.com/admin/acls` (cần quyền Admin của tailnet; nếu không có, báo tôi để dùng phương án self-hosted runner).
+2. Trong file chính sách, thêm (giữ nguyên phần còn lại, chỉ thêm khóa còn thiếu):
+   ```json
+   "tagOwners": { "tag:ci": ["autogroup:admin"] },
+   ```
+   Nếu chính sách của bạn **không** phải "cho phép tất cả", thêm quy tắc cho phép CI vào server cổng 22:
+   ```json
+   "grants": [ { "src": ["tag:ci"], "dst": ["100.97.170.24"], "ip": ["tcp:22"] } ]
+   ```
+   Bấm **Save**. (Không xóa, không sửa quy tắc hiện có.)
+3. Mở `https://login.tailscale.com/admin/settings/oauth` → **Generate OAuth client** → bật scope **Auth Keys: Write**, chọn tag **`tag:ci`** → tạo. Copy **Client ID** và **Client secret** (chỉ hiện một lần).
 
 ---
 
-## C. Tạo tài khoản `deploy` và khóa SSH cho GitHub
+## C. Tạo tài khoản `deploy` và khóa SSH
 
 **C1. Trên máy Windows (PowerShell)** – tạo cặp khóa riêng cho CI:
 ```powershell
@@ -67,34 +77,28 @@ Get-Content "$env:USERPROFILE\.ssh\ttdtlx_deploy.pub"
 ```
 Dòng in ra (bắt đầu bằng `ssh-ed25519 AAAA...`) là **khóa công khai** – copy lại. Không gửi file `ttdtlx_deploy` (khóa riêng) cho ai.
 
-**C2. Trên server** – tạo user `deploy` (không có mật khẩu, chỉ đăng nhập bằng khóa):
+**C2. Trên server** – tạo user `deploy` (không có mật khẩu, chỉ đăng nhập bằng khóa; có quyền docker):
 ```bash
 sudo adduser --disabled-password --gecos "" deploy
+sudo usermod -aG docker deploy
 sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 echo 'DÁN_KHÓA_CÔNG_KHAI_Ở_ĐÂY' | sudo tee /home/deploy/.ssh/authorized_keys >/dev/null
 sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
+sudo -iu deploy docker version --format '{{.Server.Version}}'    # in ra số phiên bản (không báo permission denied)
 ```
 
-**C3. Kiểm tra từ Windows** (SSH cổng khác 22 thì thêm `-p CỔNG`):
+**C3. Kiểm tra từ Windows** (máy bạn phải đang ở cùng mạng nội bộ hoặc bật Tailscale):
 ```powershell
-ssh -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" deploy@SERVER_IP "echo dang-nhap-OK"
+ssh -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" deploy@100.97.170.24 "echo dang-nhap-OK"
 ```
 Phải in `dang-nhap-OK` mà không hỏi mật khẩu.
 
 ---
 
-## D. Cài Docker (bỏ qua nếu `docker compose version` đã chạy được và là v2)
+## D. Docker
 
-```bash
-curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-sudo sh /tmp/get-docker.sh
-sudo systemctl enable --now docker
-sudo usermod -aG docker deploy
-docker --version && docker compose version
-sudo -iu deploy docker run --rm hello-world     # phải in "Hello from Docker!"
-```
-Cài Docker không làm ảnh hưởng Nginx/MySQL/WordPress hiện có.
+Docker và Compose **đã có sẵn** trên server, bỏ qua bước cài. Chỉ cần user `deploy` thuộc nhóm `docker` (đã làm ở C2).
 
 ---
 
@@ -108,8 +112,9 @@ sudo -iu deploy
 cd /opt/ttdtlx/prod
 cat > .env <<EOF
 APP_ENV=prod
-WEB_PORT=3000
-WEB_ORIGIN=https://qldt.trungtamdaylaixe.vn
+WEB_PORT=8100
+WEB_BIND=192.168.100.5
+WEB_ORIGIN=https://admin.trungtamdaylaixe.vn
 MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)
 MYSQL_DATABASE=ttdtlx
 MYSQL_USER=ttdtlx
@@ -122,68 +127,50 @@ chmod 600 .env
 cat .env
 exit
 ```
-Quan trọng:
-- **Sao lưu file `.env`** vào nơi an toàn (trình quản lý mật khẩu). Mật khẩu MySQL chỉ được áp dụng lúc tạo CSDL lần đầu; mất file là không vào lại được dữ liệu.
-- `WEB_ORIGIN` phải trùng **chính xác** địa chỉ gõ trên trình duyệt (có `https://`, không có `/` cuối).
-- Gửi email (tuỳ chọn): thêm `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Để trống thì hệ thống không gửi thư.
-- Không có dòng `COMPOSE_PROFILES=proxy` (dùng Nginx sẵn có, không dùng Caddy kèm theo).
+- Đổi `WEB_BIND` theo kết quả mục A.3 (nếu khác `192.168.100.5`).
+- **Sao lưu file `.env`** vào nơi an toàn. Mật khẩu MySQL chỉ áp dụng lúc tạo CSDL lần đầu; mất file là không vào lại được dữ liệu.
+- `WEB_ORIGIN` phải trùng **chính xác** địa chỉ trên trình duyệt (có `https://`, không có `/` cuối).
+- Gửi email (tuỳ chọn): thêm `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`.
+- Cổng `8100` mở ở IP `WEB_BIND` (giống các site WordPress đang mở `809x`); ứng dụng vẫn yêu cầu đăng nhập.
 
 ---
 
-## F. Cấu hình Nginx + HTTPS cho subdomain
+## F. Thêm route vào Cloudflare Tunnel (đây là bước đưa subdomain ra Internet)
 
-> Chỉ **thêm** một vhost mới, không sửa vhost của các site WordPress. Luôn `nginx -t` trước khi nạp lại.
+Làm **sau khi deploy lần đầu xong (mục H)** để không hiện trang lỗi, hoặc làm trước cũng được (sẽ thấy 502 cho tới khi ứng dụng chạy).
 
-```bash
-sudo tee /etc/nginx/sites-available/ttdtlx.conf >/dev/null <<'EOF'
-server {
-    listen 80;
-    server_name qldt.trungtamdaylaixe.vn;
-    client_max_body_size 25m;
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 120s;
-    }
-}
-EOF
-sudo ln -s /etc/nginx/sites-available/ttdtlx.conf /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-```
-Nếu server dùng `/etc/nginx/conf.d/`: lưu thành `/etc/nginx/conf.d/ttdtlx.conf` (không cần `ln`). Nếu dùng **Apache**: báo tôi, tôi gửi bản vhost Apache.
+1. Cloudflare → **Zero Trust** → **Networks → Tunnels** → `inet_tunnel` → **Edit/Configure** → tab **Published application routes** → **Add a published application route**.
+2. Điền:
+   - Subdomain: `admin`
+   - Domain: `trungtamdaylaixe.vn`
+   - Path: để trống
+   - Service type: **HTTP**
+   - URL: `192.168.100.5:8100` (dùng cùng dạng/IP với route hiện có — xem A.3)
+3. **Save**. Cloudflare tự tạo bản ghi DNS `admin` (CNAME → Tunnel, mây cam). HTTPS do Cloudflare đảm nhận; không cần certbot hay Nginx.
+4. Kiểm tra: DNS → có bản ghi `admin`. Chưa có ứng dụng thì `https://admin.trungtamdaylaixe.vn` báo 502 — bình thường.
 
-Cấp chứng chỉ HTTPS (Let's Encrypt), tự gia hạn:
-```bash
-sudo apt-get install -y certbot python3-certbot-nginx     # nếu chưa có certbot
-sudo certbot --nginx -d qldt.trungtamdaylaixe.vn -m email-cua-ban@trungtamdaylaixe.vn --agree-tos --redirect -n
-sudo certbot renew --dry-run                                # phải báo thành công
-curl -I https://qldt.trungtamdaylaixe.vn                    # 502 là đúng ở thời điểm này (app chưa chạy); KHÔNG được lỗi chứng chỉ
-```
+Không sửa/xóa các route khác trong Tunnel.
 
 ---
 
 ## G. Khai báo secret và biến trên GitHub (Windows, PowerShell)
 
-`gh` đã đăng nhập sẵn. Repo: `mamblenguyen/TTDTLX`. Environment `production` đã được tạo (chỉ nhận nhánh `production`).
+`gh` đã đăng nhập sẵn. Repo: `mamblenguyen/TTDTLX`. Environment `production` đã có (chỉ nhận nhánh `production`).
 
-**G1. Đối chiếu dấu vân tay máy chủ** (chống giả mạo). Trên server:
+**G1. Đối chiếu dấu vân tay máy chủ.** Trên server:
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
-Trên Windows:
+Trên Windows (máy phải thấy được `100.97.170.24`):
 ```powershell
-ssh-keyscan -t ed25519 SERVER_IP | ssh-keygen -lf -
+ssh-keyscan -t ed25519 100.97.170.24 | ssh-keygen -lf -
 ```
-Hai dòng phải có **cùng chuỗi `SHA256:...`**. Nếu server không có khóa ed25519, báo tôi.
+Hai dòng phải có **cùng chuỗi `SHA256:...`**.
 
 **G2. Đặt secret/biến:**
 ```powershell
 $R   = "mamblenguyen/TTDTLX"
-$IP  = "SERVER_IP"
+$IP  = "100.97.170.24"
 $KEY = "$env:USERPROFILE\.ssh\ttdtlx_deploy"
 $e   = "production"
 
@@ -192,8 +179,10 @@ gh secret set SSH_USER --env $e --repo $R --body "deploy"
 gh secret set SSH_PORT --env $e --repo $R --body "22"
 ((Get-Content $KEY -Raw) -replace "`r`n","`n") | gh secret set SSH_PRIVATE_KEY --env $e --repo $R
 (ssh-keyscan -t ed25519 $IP 2>$null) | gh secret set SSH_KNOWN_HOSTS --env $e --repo $R
+gh secret set TS_OAUTH_CLIENT_ID --env $e --repo $R --body "DÁN_CLIENT_ID"
+gh secret set TS_OAUTH_SECRET    --env $e --repo $R --body "DÁN_CLIENT_SECRET"
 gh variable set DEPLOY_PATH --env $e --repo $R --body "/opt/ttdtlx/prod"
-gh variable set APP_URL     --env $e --repo $R --body "https://qldt.trungtamdaylaixe.vn"
+gh variable set APP_URL     --env $e --repo $R --body "https://admin.trungtamdaylaixe.vn"
 ```
 
 **G3. Kiểm tra đã đủ:**
@@ -201,13 +190,13 @@ gh variable set APP_URL     --env $e --repo $R --body "https://qldt.trungtamdayl
 gh secret list   --env production --repo $R
 gh variable list --env production --repo $R
 ```
-Phải có đủ secret `SSH_HOST SSH_USER SSH_PORT SSH_PRIVATE_KEY SSH_KNOWN_HOSTS` và biến `DEPLOY_PATH APP_URL`.
+Phải có đủ secret `SSH_HOST SSH_USER SSH_PORT SSH_PRIVATE_KEY SSH_KNOWN_HOSTS TS_OAUTH_CLIENT_ID TS_OAUTH_SECRET` và biến `DEPLOY_PATH APP_URL`.
 
 ---
 
 ## H. Deploy lần đầu lên server
 
-Chỉ làm khi A–G đã xong. Nhánh `dev` đã chứa mọi thứ cần thiết; đưa nó sang `production`:
+Chỉ làm khi A–G đã xong. Đưa nhánh `dev` sang `production`:
 ```powershell
 git checkout dev; git pull
 gh pr create --base production --head dev --title "Release: lan trien khai dau tien" --body "Trien khai lan dau"
@@ -216,9 +205,9 @@ gh pr merge --merge                 # KHÔNG dùng --delete-branch (không xóa 
 ```
 Merge xong, workflow **CD** chạy trên `production`; các job phải xanh theo thứ tự:
 `ci` → `meta` → `build (api)` + `build (web)` → `smoke` → `deploy`.
-Job `deploy` lần lượt: kiểm tra secret → SSH → chép file → kiểm tra server (Docker, `.env`) → chạy `deploy.sh` (kéo image, sao lưu DB, migrate, khởi động, chờ healthy) → kiểm tra `https://qldt.trungtamdaylaixe.vn` → tạo GitHub Release.
+Job `deploy`: kiểm tra secret → vào Tailscale → SSH → chép file → kiểm tra server → chạy `deploy.sh` (kéo image, sao lưu DB, migrate, khởi động, chờ healthy) → kiểm tra truy cập `https://admin.trungtamdaylaixe.vn` (qua Cloudflare, nên **phải làm mục F trước** hoặc job cuối sẽ báo không truy cập được) → tạo GitHub Release.
 
-Theo dõi: `gh run watch --repo $R` (chọn lần chạy mới nhất của nhánh `production`).
+> Thứ tự khuyên dùng: làm F **trước** H để bước kiểm tra cuối của `deploy` xanh.
 
 Kiểm tra trên server:
 ```bash
@@ -226,18 +215,16 @@ sudo -iu deploy
 cd /opt/ttdtlx/prod
 docker compose ps                     # mysql, api, web "healthy/running"; migrate "exited (0)"
 cat .current-tag
-curl -s http://127.0.0.1:3000/api/auth/status      # {"hasStaff":false}
+curl -s http://192.168.100.5:8100/api/auth/status      # {"hasStaff":false}
 ```
-Nếu `deploy` lỗi giữa chừng: `deploy.sh` tự quay về bản cũ (lần đầu chưa có bản cũ thì dừng lại). Xem mục M.
 
 ---
 
 ## I. Tạo tài khoản quản trị đầu tiên
 
-1. Mở `https://qldt.trungtamdaylaixe.vn/admin` → màn hình **"Khởi tạo tài khoản Quản trị viên"** (chỉ xuất hiện khi chưa có tài khoản nào). Nhập họ tên, tên đăng nhập, **mật khẩu mạnh** → đăng nhập.
+1. Mở `https://admin.trungtamdaylaixe.vn/admin` → màn hình **"Khởi tạo tài khoản Quản trị viên"** (chỉ xuất hiện khi chưa có tài khoản nào). Nhập họ tên, tên đăng nhập, **mật khẩu mạnh** → đăng nhập.
 2. Kiểm tra nhanh: tạo một học viên, một buổi học, xuất Excel "Lịch tổng", đăng xuất/đăng nhập lại.
-3. Kiểm tra khởi động lại: `cd /opt/ttdtlx/prod && docker compose restart` → dữ liệu còn nguyên. Khi ít người dùng WordPress, thử `sudo reboot` → sau khi lên, `docker compose ps` phải tự chạy lại.
-4. Có thể bật Cloudflare proxy (mây cam) + SSL Full (strict) từ lúc này (mục B).
+3. Kiểm tra khởi động lại: `cd /opt/ttdtlx/prod && docker compose restart` → dữ liệu còn nguyên.
 
 ---
 
@@ -251,18 +238,17 @@ git checkout -b feature/ten-thay-doi
 git add <các file>; git commit -m "feat(...): mo ta ngan bang tieng Anh"
 git push -u origin feature/ten-thay-doi
 gh pr create --base dev --head feature/ten-thay-doi --fill     # CI chạy trên PR: build-test + e2e
-gh pr checks --watch                                            # chờ xanh
+gh pr checks --watch
 gh pr merge --merge --delete-branch                             # vào dev
 ```
 
-**Bước 2 – test ở local trên `dev`** (GitHub lúc này chạy CI + `smoke` cho nhánh `dev`, không deploy)
+**Bước 2 – test ở local trên `dev`** (GitHub lúc này chạy CI + `smoke`, không deploy)
 ```powershell
 git checkout dev; git pull
 npm install
 npm run dev            # API http://localhost:4000, web http://localhost:3000/admin
 ```
-Test chức năng vừa làm. Nếu lỗi: quay lại bước 1 sửa tiếp (nhánh mới → PR vào `dev`).
-Khi nhánh `dev` xanh trên GitHub (CI + smoke) và test local ổn mới sang bước 3.
+Nếu lỗi: quay lại bước 1 sửa tiếp. Khi `dev` xanh trên GitHub và test local ổn mới sang bước 3.
 
 **Bước 3 – `dev` → `production` (tự deploy lên server)**
 ```powershell
@@ -272,18 +258,18 @@ gh pr merge --merge         # KHÔNG --delete-branch
 gh run watch                # chọn lần chạy CD của nhánh production; xanh toàn bộ = đã lên server
 ```
 Lưu ý:
-- Mỗi lần merge vào `production` là deploy ngay (không có bước duyệt tay). `deploy.sh` luôn sao lưu DB trước và tự quay về bản cũ nếu lỗi.
-- PR vào `production` chỉ được tạo từ `dev` (job `guard-source-branch` báo đỏ nếu từ nhánh khác), nhưng gói Free không chặn được push thẳng — đừng push thẳng vào `production`/`dev`.
-- Có migration CSDL mới: viết theo kiểu tương thích ngược (thêm cột/bảng trước, xóa ở lần phát hành sau) để rollback image không làm hỏng dữ liệu.
+- Merge vào `production` là deploy ngay. `deploy.sh` luôn sao lưu DB trước và tự quay về bản cũ nếu lỗi.
+- PR vào `production` chỉ được tạo từ `dev` (job `guard-source-branch` báo đỏ nếu khác), nhưng gói Free không chặn được push thẳng — đừng push thẳng vào `production`/`dev`.
+- Có migration CSDL mới: viết tương thích ngược (thêm trước, xóa ở lần phát hành sau) để rollback image không làm hỏng dữ liệu.
 
 ---
 
-## K. Chuyển dữ liệu có sẵn từ máy local lên server (tuỳ chọn – bỏ qua nếu bắt đầu với CSDL trống)
+## K. Chuyển dữ liệu từ máy local lên server (tuỳ chọn)
 
 Làm **sau** lần deploy đầu thành công:
 ```powershell
 mysqldump -u root -p --single-transaction --default-character-set=utf8mb4 TEN_DB_LOCAL | gzip > local.sql.gz
-scp -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" local.sql.gz deploy@SERVER_IP:/opt/ttdtlx/prod/
+scp -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" local.sql.gz deploy@100.97.170.24:/opt/ttdtlx/prod/
 ```
 ```bash
 cd /opt/ttdtlx/prod
@@ -292,7 +278,7 @@ gunzip -c local.sql.gz | docker compose exec -T mysql sh -c 'mysql -uroot -p"$MY
 rm local.sql.gz
 docker compose start api web
 ```
-Sau đó phát hành lại một lần (bước 3) để áp dụng migration còn thiếu nếu CSDL local cũ hơn. File tải lên (thư mục `uploads/private` ở local) chép vào volume:
+Sau đó phát hành lại một lần (bước 3) để áp dụng migration còn thiếu. File tải lên (thư mục `uploads/private` ở local):
 ```bash
 # đặt thư mục "private" trong thư mục hiện tại rồi chạy:
 docker run --rm -v ttdtlx-prod_uploads:/data -v "$PWD":/src alpine sh -c "cp -a /src/private/. /data/ && chown -R 1000:1000 /data"
@@ -321,10 +307,9 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
   0 2 * * * cd /opt/ttdtlx/prod && docker compose exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$MYSQL_DATABASE"' | gzip > backups/db-daily-$(date +\%F).sql.gz && find backups -name 'db-daily-*' -mtime +14 -delete
   30 2 * * 0 docker run --rm -v ttdtlx-prod_uploads:/data -v /opt/ttdtlx/prod/backups:/b alpine tar czf /b/uploads-$(date +\%F).tgz -C /data .
   ```
-  Nên chép `backups/` sang nơi khác (máy khác/ổ đám mây); cùng ổ đĩa với server không phải bản sao lưu thật.
-- **Theo dõi RAM** (server dùng chung với WordPress): `free -h`; `sudo dmesg -T | grep -i "out of memory"` (có dòng nào nghĩa là từng có tiến trình bị tắt vì hết RAM).
-- **Gia hạn HTTPS**: certbot tự chạy; kiểm tra `sudo certbot renew --dry-run`.
-- **Dọn rác Docker** (định kỳ): `docker image prune -af --filter "until=720h"`. Đĩa đang dùng ~76%, nên theo dõi `df -h /`.
+  Nên chép `backups/` sang nơi khác; cùng ổ đĩa với server không phải bản sao lưu thật.
+- **Theo dõi RAM** (server dùng chung với các WordPress): `free -h`; `sudo dmesg -T | grep -i "out of memory"`. Dự án giới hạn: MySQL 512 MB, API 384 MB, web 384 MB (chỉnh bằng `MYSQL_MEM`, `API_MEM`, `WEB_MEM` trong `.env`).
+- **Dọn rác Docker** (định kỳ): `docker image prune -af --filter "until=720h"`. Đĩa đang dùng ~76%.
 
 ---
 
@@ -332,73 +317,44 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
 
 | Triệu chứng | Nguyên nhân & cách xử lý |
 |---|---|
-| `deploy` báo `Environment 'production' thiếu SSH_HOST` (hoặc biến khác) | Chưa đặt secret/biến — làm lại mục G, kiểm tra bằng G3 |
-| `Host key verification failed` | `SSH_KNOWN_HOSTS` sai/thiếu — làm lại G1, G2 |
+| `deploy` báo `Environment 'production' thiếu ...` | Chưa đặt secret/biến — làm lại mục G, kiểm tra bằng G3 |
+| Bước Tailscale lỗi (`requested tags ... are invalid` / `not permitted`) | Chưa khai báo `tagOwners` hoặc OAuth client chưa gắn `tag:ci` — làm lại mục B |
+| `ssh: connect ... timed out` | ACL Tailscale chưa cho `tag:ci` → `100.97.170.24:22` (mục B.2), hoặc `SSH_HOST` sai |
+| `Host key verification failed` | `SSH_KNOWN_HOSTS` sai/thiếu — làm lại G1, G2 (quét đúng IP `100.97.170.24`) |
 | `Permission denied (publickey)` | Sai khóa công khai trong `/home/deploy/.ssh/authorized_keys` hoặc sai quyền (700/600) — làm lại C2, C3 |
-| `server chưa cài Docker Compose v2` / `permission denied ... docker.sock` | Mục D: chưa cài, hoặc `deploy` chưa vào nhóm `docker` (cần đăng nhập SSH mới) |
-| `thiếu .../.env trên server` hoặc `.env thiếu giá trị ...` | Làm lại mục E |
-| `port is already allocated` | Cổng `WEB_PORT` bị chiếm — đổi số trong `.env` **và** trong `proxy_pass` của Nginx |
-| `exec format error` | Server là ARM — báo tôi để build bản `linux/arm64` |
-| Mở domain thấy `502 Bad Gateway` | Container chưa chạy hoặc sai cổng: `docker compose ps`, đối chiếu `WEB_PORT` với `proxy_pass` |
-| Đăng nhập xong bị văng ra / không giữ phiên | Phải dùng **HTTPS**; `WEB_ORIGIN` phải trùng địa chỉ trên trình duyệt; vhost :443 phải gửi `X-Forwarded-Proto https` |
-| Tải file/Excel lớn lỗi `413` | Tăng `client_max_body_size` trong vhost Nginx |
-| `certbot` thất bại | DNS chưa trỏ đúng, cổng 80 bị chặn, hoặc Cloudflare đang để mây cam — kiểm tra mục B |
-| `smoke` đỏ trên CI | Lỗi nằm ở image/compose (chưa đụng tới server) — xem log job `smoke`, gửi cho tôi |
+| `permission denied ... docker.sock` | `deploy` chưa vào nhóm `docker` (C2); cần đăng nhập SSH mới |
+| `thiếu .../.env` hoặc `.env thiếu giá trị ...` | Làm lại mục E |
+| `port is already allocated` | Cổng `WEB_PORT` bị chiếm — đổi số trong `.env` **và** URL của route Tunnel |
+| `deploy` xanh nhưng bước "Kiểm tra sau triển khai" đỏ | Route Tunnel (mục F) chưa có/sai URL; kiểm tra `WEB_BIND` khớp IP trong URL của route |
+| Mở domain thấy `502`/`1033` | Route Tunnel trỏ sai IP/cổng, hoặc container không chạy: `docker compose ps`, `curl http://<WEB_BIND>:8100/api/auth/status` |
+| Đăng nhập xong bị văng ra / không giữ phiên | `WEB_ORIGIN` phải trùng địa chỉ trên trình duyệt (`https://admin.trungtamdaylaixe.vn`) |
+| `smoke` đỏ trên CI | Lỗi ở image/compose (chưa đụng tới server) — xem log job `smoke`, gửi cho tôi |
 | `deploy` lỗi giữa chừng | `deploy.sh` tự quay về bản cũ; xem log và `docker compose logs`; CSDL đã sao lưu trong `backups/` |
 
 ---
 
-## N. Trang quản trị CSDL (kiểu phpMyAdmin) trên một subdomain riêng
+## N. Trang quản trị CSDL (kiểu phpMyAdmin) trên subdomain riêng
 
-Lưu ý: phpMyAdmin có sẵn trên server (MySQL 9.x, `localhost`) là của **các site WordPress**. CSDL của dự án này là MySQL 8 nằm **trong Docker**, phpMyAdmin cũ **không thấy** được. Vì vậy cần một phpMyAdmin riêng (đã có sẵn trong `docker-compose.yml`, mặc định tắt).
+Lưu ý: phpMyAdmin hiện có trên server là của **các site WordPress**; CSDL của dự án là MySQL 8 **trong Docker riêng** nên cần phpMyAdmin riêng (đã có trong `docker-compose.yml`, mặc định tắt).
 
-> Đưa trang quản trị CSDL ra Internet là rủi ro lớn (bị dò mật khẩu liên tục). Phải bật **đủ 3 lớp**: Cloudflare Access → mật khẩu Nginx → đăng nhập phpMyAdmin.
+> Đưa trang CSDL ra Internet là rủi ro lớn. Bật **đủ lớp**: Cloudflare Access (nhập mã email) + đăng nhập phpMyAdmin bằng tài khoản giới hạn.
 
-**N1. DNS (Cloudflare)**: thêm bản ghi `A`, tên `db-qldt`, trỏ về IP server, **Proxied (mây cam)** (bắt buộc để dùng Cloudflare Access). Muốn xin chứng chỉ Let's Encrypt thì để mây xám lúc chạy certbot, xong bật lại cam và đặt SSL/TLS = **Full (strict)**.
-
-**N2. Bật phpMyAdmin** (trên server, user `deploy`):
-```bash
-cd /opt/ttdtlx/prod
-cat >> .env <<'EOT'
-COMPOSE_PROFILES=dbadmin
-DBADMIN_PORT=8081
-DBADMIN_URL=https://db-qldt.trungtamdaylaixe.vn/
-EOT
-docker compose up -d phpmyadmin
-curl -sI http://127.0.0.1:8081 | head -1        # HTTP/1.1 200 OK
-```
-Khai báo `COMPOSE_PROFILES` trong `.env` giúp các lần deploy sau không gỡ phpMyAdmin đi.
-
-**N3. Mật khẩu lớp Nginx + vhost** (quyền sudo):
-```bash
-sudo apt-get install -y apache2-utils
-sudo htpasswd -c /etc/nginx/.htpasswd-ttdtlx quanly_db          # nhập mật khẩu mạnh
-sudo tee /etc/nginx/sites-available/ttdtlx-db.conf >/dev/null <<'EOT'
-server {
-    listen 80;
-    server_name db-qldt.trungtamdaylaixe.vn;
-    client_max_body_size 128m;
-    auth_basic "Quan tri CSDL";
-    auth_basic_user_file /etc/nginx/.htpasswd-ttdtlx;
-    # allow IP.TINH.CUA.BAN; deny all;     # nếu có IP tĩnh, bỏ dấu # hai dòng này
-    location / {
-        proxy_pass http://127.0.0.1:8081;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-EOT
-sudo ln -s /etc/nginx/sites-available/ttdtlx-db.conf /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d db-qldt.trungtamdaylaixe.vn -m email-cua-ban@trungtamdaylaixe.vn --agree-tos --redirect -n
-```
-
-**N4. Cloudflare Access (lớp ngoài cùng, miễn phí đến 50 người)**: Cloudflare → *Zero Trust* → *Access* → *Applications* → *Add an application* → *Self-hosted* → Domain `db-qldt.trungtamdaylaixe.vn` → Policy **Allow**, Include **Emails** = email của bạn → Login method **One-time PIN**.
-
-**N5. Đăng nhập phpMyAdmin**: máy chủ để mặc định (`mysql`); tài khoản `ttdtlx`, mật khẩu = `MYSQL_PASSWORD` trong `.env` (`grep MYSQL_PASSWORD /opt/ttdtlx/prod/.env`). Chỉ dùng `root` khi thật cần.
-
-**N6. Tắt khi không dùng**: xóa dòng `COMPOSE_PROFILES=dbadmin` trong `.env` rồi `docker compose stop phpmyadmin && docker compose rm -f phpmyadmin`.
+1. **Bật phpMyAdmin** (server, user `deploy`):
+   ```bash
+   cd /opt/ttdtlx/prod
+   cat >> .env <<'EOT'
+   COMPOSE_PROFILES=dbadmin
+   DBADMIN_PORT=8101
+   DBADMIN_URL=https://db-admin.trungtamdaylaixe.vn/
+   EOT
+   docker compose up -d phpmyadmin
+   curl -sI http://192.168.100.5:8101 | head -1        # HTTP/1.1 200 OK
+   ```
+   (Kiểm tra trước `ss -ltn | grep 8101` phải trống; `WEB_BIND` dùng chung với ứng dụng.)
+2. **Route Tunnel**: thêm route `db-admin` + `trungtamdaylaixe.vn` → HTTP `192.168.100.5:8101` (như mục F).
+3. **Cloudflare Access**: Zero Trust → Access → Applications → Add → Self-hosted → Domain `db-admin.trungtamdaylaixe.vn` → Policy **Allow**, Include **Emails** = email của bạn → Login method **One-time PIN**. **Làm bước này TRƯỚC khi route hoạt động** (hoặc ngay sau khi thêm route), không để trang CSDL công khai dù chỉ vài phút.
+4. **Đăng nhập phpMyAdmin**: máy chủ để mặc định (`mysql`); tài khoản `ttdtlx`, mật khẩu = `MYSQL_PASSWORD` trong `.env`. Chỉ dùng `root` khi thật cần.
+5. **Tắt khi không dùng**: xóa dòng `COMPOSE_PROFILES=dbadmin` trong `.env` rồi `docker compose stop phpmyadmin && docker compose rm -f phpmyadmin`, và xóa route.
 
 Khi dùng: **không sửa cấu trúc bảng bằng tay** (schema do Prisma migration quản lý); sao lưu trước khi sửa/xóa dữ liệu production.
 

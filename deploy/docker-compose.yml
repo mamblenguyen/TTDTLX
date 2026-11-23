@@ -90,7 +90,7 @@ services:
     depends_on:
       mysql: { condition: service_healthy }
     ports:
-      - "127.0.0.1:${DBADMIN_PORT:-8081}:80"
+      - "${WEB_BIND:-127.0.0.1}:${DBADMIN_PORT:-8081}:80"
 
   # Bật bằng COMPOSE_PROFILES=proxy trong .env (HTTPS tự động qua Let's Encrypt).
   caddy:

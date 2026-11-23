@@ -30,6 +30,7 @@ jobs:
       SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       TAG: ${{ inputs.tag }}
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
     steps:
       - name: Kiểm tra đã khai báo đủ secret/biến của environment
         run: |
@@ -38,6 +39,13 @@ jobs:
             if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu $v"; miss=1; fi
           done
           exit $miss
+      - name: Kết nối Tailscale (server nằm sau NAT, chỉ vào được qua tailnet)
+        if: env.TS_OAUTH_CLIENT_ID != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
       - name: Chuẩn bị SSH
         run: |
           install -m 700 -d ~/.ssh
