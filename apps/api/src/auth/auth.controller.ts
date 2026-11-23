@@ -12,15 +12,27 @@ export class AuthController {
   constructor(private auth: AuthService) {}
 
   @Public() @Post('login') @HttpCode(200)
-  async login(@Body() body: { username: string; password: string }, @Res({ passthrough: true }) res: Response) {
-    const r = await this.auth.login(body?.username, body?.password);
+  async login(@Body() body: { username: string; password: string; remember?: unknown }, @Res({ passthrough: true }) res: Response) {
+    const remember = body?.remember === true || body?.remember === '1' || body?.remember === 'on';
+    const r = await this.auth.login(body?.username, body?.password, remember);
     if (r.error === 'locked') { res.status(423); return { message: 'Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.' }; }
     if (!r.token) { res.status(401); return { message: 'Sai tên đăng nhập hoặc mật khẩu.' }; }
-    this.setCookie(res, r.token);
+    this.setCookie(res, r.token, remember);
     return this.profile(r.user!, r.token);
   }
 
-  private setCookie(res: Response, token: string) { res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 12 * 3600_000, path: '/' }); }
+  /** Đăng nhập cho ứng dụng di động (học viên): trả token trong nội dung, không đặt cookie. Gửi lại bằng header `Authorization: Bearer`. */
+  @Public() @Post('mobile-login') @HttpCode(200)
+  async mobileLogin(@Body() body: { username: string; password: string }, @Res({ passthrough: true }) res: Response) {
+    const r = await this.auth.login(body?.username, body?.password, true);
+    if (r.error === 'locked') { res.status(423); return { message: 'Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.' }; }
+    if (!r.token) { res.status(401); return { message: 'Sai tên đăng nhập hoặc mật khẩu.' }; }
+    if (!isStudent(r.user!)) { res.status(403); return { message: 'Ứng dụng này dành cho học viên. Nhân viên vui lòng dùng trang web.' }; }
+    return { token: r.token, ...this.profile(r.user!, r.token) };
+  }
+
+  /** Mặc định 12 giờ; ghi nhớ đăng nhập (người dùng tự chọn trên máy cá nhân) 30 ngày. */
+  private setCookie(res: Response, token: string, remember = false) { res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: (remember ? 30 * 24 : 12) * 3600_000, path: '/' }); }
 
   @Public() @Get('status')
   async status() { return { hasStaff: await this.auth.hasStaff() }; }

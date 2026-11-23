@@ -2,7 +2,7 @@ import { MODULES, ROLES, SCHEDULER_PAGES } from '../common/constants';
 
 export interface AuthUser {
   accountId: number; role: string; entityId: number; name: string; username: string;
-  superAdmin: boolean; modulePermissions: string[] | null;
+  superAdmin: boolean; modulePermissions: string[] | null; /** Chi nhánh được làm việc (null = chưa cấu hình = chi nhánh mặc định). */ branchIds?: number[] | null;
 }
 export const isStudent = (u: AuthUser) => u.role === ROLES.STUDENT;
 export const isAdmin = (u: AuthUser) => u.role === ROLES.ADMIN;

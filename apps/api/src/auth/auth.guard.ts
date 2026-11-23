@@ -4,13 +4,15 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
 import { ACCESS, ADMIN_ONLY, IS_PUBLIC, OFFICE, STAFF_ONLY, STUDENT_ONLY } from './decorators';
 import { canAccess, isAdmin, isOffice, isStudent } from './access';
+import { BranchService, BRANCH_COOKIE } from '../common/branch.service';
+import { setActor, setBranchScope } from '../common/request-context';
 
 export const COOKIE = 'dtlx_token';
 
 /** Bảo vệ toàn bộ API: bắt buộc đăng nhập (trừ @Public) và kiểm tra quyền theo decorator của từng điểm vào. */
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private reflector: Reflector, private jwt: JwtService, private auth: AuthService) {}
+  constructor(private reflector: Reflector, private jwt: JwtService, private auth: AuthService, private branches: BranchService) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const targets = [ctx.getHandler(), ctx.getClass()];
@@ -25,6 +27,7 @@ export class AuthGuard implements CanActivate {
     const user = await this.auth.loadUser(sub);
     if (!user) throw new UnauthorizedException('Tài khoản không còn hiệu lực.');
     req.user = user;
+    setBranchScope(await this.branches.scopeFor(user, req.cookies?.[BRANCH_COOKIE])); setActor(user.name);
     const get = <T>(k: string) => this.reflector.getAllAndOverride<T>(k, targets);
     if (get<boolean>(STUDENT_ONLY) && !isStudent(user)) throw new ForbiddenException('Chỉ dành cho học viên.');
     if (get<boolean>(STAFF_ONLY) && isStudent(user)) throw new ForbiddenException('Không có quyền.');
