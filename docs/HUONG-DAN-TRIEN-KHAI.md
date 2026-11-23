@@ -40,9 +40,9 @@ Làm **lần lượt từ A đến I**. Mỗi lệnh đều có cách kiểm tra
 Trên server:
 ```bash
 ss -ltn | grep -E ':(8100|8101)' || echo "8100 va 8101 con trong"
-command -v git curl tar docker
+for c in git curl tar docker; do command -v $c || echo "THIEU: $c"; done
 ```
-1. Mọi lệnh trên đều in kết quả, không thay đổi gì. `git curl tar docker` phải đều có đường dẫn (cần cho runner).
+1. Mọi lệnh trên đều in kết quả, không thay đổi gì. vòng lặp `git curl tar docker` phải in đủ 4 đường dẫn, không có dòng `THIEU` (cần cho runner).
 2. Trên Cloudflare, mục **DNS**: tìm bản ghi tên `admin` của `trungtamdaylaixe.vn`. **Phải chưa có.** Nếu đã có, báo tôi (thêm route sẽ bị xung đột).
 3. (Thông tin) Các route hiện có của công ty đều dạng `http://192.168.100.5:cổng`; dự án sẽ thêm hai route cùng kiểu (mục H2).
 
@@ -55,7 +55,7 @@ User riêng cho việc triển khai (không có mật khẩu, không đăng nh�
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG docker deploy
 sudo -iu deploy docker version --format '{{.Server.Version}}'     # in số phiên bản Docker, KHÔNG báo permission denied
-sudo -iu deploy sh -c 'command -v git curl tar'                    # phải in đủ 3 đường dẫn
+sudo -iu deploy sh -c 'for c in git curl tar docker; do command -v $c || echo "THIEU: $c"; done'                    # phải in đủ 4 đường dẫn, KHÔNG có dòng THIEU
 ```
 Báo lỗi `permission denied ... docker.sock`: chạy lại `sudo usermod -aG docker deploy` rồi lệnh thứ hai.
 
