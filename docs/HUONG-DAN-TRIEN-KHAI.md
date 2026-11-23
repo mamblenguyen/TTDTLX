@@ -96,9 +96,9 @@ sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh install deploy && ./svc
 
 **C4. Xác nhận runner online** (Windows):
 ```powershell
-gh api repos/mamblenguyen/TTDTLX/actions/runners -q '.runners[] | [.name, .status, (.labels | map(.name) | join(","))] | @tsv'
+gh api repos/mamblenguyen/TTDTLX/actions/runners -q '.runners[] | {name, status, labels: [.labels[].name]}'
 ```
-Phải thấy `prod-wordpress1  online  self-hosted,Linux,X64,ttdtlx-prod`.
+Phải thấy `"name":"prod-wordpress1"`, `"status":"online"` và `labels` có `"ttdtlx-prod"`. (Lệnh không dùng dấu nháy kép trong biểu thức vì PowerShell 5.1 sẽ bỏ mất chúng.)
 
 > Báo `Failed: error: exists …service` khi chạy `install`: dịch vụ runner **đã được cài trước đó**. Bỏ `install`, chỉ chạy `sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh status'` (và `./svc.sh start` nếu chưa `active (running)`). Không gỡ/cài lại khi chưa cần.
 
