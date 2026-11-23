@@ -15,6 +15,8 @@
         var root = document.getElementById('dtlx-calendar'), source = document.getElementById('dtlx-calendar-data');
         if (!root || !source) return;
         var cfg = JSON.parse(source.textContent), events = cfg.events, date = cfg.date, view = cfg.initial_view;
+        // Đề nghị đặt/đổi giờ đang chờ CHÍNH NGƯỜI XEM duyệt: hiện nổi bật (sọc vàng) đúng ô giờ được đề nghị
+        events = events.concat((cfg.pending || []).map(function (p) { return { id: -Number(p.id), pending: true, request_id: p.id, kind: p.kind, date: p.date, start: p.start, end: p.end, type: 'Thực hành', class_name: (p.kind === 'move' ? '⇄ ' : '＋ ') + p.student, content: p.label, teacher_name: p.teacher, vehicle_name: p.vehicle, editable: false, attendance_locked: false }; }));
         var grid = document.getElementById('dtlx-calendar-grid'), dialog = document.getElementById('dtlx-calendar-dialog');
         var form = document.getElementById('dtlx-calendar-form'), confirmDialog = document.getElementById('dtlx-calendar-confirm');
         var status = document.getElementById('dtlx-calendar-status'), error = document.getElementById('dtlx-calendar-error');
@@ -25,13 +27,33 @@
         function display(d) { return parseDate(d).toLocaleDateString('vi-VN'); }
         function matches(e) { return Object.keys(filters).every(function (k) { return !filters[k] || String(e[k]) === String(filters[k]); }); }
         function list(d) { return events.filter(function (e) { return e.date === d && matches(e); }).sort(function (a, b) { return (a.start || '').localeCompare(b.start || '') || a.id - b.id; }); }
-        function message(text, bad) { status.textContent = text; status.classList.toggle('is-error', !!bad); }
+        function notice(text, ctx) {
+            var dlg = document.createElement('dialog'); dlg.className = 'dtlx-calendar-dialog dtlx-calendar-notice'; dlg.setAttribute('role', 'alertdialog');
+            var h = document.createElement('h2'); h.textContent = 'Không thể thực hiện'; var p = document.createElement('p'); p.textContent = text;
+            var sg = ctx && ctx.suggest;
+            if (sg && ((sg.slots && sg.slots.length) || (sg.teachers && sg.teachers.length && ctx.req.action === 'save'))) {
+                var box = document.createElement('div'); box.className = 'dtlx-suggest';
+                function offer(label, patch) {
+                    var b = document.createElement('button'); b.type = 'button'; b.className = 'dtlx-qldt-btn dtlx-suggest-btn'; b.textContent = label;
+                    b.addEventListener('click', function () { dlg.close(); request(ctx.req.action, Object.assign({}, ctx.req.data, patch)).then(function () { try { close(); } catch (_) { /* hộp thoại đã đóng */ } }).catch(function () { /* lỗi đã hiện popup */ }); });
+                    box.appendChild(b);
+                }
+                if (sg.slots && sg.slots.length) { var h1 = document.createElement('h3'); h1.textContent = 'Khung giờ gần nhất còn trống (' + display(sg.date) + '):'; box.appendChild(h1); sg.slots.forEach(function (x) { offer('Dùng ' + x.start + '–' + x.end, { gio_bat_dau: x.start, gio_ket_thuc: x.end }); }); }
+                if (sg.teachers && sg.teachers.length && ctx.req.action === 'save') { var h2 = document.createElement('h3'); h2.textContent = 'Giáo viên rảnh đúng giờ này:'; box.appendChild(h2); sg.teachers.forEach(function (t) { offer('Đổi sang ' + t.name, { giao_vien_id: String(t.id) }); }); }
+                dlg.appendChild(h); dlg.appendChild(p); dlg.appendChild(box);
+            }
+            var row = document.createElement('div'); row.className = 'dtlx-qldt-form-actions'; var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'dtlx-qldt-btn dtlx-qldt-btn-primary'; ok.textContent = 'Đã hiểu';
+            ok.addEventListener('click', function () { dlg.close(); }); dlg.addEventListener('close', function () { dlg.remove(); if (ctx && ctx.onClose) ctx.onClose(); });
+            row.appendChild(ok); if (!dlg.contains(h)) { dlg.appendChild(h); dlg.appendChild(p); } dlg.appendChild(row); document.body.appendChild(dlg); dlg.showModal(); ok.focus();
+        }
+        function message(text, bad, ctx) { status.textContent = text; status.classList.toggle('is-error', !!bad); if (bad && text) notice(text, ctx); }
+        function isPastSlot(day, start) { var n = new Date(), t = n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2); return day < t || (day === t && start < ('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2)); }
         function showModal(modal) { modal.showModal(); }
         function close() { dialog.close(); if (focusBefore && focusBefore.isConnected) focusBefore.focus(); }
         function fillSelect(name, items, value, empty, fallback) {
             var select = form.elements[name]; select.replaceChildren();
             if (empty) select.add(new Option(empty, ''));
-            items.forEach(function (item) { select.add(new Option(item.name, item.id)); });
+            items.forEach(function (item) { if (name === 'xe_id' && item.off) return; select.add(new Option(item.name, item.id)); });
             if (value && !items.some(function (item) { return Number(item.id) === Number(value); })) select.add(new Option(fallback || 'Đang lưu trong buổi học', value));
             select.value = value || '';
         }
@@ -138,7 +160,8 @@
             form.elements.san_tap.value = event ? event.location : '';
             form.elements.so_km.value = event ? event.distance : 0;
             form.querySelectorAll('input:not([type="hidden"]),select').forEach(function (n) { n.disabled = !editable; });
-            adjusting = false; form.querySelector('[data-adjust-reason]').hidden = true;
+            var rep = form.querySelector('[data-repeat]'); if (rep) { rep.hidden = !!event || cfg.student; form.elements.lap_tuan.value = '1'; }
+            adjusting = false; form.querySelector('[data-adjust-reason]').hidden = true; form.querySelector('[data-adjust-sync]').hidden = true; form.elements.sync_hours.checked = false;
             var adj = root.querySelector('[data-calendar-adjust]'); adj.hidden = !(cfg.admin && event && event.attendance_locked && event.adjust_revision);
             root.querySelector('[data-calendar-save]').textContent = 'Lưu lịch';
             var mv = root.querySelector('[data-calendar-move]'); if (mv) mv.hidden = !(cfg.student && event && cfg.moves && cfg.moves[event.id]);
@@ -148,6 +171,7 @@
             root.querySelector('[data-calendar-delete]').hidden = !event || !editable;
             document.getElementById('dtlx-calendar-dialog-title').textContent = event ? (editable ? 'Chỉnh sửa buổi học' : 'Chi tiết buổi học') : 'Xếp lịch mới';
             document.getElementById('dtlx-calendar-readonly').textContent = event && event.attendance_locked ? 'Buổi đã điểm danh. Ngày, giờ và phân công được giữ nguyên để bảo toàn tiến độ.' : (!editable ? 'Bạn đang xem lịch; không có quyền thay đổi buổi này.' : 'Thay đổi được lưu sau khi kiểm tra quyền và trùng lịch.');
+            if (event && event.changed) { var roEl = document.getElementById('dtlx-calendar-readonly'); roEl.textContent = '✱ LỊCH VỪA ĐỔI (' + event.changed.at + (event.changed.by ? ' · bởi ' + event.changed.by : '') + '): ' + event.changed.parts.join('; ') + '. ' + roEl.textContent; roEl.classList.add('dtlx-changed-note'); } else document.getElementById('dtlx-calendar-readonly').classList.remove('dtlx-changed-note');
             if (!event) updateDefaults();
             form.elements.lop_id.value = form.elements.lop_id.value;
             syncFlowInit();
@@ -158,7 +182,8 @@
         }
         function confirmChange(text) {
             return new Promise(function (resolve) {
-                confirmDialog.querySelector('[data-calendar-confirm-message]').textContent = text;
+                var msg = confirmDialog.querySelector('[data-calendar-confirm-message]'); msg.textContent = '';
+                (Array.isArray(text) ? text : [text]).forEach(function (part) { if (part && part.hl) { var m = document.createElement('mark'); m.className = 'dtlx-confirm-hl'; m.textContent = part.hl; msg.appendChild(m); } else msg.appendChild(document.createTextNode(String(part))); });
                 var yes = confirmDialog.querySelector('[data-confirm-yes]'), no = confirmDialog.querySelector('[data-confirm-no]');
                 function finish(ok) { yes.removeEventListener('click', approve); no.removeEventListener('click', reject); confirmDialog.removeEventListener('cancel', cancel); confirmDialog.close(); resolve(ok); }
                 function approve() { finish(true); } function reject() { finish(false); } function cancel(e) { e.preventDefault(); finish(false); }
@@ -173,24 +198,38 @@
                 var response = await fetch(cfg.endpoint, {method: 'POST', credentials: 'same-origin', body: body, headers: {'Accept': 'application/json'}});
                 var result;
                 try { result = await response.json(); } catch (_) { throw new Error('Không nhận được xác nhận lưu. Hãy tải lại lịch và đối chiếu trước khi thử lại.'); }
-                if (!result.success) throw new Error((result.data && result.data.message) || 'Không thể lưu lịch.');
+                if (!result.success) { var er = new Error((result.data && result.data.message) || 'Không thể lưu lịch.'); er.suggest = result.data && result.data.suggest; er.req = { action: action, data: data }; throw er; }
                 cfg.operation_token = result.data.operation_token;
                 events = events.filter(function (e) { return Number(e.id) !== Number(result.data.id); });
                 if (result.data.event) events.push(result.data.event);
                 render(); message(action === 'delete' ? 'Đã hủy buổi và cập nhật lịch.' : 'Đã lưu lịch và cập nhật phân công.');
+                if (result.data.repeat) { var rp = result.data.repeat; if (rp.skipped && rp.skipped.length) notice('Đã tạo ' + (rp.created + 1) + ' buổi. Bỏ qua ' + rp.skipped.length + ' buổi do trùng lịch:\n• ' + rp.skipped.slice(0, 5).join('\n• '), { onClose: function () { window.location.reload(); } }); else setTimeout(function () { window.location.reload(); }, 900); }
                 return result.data;
-            } catch (e) { message(e.message || 'Mất kết nối. Hãy tải lại lịch và đối chiếu trước khi thử lại.', true); throw e; }
+            } catch (e) { message(e.message || 'Mất kết nối. Hãy tải lại lịch và đối chiếu trước khi thử lại.', true, e.suggest ? { suggest: e.suggest, req: e.req } : null); throw e; }
             finally { busy = false; root.removeAttribute('aria-busy'); form.querySelectorAll('button').forEach(function (b) { b.disabled = false; }); }
         }
+        function pendingButton(event) {
+            var b = button('', 'dtlx-schedule-event is-pending'); b.dataset.eventId = event.id;
+            b.appendChild(el('span', 'dtlx-pending-time', (event.start || '') + (event.end ? '–' + event.end : '')));
+            b.appendChild(el('strong', 'dtlx-pending-name', event.class_name));
+            b.appendChild(el('span', 'dtlx-pending-sub', 'CHỜ BẠN DUYỆT · ' + event.content + (event.teacher_name ? ' · GV ' + event.teacher_name : '')));
+            b.title = 'Đề nghị ' + (event.kind === 'move' ? 'đổi giờ' : 'đăng ký giờ') + ' của ' + event.class_name.replace(/^[⇄＋] /, '') + ' đang chờ bạn duyệt — bấm để xem và duyệt';
+            b.addEventListener('click', function () { var dlg = document.getElementById('dk-' + event.request_id); if (dlg) { if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', ''); } else window.location.href = cfg.pending_url + '#dk-' + event.request_id; });
+            return b;
+        }
         function eventButton(event, timeline) {
+            if (event.pending) return pendingButton(event);
             var cls = {'Lý thuyết': 'is-learning', 'Thực hành': 'is-teaching', 'Thi': 'is-exam'}[event.type] || 'is-other';
             var b = button((event.start || 'Chưa có giờ') + (event.end ? '–' + event.end : '') + ' · ' + event.class_name, 'dtlx-schedule-event ' + cls);
             b.dataset.eventId = event.id; b.title = [event.type, event.content, event.teacher_name, event.vehicle_name, event.location].filter(Boolean).join(' · ');
             b.setAttribute('aria-label', display(event.date) + ', ' + b.textContent + ', ' + b.title);
             if (event.attendance_locked) b.appendChild(el('span', 'dtlx-calendar-lock', ' · Đã điểm danh'));
-            b.draggable = !!event.editable;
+            if (event.changed) { b.classList.add('is-changed'); b.appendChild(el('span', 'dtlx-calendar-changed', ' ✱ Vừa đổi')); b.title += (b.title ? ' · ' : '') + 'LỊCH VỪA ĐỔI ' + event.changed.at + (event.changed.by ? ' bởi ' + event.changed.by : '') + ': ' + event.changed.parts.join('; '); }
+            var studentMove = !!(cfg.student && cfg.moves && cfg.moves[event.id]);
+            b.draggable = !!event.editable || studentMove;
+            if (studentMove) b.title += (b.title ? ' · ' : '') + 'Kéo sang ngày/giờ khác để xin đổi giờ (chờ giáo viên và quản lý duyệt)';
             b.addEventListener('click', function () { if (resizing || busy) return; open(event); });
-            b.addEventListener('dragstart', function (e) { if (busy || !event.editable || resizing) { e.preventDefault(); return; } dragged = event; e.dataTransfer.setData('text/plain', String(event.id)); e.dataTransfer.effectAllowed = 'move'; });
+            b.addEventListener('dragstart', function (e) { if (busy || !(event.editable || studentMove) || resizing) { e.preventDefault(); return; } dragged = event; e.dataTransfer.setData('text/plain', String(event.id)); e.dataTransfer.effectAllowed = 'move'; });
             b.addEventListener('dragend', function () { dragged = null; root.querySelectorAll('.is-drop-target').forEach(function (n) { n.classList.remove('is-drop-target'); }); });
             if (timeline && event.editable) {
                 var handle = el('span', 'dtlx-calendar-resize'); handle.setAttribute('aria-hidden', 'true'); handle.title = 'Kéo để đổi giờ kết thúc; hoặc mở danh sách lịch để sửa giờ';
@@ -214,7 +253,11 @@
         async function change(event, data) {
             if (busy || !event.editable || !data) { if (!data) message('Không thể chuyển buổi qua nửa đêm hoặc buổi chưa có giờ hợp lệ. Hãy mở chi tiết để nhập giờ.', true); return; }
             if (data.ngay === event.date && data.gio_bat_dau === event.start && data.gio_ket_thuc === event.end) return;
-            if (!await confirmChange('Đổi buổi ' + event.class_name + ' từ ' + display(event.date) + ' ' + event.start + '–' + event.end + ' sang ' + display(data.ngay) + ' ' + data.gio_bat_dau + '–' + data.gio_ket_thuc + '?')) return;
+            if (isPastSlot(event.date, event.start)) { notice('Buổi học đã diễn ra, không thể đổi ngày giờ.'); return; }
+            if (isPastSlot(data.ngay, data.gio_bat_dau)) { notice('Không thể đổi lịch sang thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.'); return; }
+            var ns = minutes(data.gio_bat_dau), ne = minutes(data.gio_ket_thuc), clash = events.filter(function (o) { var os = minutes(o.start), oe = minutes(o.end); return !o.pending && Number(o.id) !== Number(event.id) && o.date === data.ngay && os !== null && oe !== null && ns < oe && ne > os && ((event.teacher_id && o.teacher_id === event.teacher_id) || (event.vehicle_id && o.vehicle_id === event.vehicle_id)); })[0];
+            if (clash) { notice('Trùng lịch: ' + ((event.teacher_id && clash.teacher_id === event.teacher_id) ? 'giáo viên ' + (clash.teacher_name || '') : 'xe ' + (clash.vehicle_name || '')) + ' đã có buổi ' + clash.start + '–' + clash.end + ' (' + (clash.class_name || '') + ') ngày ' + display(clash.date) + '. Hãy chọn khung giờ không chồng lên giờ đó.'); return; }
+            if (!await confirmChange(['Đổi buổi ' + event.class_name + ' từ ', { hl: display(event.date) + ' ' + event.start + '–' + event.end }, ' sang ', { hl: display(data.ngay) + ' ' + data.gio_bat_dau + '–' + data.gio_ket_thuc }, '?'])) return;
             try { await request('move', Object.assign({id: event.id, revision: event.revision}, data)); } catch (_) { /* Keep the original event if the server rejects the change. */ }
         }
         function dropTarget(n, day, time, timeline) {
@@ -225,6 +268,7 @@
                 if (!event) return;
                 var hour = time;
                 if (timeline) hour = clock(Math.min(1410, Math.max(0, Math.floor((e.clientY - n.getBoundingClientRect().top) / 24) * 30)));
+                if (cfg.student) { if (cfg.moves && cfg.moves[event.id] && window.dtlxSelfBook) window.dtlxSelfBook.move(event.id, day, hour); return; }
                 change(event, shift(event, day, hour));
             });
         }
@@ -283,6 +327,7 @@
         }
         var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 768px)') : {matches: false};
         function agendaItem(ev) {
+            if (ev.pending) { var pb = pendingButton(ev); pb.classList.add('dtlx-agenda-item'); return pb; }
             var cls = {'Lý thuyết': 'is-learning', 'Thực hành': 'is-teaching', 'Thi': 'is-exam'}[ev.type] || 'is-other';
             var b = button('', 'dtlx-agenda-item ' + cls); b.dataset.eventId = ev.id;
             b.appendChild(el('div', 'dtlx-agenda-time', (ev.start || '--') + (ev.end ? '–' + ev.end : '')));
@@ -294,16 +339,18 @@
             if (ev.room) extra.push('Phòng ' + ev.room); if (ev.location) extra.push(ev.location);
             if (extra.length) body.appendChild(el('span', 'dtlx-agenda-meta', extra.join(' · ')));
             if (ev.attendance_locked) body.appendChild(el('span', 'dtlx-agenda-lock', 'Đã điểm danh'));
+            if (ev.changed) { b.classList.add('is-changed'); body.appendChild(el('span', 'dtlx-agenda-changed', '✱ Vừa đổi (' + ev.changed.at + '): ' + ev.changed.parts.join('; '))); }
             b.appendChild(body);
             b.addEventListener('click', function () { if (busy) return; open(ev); });
             return b;
         }
-        function agenda(first, last) {
+        var selDay = null;
+        function agenda(first, last, force) {
             var wrap = el('div', 'dtlx-agenda'), shown = 0;
             for (var day = first; day <= last; day = addDays(day, 1)) {
                 (function (day) {
                     var items = list(day);
-                    if (view === 'month' && !items.length) return;
+                    if (view === 'month' && !force && !items.length) return;
                     shown++;
                     var sec = el('section', 'dtlx-agenda-day' + (day === cfg.today ? ' is-today' : '')), head = el('div', 'dtlx-agenda-head');
                     head.appendChild(el('strong', '', parseDate(day).toLocaleDateString('vi-VN', {weekday: 'long', day: '2-digit', month: '2-digit'})));
@@ -317,6 +364,31 @@
             if (!shown) wrap.appendChild(el('p', 'dtlx-agenda-empty', 'Không có buổi nào trong kỳ này.'));
             grid.appendChild(wrap);
         }
+        // Điện thoại: lưới tháng/tuần thu gọn (số ngày + chấm màu theo loại buổi); bấm ngày để xem danh sách buổi của ngày đó bên dưới.
+        function mobileCalendar(first, last) {
+            var d = parseDate(date), start = view === 'month' ? weekStart(first) : first, end = view === 'month' ? addDays(weekStart(last), 6) : last;
+            if (!selDay || selDay < start || selDay > end || (view === 'month' && parseDate(selDay).getMonth() !== d.getMonth())) selDay = (cfg.today >= first && cfg.today <= last) ? cfg.today : (view === 'month' ? first : date);
+            var box = el('div', 'dtlx-mcal'), dayBox = el('div', 'dtlx-mcal-day');
+            ['T2','T3','T4','T5','T6','T7','CN'].forEach(function (name) { box.appendChild(el('div', 'dtlx-mcal-wd', name)); });
+            function showDay() {
+                dayBox.replaceChildren();
+                var saved = view; agenda(selDay, selDay, true); var a = grid.lastChild; grid.removeChild(a); dayBox.appendChild(a); view = saved;
+                box.querySelectorAll('.dtlx-mcal-cell').forEach(function (c) { c.classList.toggle('is-selected', c.dataset.day === selDay); });
+            }
+            for (var day = start; day <= end; day = addDays(day, 1)) {
+                (function (day) {
+                    var items = list(day), cell = button('', 'dtlx-mcal-cell' + (day === cfg.today ? ' is-today' : '') + (view === 'month' && parseDate(day).getMonth() !== d.getMonth() ? ' is-muted' : ''));
+                    cell.dataset.day = day; cell.appendChild(el('span', 'dtlx-mcal-num', String(parseDate(day).getDate())));
+                    var dots = el('span', 'dtlx-mcal-dots');
+                    items.slice(0, 3).forEach(function (ev) { dots.appendChild(el('i', ev.pending ? 'is-pending' : {'Lý thuyết': 'is-learning', 'Thực hành': 'is-teaching', 'Thi': 'is-exam'}[ev.type] || 'is-other')); });
+                    if (items.length > 3) dots.appendChild(el('b', '', '+' + (items.length - 3)));
+                    cell.appendChild(dots); cell.setAttribute('aria-label', display(day) + ': ' + items.length + ' buổi');
+                    cell.addEventListener('click', function () { selDay = day; showDay(); });
+                    box.appendChild(cell);
+                }(day));
+            }
+            grid.appendChild(box); grid.appendChild(dayBox); showDay();
+        }
         function render() {
             grid.replaceChildren();
             var first = view === 'month' ? date.slice(0,7) + '-01' : (view === 'week' ? weekStart(date) : date);
@@ -324,8 +396,8 @@
             document.getElementById('dtlx-calendar-title').textContent = view === 'month' ? 'Tháng ' + String(parseDate(date).getMonth() + 1).padStart(2, '0') + '/' + parseDate(date).getFullYear() : (view === 'week' ? display(first) + ' – ' + display(last) : display(date));
             root.querySelectorAll('[data-calendar-view]').forEach(function (b) { b.classList.toggle('is-active',b.dataset.calendarView === view); b.setAttribute('aria-pressed',String(b.dataset.calendarView === view)); });
             root.querySelector('[data-calendar-date]').value = date;
-            if (mobileQuery.matches) agenda(first, last); else if (view === 'month') month(); else timeline();
-            var period = events.filter(function (e) { return e.date >= first && e.date <= last && matches(e); });
+            if (mobileQuery.matches) { if (view === 'day') agenda(first, last); else mobileCalendar(first, last); } else if (view === 'month') month(); else timeline();
+            var period = events.filter(function (e) { return !e.pending && e.date >= first && e.date <= last && matches(e); });
             var stats = document.getElementById('dtlx-calendar-stats'); stats.replaceChildren();
             [['Buổi hôm nay (trong kỳ)',period.filter(function(e){return e.date === cfg.today;}).length],['Buổi trong kỳ',period.length],['Giáo viên trong kỳ',new Set(period.map(function(e){return e.teacher_id;}).filter(Boolean)).size],['Xe trong kỳ',new Set(period.map(function(e){return e.vehicle_id;}).filter(Boolean)).size]].forEach(function (pair) { var n = el('div','dtlx-schedule-stat'), info = el('div'); info.appendChild(el('small','',pair[0])); info.appendChild(el('strong','',String(pair[1]))); n.appendChild(info); stats.appendChild(n); });
         }
@@ -355,13 +427,13 @@
         var moveBtn = root.querySelector('[data-calendar-move]'); if (moveBtn) moveBtn.addEventListener('click', function () { if (busy || !active || !window.dtlxSelfBook) return; var id = active.id; close(); window.dtlxSelfBook.move(id); });
         root.querySelector('[data-calendar-adjust]').addEventListener('click',function(){
             if(!active)return; adjusting=true; form.elements.revision.value=active.adjust_revision||'';
-            ['ngay','gio_bat_dau','gio_ket_thuc','adjust_reason'].forEach(function(n){form.elements[n].disabled=false;});
-            form.querySelector('[data-adjust-reason]').hidden=false; form.elements.adjust_reason.focus();
+            ['ngay','gio_bat_dau','gio_ket_thuc','adjust_reason','sync_hours'].forEach(function(n){form.elements[n].disabled=false;});
+            form.querySelector('[data-adjust-reason]').hidden=false; form.querySelector('[data-adjust-sync]').hidden=false; form.elements.adjust_reason.focus();
             var save=root.querySelector('[data-calendar-save]'); save.hidden=false; save.textContent='Lưu điều chỉnh'; this.hidden=true;
             document.getElementById('dtlx-calendar-readonly').textContent='Điều chỉnh ngày/giờ của buổi đã điểm danh: chỉ đổi thời gian, cần ghi lý do. Giáo viên, xe và học viên giữ nguyên.';
         });
         form.addEventListener('submit',async function(e){e.preventDefault();if(busy||cfg.student||(active&&!active.editable&&!adjusting)||!form.reportValidity())return;error.textContent='';if(form.elements.grp_mode.value==='pick'&&!pickedIds().length){error.textContent='Chọn ít nhất một học viên hoặc chọn Cả lớp.';return;}try{updateCsv();var data=Object.fromEntries(new FormData(form).entries());await request(adjusting?'adjust':'save',data);close();}catch(err){error.textContent=err.message;}});
-        root.querySelector('[data-calendar-delete]').addEventListener('click',async function(){if(busy||!active||!active.editable)return;if(!await confirmChange('Hủy buổi '+active.class_name+' ngày '+display(active.date)+' '+active.start+'–'+active.end+'?'))return;try{await request('delete',{id:active.id,revision:active.revision});close();}catch(err){error.textContent=err.message;}});
+        root.querySelector('[data-calendar-delete]').addEventListener('click',async function(){if(busy||!active||!active.editable)return;if(!await confirmChange(['Hủy buổi '+active.class_name+' ngày ',{hl:display(active.date)+' '+active.start+'–'+active.end},'?']))return;try{await request('delete',{id:active.id,revision:active.revision});close();}catch(err){error.textContent=err.message;}});
         render(); var initial=events.find(function(e){return Number(e.id)===Number(cfg.initial_event);}); if(initial)open(initial);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();

@@ -83,3 +83,44 @@
     #dtlx-calendar .dtlx-agenda-time { line-height: 1.3; }
     #dtlx-calendar .dtlx-agenda-add { text-transform: none; letter-spacing: 0; }
 }
+
+/* Điện thoại: lưới lịch thu gọn + danh sách buổi của ngày đang chọn */
+@media (max-width: 768px) {
+    #dtlx-calendar .dtlx-mcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; padding: 8px 6px 4px; }
+    #dtlx-calendar .dtlx-mcal-wd { text-align: center; font-size: 11px; font-weight: 700; color: #64748b; padding: 4px 0; }
+    #dtlx-calendar .dtlx-mcal-cell { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-height: 52px; padding: 5px 2px 4px; border: 1px solid #e3e9f4; border-radius: 8px; background: #fff; color: #0d2b6b; font-size: 14px; font-weight: 600; }
+    #dtlx-calendar .dtlx-mcal-cell.is-muted { background: #f6f8fc; color: #9aa6bd; }
+    #dtlx-calendar .dtlx-mcal-cell.is-today .dtlx-mcal-num { background: #1f4fd8; color: #fff; border-radius: 999px; min-width: 24px; line-height: 24px; }
+    #dtlx-calendar .dtlx-mcal-cell.is-selected { border-color: #1f4fd8; box-shadow: 0 0 0 2px rgba(31,79,216,.18); background: #eef3ff; }
+    #dtlx-calendar .dtlx-mcal-num { display: inline-block; min-width: 24px; text-align: center; line-height: 24px; }
+    #dtlx-calendar .dtlx-mcal-dots { display: flex; gap: 3px; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 8px; }
+    #dtlx-calendar .dtlx-mcal-dots i { width: 7px; height: 7px; border-radius: 50%; background: #8aa0d6; display: block; }
+    #dtlx-calendar .dtlx-mcal-dots i.is-teaching { background: #12a150; }
+    #dtlx-calendar .dtlx-mcal-dots i.is-exam { background: #8b5cf6; }
+    #dtlx-calendar .dtlx-mcal-dots i.is-other { background: #e5a100; }
+    #dtlx-calendar .dtlx-mcal-dots b { font-size: 10px; color: #475569; font-weight: 700; }
+    #dtlx-calendar .dtlx-mcal-day { padding: 8px 8px 4px; }
+}
+
+/* Buổi vừa đổi lịch: viền cam + nhãn "Vừa đổi" để người xếp lịch/giáo viên/học viên nhận ra ngay */
+#dtlx-calendar .dtlx-schedule-event.is-changed, #dtlx-calendar .dtlx-agenda-item.is-changed { outline: 2px solid #f08c00; outline-offset: -1px; box-shadow: 0 0 0 3px rgba(240,140,0,.22); }
+#dtlx-calendar .dtlx-calendar-changed { display: inline-block; background: #f08c00; color: #fff; border-radius: 999px; padding: 0 7px; font-size: 11px; font-weight: 700; margin-left: 4px; }
+#dtlx-calendar .dtlx-agenda-changed { align-self: flex-start; margin-top: 3px; font-size: 12px; font-weight: 700; color: #9a5b00; background: #fff1d6; border-radius: 8px; padding: 2px 8px; }
+#dtlx-calendar-readonly.dtlx-changed-note { background: #fff4cc; border-left: 4px solid #f08c00; border-radius: 6px; padding: 8px 12px; font-weight: 600; }
+
+/* Đề nghị đặt/đổi giờ đang chờ bạn duyệt: sọc vàng + viền cam đậm, đúng ô giờ được đề nghị */
+#dtlx-calendar .dtlx-schedule-event.is-pending, #dtlx-calendar .dtlx-agenda-item.is-pending { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background-color: #fff3c4; background-image: repeating-linear-gradient(135deg, transparent, transparent 7px, rgba(255,255,255,.65) 7px, rgba(255,255,255,.65) 12px); border: 3px solid #eaa800; border-radius: 6px; color: #3d2b00; box-shadow: 0 0 0 3px rgba(234,168,0,.28); animation: dtlx-pending-pulse 1.8s ease-in-out infinite; }
+#dtlx-calendar .dtlx-pending-time { font-weight: 700; font-size: 12px; }
+#dtlx-calendar .dtlx-pending-name { font-size: 13px; }
+#dtlx-calendar .dtlx-pending-sub { font-size: 11px; font-weight: 700; color: #8a5a00; white-space: normal; }
+#dtlx-calendar .dtlx-mcal-dots i.is-pending { background: #eaa800; box-shadow: 0 0 0 2px rgba(234,168,0,.35); }
+@keyframes dtlx-pending-pulse { 50% { box-shadow: 0 0 0 7px rgba(234,168,0,.08); } }
+@media (prefers-reduced-motion: reduce) { #dtlx-calendar .dtlx-schedule-event.is-pending { animation: none; } }
+
+/* Mốc thời gian quan trọng trong hộp xác nhận đổi / hủy lịch */
+.dtlx-calendar-dialog mark.dtlx-confirm-hl{background:#fff3b0;color:#7a4a00;font-weight:700;padding:1px 6px;border-radius:4px;box-shadow:inset 0 -2px 0 #f5b301;white-space:nowrap}
+.dtlx-calendar-notice h2{color:#b42318}.dtlx-calendar-notice p{font-weight:600;line-height:1.5;white-space:pre-line}
+.dtlx-calendar-sync{display:flex;gap:8px;align-items:flex-start;background:#fff8e1;border:1px solid #f5d77a;border-radius:8px;padding:8px 10px;line-height:1.4}.dtlx-calendar-sync[hidden]{display:none}.dtlx-calendar-sync input{margin-top:3px;width:auto}
+.dtlx-suggest { margin: 12px 0 4px; padding: 10px 12px; background: #eef6ff; border: 1px solid #bcd6f5; border-radius: 10px; }
+.dtlx-suggest h3 { margin: 6px 0; font-size: 14px; color: #0d2b6b; }
+.dtlx-suggest-btn { display: block; width: 100%; margin: 6px 0; text-align: left; background: #fff; border-color: #1269e8; color: #0d2b6b; font-weight: 700; }

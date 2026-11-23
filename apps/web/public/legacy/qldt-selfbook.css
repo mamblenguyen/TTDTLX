@@ -106,3 +106,8 @@ button.dtlx-sbc-block:hover, button.dtlx-sbc-block:focus { z-index: 2; box-shado
 .dtlx-sbc-empty { margin: 10px 0 0; color: #475569; }
 .dtlx-sbc-dialog .dtlx-qldt-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dtlx-sbc-dialog h3 { margin-top: 0; }
+
+/* Đề nghị đang chờ chính người xem duyệt: viền đậm + nhấp nháy nhẹ để dễ thấy */
+.dtlx-sbc-block.is-actionable { outline: 3px solid #e0a100; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(224,161,0,.25); animation: dtlx-pulse 1.8s ease-in-out infinite; font-weight: 700; }
+@keyframes dtlx-pulse { 50% { box-shadow: 0 0 0 7px rgba(224,161,0,.08); } }
+@media (prefers-reduced-motion: reduce) { .dtlx-sbc-block.is-actionable { animation: none; } }

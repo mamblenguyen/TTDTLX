@@ -135,12 +135,12 @@
       });
     }).catch(function () { mSay('Không kết nối được máy chủ. Hãy thử lại.', 'error'); });
   }
-  function openMove(id) {
+  function openMove(id, day) {
     var m = cfg.moves && cfg.moves[id];
     if (!m || !mDialog) return;
     mSource = id; mReset(); mSlots.textContent = ''; mSay('', '');
     document.getElementById('dtlx-sbm-current').textContent = m.label;
-    mDay = m.date >= cfg.today ? m.date : cfg.today;
+    mDay = day || (m.date >= cfg.today ? m.date : cfg.today);
     if (mDate) mDate.value = mDay;
     if (mDialog.showModal) { if (!mDialog.open) mDialog.showModal(); } else mDialog.setAttribute('open', '');
     mLoad();
@@ -165,8 +165,11 @@
   }
 
   // Duoc lich chinh goi khi hoc vien bam vao ngay (thang) hoac o gio (tuan/ngay), hoac nut "Doi gio hoc".
+  // Nút "Xin đổi giờ" đặt ở nơi khác trong trang (biểu ngữ hôm nay, danh sách buổi sắp tới)
+  document.addEventListener('click', function (e) { var t = e.target.closest && e.target.closest('[data-dtlx-move]'); if (t) { e.preventDefault(); openMove(String(t.getAttribute('data-dtlx-move')), ''); } });
+
   window.dtlxSelfBook = {
-    move: function (id) { openMove(String(id)); },
+    move: function (id, day) { openMove(String(id), day); },
     pick: function (day, time) {
       openDialog();
       if (!slotsEl) return;

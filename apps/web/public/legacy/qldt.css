@@ -92,7 +92,7 @@
 .dtlx-qldt-card h2 { font-size: 15px; color: #0d2b6b; margin: 0 0 14px; }
 
 /* Lịch dạy & lịch học: lịch tháng trực quan cho giáo viên và học viên. */
-.dtlx-schedule-page { max-width: 1440px; }
+.dtlx-schedule-page { max-width: none; width: 100%; }
 .dtlx-schedule-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:-8px 0 18px; }
 .dtlx-schedule-heading p { margin:0; color:#7b8495; font-size:13px; }
 .dtlx-schedule-add { display:inline-flex; align-items:center; gap:7px; padding:10px 15px; border-radius:6px; background:#1269e8; color:#fff; font-weight:700; font-size:12px; text-decoration:none; box-shadow:0 4px 10px rgba(18,105,232,.2); }
@@ -140,7 +140,12 @@
     padding-left: 20px;
 }
 .dtlx-qldt-table-empty { padding: 30px; text-align: center; color: #999; }
-.dtlx-qldt-row-actions { display: flex; gap: 8px; }
+/* Ô thao tác phải giữ là ô bảng (không dùng display:flex trên <td>: sẽ mất nền/đường kẻ ở phần thừa của dòng) */
+td.dtlx-qldt-row-actions, th.dtlx-qldt-row-actions { display: table-cell; white-space: nowrap; }
+td.dtlx-qldt-row-actions > * { display: inline-flex; vertical-align: middle; margin: 0 8px 0 0; }
+td.dtlx-qldt-row-actions > form { display: inline-block; }
+td.dtlx-qldt-row-actions > *:last-child { margin-right: 0; }
+div.dtlx-qldt-row-actions { display: flex; gap: 8px; }
 .dtlx-qldt-person { display: flex; align-items: center; gap: 10px; min-width: 170px; }
 .dtlx-qldt-person img, .dtlx-qldt-avatar-placeholder { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex: 0 0 42px; }
 .dtlx-qldt-avatar-placeholder { display: grid; place-items: center; background: #e2e7f5; color: #0d2b6b; font-weight: 600; }
@@ -759,7 +764,8 @@ dialog .dtlx-ss-panel { position: absolute; }
     table.dtlx-qldt-table.dtlx-cards td:first-child { font-weight: 700; color: #0d2b6b; }
     table.dtlx-qldt-table.dtlx-cards td.dtlx-qldt-table-empty { display: block; text-align: center; }
     table.dtlx-qldt-table.dtlx-cards td.dtlx-qldt-table-empty::before { display: none; }
-    .dtlx-qldt-row-actions { display: flex !important; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    td.dtlx-qldt-row-actions, div.dtlx-qldt-row-actions { display: flex !important; flex-wrap: wrap; gap: 8px; justify-content: flex-end; white-space: normal; }
+    td.dtlx-qldt-row-actions > * { margin: 0; }
     .dtlx-qldt-row-actions .dtlx-qldt-btn { flex: 0 0 auto; }
     /* Luoi lon (gio day...) van khong dung tren dien thoai: da co danh sach thay the (.dtlx-mobile-only). */
     .dtlx-qldt-main, .dtlx-qldt-body { max-width: 100%; overflow-x: hidden; }
@@ -842,7 +848,7 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
 .dtlx-qldt-doc-table > thead { display: none; }
 .dtlx-qldt-doc-table > tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .dtlx-qldt-doc-table > tbody > tr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px 24px; padding: 20px; border: 1px solid #e3e8ef; border-radius: 12px; background: #fff; align-items: start; }
-.dtlx-qldt-doc-table > tbody > tr:hover { background: #fff; border-color: #cbd5e1; }
+.dtlx-qldt-doc-table > tbody > tr:hover { background: #f4f7fc; border-color: #cbd5e1; }
 .dtlx-qldt-doc-table > tbody > tr > td { display: block; width: auto !important; min-width: 0 !important; border: 0; padding: 0; font-size: 14px; line-height: 1.5; }
 .dtlx-qldt-doc-table > tbody > tr > td:first-child { grid-column: 1; grid-row: 1; }
 .dtlx-qldt-doc-table > tbody > tr > td:first-child > strong { font-size: 15px; color: #173155; }
@@ -887,3 +893,92 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
 .dtlx-qldt-doc-details input:focus,
 .dtlx-qldt-doc-received-date input:focus { outline: 0; border-color: #5587e6; box-shadow: 0 0 0 3px #eaf0fc; }
 @media (max-width: 640px) { .dtlx-qldt-doc-fields { grid-template-columns: minmax(0, 1fr); } }
+
+/* Bảng dữ liệu: kẻ sọc (zebra striped) + phân trang phía trình duyệt (js/qldt-table.js) */
+.dtlx-qldt-table tbody tr.dtlx-alt > td, .dtlx-qldt-table tbody tr.dtlx-alt > th { background: #f4f7fc; }
+.dtlx-qldt-table tbody tr:hover > td, .dtlx-qldt-table tbody tr:hover > th { background: #e8eefb; }
+.dtlx-qldt-table tbody tr.dtlx-row-hidden { display: none; }
+.dtlx-qldt-pagination { align-items: center; }
+.dtlx-qldt-pagination a { padding: 0 10px; }
+.dtlx-qldt-pagination .dtlx-pager-info { margin-left: auto; color: #666; font-size: 13px; }
+@media print { .dtlx-qldt-table tbody tr.dtlx-row-hidden { display: table-row !important; } .dtlx-client-pager { display: none !important; } }
+
+/* Biểu đồ cột: chú giải khi rê chuột vào cột */
+.dtlx-chart-tip { position: absolute; z-index: 5; pointer-events: none; background: #0d2b6b; color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.4; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.dtlx-chart-tip[hidden] { display: none; }
+
+/* Dòng chờ duyệt / chờ xử lý: nền vàng + vạch trái đậm */
+.dtlx-qldt-table tbody tr.dtlx-row-wait > td, .dtlx-qldt-table tbody tr.dtlx-row-wait > th { background: #fff6d6 !important; }
+.dtlx-qldt-table tbody tr.dtlx-row-wait > td:first-child { box-shadow: inset 4px 0 0 #e0a100; }
+
+/* ===== Responsive: không cuộn ngang trên điện thoại ===== */
+.dtlx-sbc-list { display: none; }
+@media (max-width: 768px) {
+    .dtlx-sbc { display: none !important; }
+    .dtlx-sbc-list { display: block; }
+    .dtlx-sbc-day { background: #fff; border: 1px solid #e3e9f4; border-radius: 12px; margin: 0 0 10px; padding: 8px 12px; }
+    .dtlx-sbc-day.is-today { border-color: #1f4fd8; box-shadow: 0 0 0 2px rgba(31,79,216,.12); }
+    .dtlx-sbc-day h3 { margin: 0 0 6px; font-size: 14px; color: #0d2b6b; }
+    .dtlx-sbc-item { display: grid; grid-template-columns: 92px 1fr; gap: 0 10px; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--b, #8aa0d6); background: var(--c, #f5f8ff); border-radius: 8px; padding: 8px 10px; margin: 0 0 6px; font: inherit; cursor: pointer; }
+    .dtlx-sbc-item .dtlx-sbc-time { font-weight: 700; color: #0d2b6b; grid-row: span 3; }
+    .dtlx-sbc-item small, .dtlx-sbc-item em { grid-column: 2; font-size: 12px; color: #5b6577; font-style: normal; }
+    .dtlx-sbc-none { margin: 4px 0; color: #8a93a5; font-size: 13px; }
+    /* Lịch tổng (lưới giáo viên × giờ): điện thoại dùng danh sách từng giáo viên bên dưới */
+    #dtlx-bd, .dtlx-bd-legend { display: none !important; }
+    .dtlx-bd-phone-note { display: block !important; }
+    /* Mọi khối nội dung không được rộng hơn khung nhìn */
+    .dtlx-qldt-main img, .dtlx-qldt-main video, .dtlx-qldt-main canvas, .dtlx-qldt-main iframe, .dtlx-qldt-main svg { max-width: 100%; height: auto; }
+    .dtlx-qldt-main pre, .dtlx-qldt-main code { white-space: pre-wrap; word-break: break-word; }
+    .dtlx-qldt-main input, .dtlx-qldt-main select, .dtlx-qldt-main textarea { max-width: 100%; box-sizing: border-box; }
+}
+.dtlx-bd-phone-note { display: none; margin: 8px 0; padding: 8px 12px; background: #eef3ff; border-radius: 8px; color: #1c3d8f; font-size: 13px; }
+
+/* Logo trung tâm: thanh bên/thanh trên, trang đăng nhập */
+a.dtlx-qldt-brand { display: flex; align-items: center; gap: 10px; }
+.dtlx-qldt-mega .dtlx-qldt-brand { flex-direction: row; align-items: center; gap: 9px; }
+.dtlx-qldt-brand-logo { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 9px; background: #fff; object-fit: contain; display: block; }
+.dtlx-qldt-brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.dtlx-qldt-login-logo { display: block; width: 84px; height: 84px; object-fit: contain; margin: 0 auto 10px; }
+
+/* ===== Dạng ứng dụng trên điện thoại: thanh tab dưới (học viên) + vùng an toàn (tai thỏ, thanh home) ===== */
+.dtlx-tabbar { display: none; }
+@media (max-width: 900px) {
+    .dtlx-qldt-menu-toggle { padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
+    .dtlx-qldt-menu-toggle span { left: max(18px, env(safe-area-inset-left)); }
+    .dtlx-qldt-sidebar { padding-bottom: env(safe-area-inset-bottom); }
+    .dtlx-qldt-main { padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+    body.dtlx-has-tabbar .dtlx-tabbar {
+        display: flex;
+        position: fixed; z-index: 1000; left: 0; right: 0; bottom: 0;
+        background: #fff; border-top: 1px solid #dfe5ee; box-shadow: 0 -2px 12px rgba(13,43,107,.08);
+        padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .dtlx-tabbar-item {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+        min-height: 58px; padding: 6px 2px; margin: 0; border: 0; border-top: 3px solid transparent; border-radius: 0;
+        background: transparent; color: #5b6577; font: inherit; font-size: 11px; font-weight: 600; line-height: 1.2;
+        text-decoration: none; text-transform: none; letter-spacing: 0; cursor: pointer; box-shadow: none; -webkit-tap-highlight-color: transparent;
+    }
+    .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item { font-size: 11px; font-weight: 600; min-height: 58px; height: auto; text-transform: none; letter-spacing: 0; }
+    .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; font-weight: inherit; line-height: 1.2; }
+    .dtlx-tabbar-item.is-active { color: #0d2b6b; border-top-color: #ffc72c; }
+    .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item { flex: 1 1 0; min-width: 0; }
+    .dtlx-tabbar-ico { position: relative; display: inline-flex; font-style: normal; }
+    .dtlx-tabbar-badge { position: absolute; top: -5px; left: 13px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #c62828; color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; text-align: center; }
+    .dtlx-tabbar-item:focus-visible { outline: 2px solid #0d2b6b; outline-offset: -3px; }
+    body.dtlx-has-tabbar .dtlx-qldt-main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+    body.dtlx-has-tabbar .dtlx-sticky-save { bottom: calc(58px + env(safe-area-inset-bottom)); }
+    body.dtlx-has-tabbar.dtlx-qldt-menu-open .dtlx-tabbar { display: none; }
+}
+@media (max-width: 380px) { .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item { font-size: 10.5px; } }
+
+/* ===== Bảng dạng thẻ: tô nền CẢ thẻ (hàng), không tô riêng từng ô (ô nằm trong phần đệm của thẻ nên để lộ lề) ===== */
+.dtlx-qldt-doc-table > tbody > tr > td, .dtlx-qldt-doc-table > tbody > tr > th { background: transparent !important; }
+@media (max-width: 768px) {
+    table.dtlx-cards > tbody > tr > td, table.dtlx-cards > tbody > tr > th { background: transparent !important; }
+    table.dtlx-cards > tbody > tr:not(.dtlx-qldt-config-stage):hover { background: #e8eefb; }
+}
+@media (max-width: 640px) {
+    .dtlx-qldt-body table.dtlx-qldt-table[data-cards] > tbody > tr > td, .dtlx-qldt-body table.dtlx-qldt-table[data-cards] > tbody > tr > th { background: transparent !important; }
+    .dtlx-qldt-body table.dtlx-qldt-table[data-cards] > tbody > tr:hover { background: #e8eefb; }
+}

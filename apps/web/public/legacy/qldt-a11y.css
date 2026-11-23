@@ -1,0 +1,110 @@
+/* Dễ đọc – dễ bấm – dễ tiếp cận: cỡ chữ lớn hơn (chọn A−/A+), vùng bấm ≥ 44px trên cảm ứng, tương phản, tiêu điểm bàn phím,
+ * bảng dạng thẻ trên điện thoại. Ghi đè nhẹ lên qldt.css, không đổi bố cục máy tính. */
+
+/* ---- Cỡ chữ: data-fs = 0 (nhỏ) | 1 (chuẩn, mặc định) | 2 (lớn) | 3 (rất lớn) ---- */
+html { --fs-text: 15px; --fs-small: 13px; --fs-table: 14.5px; --fs-ctl: 15px; --fs-title: 23px; }
+html[data-fs="0"] { --fs-text: 14px; --fs-small: 12px; --fs-table: 13px; --fs-ctl: 14px; --fs-title: 22px; }
+html[data-fs="2"] { --fs-text: 17px; --fs-small: 14.5px; --fs-table: 16.5px; --fs-ctl: 17px; --fs-title: 26px; }
+html[data-fs="3"] { --fs-text: 19px; --fs-small: 16px; --fs-table: 18px; --fs-ctl: 19px; --fs-title: 29px; }
+.dtlx-qldt-body { font-size: var(--fs-text); line-height: 1.5; }
+.dtlx-qldt-body .dtlx-qldt-table { font-size: var(--fs-table); }
+.dtlx-qldt-body .dtlx-qldt-table th { font-size: var(--fs-small); }
+.dtlx-qldt-body .dtlx-qldt-page-title { font-size: var(--fs-title); }
+.dtlx-qldt-body .dtlx-qldt-card h2 { font-size: calc(var(--fs-text) + 2px); }
+.dtlx-qldt-body .dtlx-qldt-field label { font-size: var(--fs-text); }
+.dtlx-qldt-body :is(input, select, textarea, .dtlx-qldt-btn, button) { font-size: var(--fs-ctl); }
+.dtlx-qldt-body .dtlx-qldt-btn-sm { font-size: var(--fs-small); }
+.dtlx-qldt-body .dtlx-qldt-badge { font-size: var(--fs-small); }
+.dtlx-qldt-body .dtlx-qldt-flash { font-size: var(--fs-text); }
+.dtlx-qldt-body .dtlx-qldt-stat-label, .dtlx-qldt-body .dtlx-qldt-card-heading p, .dtlx-qldt-body .dtlx-schedule-heading p, .dtlx-qldt-body .description { font-size: var(--fs-small); color: #4b5565; }
+.dtlx-qldt-body .dtlx-qldt-nav a, .dtlx-qldt-body .dtlx-qldt-mega .dtlx-qldt-nav > a { font-size: var(--fs-ctl); }
+.dtlx-qldt-body .dtlx-schedule-event { font-size: max(12px, var(--fs-small) - 1px); line-height: 1.35; }
+.dtlx-qldt-body .dtlx-schedule-hint { font-size: var(--fs-small); color: #4b5565; }
+.dtlx-qldt-body .dtlx-schedule-stat small { font-size: var(--fs-small); color: #4b5565; }
+.dtlx-qldt-body .dtlx-qldt-login-subtitle { color: #4b5565; }
+
+/* ---- Tương phản: chữ phụ xám nhạt → xám đậm hơn ---- */
+.dtlx-qldt-body .dtlx-qldt-stat-label, .dtlx-qldt-body [class*="muted"], .dtlx-qldt-body .dtlx-qldt-table-empty { color: #4b5565; }
+
+/* ---- Tiêu điểm bàn phím nhìn rõ + liên kết "bỏ qua đến nội dung" ---- */
+.dtlx-qldt-body :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 3px solid #1269e8; outline-offset: 2px; border-radius: 4px; }
+.dtlx-skip { position: absolute; left: 8px; top: -60px; z-index: 100000; background: #0d2b6b; color: #fff; padding: 10px 16px; border-radius: 8px; font-weight: 700; text-decoration: none; }
+.dtlx-skip:focus { top: 8px; }
+@media (prefers-reduced-motion: reduce) { .dtlx-qldt-body *, .dtlx-qldt-body *::before, .dtlx-qldt-body *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+/* ---- Bộ chỉnh cỡ chữ ---- */
+.dtlx-fs { display: flex; align-items: center; gap: 6px; margin: 8px 0 6px; font-size: 12px; color: rgba(255,255,255,.85); }
+.dtlx-fs button { min-width: 34px; min-height: 30px; border: 1px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); color: #fff; border-radius: 7px; font-weight: 700; cursor: pointer; padding: 0 8px; font-size: 14px; }
+.dtlx-fs button:hover { background: rgba(255,255,255,.25); }
+.dtlx-fs output { min-width: 18px; text-align: center; font-weight: 700; }
+
+/* ---- Vùng bấm ≥ 44px trên màn hình cảm ứng ---- */
+@media (pointer: coarse) {
+  .dtlx-qldt-body :is(.dtlx-qldt-btn, .dtlx-qldt-btn-sm, button:not(.dtlx-calendar-plus):not([data-sbc-close]), select, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"])) { min-height: 44px; }
+  .dtlx-qldt-body .dtlx-qldt-btn-sm { padding-top: 9px; padding-bottom: 9px; }
+  .dtlx-qldt-body :is(input[type="checkbox"], input[type="radio"]) { width: 22px; height: 22px; }
+  .dtlx-qldt-body .dtlx-qldt-field label:has(input[type="checkbox"], input[type="radio"]) { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; min-height: 44px; }
+  .dtlx-qldt-body .dtlx-qldt-nav a { min-height: 44px; display: flex; align-items: center; }
+  .dtlx-qldt-body .dtlx-qldt-row-actions { gap: 8px; flex-wrap: wrap; }
+}
+
+/* ---- Bảng → thẻ trên điện thoại (JS gắn data-cards + data-label) ---- */
+@media (max-width: 640px) {
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] { border: 0; display: block; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] thead { display: none; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody { display: block; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody tr { display: block; background: #fff; border: 1px solid #dfe5ee; border-radius: 12px; margin: 0 0 10px; padding: 4px 12px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody tr.dtlx-alt { background: #fff; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody tr.dtlx-row-hidden { display: none !important; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; text-align: right; border: 0; border-bottom: 1px dashed #e6ebf2; padding: 8px 0; word-break: break-word; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td:last-child { border-bottom: 0; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td::before { content: attr(data-label); flex: 0 0 38%; max-width: 38%; text-align: left; font-weight: 700; color: #475569; font-size: var(--fs-small); }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td[data-label=""]::before { display: none; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-table-empty { display: block; text-align: center; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-table-empty::before { display: none; }
+}
+
+/* ---- Điểm danh một tay ---- */
+.dtlx-att .dtlx-att-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; overflow: hidden; }
+.dtlx-seg { display: inline-flex; border: 2px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+.dtlx-seg button { min-width: 96px; min-height: 48px; border: 0; background: #fff; color: #334155; font: inherit; font-weight: 700; cursor: pointer; padding: 0 16px; }
+.dtlx-seg button + button { border-left: 2px solid #cbd5e1; }
+.dtlx-seg button.on.dtlx-seg-co_mat { background: #1b8f4e; color: #fff; }
+.dtlx-seg button.on.dtlx-seg-vang { background: #c62828; color: #fff; }
+.dtlx-seg button:disabled { opacity: .6; cursor: default; }
+.dtlx-step { display: inline-flex; align-items: center; gap: 6px; }
+.dtlx-step button { width: 44px; min-height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f1f5f9; font-size: 22px; font-weight: 700; color: #0d2b6b; cursor: pointer; line-height: 1; }
+.dtlx-step input[type="number"] { width: 78px !important; text-align: center; padding-left: 4px !important; padding-right: 4px !important; }
+.dtlx-step-unit { color: #475569; font-size: var(--fs-small); }
+.dtlx-att-absent { background: #fff5f5 !important; }
+.dtlx-att-all { margin: 0 0 12px; background: #eaf7ef; border-color: #1b8f4e; color: #116a39; font-weight: 700; }
+.dtlx-sticky-save { position: sticky; bottom: 0; z-index: 20; margin: 14px -4px 0; padding: 10px 4px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, rgba(255,255,255,0), #fff 35%); }
+.dtlx-sticky-save .dtlx-qldt-btn { width: 100%; min-height: 52px; font-size: 17px; }
+@media (max-width: 640px) { .dtlx-seg { display: flex; width: 100%; } .dtlx-seg button { flex: 1; } .dtlx-att .dtlx-step { width: 100%; justify-content: flex-end; } }
+
+/* ---- Sửa tràn khung ở màn hình hẹp (kiểm tra responsive) ---- */
+@media (max-width: 480px) {
+  .dtlx-qldt-body .dtlx-qldt-request-table th { white-space: normal; word-break: break-word; padding: 10px 6px; font-size: 11px; letter-spacing: 0; }
+  .dtlx-qldt-body .dtlx-qldt-request-table td { padding: 12px 6px; word-break: break-word; }
+}
+@media (max-width: 640px) {
+  /* Ô chứa ô nhập / ô chọn: xếp dọc (nhãn trên, điều khiển dưới, đủ bề ngang) thay vì hai cột */
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td:has(.dtlx-ss, select, input:not([type="hidden"]), textarea, .dtlx-seg, .dtlx-step) { display: block; text-align: left; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td:has(.dtlx-ss, select, input:not([type="hidden"]), textarea, .dtlx-seg, .dtlx-step)::before { display: block; max-width: none; margin-bottom: 4px; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td > * { max-width: 100%; min-width: 0; box-sizing: border-box; }
+  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] .dtlx-ss, .dtlx-qldt-body table.dtlx-qldt-table[data-cards] .dtlx-ss-button { width: 100%; max-width: 100%; }
+  .dtlx-qldt-body .dtlx-ss-button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+/* ---- Cỡ chữ và nút thông báo nằm trong trang Cài đặt & Trợ giúp (nền sáng) ---- */
+[data-dtlx-fs-host] .dtlx-fs { margin: 4px 0; color: #334155; font-size: var(--fs-text); gap: 10px; }
+[data-dtlx-fs-host] .dtlx-fs span { font-weight: 700; }
+[data-dtlx-fs-host] .dtlx-fs button { min-width: 56px; min-height: 46px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0d2b6b; font-size: 18px; }
+[data-dtlx-fs-host] .dtlx-fs button:hover:not(:disabled) { background: #e2e8f0; }
+[data-dtlx-fs-host] .dtlx-fs button:disabled { opacity: .45; cursor: default; }
+[data-dtlx-fs-host] .dtlx-fs output { min-width: 80px; font-weight: 700; color: #0d2b6b; font-size: var(--fs-text); }
+.dtlx-push-btn { text-align: left; white-space: normal; }
+[data-dtlx-fs-host] .dtlx-fs > span { display: none; }
+[data-dtlx-fs-host] .dtlx-fs { margin: 0; }
+.dtlx-push-note { margin: 0; color: #4b5565; font-size: var(--fs-small); }
