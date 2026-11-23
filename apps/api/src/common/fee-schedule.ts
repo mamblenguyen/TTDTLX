@@ -14,19 +14,42 @@ export function splitTuition(total: unknown, count: unknown): Result<number[]> {
   return { ok: true, value: out };
 }
 
-/** Kiểm tra lịch đóng: hạn hợp lệ, số tiền dương, tổng khớp tổng học phí (sai số 0,01); sắp theo hạn đóng. */
+/** Kiểm tra lịch đóng: số tiền dương, hạn đóng hợp lệ HOẶC để trống ("Chưa định ngày"), tổng khớp tổng học phí (sai số 0,01).
+ *  Sắp theo hạn đóng; đợt không có ngày xếp cuối lịch, giữ thứ tự nhập. */
 export function validateSchedule(dates: unknown, amounts: unknown, total: number): Result<ScheduleRow[]> {
   if (!Array.isArray(dates) || !Array.isArray(amounts) || dates.length !== amounts.length || dates.length > 100) return { ok: false, error: 'Lịch đóng học phí không hợp lệ.' };
   const rows: ScheduleRow[] = []; let sum = 0;
   for (let i = 0; i < dates.length; i++) {
     const date = String(dates[i] ?? ''), amount = Number(amounts[i] ?? 0) || 0;
     if (!date && !amount) continue;
-    if (!isDate(date) || !Number.isFinite(amount) || amount <= 0) return { ok: false, error: 'Mỗi đợt cần hạn đóng và số tiền dương.' };
+    if ((date !== '' && !isDate(date)) || !Number.isFinite(amount) || amount <= 0) return { ok: false, error: 'Mỗi đợt cần số tiền dương; hạn đóng nhập đúng ngày hoặc để trống.' };
     rows.push({ date, amount }); sum += amount;
   }
   if (rows.length && Math.abs(sum - total) > 0.01) return { ok: false, error: 'Tổng các đợt phải bằng tổng học phí.' };
-  rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  return { ok: true, value: rows };
+  const dated = rows.filter((r) => r.date !== '').sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return { ok: true, value: [...dated, ...rows.filter((r) => r.date === '')] };
+}
+
+/** Kế hoạch chia lịch đóng từ Tổng học phí, Đóng trước và lựa chọn số đợt (`inst`: '0' = không chia đợt, '1'..'100').
+ *  - Đóng đủ một lần: đóng trước = tổng và "Không chia đợt" → một dòng.
+ *  - Đóng trước một phần P < T + N đợt: phần còn lại T−P chia đều N đợt, đợt cuối nhận phần dư.
+ *  - Không đóng trước: N đợt chia đều T, hoặc không chia đợt (chưa lập lịch). */
+export function planFeeSchedule(totalIn: unknown, depositIn: unknown, inst: unknown): Result<{ deposit: number; parts: number[]; singleLump: boolean }> {
+  const total = Number(totalIn) || 0, raw = String(depositIn ?? '').trim();
+  if (raw !== '' && !/^[0-9]{1,13}$/.test(raw)) return { ok: false, error: 'Số tiền đóng trước không hợp lệ.' };
+  const deposit = raw === '' ? 0 : Number(raw), i = String(inst ?? '0');
+  if (deposit > total) return { ok: false, error: 'Số tiền đóng trước không được lớn hơn tổng học phí.' };
+  if (deposit > 0 && deposit === total) {
+    if (i !== '0') return { ok: false, error: 'Đóng trước bằng tổng học phí là đóng đủ một lần: hãy chọn "Không chia đợt".' };
+    return { ok: true, value: { deposit, parts: [], singleLump: true } };
+  }
+  if (i === '0') {
+    if (deposit > 0) return { ok: false, error: 'Đóng trước nhỏ hơn tổng học phí: hãy chọn số đợt để chia phần còn lại, hoặc nhập số tiền đóng trước bằng tổng học phí.' };
+    return { ok: true, value: { deposit: 0, parts: [], singleLump: false } };
+  }
+  const sp = splitTuition(total - deposit, i);
+  if (!sp.ok) return { ok: false, error: deposit > 0 ? 'Phần học phí còn lại sau khi đóng trước phải là số nguyên VNĐ dương và không nhỏ hơn số đợt đã chọn.' : sp.error };
+  return { ok: true, value: { deposit, parts: sp.value, singleLump: false } };
 }
 
 /** sanitize_text_field của WordPress (rút gọn): bỏ thẻ HTML, gộp mọi khoảng trắng (kể cả xuống dòng/tab) thành một dấu cách, cắt hai đầu. */
@@ -47,7 +70,7 @@ export function scheduleBalance(rows: { date: string; amount: number }[] | null 
   let left = Math.max(0, Number(paid) || 0);
   return (Array.isArray(rows) ? rows : []).map((r) => {
     const amount = Number(r.amount) || 0, allocated = Math.min(left, amount); left -= allocated;
-    return { date: r.date, amount, paid: allocated, remaining: amount - allocated, overdue: r.date < today && allocated < amount };
+    return { date: r.date, amount, paid: allocated, remaining: amount - allocated, overdue: !!r.date && r.date < today && allocated < amount };
   });
 }
 

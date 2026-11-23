@@ -60,8 +60,9 @@ export class PrivateFilesService {
     const file = await this.prisma.privateFile.findUnique({ where: { id } });
     if (!file) return null;
     let raw: Buffer; try { raw = await readFile(join(dir(), file.storageName)); } catch { return null; }
-    const d = createDecipheriv('aes-256-gcm', await this.key(), raw.subarray(0, 12)); d.setAAD(AAD); d.setAuthTag(raw.subarray(12, 28));
+    if (raw.length < 28) return null;   // tệp hỏng/cụt: coi như không tìm thấy (không để lỗi 500)
     try {
+      const d = createDecipheriv('aes-256-gcm', await this.key(), raw.subarray(0, 12)); d.setAAD(AAD); d.setAuthTag(raw.subarray(12, 28));
       const data = Buffer.concat([d.update(raw.subarray(28)), d.final()]);
       return createHash('sha256').update(data).digest('hex') === file.checksum ? { file, data } : null; // tài liệu bị thay đổi
     } catch { return null; }

@@ -16,4 +16,4 @@ export const dateOrNull = (v: unknown, label = 'Ngày'): Date | null => {
 };
 export const intOrNull = (v: unknown): number | null => { if (v === null || v === undefined || v === '' || v === 0 || v === '0') return null; const n = Number(v); return Number.isInteger(n) && n > 0 ? n : null; };
 export const money = (v: unknown, label = 'Số tiền'): number => { const n = Number(v ?? 0); if (!Number.isFinite(n) || n < 0) throw new BadRequestException(`${label} không hợp lệ.`); return Math.round(n * 100) / 100; };
-export const page = (q: any) => { const p = Math.max(1, parseInt(q?.page ?? '1', 10) || 1); const limit = Math.min(200, Math.max(1, parseInt(q?.limit ?? '50', 10) || 50)); return { skip: (p - 1) * limit, take: limit, page: p, limit }; };
+export const page = (q: any) => { const p = Math.max(1, parseInt(q?.page ?? '1', 10) || 1); const limit = Math.min(200, Math.max(1, parseInt(q?.limit ?? '20', 10) || 20)); return { skip: (p - 1) * limit, take: limit, page: p, limit }; };
