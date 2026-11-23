@@ -24,7 +24,7 @@ import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
-export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
+export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'gplx_cu_truc_tiep', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const num = (v: unknown) => Number(v ?? 0) || 0;
 /** Mật khẩu 8 ký tự: chữ thường + số, bỏ ký tự dễ nhầm (0 o 1 l i). */
@@ -81,6 +81,8 @@ export class StudentFormService {
         if (!/^[a-f0-9]{32}$/.test(tok) || (await tx.businessToken.deleteMany({ where: { token: tok } })).count === 0) fail('Biểu mẫu đã được xử lý hoặc hết hạn. Vui lòng mở lại trang.');
       }
       const bd = dataOf(before);
+      // Ô tick "đã nhận trực tiếp": trình duyệt không gửi ô bỏ tick, nên biểu mẫu gửi kèm cờ để biết cần xóa dấu cũ.
+      if (b.gplx_cu_truc_tiep_f !== undefined) b.gplx_cu_truc_tiep = b.gplx_cu_truc_tiep ? '1' : '';
       if (before && Number(bd.person_id) > 0) { // thông tin cá nhân dùng chung nhiều lần ghi danh phải sửa ở module Ghi danh
         const siblings = (await tx.student.findMany({ where: { id: { not: id! } }, select: { id: true, data: true } })).filter((x: any) => Number(dataOf(x).person_id) === Number(bd.person_id));
         const cur = { cccd: before.cccd, gioi_tinh: before.gender, ngay_sinh: dbToDate(before.dob), cccd_ngay_cap: dbToDate(before.cccdIssuedAt), cccd_noi_cap: before.cccdIssuedPlace, sdt: before.phone, email: before.email, dia_chi: before.address, emergency_name: before.emergencyName, emergency_phone: before.emergencyPhone } as Record<string, string>;
