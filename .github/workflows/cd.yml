@@ -61,8 +61,60 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
 
-  deploy:
+  # Chạy thử NGUYÊN quy trình deploy (deploy.sh + docker-compose) trên runner với image vừa build:
+  # MySQL -> migrate -> API -> web, kiểm tra healthcheck, rồi deploy lần 2 để thử đường sao lưu + cập nhật.
+  # Lỗi cấu hình/image/migration bị bắt ở đây, trước khi chạm vào server thật.
+  smoke:
     needs: [meta, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: deploy
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Deploy thử lần 1 (cài mới) và lần 2 (cập nhật, có sao lưu)
+        working-directory: deploy
+        env:
+          PREFIX: ${{ needs.meta.outputs.prefix }}
+          TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          cat > .env <<EOF
+          APP_ENV=smoke
+          WEB_ORIGIN=http://localhost:3000
+          WEB_PORT=3000
+          MYSQL_ROOT_PASSWORD=smokeRoot123
+          MYSQL_PASSWORD=smokeDb123
+          JWT_SECRET=smoke-jwt-secret-smoke-jwt-secret-1234
+          JOBS_DISABLED=1
+          EOF
+          chmod +x deploy.sh
+          ./deploy.sh "$PREFIX" "$TAG"
+          ./deploy.sh "$PREFIX" "$TAG"
+          ls -l backups/
+          test -n "$(ls backups/db-*.sql.gz 2>/dev/null)" || { echo "::error::Không có file sao lưu sau lần deploy thứ 2"; exit 1; }
+      - name: Kiểm tra ứng dụng chạy thật
+        run: |
+          curl -fsS --max-time 15 http://localhost:3000/api/auth/status | tee /dev/stderr | grep -q hasStaff
+          curl -fsS --max-time 15 -o /dev/null -w "login page: %{http_code}\n" http://localhost:3000/admin/dang-nhap
+          curl -fsS --max-time 15 -o /dev/null -w "manifest: %{http_code}\n" http://localhost:3000/admin/manifest.webmanifest
+      - name: Nhật ký khi lỗi
+        if: failure()
+        working-directory: deploy
+        run: |
+          export IMAGE_PREFIX='${{ needs.meta.outputs.prefix }}' TAG='${{ needs.meta.outputs.tag }}'
+          docker compose ps -a || true
+          docker compose logs --tail=150 || true
+
+  deploy:
+    needs: [meta, build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # production: cấu hình "Required reviewers" ở Settings -> Environments để buộc duyệt tay trước khi chạy
@@ -73,17 +125,27 @@ jobs:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
       SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      APP_URL: ${{ vars.APP_URL }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: deploy
+      - name: Kiểm tra đã khai báo đủ secret/biến của environment
+        run: |
+          miss=0
+          for v in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH APP_URL; do
+            if [ -z "${!v}" ]; then echo "::error::Environment '${{ needs.meta.outputs.environment }}' thiếu $v (Settings -> Environments)"; miss=1; fi
+          done
+          exit $miss
       - name: Chuẩn bị SSH
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           cat > ~/.ssh/config <<EOF
           Host target
             HostName $SSH_HOST
@@ -93,10 +155,21 @@ jobs:
             IdentitiesOnly yes
             StrictHostKeyChecking yes
             ServerAliveInterval 30
+            ConnectTimeout 20
           EOF
       - name: Đồng bộ file triển khai (không đụng .env trên server)
         run: |
           tar -C deploy --exclude='./.env' -cf - . | ssh target "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xf - && chmod +x '$DEPLOY_PATH/deploy.sh'"
+      - name: Kiểm tra server trước khi triển khai
+        run: |
+          ssh target "
+            set -e
+            docker compose version >/dev/null 2>&1 || { echo 'LỖI: server chưa cài Docker Compose v2 (hoặc user không có quyền docker)'; exit 1; }
+            [ -f '$DEPLOY_PATH/.env' ] || { echo 'LỖI: thiếu $DEPLOY_PATH/.env trên server (chép từ deploy/.env.server.example)'; exit 1; }
+            cd '$DEPLOY_PATH'
+            for k in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD JWT_SECRET WEB_ORIGIN; do grep -Eq \"^\$k=.+\" .env || { echo \"LỖI: .env thiếu giá trị \$k\"; exit 1; }; done
+            echo 'Server sẵn sàng'
+          "
       - name: Deploy
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -104,16 +177,15 @@ jobs:
           TAG: ${{ needs.meta.outputs.tag }}
         run: |
           printf '%s' "$GHCR_TOKEN" | ssh target "cd '$DEPLOY_PATH' && docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null && { ./deploy.sh '$PREFIX' '$TAG'; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc; }"
-      - name: Kiểm tra sau triển khai
-        if: vars.APP_URL != ''
+      - name: Kiểm tra sau triển khai (từ bên ngoài, qua tên miền)
         run: |
           for i in $(seq 1 12); do
-            if curl -fsS --max-time 10 "${{ vars.APP_URL }}/api/auth/status" >/dev/null && curl -fsS --max-time 10 -o /dev/null "${{ vars.APP_URL }}/admin/dang-nhap"; then
+            if curl -fsS --max-time 10 "$APP_URL/api/auth/status" >/dev/null && curl -fsS --max-time 10 -o /dev/null "$APP_URL/admin/dang-nhap"; then
               echo "OK"; exit 0
             fi
             echo "chưa sẵn sàng ($i/12)..."; sleep 10
           done
-          echo "::error::Không truy cập được ${{ vars.APP_URL }} sau khi deploy"; exit 1
+          echo "::error::Không truy cập được $APP_URL sau khi deploy (kiểm tra DNS, HTTPS, firewall cổng 80/443)"; exit 1
 
   release:
     needs: [meta, deploy]
