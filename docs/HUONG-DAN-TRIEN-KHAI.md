@@ -86,14 +86,12 @@ tar xzf actions-runner-linux-x64-${V}.tar.gz
   --name prod-wordpress1 --labels ttdtlx-prod --unattended --replace
 exit
 ```
-Cấu hình xong in `Runner successfully added`. Nếu `config.sh` báo thiếu thư viện hệ thống (ví dụ `libicu`), chạy `sudo /home/deploy/actions-runner/bin/installdependencies.sh` (lệnh này cài thêm vài gói qua `apt`, tức là **có thay đổi hệ thống**; xin phép bộ phận quản lý server nếu cần) rồi làm lại `config.sh`.
+Cấu hình xong in `Runner successfully added`. Nếu `config.sh` báo thiếu thư viện hệ thống (ví dụ `libicu`), chạy `sudo bash -c 'cd /home/deploy/actions-runner && ./bin/installdependencies.sh'` (lệnh này cài thêm vài gói qua `apt`, tức là **có thay đổi hệ thống**; xin phép bộ phận quản lý server nếu cần) rồi làm lại `config.sh`.
 
 **C3. Chạy runner như một dịch vụ** (tự khởi động cùng máy):
 ```bash
-cd /home/deploy/actions-runner
-sudo ./svc.sh install deploy
-sudo ./svc.sh start
-sudo ./svc.sh status
+sudo ls /home/deploy/actions-runner | head -3     # thư mục runner phải tồn tại (home của deploy là riêng tư nên cần sudo)
+sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh install deploy && ./svc.sh start && ./svc.sh status'
 ```
 
 **C4. Xác nhận runner online** (Windows):
@@ -101,6 +99,8 @@ sudo ./svc.sh status
 gh api repos/mamblenguyen/TTDTLX/actions/runners -q '.runners[] | [.name, .status, (.labels | map(.name) | join(","))] | @tsv'
 ```
 Phải thấy `prod-wordpress1  online  self-hosted,Linux,X64,ttdtlx-prod`.
+
+> Home của `deploy` là riêng tư: user `khang` không `cd` vào `/home/deploy` được. Mọi lệnh đụng tới thư mục runner phải chạy qua `sudo bash -c '...'` như trên.
 
 Lưu ý bảo mật: runner chạy mã trong workflow của repo với quyền của user `deploy` (nhóm `docker` ≈ root). Repo của bạn là private và chỉ mình bạn có quyền ghi, nên chấp nhận được; **đừng thêm cộng tác viên vào repo** khi chưa cân nhắc điều này. Chỉ job `deploy` và `rollback` dùng runner này.
 
@@ -321,9 +321,9 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
 | Triệu chứng | Nguyên nhân & cách xử lý |
 |---|---|
 | `deploy` báo `Environment 'production' thiếu ...` | Chưa đặt biến `DEPLOY_PATH`/`APP_URL`: làm lại mục G |
-| Job `deploy` đứng ở "Waiting for a runner" / không bắt đầu | Runner offline. Trên server: `sudo /home/deploy/actions-runner/svc.sh status` (và `start` nếu cần); kiểm tra bằng lệnh ở C4 |
+| Job `deploy` đứng ở "Waiting for a runner" / không bắt đầu | Runner offline. Trên server: `sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh status'` (và `start` nếu cần); kiểm tra bằng lệnh ở C4 |
 | Runner không đăng ký được (`config.sh` lỗi) | Mã đăng ký hết hạn (sống 1 giờ): lấy mã mới ở C1; hoặc thiếu thư viện hệ thống (xem ghi chú ở C2) |
-| `permission denied ... docker.sock` ở bước deploy | User `deploy` chưa vào nhóm `docker` (mục B); khởi động lại dịch vụ runner: `sudo /home/deploy/actions-runner/svc.sh stop && sudo /home/deploy/actions-runner/svc.sh start` |
+| `permission denied ... docker.sock` ở bước deploy | User `deploy` chưa vào nhóm `docker` (mục B); khởi động lại dịch vụ runner: `sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh stop && ./svc.sh start'` |
 | `thiếu .../.env` hoặc `.env thiếu giá trị ...` | Làm lại mục E |
 | `port is already allocated` | Cổng `WEB_PORT`/`DBADMIN_PORT` bị chiếm: đổi số trong `.env` **và** URL của route tương ứng trong tunnel |
 | `deploy` xanh nhưng bước "Kiểm tra sau triển khai" đỏ | Chưa làm mục H2 (thêm hai route vào tunnel) hoặc cổng chưa mở: chạy lệnh ở H2 bước 1 |
