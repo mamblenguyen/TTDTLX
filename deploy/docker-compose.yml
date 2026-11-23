@@ -63,6 +63,8 @@ services:
     image: ${IMAGE_PREFIX}-web:${TAG}
     environment:
       TZ: Asia/Ho_Chi_Minh
+      # Trang /admin gọi API từ phía server lúc chạy (đọc process.env.API_URL), nên phải đặt cả ở đây
+      API_URL: http://api:4000
     depends_on:
       api: { condition: service_healthy }
     # Chỉ mở ra localhost: nếu không dùng Caddy kèm theo, đặt Nginx/Caddy ngoài trỏ vào đây.

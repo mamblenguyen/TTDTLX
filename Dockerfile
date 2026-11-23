@@ -45,7 +45,7 @@ CMD ["node", "apps/api/dist/main.js"]
 
 # ---------- Runtime: Web ----------
 FROM base AS web
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 API_URL=http://api:4000
 COPY --from=build-web /app/node_modules ./node_modules
 COPY --from=build-web /app/package.json ./package.json
 COPY --from=build-web /app/apps/web ./apps/web
