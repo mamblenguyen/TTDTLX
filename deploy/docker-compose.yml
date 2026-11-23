@@ -8,7 +8,9 @@ services:
   mysql:
     <<: *restart
     image: mysql:8.0
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    # Tiết kiệm RAM cho server dùng chung với WordPress: tắt performance_schema, buffer pool nhỏ, giới hạn bộ nhớ container
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--performance_schema=OFF", "--innodb-buffer-pool-size=${MYSQL_BUFFER_POOL:-128M}", "--max-connections=60"]
+    mem_limit: ${MYSQL_MEM:-512m}
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Thiếu MYSQL_ROOT_PASSWORD}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-ttdtlx}
@@ -37,8 +39,10 @@ services:
   api:
     <<: *restart
     image: ${IMAGE_PREFIX}-api:${TAG}
+    mem_limit: ${API_MEM:-384m}
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=256
       TZ: Asia/Ho_Chi_Minh
       PORT: "4000"
       DATABASE_URL: mysql://${MYSQL_USER:-ttdtlx}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-ttdtlx}
@@ -61,8 +65,10 @@ services:
   web:
     <<: *restart
     image: ${IMAGE_PREFIX}-web:${TAG}
+    mem_limit: ${WEB_MEM:-384m}
     environment:
       TZ: Asia/Ho_Chi_Minh
+      NODE_OPTIONS: --max-old-space-size=256
       # Trang /admin gọi API từ phía server lúc chạy (đọc process.env.API_URL), nên phải đặt cả ở đây
       API_URL: http://api:4000
     depends_on:
