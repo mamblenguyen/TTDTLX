@@ -5,16 +5,18 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { ProgressService } from '../common/progress.service';
-import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
 import { LICENSE_CLASSES } from '../common/constants';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
-import { allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
+import { planFeeSchedule, allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
 import { identityChanged } from '../common/person';
 import { withNamedLock } from '../common/lock';
+import { BranchService } from '../common/branch.service';
+import { PAY_METHODS, paymentAllocation, receiptCode } from '../common/payment';
 import { StudentsService } from './students.service';
 import { StudentDocsService } from './student-docs.service';
 import { PrivateFilesService } from '../common/private-files.service';
@@ -25,11 +27,13 @@ import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta,
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const num = (v: unknown) => Number(v ?? 0) || 0;
+/** Mật khẩu 8 ký tự: chữ thường + số, bỏ ký tự dễ nhầm (0 o 1 l i). */
+const genPassword = () => { const set = 'abcdefghjkmnpqrstuvwxyz23456789'; const buf = randomBytes(8); return Array.from(buf, (x) => set[x % set.length]).join(''); };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...(s.data as any) } : {});
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -48,7 +52,7 @@ export class StudentFormService {
     const pay = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', email: s.email ?? '',
-      hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), ma_ho_so: s.profileCode ?? '',
+      hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
@@ -130,18 +134,31 @@ export class StudentFormService {
       let dates: unknown = b.fee_dates, amounts: unknown = b.fee_amounts;
       const inst = b.fee_installments ?? 'existing';
       if (typeof inst === 'object') fail('Số đợt đóng không hợp lệ.');
-      if (String(inst) === '0') { dates = []; amounts = []; }
-      else if (String(inst) !== 'existing') {
-        const depRaw = b.fee_deposit ?? '';
-        if (String(depRaw).trim() !== '' && !/^[0-9]{1,13}$/.test(String(depRaw).trim())) fail('Số tiền đóng trước không hợp lệ.');
-        const deposit = parseInt(String(depRaw).trim() || '0', 10) || 0;
-        if (deposit > 0 && deposit >= tuition) fail('Số tiền đóng trước phải nhỏ hơn tổng học phí.');
-        const split = splitTuition(tuition - deposit, inst);
-        if (!split.ok) fail(split.error);
-        const expected = (split as any).value.length + (deposit > 0 ? 1 : 0);
-        if (!Array.isArray(dates) || dates.length !== expected) fail('Vui lòng nhập hạn đóng cho đủ số đợt đã chọn.');
-        if (!Array.isArray(amounts) || amounts.length !== expected) fail('Vui lòng nhập số tiền cho đủ số đợt đã chọn.');
+      const depRaw = String(b.fee_deposit ?? '').trim();
+      if (depRaw !== '' && !/^[0-9]{1,13}$/.test(depRaw)) fail('Số tiền đóng trước không hợp lệ.');
+      let deposit = 0;
+      if (String(inst) !== 'existing') {
+        const plan = planFeeSchedule(tuition, b.fee_deposit, inst);
+        if (!plan.ok) fail(plan.error);
+        const pl = (plan as any).value as { deposit: number; parts: number[]; singleLump: boolean };
+        deposit = pl.deposit;
+        const expected = pl.parts.length + (deposit > 0 ? 1 : 0);
+        if (expected === 0) { dates = []; amounts = []; }
+        else {
+          if (!Array.isArray(dates) || dates.length !== expected) fail('Vui lòng nhập hạn đóng cho đủ số đợt đã chọn.');
+          if (!Array.isArray(amounts) || amounts.length !== expected) fail('Vui lòng nhập số tiền cho đủ số đợt đã chọn.');
+          if (deposit > 0 && (!isDate(String((dates as any[])[0] ?? '')) || Number((amounts as any[])[0]) !== deposit)) fail('Dòng đóng trước cần có ngày đóng trước hợp lệ và đúng số tiền đóng trước.');
+        }
+      } else if (!id && depRaw !== '' && Number(depRaw) > tuition) fail('Số tiền đóng trước không được lớn hơn tổng học phí.');
+      // Đóng trước > 0 khi TẠO hồ sơ, ngày đóng trước ≤ hôm nay: tự lập phiếu thu. Sửa hồ sơ cũ không tự lập phiếu (tránh ghi trùng tiền).
+      const depositDate = String(b.fee_deposit_date ?? '');
+      let autoReceipt = 0;
+      if (!id && String(inst) !== 'existing' && deposit > 0) {
+        if (!isDate(depositDate)) fail('Ngày đóng trước không hợp lệ.');
+        autoReceipt = depositDate <= today ? deposit : 0;
       }
+      const depositMethod = String(b.fee_deposit_method ?? '') || 'Tiền mặt';
+      if (autoReceipt && !PAY_METHODS.includes(depositMethod)) fail('Hình thức thu không hợp lệ.');
       const sch = validateSchedule(Array.isArray(dates) ? dates : dates === undefined ? [] : dates, Array.isArray(amounts) ? amounts : amounts === undefined ? [] : amounts, tuition);
       if (!sch.ok) fail(sch.error);
       const schedule = (sch as any).value as { date: string; amount: number }[];
@@ -157,12 +174,16 @@ export class StudentFormService {
       if (signed && classId !== (before.classId ?? 0)) fail('Chuyển lớp sau khi ký hợp đồng cần đối soát chương trình và lập phụ lục trước.');
       if (signed && (tuition !== oldTuition || license !== (before.licenseClass ?? ''))) fail('Hồ sơ có hợp đồng đã ký. Không được sửa trực tiếp học phí hoặc hạng học.');
 
-      const username = sanitizeUser(b.username), password = String(b.password ?? '');
+      const username = sanitizeUser(b.username);
+      let password = String(b.password ?? '');
+      let generatedPassword = '';
       if (!username && password !== '') fail('Cần tên đăng nhập khi tạo hoặc đổi mật khẩu học viên.');
       let account: any = null;
       if (username) {
         if (await tx.account.findFirst({ where: { username, NOT: { entityId: id ?? 0, role: 'hoc_vien' } }, select: { id: true } })) fail('Tên đăng nhập đã tồn tại.');
         account = id ? await tx.account.findFirst({ where: { entityId: id, role: 'hoc_vien' } }) : null;
+        // Có tên đăng nhập mà bỏ trống mật khẩu khi tạo tài khoản mới → tự sinh mật khẩu 8 ký tự (chỉ hiện một lần).
+        if (!account && password === '') { generatedPassword = genPassword(); password = generatedPassword; }
         if ((!account || password !== '') && password.length < 6) fail('Mật khẩu phải có ít nhất 6 ký tự.');
       }
       const status = sanitizeText(b.trang_thai ?? 'Mới tiếp nhận');
@@ -223,7 +244,8 @@ export class StudentFormService {
         cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap) || null, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null,
         phone: phone || null, address: sanitizeText(b.dia_chi) || null, email: email || null, licenseClass: license || null, classId: classId || null, status,
         tuitionTotal: tuition, feeSchedule: schedule.length ? (schedule as any) : Prisma.DbNull, emergencyName: sanitizeText(b.emergency_name) || null, emergencyPhone: sanitizeText(b.emergency_phone) || null,
-        currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data,
+        currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data, note: sanitizeTextarea(b.ghi_chu).slice(0, 5000) || null,
+        branchId: before && !String(b.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(b.chi_nhanh, before?.branchId ?? 0),
       };
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
@@ -264,17 +286,26 @@ export class StudentFormService {
         }
         await tx.student.update({ where: { id: saved.id }, data: { data: { ...data, extra_fees: kept } } });
       }
+      let receiptId = 0;
+      if (autoReceipt > 0) {
+        const alloc = paymentAllocation(schedule as any, 0, autoReceipt, today);
+        const hms = new Date(Date.now() + 7 * 3600e3).toISOString().slice(11, 19);
+        const pay = await tx.payment.create({ data: { receiptCode: receiptCode('PT', { date: today, time: hms }, randomBytes(4).toString('hex').slice(0, 6)), studentId: saved.id, amount: autoReceipt, paidDate: dateToDb(depositDate), method: depositMethod, collectorId: u.entityId, data: { note: 'Đóng trước khi tạo hồ sơ', payment_choice: { target: 'deposit', kind: 'tuition', amount: autoReceipt }, payment_allocation: alloc } } });
+        await tx.student.update({ where: { id: saved.id }, data: { data: { ...dataOf(await tx.student.findUnique({ where: { id: saved.id }, select: { data: true } })), openingPaid: 0 } } });
+        await this.audit.log(u, 'create', 'hoc-phi', pay.id, pay.receiptCode);
+        receiptId = pay.id;
+      }
       if (b.docs) await this.docs.apply(tx, u, saved.id, b.docs, files, created);
-      return { id: saved.id };
+      return { id: saved.id, receiptId, generatedPassword };
     }).catch(async (e) => { await this.pfiles.cleanup(created); throw e; });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
-    return { id: result.id, message: id ? 'Đã cập nhật học viên.' : 'Đã thêm học viên.' };
+    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.') };
   }
 
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
   metaOf(s: any): Meta {
     const d = dataOf(s);
-    return { ...d, cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
+    return { ...d, ghi_chu: s.note ?? '', cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
   }
 
   /** legal_document_status(...)['ok'] cho từng loại giấy tờ của hồ sơ (id=0: hồ sơ chưa lưu). */
@@ -333,7 +364,9 @@ export class StudentFormService {
 
   async detail(u: AuthUser, id: number) {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
-    if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    // Học viên luôn xem được hồ sơ của chính mình, kể cả khi chưa được xếp lớp.
+    const own = isStudent(u) && u.entityId === id;
+    if (!s || (!own && !(await this.scope.canSeeClass(u, s.classId)))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
     const d = dataOf(s), m = this.metaOf(s), created = dbToDate(s.createdAt as any);
     const items = await this.itemsOf(this.prisma, id, m, created);
     const photo = !!s.photoFileId || !!d.anh_the_private || !!(d.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in d.nhan_truc_tiep['Ảnh 3×4']) || d.nhan_truc_tiep['Ảnh 3×4'].verified));
@@ -355,9 +388,10 @@ export class StudentFormService {
     const course = courseId ? await this.prisma.course.findUnique({ where: { id: courseId }, select: { id: true, title: true } }) : null;
     const prog = course ? await this.progress.forStudent(id) : null;
     const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
+    const defBranch = await this.branches.defaultId();
     return {
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
-      meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '' },
+      meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
     };

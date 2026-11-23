@@ -37,11 +37,13 @@ export class ContractService {
   private staff(u: AuthUser) { if (isStudent(u) || !canAccess(u, 'hop-dong')) throw new ForbiddenException('Bạn không có quyền thực hiện nghiệp vụ này.'); }
   private async canSee(u: AuthUser, c: { studentId: number }) {
     if (isStudent(u)) return c.studentId === u.entityId;
+    if (!canAccess(u, 'hop-dong')) return false; // nhân viên cần quyền module Hợp đồng
     const s = await this.prisma.student.findUnique({ where: { id: c.studentId }, select: { classId: true } });
     return !!s && (await this.scope.canSeeClass(u, s.classId));
   }
 
   async list(u: AuthUser) {
+    if (!isStudent(u) && !canAccess(u, 'hop-dong')) throw new ForbiddenException('Bạn không có quyền truy cập mục này.');
     let where: any = {};
     if (isStudent(u)) where = { studentId: u.entityId };
     else { const vis = await this.scope.visibleClassIds(u); if (vis !== null) where = { studentId: { in: (await this.prisma.student.findMany({ where: { classId: { in: vis.length ? vis : [0] } }, select: { id: true } })).map((s) => s.id) } }; }
