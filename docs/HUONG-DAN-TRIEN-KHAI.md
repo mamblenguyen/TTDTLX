@@ -170,7 +170,7 @@ gh variable set DEPLOY_PATH --env production --repo $R --body "/opt/ttdtlx/prod"
 gh variable set APP_URL     --env production --repo $R --body "https://admin.trungtamdaylaixe.vn"
 gh variable list --env production --repo $R
 ```
-Phải thấy đúng hai biến `DEPLOY_PATH` và `APP_URL`. Nếu trước đó bạn đã đặt các secret `SSH_*` hoặc `TS_OAUTH_*`, xóa đi cho gọn: `gh secret delete TÊN --env production --repo $R`.
+Phải thấy đúng hai biến `DEPLOY_PATH` và `APP_URL`. Chạy các lệnh này trong **PowerShell**, không dùng Git Bash: Git Bash tự đổi `/opt/ttdtlx/prod` thành `C:/Program Files/Git/opt/ttdtlx/prod` (nếu phải dùng Git Bash, đặt `MSYS_NO_PATHCONV=1` trước lệnh). Giá trị đúng của `DEPLOY_PATH` là đúng `/opt/ttdtlx/prod`. Nếu trước đó bạn đã đặt các secret `SSH_*` hoặc `TS_OAUTH_*`, xóa đi cho gọn: `gh secret delete TÊN --env production --repo $R`.
 
 ---
 
