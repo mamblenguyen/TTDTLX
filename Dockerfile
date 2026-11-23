@@ -33,9 +33,8 @@ FROM base AS api
 ENV NODE_ENV=production PORT=4000 UPLOAD_DIR=/data/uploads
 COPY --from=build-api /app/node_modules ./node_modules
 COPY --from=build-api /app/package.json ./package.json
-COPY --from=build-api /app/apps/api/package.json ./apps/api/package.json
-COPY --from=build-api /app/apps/api/dist ./apps/api/dist
-COPY --from=build-api /app/apps/api/prisma ./apps/api/prisma
+# Chép cả thư mục apps/api (gồm apps/api/node_modules: npm có thể không "hoist" một số gói, vd. web-push)
+COPY --from=build-api /app/apps/api ./apps/api
 COPY docs/legal-rules.json ./docs/legal-rules.json
 RUN mkdir -p /data/uploads && chown -R node:node /data /app
 USER node
@@ -49,10 +48,7 @@ FROM base AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=build-web /app/node_modules ./node_modules
 COPY --from=build-web /app/package.json ./package.json
-COPY --from=build-web /app/apps/web/package.json ./apps/web/package.json
-COPY --from=build-web /app/apps/web/next.config.js ./apps/web/next.config.js
-COPY --from=build-web /app/apps/web/public ./apps/web/public
-COPY --from=build-web /app/apps/web/.next ./apps/web/.next
+COPY --from=build-web /app/apps/web ./apps/web
 RUN chown -R node:node /app
 USER node
 WORKDIR /app/apps/web
