@@ -1,10 +1,10 @@
 name: CD
 
 # Bước 2: merge vào dev  -> kiểm tra -> build image -> deploy server DEV (để test)
-# Bước 3: merge vào main -> kiểm tra -> build image -> (chờ duyệt) -> deploy PRODUCTION -> tạo release
+# Bước 3: merge vào production -> kiểm tra -> build image -> (chờ duyệt) -> deploy PRODUCTION -> tạo release
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, production]
 
 concurrency:
   group: cd-${{ github.ref_name }}
@@ -27,7 +27,7 @@ jobs:
     steps:
       - id: m
         run: |
-          if [ "$GITHUB_REF_NAME" = "main" ]; then echo "environment=production" >> "$GITHUB_OUTPUT"; else echo "environment=dev" >> "$GITHUB_OUTPUT"; fi
+          if [ "$GITHUB_REF_NAME" = "production" ]; then echo "environment=production" >> "$GITHUB_OUTPUT"; else echo "environment=dev" >> "$GITHUB_OUTPUT"; fi
           echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ttdtlx" >> "$GITHUB_OUTPUT"
           echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
@@ -117,7 +117,7 @@ jobs:
 
   release:
     needs: [meta, deploy]
-    if: github.ref_name == 'main'
+    if: github.ref_name == 'production'
     runs-on: ubuntu-latest
     permissions:
       contents: write

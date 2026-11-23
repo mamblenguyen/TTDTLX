@@ -1,11 +1,11 @@
 name: CI
 
 # Bước 1: nhánh riêng lẻ -> PR vào dev (kiểm tra bắt buộc trước khi merge)
-# Bước 3: PR dev -> main cũng chạy lại toàn bộ kiểm tra + chặn PR vào main từ nhánh khác dev
+# Bước 3: PR dev -> production cũng chạy lại toàn bộ kiểm tra + chặn PR vào production từ nhánh khác dev
 # Được cd.yml gọi lại (workflow_call) trước khi build/deploy.
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, production]
   workflow_call:
 
 concurrency:
@@ -21,13 +21,13 @@ env:
 jobs:
   guard-source-branch:
     name: guard-source-branch
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    if: github.event_name == 'pull_request' && github.base_ref == 'production'
     runs-on: ubuntu-latest
     steps:
-      - name: Chỉ cho phép dev -> main
+      - name: Chỉ cho phép dev -> production
         run: |
           if [ "${{ github.head_ref }}" != "dev" ]; then
-            echo "::error::PR vào main chỉ được tạo từ nhánh dev (hiện tại: ${{ github.head_ref }}). Hãy merge vào dev trước."
+            echo "::error::PR vào production chỉ được tạo từ nhánh dev (hiện tại: ${{ github.head_ref }}). Hãy merge vào dev trước."
             exit 1
           fi
 

@@ -5,14 +5,14 @@
 ```
 feature/xxx ──PR──▶ dev ──push──▶ [CI → build image → deploy SERVER DEV]
                      │
-                     └──PR (chỉ từ dev)──▶ main ──push──▶ [CI → build image → (duyệt tay) → deploy PRODUCTION → release]
+                     └──PR (chỉ từ dev)──▶ production ──push──▶ [CI → build image → (duyệt tay) → deploy PRODUCTION → release]
 ```
 
 | Bước | Sự kiện | Workflow | Việc làm |
 |---|---|---|---|
 | 1 | PR từ nhánh riêng vào `dev` | `ci.yml` | tsc API + Web, test đơn vị, test Web, build, **e2e trên MySQL thật** |
 | 2 | Merge vào `dev` | `cd.yml` | chạy lại CI → build 2 image (api, web) đẩy lên GHCR → SSH deploy lên server **dev** → kiểm tra sống |
-| 3 | PR `dev` → `main` (CI + chặn nhánh khác dev) rồi merge | `cd.yml` | như bước 2 nhưng vào môi trường **production** (có thể buộc duyệt tay) + tạo GitHub Release |
+| 3 | PR `dev` → `production` (CI + chặn nhánh khác dev) rồi merge | `cd.yml` | như bước 2 nhưng vào môi trường **production** (có thể buộc duyệt tay) + tạo GitHub Release |
 | – | Chạy tay | `rollback.yml` | quay về tag image trước đó |
 
 Mỗi lần deploy trên server (`deploy/deploy.sh`): kéo image → **sao lưu MySQL** (giữ 14 bản) → `prisma migrate deploy` (service `migrate`) → khởi động API/Web, chờ healthcheck → nếu lỗi tự quay về bản cũ.
@@ -20,10 +20,10 @@ Mỗi lần deploy trên server (`deploy/deploy.sh`): kéo image → **sao lưu 
 ## Thiết lập một lần
 
 ### 1. Git
-Nhánh hiện tại là `master`; luồng cần `dev` và `main`:
+Luồng dùng ba loại nhánh: nhánh riêng lẻ, `dev`, `production`:
 ```bash
-git branch -m master main            # đổi tên (hoặc tạo main từ master)
-git checkout -b dev && git push -u origin main dev
+git branch dev master && git branch production master
+git push -u origin dev production
 ```
 Đặt `dev` làm nhánh mặc định của repo (PR nhánh riêng mặc định trỏ vào dev).
 
@@ -60,18 +60,18 @@ Tạo hai environment **`dev`** và **`production`**, mỗi cái khai báo:
 | Variable | `DEPLOY_PATH` | `/opt/ttdtlx/dev` hoặc `/opt/ttdtlx/prod` |
 | Variable | `APP_URL` | `https://dev.ten-mien.vn` / `https://ten-mien.vn` |
 
-Ở `production`: bật **Required reviewers** (người duyệt trước khi deploy) và giới hạn *Deployment branches* = `main`; ở `dev` giới hạn = `dev`.
+Ở `production`: bật **Required reviewers** (người duyệt trước khi deploy) và giới hạn *Deployment branches* = `production`; ở `dev` giới hạn = `dev`.
 
 Settings → Actions → General → Workflow permissions: cho phép "Read and write" (để đẩy GHCR và tạo release) hoặc giữ mặc định vì workflow tự khai báo `permissions`.
 
 ### 5. Bảo vệ nhánh (Settings → Branches, hoặc `gh api`)
-Mỗi nhánh `dev` và `main`: *Require a pull request before merging*, *Require status checks*, *Do not allow bypassing*.
+Mỗi nhánh `dev` và `production`: *Require a pull request before merging*, *Require status checks*, *Do not allow bypassing*.
 - `dev`: bắt buộc `build-test`, `e2e`.
-- `main`: bắt buộc `build-test`, `e2e`, `guard-source-branch` (chỉ cho PR từ `dev`).
+- `production`: bắt buộc `build-test`, `e2e`, `guard-source-branch` (chỉ cho PR từ `dev`).
 
 ```bash
-for b in dev main; do
-  CHECKS='["build-test","e2e"]'; [ $b = main ] && CHECKS='["build-test","e2e","guard-source-branch"]'
+for b in dev production; do
+  CHECKS='["build-test","e2e"]'; [ $b = production ] && CHECKS='["build-test","e2e","guard-source-branch"]'
   gh api -X PUT repos/{owner}/{repo}/branches/$b/protection --input - <<JSON
 {"required_status_checks":{"strict":true,"contexts":$CHECKS},
  "enforce_admins":true,
@@ -119,11 +119,11 @@ gunzip -c backups/db-XXXX.sql.gz | docker compose exec -T mysql sh -c 'mysql -ur
 - Một `Dockerfile` hai target (`api`, `web`); image gắn tag `sha-<7 ký tự>` và `<môi-trường>-latest` tại `ghcr.io/<owner>/ttdtlx-{api,web}`.
 - Web proxy `/api/*` sang `http://api:4000` (đóng cứng lúc build, đúng với compose) nên chỉ cần mở một cổng ra ngoài.
 - File tải lên nằm trong volume `uploads` (`UPLOAD_DIR=/data/uploads`); dữ liệu MySQL trong volume `mysql-data`.
-- Image production được rebuild từ `main` (không "promote" image của dev) nên bản chạy production luôn đúng commit của `main`.
+- Image production được rebuild từ `production` (không "promote" image của dev) nên bản chạy production luôn đúng commit của `production`.
 - Mật khẩu MySQL chỉ chữ + số vì được ghép vào `DATABASE_URL`.
 
 ## Gói GitHub miễn phí + repo private
 Repo private trên gói Free **không** hỗ trợ branch protection và "Required reviewers" của environment (API trả 403/422).
-Khi đó: (1) quy ước chỉ merge vào `dev`/`main` qua PR; job `guard-source-branch` vẫn báo đỏ nếu PR vào `main` không đến từ `dev`
+Khi đó: (1) quy ước chỉ merge vào `dev`/`production` qua PR; job `guard-source-branch` vẫn báo đỏ nếu PR vào `production` không đến từ `dev`
 nhưng không chặn được push trực tiếp; (2) production không có bước duyệt tay. Nâng gói GitHub Pro/Team hoặc chuyển repo public rồi
 chạy lại lệnh ở mục 5 và bật Required reviewers cho environment `production`.
