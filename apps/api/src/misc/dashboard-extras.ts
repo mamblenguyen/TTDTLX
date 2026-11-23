@@ -190,7 +190,7 @@ export class DashboardExtrasService {
   /** Buổi sắp tới 7 ngày + buổi đã kết thúc chưa điểm danh trong 30 ngày (theo phạm vi lớp của người xem). */
   private async watchSessions(u: AuthUser, today: string) {
     const vis = await this.scope.visibleClassIds(u), now = nowVN();
-    const rows = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(addDays(today, -30)), lte: dateToDb(addDays(today, 7)) }, ...(vis === null ? {} : { classId: { in: vis.length ? vis : [0] } }) }, orderBy: [{ date: 'asc' }, { id: 'asc' }], include: { class: { select: { name: true } }, attendance: { select: { id: true }, take: 1 } } });
+    const rows = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(addDays(today, -30)), lte: dateToDb(addDays(today, 7)) }, ...(vis === null ? {} : { classId: { in: vis.length ? vis : [0] }, teacherId: u.entityId }) }, orderBy: [{ date: 'asc' }, { id: 'asc' }], include: { class: { select: { name: true } }, attendance: { select: { id: true }, take: 1 } } });
     const upcoming: { id: number; text: string }[] = [], missing: { id: number; text: string }[] = [];
     for (const r of rows) {
       const date = dbToDate(r.date), text = `${date} ${r.startTime}–${r.endTime} · ${r.class?.name ?? ''} · ${r.type}`;
