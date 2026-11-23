@@ -5,7 +5,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, isAdmin, isStudent } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isStudent } from '../auth/access';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { sanitizeTextarea, sanitizeText } from '../common/fee-schedule';
 import { hoursBetween } from '../common/attendance';
@@ -47,8 +47,10 @@ export class ReportsService {
     const students = await this.prisma.student.findMany({ where: vis === null ? {} : { classId: { in: vis.length ? vis : [0] } }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, classId: true } });
     return { vis, students };
   }
+  /** Nhận xét học viên: giáo viên (trong phạm vi lớp/buổi của mình) hoặc quản trị có module "Nhận xét học viên". */
+  private feedbackAllowed(u: AuthUser) { return !isStudent(u) && (u.role === 'giao_vien' || canAccess(u, 'nhan-xet')); }
   async feedbackPage(u: AuthUser) {
-    if (isStudent(u)) throw new ForbiddenException('Bạn không có quyền.');
+    if (!this.feedbackAllowed(u)) throw new ForbiddenException('Bạn không có quyền.');
     const { students } = await this.scoped(u), classIds = [...new Set(students.map((s) => s.classId).filter((x): x is number => !!x))];
     const sessions = await this.prisma.session.findMany({ where: { classId: { in: classIds.length ? classIds : [0] }, ...(isAdmin(u) ? {} : { teacherId: u.entityId }) }, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: 200, include: { class: { select: { name: true } } } });
     const ids = students.map((s) => s.id), rows = await this.prisma.studentFeedback.findMany({ where: isAdmin(u) ? {} : { studentId: { in: ids.length ? ids : [0] } }, orderBy: { id: 'desc' }, take: 100 });
@@ -58,7 +60,7 @@ export class ReportsService {
       rows: rows.map((r) => [dbToDate(r.feedbackDate), names.get(r.studentId) ?? '', tn.get(r.teacherId) ?? '', r.completionStatus ?? '', r.content ?? '']) };
   }
   async feedbackSave(u: AuthUser, b: Record<string, any>) {
-    if (isStudent(u)) throw new ForbiddenException('Bạn không có quyền.');
+    if (!this.feedbackAllowed(u)) throw new ForbiddenException('Bạn không có quyền.');
     const { students } = await this.scoped(u), sid = Number(b.student_id) || 0, s = students.find((x) => x.id === sid);
     if (!s) fail('Học viên không thuộc phạm vi được phép.');
     const content = sanitizeTextarea(b.content).trim(); if (!content) fail('Vui lòng nhập nhận xét.');

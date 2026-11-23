@@ -49,6 +49,7 @@ export class MiscService {
 
   /** Số liệu trang Tổng quan của nhân viên (port của views/dashboard.php), có phạm vi theo lớp/học viên được xem. */
   async overview(u: AuthUser, q: { dt?: string; dt_from?: string; dt_to?: string }) {
+    if (!isAdmin(u)) throw new ForbiddenException('Tổng quan số liệu chỉ dành cho quản trị viên.');
     const vis = await this.scope.visibleClassIds(u);
     const classWhere: any = vis === null ? {} : { id: { in: vis.length ? vis : [0] } };
     const studentWhere: any = vis === null ? {} : { classId: { in: vis.length ? vis : [0] } };

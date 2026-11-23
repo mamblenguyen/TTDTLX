@@ -1,7 +1,9 @@
 /** Thông báo + Nhật ký hệ thống (port của views/thong-bao.php và views/nhat-ky.php). */
-import { Body, Controller, Delete, Get, Injectable, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { SettingsService } from '../common/settings.service';
 import { AuditService } from '../common/audit.service';
+import { NotifyService } from '../common/notify.service';
+import { ZALO_DEFAULT_TYPES, zaloTemplateMap } from '../common/notify-delivery';
 import { isEmail, sanitizeText } from '../common/fee-schedule';
 import { PrismaService } from '../prisma/prisma.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
@@ -9,9 +11,10 @@ import { AuthUser, isAdmin } from '../auth/access';
 
 const ACTION_LABEL: Record<string, string> = { create: 'Thêm mới', update: 'Cập nhật', delete: 'Xóa' };
 
+const cleanTypes = (v: unknown) => String(Array.isArray(v) ? v.join(',') : v ?? '').split(',').map((x) => x.trim().toLowerCase().replace(/[^a-z0-9_*]/g, '')).filter(Boolean).join(',');
 @Injectable()
 export class PagesService {
-  constructor(private prisma: PrismaService, private settings: SettingsService, private auditSvc: AuditService) {}
+  constructor(private prisma: PrismaService, private settings: SettingsService, private auditSvc: AuditService, private notify: NotifyService) {}
   /** Điều kiện giới hạn vào thông báo của chính người đăng nhập. */
   private mine(u: AuthUser): any { return isAdmin(u) ? { recipientRole: 'admin' } : { recipientRole: u.role, recipientId: { in: [0, u.entityId] } }; }
 
@@ -22,23 +25,45 @@ export class PagesService {
   async read(u: AuthUser, id: number) { await this.prisma.notification.updateMany({ where: { id, ...this.mine(u) }, data: { isRead: true } }); return { ok: true }; }
   async remove(u: AuthUser, id: number) { await this.prisma.notification.deleteMany({ where: { id, ...this.mine(u) } }); return { ok: true }; }
 
+  /** Thông tin liên hệ công khai cho mọi người dùng đã đăng nhập (số điện thoại, Zalo, giờ làm việc, địa chỉ trung tâm). */
+  async contact() {
+    const s: any = await this.notifySettings();
+    return { phone: String(s.contact_phone ?? ''), zalo: String(s.contact_zalo ?? ''), hours: String(s.contact_hours ?? ''), address: String(s.contact_address ?? '') };
+  }
+  /** Gửi thử một kênh (email / Zalo / SMS) tới địa chỉ hoặc số điện thoại nhập vào để kiểm tra cấu hình. */
+  async notifyTest(u: AuthUser, b: Record<string, any>) {
+    const channel = String(b.channel ?? ''), to = sanitizeText(b.to);
+    if (!['email', 'zalo', 'sms'].includes(channel) || !to) throw new BadRequestException('Chọn kênh và nhập email / số điện thoại nhận thử.');
+    try { await this.notify.sendTest(channel as any, to); } catch (e: any) { throw new BadRequestException(String(e?.message ?? e).slice(0, 300)); }
+    await this.auditSvc.log(u, 'update', 'cai-dat', 0, 'Gửi thử thông báo ' + channel);
+    return { message: 'Đã gửi thử qua ' + (channel === 'zalo' ? 'Zalo' : channel === 'sms' ? 'SMS' : 'email') + '. Hãy kiểm tra thiết bị nhận.' };
+  }
+  /** 30 lần gửi ra ngoài gần nhất (email/SMS/Zalo) từ Nhật ký hệ thống. */
+  async notifyLog() {
+    const rows = await this.prisma.auditLog.findMany({ where: { moduleName: 'gui-thong-bao' }, orderBy: { id: 'desc' }, take: 30 });
+    return rows.map((r) => { const [channel, status] = r.actionName.split(':'); return { id: r.id, channel, status, target: r.actorName ?? '', text: r.entityTitle ?? '', at: new Date(r.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }; });
+  }
+
   /** notify_settings(): giá trị mặc định + đã lưu. */
   async notifySettings() {
-    const d: Record<string, any> = { email_enabled: 1, email_delivery_verified: 0, sms_enabled: 0, sms_provider: 'esms', sms_api_key: '', sms_api_secret: '', sms_brandname: '', admin_email: '', zalo_oa_enabled: 0, zalo_oa_token: '', vietqr_bank: '', vietqr_account: '', vietqr_account_name: '', momo_partner_code: '', momo_access_key: '', momo_secret_key: '', zalopay_app_id: '', zalopay_key1: '', zalopay_key2: '' };
+    const d: Record<string, any> = { email_enabled: 1, email_delivery_verified: 0, sms_enabled: 0, sms_provider: 'esms', sms_api_key: '', sms_api_secret: '', sms_brandname: '', admin_email: '', zalo_oa_enabled: 0, zalo_oa_token: '', zalo_refresh_token: '', zalo_app_id: '', zalo_app_secret: '', zalo_template_id: '', zalo_templates: '', zalo_param_name: 'ten_hoc_vien', zalo_param_title: 'tieu_de', zalo_param_content: 'noi_dung', zalo_dev_mode: 0, zalo_types: ZALO_DEFAULT_TYPES, email_types: '', vietqr_bank: '', vietqr_account: '', push_enabled: 1, push_types: '', contact_phone: '', contact_zalo: '', contact_hours: '', contact_address: '', vietqr_account_name: '', momo_partner_code: '', momo_access_key: '', momo_secret_key: '', zalopay_app_id: '', zalopay_key1: '', zalopay_key2: '' };
     return { ...d, ...((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings')) ?? {}) };
   }
   async saveNotifySettings(u: AuthUser, b: Record<string, any>) {
     const t = (k: string) => sanitizeText(b[k]), on = (k: string) => (b[k] ? 1 : 0), email = t('admin_email');
-    const v = { email_enabled: on('email_enabled'), email_delivery_verified: on('email_delivery_verified'), admin_email: isEmail(email) ? email : '', sms_enabled: on('sms_enabled'), sms_provider: 'esms', sms_api_key: t('sms_api_key'), sms_api_secret: t('sms_api_secret'), sms_brandname: t('sms_brandname'), zalo_oa_enabled: on('zalo_oa_enabled'), zalo_oa_token: t('zalo_oa_token'), vietqr_bank: t('vietqr_bank'), vietqr_account: t('vietqr_account'), vietqr_account_name: t('vietqr_account_name'), momo_partner_code: t('momo_partner_code'), momo_access_key: t('momo_access_key'), momo_secret_key: t('momo_secret_key'), zalopay_app_id: t('zalopay_app_id'), zalopay_key1: t('zalopay_key1'), zalopay_key2: t('zalopay_key2') };
+    const v = { email_enabled: on('email_enabled'), email_delivery_verified: on('email_delivery_verified'), admin_email: isEmail(email) ? email : '', sms_enabled: on('sms_enabled'), sms_provider: 'esms', sms_api_key: t('sms_api_key'), sms_api_secret: t('sms_api_secret'), sms_brandname: t('sms_brandname'), zalo_oa_enabled: on('zalo_oa_enabled'), zalo_oa_token: t('zalo_oa_token'), zalo_refresh_token: t('zalo_refresh_token'), zalo_app_id: t('zalo_app_id'), zalo_app_secret: t('zalo_app_secret'), zalo_template_id: t('zalo_template_id').replace(/[^0-9]/g, ''), zalo_templates: Object.entries(zaloTemplateMap(String(b.zalo_templates ?? ''))).map(([k, v]) => `${k}=${v}`).join(','), zalo_param_name: t('zalo_param_name').replace(/[^A-Za-z0-9_]/g, '') || 'ten_hoc_vien', zalo_param_title: t('zalo_param_title').replace(/[^A-Za-z0-9_]/g, '') || 'tieu_de', zalo_param_content: t('zalo_param_content').replace(/[^A-Za-z0-9_]/g, '') || 'noi_dung', zalo_dev_mode: on('zalo_dev_mode'), zalo_types: cleanTypes(b.zalo_types) || ZALO_DEFAULT_TYPES, email_types: cleanTypes(b.email_types), vietqr_bank: t('vietqr_bank'), vietqr_account: t('vietqr_account'), push_enabled: on('push_enabled'), push_types: cleanTypes(b.push_types), contact_phone: t('contact_phone').replace(/[^0-9+ .()-]/g, '').slice(0, 30), contact_zalo: t('contact_zalo').slice(0, 200), contact_hours: t('contact_hours').slice(0, 200), contact_address: t('contact_address').slice(0, 300), vietqr_account_name: t('vietqr_account_name'), momo_partner_code: t('momo_partner_code'), momo_access_key: t('momo_access_key'), momo_secret_key: t('momo_secret_key'), zalopay_app_id: t('zalopay_app_id'), zalopay_key1: t('zalopay_key1'), zalopay_key2: t('zalopay_key2') };
     await this.settings.set(u, 'dtlx_qldt_notify_settings', v);
     await this.auditSvc.log(u, 'update', 'cai-dat', 0, 'Cài đặt thông báo');
     return { message: 'Đã lưu cài đặt thông báo.' };
   }
 
-  async audit(q: { module?: string; paged?: string }) {
-    const module = String(q.module ?? ''), page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1), limit = 50, where = module ? { moduleName: module } : {};
-    const [total, rows, mods] = await Promise.all([this.prisma.auditLog.count({ where }), this.prisma.auditLog.findMany({ where, orderBy: { id: 'desc' }, skip: (page - 1) * limit, take: limit }), this.prisma.auditLog.findMany({ distinct: ['moduleName'], select: { moduleName: true }, orderBy: { moduleName: 'asc' } })]);
-    return { total, page, limit, module, modules: mods.map((m) => m.moduleName), rows: rows.map((l) => ({ at: new Date(l.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), actor: l.actorName ?? '', action: ACTION_LABEL[l.actionName] ?? l.actionName, module: l.moduleName, title: l.entityTitle ?? '', id: l.entityId, ip: l.ipAddress ?? '' })) };
+  /** Nhật ký: lần đầu 20 dòng; "Tải thêm" gửi `before` (id dòng cuối đang hiện) và `limit` (10) để lấy các dòng cũ hơn, không bị lệch khi có dòng mới phát sinh. `paged` giữ cho cách gọi cũ. */
+  async audit(q: { module?: string; paged?: string; before?: string; limit?: string }) {
+    const module = String(q.module ?? ''), page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1), limit = Math.min(100, Math.max(1, parseInt(String(q.limit ?? '20'), 10) || 20));
+    const before = parseInt(String(q.before ?? '0'), 10) || 0, base = module ? { moduleName: module } : {}, where = before ? { ...base, id: { lt: before } } : base;
+    const [total, rows, mods] = await Promise.all([this.prisma.auditLog.count({ where: base }), this.prisma.auditLog.findMany({ where, orderBy: { id: 'desc' }, skip: before ? 0 : (page - 1) * limit, take: limit }), this.prisma.auditLog.findMany({ distinct: ['moduleName'], select: { moduleName: true }, orderBy: { moduleName: 'asc' } })]);
+    const lastId = rows.length ? rows[rows.length - 1].id : 0, remaining = lastId ? await this.prisma.auditLog.count({ where: { ...base, id: { lt: lastId } } }) : 0;
+    return { total, page, limit, remaining, module, modules: mods.map((m) => m.moduleName), rows: rows.map((l) => ({ logId: l.id, at: new Date(l.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), actor: l.actorName ?? '', action: ACTION_LABEL[l.actionName] ?? l.actionName, module: l.moduleName, title: l.entityTitle ?? '', id: l.entityId, ip: l.ipAddress ?? '' })) };
   }
 }
 
@@ -48,7 +73,10 @@ export class PagesController {
   @Get('notices') notices(@CurrentUser() u: AuthUser) { return this.s.notices(u); }
   @Post('notices/:id/mark-read') read(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.read(u, id); }
   @Delete('notices/:id') remove(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remove(u, id); }
+  @Get('contact') contactInfo() { return this.s.contact(); }
   @Get('notify-settings') @StaffOnly() @Access('cai-dat') nsGet() { return this.s.notifySettings(); }
   @Post('notify-settings') @StaffOnly() @Access('cai-dat') nsSave(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveNotifySettings(u, b); }
+  @Post('notify-test') @StaffOnly() @Access('cai-dat') nsTest(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.notifyTest(u, b); }
+  @Get('notify-log') @StaffOnly() @Access('cai-dat') nsLog() { return this.s.notifyLog(); }
   @Get('audit-page') @StaffOnly() @Access('nhat-ky') audit(@Query() q: any) { return this.s.audit(q); }
 }

@@ -86,7 +86,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
       const rows = scheduleBalance(Array.isArray(s.feeSchedule) ? (s.feeSchedule as any) : [], await this.paid(s), today);
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
-        if (r.remaining <= 0) continue;
+        if (r.remaining <= 0 || !r.date) continue; // đợt chưa định ngày: không nhắc hạn
         const days = daysUntil(today, r.date);
         if (!INSTALLMENT_MARKS.includes(days)) continue;
         const key = `installment-${s.id}-${sha(JSON.stringify([r.date, r.amount, i, days]))}`.slice(0, 191);
