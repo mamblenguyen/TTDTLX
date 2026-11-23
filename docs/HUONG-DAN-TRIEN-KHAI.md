@@ -122,6 +122,9 @@ MYSQL_PASSWORD=$(openssl rand -hex 16)
 JWT_SECRET=$(openssl rand -hex 32)
 JOBS_DISABLED=0
 VAPID_SUBJECT=mailto:email-quan-tri@trungtamdaylaixe.vn
+COMPOSE_PROFILES=dbadmin
+DBADMIN_PORT=8101
+DBADMIN_URL=https://inet-phpmyadmin.trungtamdaylaixe.vn/
 EOF
 chmod 600 .env
 cat .env
@@ -150,6 +153,14 @@ Làm **sau khi deploy lần đầu xong (mục H)** để không hiện trang l�
 4. Kiểm tra: DNS → có bản ghi `admin`. Chưa có ứng dụng thì `https://admin.trungtamdaylaixe.vn` báo 502 — bình thường.
 
 Không sửa/xóa các route khác trong Tunnel.
+
+### F2. Route cho trang xem CSDL (giống `inet-phpmyadmin-dev.365home.vn` của bạn)
+
+Làm theo thứ tự này để trang CSDL **không bao giờ công khai dù chỉ vài phút**:
+
+1. **Tạo Cloudflare Access trước.** Zero Trust → *Access* → *Applications* → *Add an application* → *Self-hosted* → Application domain `inet-phpmyadmin.trungtamdaylaixe.vn` → Policy **Allow**, Include **Emails** = email của bạn → Login method **One-time PIN** → Save. (Nếu bạn đang dùng một policy Access sẵn cho `inet-phpmyadmin-dev.365home.vn`, có thể gắn lại policy đó.)
+2. **Thêm route**: Subdomain `inet-phpmyadmin`, Domain `trungtamdaylaixe.vn`, Service **HTTP**, URL `192.168.100.5:8101` (cùng IP như route ở mục F).
+3. Kiểm tra: mở `https://inet-phpmyadmin.trungtamdaylaixe.vn` → phải hiện trang **Cloudflare Access nhập email** trước, rồi mới tới phpMyAdmin.
 
 ---
 
@@ -213,7 +224,7 @@ Kiểm tra trên server:
 ```bash
 sudo -iu deploy
 cd /opt/ttdtlx/prod
-docker compose ps                     # mysql, api, web "healthy/running"; migrate "exited (0)"
+./dc.sh ps                     # mysql, api, web "healthy/running"; migrate "exited (0)"
 cat .current-tag
 curl -s http://192.168.100.5:8100/api/auth/status      # {"hasStaff":false}
 ```
@@ -224,7 +235,8 @@ curl -s http://192.168.100.5:8100/api/auth/status      # {"hasStaff":false}
 
 1. Mở `https://admin.trungtamdaylaixe.vn/admin` → màn hình **"Khởi tạo tài khoản Quản trị viên"** (chỉ xuất hiện khi chưa có tài khoản nào). Nhập họ tên, tên đăng nhập, **mật khẩu mạnh** → đăng nhập.
 2. Kiểm tra nhanh: tạo một học viên, một buổi học, xuất Excel "Lịch tổng", đăng xuất/đăng nhập lại.
-3. Kiểm tra khởi động lại: `cd /opt/ttdtlx/prod && docker compose restart` → dữ liệu còn nguyên.
+3. Xem CSDL: mở `https://inet-phpmyadmin.trungtamdaylaixe.vn` → nhập mã gửi qua email (Cloudflare Access) → đăng nhập phpMyAdmin bằng tài khoản `ttdtlx` và mật khẩu `MYSQL_PASSWORD` (`sudo grep MYSQL_PASSWORD /opt/ttdtlx/prod/.env`). Thấy cơ sở dữ liệu `ttdtlx` với các bảng của dự án.
+4. Kiểm tra khởi động lại: `cd /opt/ttdtlx/prod && ./dc.sh restart` → dữ liệu còn nguyên.
 
 ---
 
@@ -273,10 +285,10 @@ scp -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" local.sql.gz deploy@100.97.170.24:/
 ```
 ```bash
 cd /opt/ttdtlx/prod
-docker compose stop api web
-gunzip -c local.sql.gz | docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+./dc.sh stop api web
+gunzip -c local.sql.gz | ./dc.sh exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
 rm local.sql.gz
-docker compose start api web
+./dc.sh start api web
 ```
 Sau đó phát hành lại một lần (bước 3) để áp dụng migration còn thiếu. File tải lên (thư mục `uploads/private` ở local):
 ```bash
@@ -290,21 +302,21 @@ docker run --rm -v ttdtlx-prod_uploads:/data -v "$PWD":/src alpine sh -c "cp -a 
 
 ```bash
 cd /opt/ttdtlx/prod
-docker compose ps                         # trạng thái
-docker compose logs -f --tail=100 api     # nhật ký (api | web | mysql)
+./dc.sh ps                         # trạng thái
+./dc.sh logs -f --tail=100 api     # nhật ký (api | web | mysql)
 docker stats --no-stream                  # RAM từng container
 cat .current-tag .previous-tag            # bản đang chạy / bản trước
 ls -lh backups/                           # sao lưu DB tự động trước mỗi lần deploy (giữ 14 bản)
 ```
 - **Rollback**: GitHub → Actions → *Rollback* → Run workflow (để trống tag = bản trước). Rollback chỉ quay image, không hoàn tác migration; nếu bản lỗi đã đổi CSDL thì khôi phục thêm file sao lưu:
   ```bash
-  docker compose stop api web
-  gunzip -c backups/db-XXXX.sql.gz | docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
-  docker compose start api web
+  ./dc.sh stop api web
+  gunzip -c backups/db-XXXX.sql.gz | ./dc.sh exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+  ./dc.sh start api web
   ```
 - **Sao lưu hằng ngày**, thêm vào `crontab -e` của user `deploy`:
   ```cron
-  0 2 * * * cd /opt/ttdtlx/prod && docker compose exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$MYSQL_DATABASE"' | gzip > backups/db-daily-$(date +\%F).sql.gz && find backups -name 'db-daily-*' -mtime +14 -delete
+  0 2 * * * cd /opt/ttdtlx/prod && ./dc.sh exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$MYSQL_DATABASE"' | gzip > backups/db-daily-$(date +\%F).sql.gz && find backups -name 'db-daily-*' -mtime +14 -delete
   30 2 * * 0 docker run --rm -v ttdtlx-prod_uploads:/data -v /opt/ttdtlx/prod/backups:/b alpine tar czf /b/uploads-$(date +\%F).tgz -C /data .
   ```
   Nên chép `backups/` sang nơi khác; cùng ổ đĩa với server không phải bản sao lưu thật.
@@ -326,40 +338,22 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
 | `thiếu .../.env` hoặc `.env thiếu giá trị ...` | Làm lại mục E |
 | `port is already allocated` | Cổng `WEB_PORT` bị chiếm — đổi số trong `.env` **và** URL của route Tunnel |
 | `deploy` xanh nhưng bước "Kiểm tra sau triển khai" đỏ | Route Tunnel (mục F) chưa có/sai URL; kiểm tra `WEB_BIND` khớp IP trong URL của route |
-| Mở domain thấy `502`/`1033` | Route Tunnel trỏ sai IP/cổng, hoặc container không chạy: `docker compose ps`, `curl http://<WEB_BIND>:8100/api/auth/status` |
+| Mở domain thấy `502`/`1033` | Route Tunnel trỏ sai IP/cổng, hoặc container không chạy: `./dc.sh ps`, `curl http://<WEB_BIND>:8100/api/auth/status` |
 | Đăng nhập xong bị văng ra / không giữ phiên | `WEB_ORIGIN` phải trùng địa chỉ trên trình duyệt (`https://admin.trungtamdaylaixe.vn`) |
 | `smoke` đỏ trên CI | Lỗi ở image/compose (chưa đụng tới server) — xem log job `smoke`, gửi cho tôi |
-| `deploy` lỗi giữa chừng | `deploy.sh` tự quay về bản cũ; xem log và `docker compose logs`; CSDL đã sao lưu trong `backups/` |
+| `deploy` lỗi giữa chừng | `deploy.sh` tự quay về bản cũ; xem log và `./dc.sh logs`; CSDL đã sao lưu trong `backups/` |
 
 ---
 
-## N. Trang quản trị CSDL (kiểu phpMyAdmin) trên subdomain riêng
+## N. Xem CSDL bằng phpMyAdmin (đã nằm sẵn trong luồng chính)
 
-Lưu ý: phpMyAdmin hiện có trên server là của **các site WordPress**; CSDL của dự án là MySQL 8 **trong Docker riêng** nên cần phpMyAdmin riêng (đã có trong `docker-compose.yml`, mặc định tắt).
+phpMyAdmin hiện có trên server là của **các site WordPress**, không thấy CSDL của dự án (MySQL 8 trong Docker riêng). Vì vậy dự án có phpMyAdmin riêng (service `phpmyadmin`, profile `dbadmin`), mở ở `WEB_BIND:8101`, đưa ra Internet qua route `inet-phpmyadmin.trungtamdaylaixe.vn` giống cách bạn đang làm với `inet-phpmyadmin-dev.365home.vn`.
 
-> Đưa trang CSDL ra Internet là rủi ro lớn. Bật **đủ lớp**: Cloudflare Access (nhập mã email) + đăng nhập phpMyAdmin bằng tài khoản giới hạn.
+- Bật/tắt bằng dòng `COMPOSE_PROFILES=dbadmin` trong `.env` (đã có ở mục E).
+- **Bắt buộc có Cloudflare Access** phía trước (mục F2). Không tạo route CSDL khi chưa có Access.
+- Đăng nhập: máy chủ để mặc định (`mysql`); tài khoản `ttdtlx`, mật khẩu = `MYSQL_PASSWORD`. Chỉ dùng `root` khi thật cần.
+- Khi dùng: **không sửa cấu trúc bảng bằng tay** (schema do Prisma migration quản lý, sửa tay sẽ làm lệch); sao lưu trước khi sửa/xóa dữ liệu production.
+- **Tắt khi không dùng**: xóa dòng `COMPOSE_PROFILES=dbadmin` trong `.env`, chạy `cd /opt/ttdtlx/prod && ./dc.sh stop phpmyadmin && ./dc.sh rm -f phpmyadmin`, và xóa route + ứng dụng Access.
+- Cách khác không cần mở ra Internet: `cd /opt/ttdtlx/prod && ./dc.sh exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'`.
 
-1. **Bật phpMyAdmin** (server, user `deploy`):
-   ```bash
-   cd /opt/ttdtlx/prod
-   cat >> .env <<'EOT'
-   COMPOSE_PROFILES=dbadmin
-   DBADMIN_PORT=8101
-   DBADMIN_URL=https://db-admin.trungtamdaylaixe.vn/
-   EOT
-   docker compose up -d phpmyadmin
-   curl -sI http://192.168.100.5:8101 | head -1        # HTTP/1.1 200 OK
-   ```
-   (Kiểm tra trước `ss -ltn | grep 8101` phải trống; `WEB_BIND` dùng chung với ứng dụng.)
-2. **Route Tunnel**: thêm route `db-admin` + `trungtamdaylaixe.vn` → HTTP `192.168.100.5:8101` (như mục F).
-3. **Cloudflare Access**: Zero Trust → Access → Applications → Add → Self-hosted → Domain `db-admin.trungtamdaylaixe.vn` → Policy **Allow**, Include **Emails** = email của bạn → Login method **One-time PIN**. **Làm bước này TRƯỚC khi route hoạt động** (hoặc ngay sau khi thêm route), không để trang CSDL công khai dù chỉ vài phút.
-4. **Đăng nhập phpMyAdmin**: máy chủ để mặc định (`mysql`); tài khoản `ttdtlx`, mật khẩu = `MYSQL_PASSWORD` trong `.env`. Chỉ dùng `root` khi thật cần.
-5. **Tắt khi không dùng**: xóa dòng `COMPOSE_PROFILES=dbadmin` trong `.env` rồi `docker compose stop phpmyadmin && docker compose rm -f phpmyadmin`, và xóa route.
-
-Khi dùng: **không sửa cấu trúc bảng bằng tay** (schema do Prisma migration quản lý); sao lưu trước khi sửa/xóa dữ liệu production.
-
-**Cách khác không cần subdomain (an toàn nhất)**:
-```bash
-cd /opt/ttdtlx/prod
-docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
-```
+Lưu ý lệnh `./dc.sh`: là bản bọc của `docker compose` tự nạp đúng phiên bản đang chạy (`IMAGE_PREFIX`, `TAG` do `deploy.sh` ghi lại). Dùng nó thay cho `docker compose` khi gõ tay trong `/opt/ttdtlx/prod`; chỉ có từ sau lần deploy đầu tiên.

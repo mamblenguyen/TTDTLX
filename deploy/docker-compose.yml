@@ -83,6 +83,7 @@ services:
     <<: *restart
     profiles: ["dbadmin"]
     image: phpmyadmin:5.2
+    mem_limit: ${DBADMIN_MEM:-192m}
     environment:
       PMA_HOST: mysql
       PMA_ABSOLUTE_URI: ${DBADMIN_URL:-}

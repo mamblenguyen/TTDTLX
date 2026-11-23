@@ -43,6 +43,7 @@ $DC up -d --remove-orphans --wait --wait-timeout 180
 
 trap - ERR
 echo "$TAG" > .current-tag
+echo "$IMAGE_PREFIX" > .image-prefix
 if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG" ]; then echo "$PREV_TAG" > .previous-tag; fi
 docker image prune -f --filter "until=168h" >/dev/null || true
 $DC ps

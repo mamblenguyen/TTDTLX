@@ -100,6 +100,9 @@ jobs:
           ./deploy.sh "$PREFIX" "$TAG"
           ./deploy.sh "$PREFIX" "$TAG"
           ls -l backups/
+          chmod +x dc.sh
+          ./dc.sh ps
+          test "$(cat .current-tag)" = "$TAG" || { echo "::error::dc.sh/.current-tag không khớp"; exit 1; }
           test -n "$(ls backups/db-*.sql.gz 2>/dev/null)" || { echo "::error::Không có file sao lưu sau lần deploy thứ 2"; exit 1; }
       - name: Kiểm tra ứng dụng chạy thật
         run: |
@@ -169,7 +172,7 @@ jobs:
           EOF
       - name: Đồng bộ file triển khai (không đụng .env trên server)
         run: |
-          tar -C deploy --exclude='./.env' -cf - . | ssh target "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xf - && chmod +x '$DEPLOY_PATH/deploy.sh'"
+          tar -C deploy --exclude='./.env' -cf - . | ssh target "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xf - && chmod +x '$DEPLOY_PATH/deploy.sh' '$DEPLOY_PATH/dc.sh'"
       - name: Kiểm tra server trước khi triển khai
         run: |
           ssh target "
