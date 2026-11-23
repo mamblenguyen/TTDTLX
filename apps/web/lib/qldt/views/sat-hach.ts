@@ -52,11 +52,11 @@ export const view: View = {
       const body: Record<string, any> = { hoc_vien_ids: form.getAll('hoc_vien_ids[]').map(String) };
       for (const [k, v] of form.entries()) if (typeof v === 'string' && !['dtlx_qldt_csrf', 'business_action', 'hoc_vien_ids[]'].includes(k)) body[k] = v;
       const r = await api<any>(c, '/sat-hach/create', { body });
-      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { action: 'them-dot', msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { action: 'them-dot', msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     if (act === 'exam_results') {
       const r = await apiForm<any>(c, '/sat-hach/results', fd);
-      return redirect(r.status < 400 ? url(SLUG, { msg: 'Đã lưu nghiệp vụ.', type: 'success' }) : url(SLUG, { action: 'ket-qua', id: String(form.get('exam_id') ?? ''), msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+      return redirect(r.status < 400 ? url(SLUG, { msg: 'Đã lưu nghiệp vụ.', type: 'success' }) : url(SLUG, { action: 'ket-qua', id: String(form.get('exam_id') ?? ''), msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     }
     return redirect(url(SLUG, { msg: 'Biểu mẫu cũ đã hết hạn. Tải lại trang trước khi lưu.', type: 'error' })) ?? back;
   },

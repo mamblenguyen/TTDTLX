@@ -3,6 +3,7 @@ import { esc, url } from '../html';
 import { api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
+import { teacherBar } from './today-banner';
 
 const SLUG = 'gio-day';
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
@@ -46,8 +47,9 @@ export const view: View = {
     const d = r.data, ids: number[] = d.teachers.map((t: any) => t.id);
     const link = (o: Record<string, string | number> = {}) => esc(url(SLUG, { che_do: d.mode, ngay: d.date, gv: d.gv, tuan: d.monday, ...o }));
     let h = layoutStart(c, SLUG, 'Giờ dạy giáo viên') + flash(c);
+    h += c.me!.role === 'giao_vien' ? teacherBar('gio', (x) => url(x)) : '';
     h += `<div class="dtlx-qldt-card" id="tat-ca"><h2>Tất cả giáo viên</h2><form method="get" class="dtlx-revenue-filter"><input type="hidden" name="gv" value="${d.gv}"><input type="hidden" name="tuan" value="${esc(d.monday)}"><div class="dtlx-qldt-field"><label for="dtlx-mode">Xem</label><select name="che_do" id="dtlx-mode" onchange="this.form.submit()">${[['ngay', 'Theo ngày'], ['tuan', 'Theo tuần'], ['thang', 'Theo tháng']].map(([k, l]) => `<option value="${k}"${d.mode === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div><div class="dtlx-qldt-field"><label for="dtlx-ngay">${d.mode === 'thang' ? 'Chọn ngày trong tháng' : d.mode === 'tuan' ? 'Chọn ngày trong tuần' : 'Ngày'}</label><input type="date" id="dtlx-ngay" name="ngay" value="${esc(d.date)}" onchange="this.form.submit()"></div></form>`;
-    h += `<p><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.prev })}#tat-ca">← Trước</a> <strong>${esc(d.mode === 'ngay' ? dmy(d.from) : dmy(d.from) + ' – ' + dmy(d.to))}</strong> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.next })}#tat-ca">Sau →</a> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.today })}#tat-ca">Hôm nay</a></p>${LEGEND}`;
+    h += `<p class="dtlx-gd-nav"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.prev })}#tat-ca">← Trước</a> <strong>${esc(d.mode === 'ngay' ? dmy(d.from) : dmy(d.from) + ' – ' + dmy(d.to))}</strong> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.next })}#tat-ca">Sau →</a> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ ngay: d.today })}#tat-ca">Hôm nay</a></p>${LEGEND}`;
     const weekLink = esc(url(SLUG, { che_do: d.mode, ngay: d.date, gv: 0, tuan: '' }));
     void weekLink;
     const gvLink = (tid: number) => link({ gv: tid, tuan: addDay(d.date, -dowOf(d.date)) }) + '#luoi-tuan';

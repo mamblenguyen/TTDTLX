@@ -46,6 +46,6 @@ export const view: View = {
     const body: Record<string, string> = {};
     for (const [k, v] of form.entries()) if (typeof v === 'string' && !['dtlx_qldt_csrf', 'business_action'].includes(k)) body[k] = v;
     const r = await api<any>(c, act === 'enroll' ? '/enrollment/enroll' : '/enrollment/person-update', { body });
-    return redirect(url(SLUG, r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url(SLUG, r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };

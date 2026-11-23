@@ -26,21 +26,35 @@ function lanes(blocks: any[]) {
   for (const b of blocks) b.cols = groups[b.g];
   return blocks;
 }
-const blockClass = (e: any) => (e.status === 'approved' ? 'is-approved' : ['rejected', 'infeasible'].includes(e.status) ? 'is-rejected' : e.stage === 'manager' ? 'is-manager' : 'is-teacher') + (e.kind === 'move' ? ' is-move' : '');
+const blockClass = (e: any) => (e.status === 'approved' ? 'is-approved' : ['rejected', 'infeasible'].includes(e.status) ? 'is-rejected' : e.stage === 'manager' ? 'is-manager' : 'is-teacher') + (e.kind === 'move' ? ' is-move' : '') + (e.canReview ? ' is-actionable' : '');
 const slotLabel = (e: any) => `${dmy(e.to.ngay)} · ${e.to.gio_bat_dau}–${e.to.gio_ket_thuc} · GV ${e.toTeacher} · Xe ${e.toVehicle}`;
 
-function detail(c: Ctx, e: any, admin: boolean): string {
-  let h = `<h3>Yêu cầu #${e.id} · ${esc(e.studentName)}</h3>`, approve: string;
-  if (e.kind === 'move') {
-    h += `<p><strong>Loại:</strong> Đề nghị đổi lịch thực hành</p>${e.from ? `<p><strong>Lịch hiện tại:</strong> ${esc(`${e.from.ngay ?? ''} ${e.from.gio_bat_dau ?? ''}–${e.from.gio_ket_thuc ?? ''}`)}</p>` : ''}<p><strong>Đề nghị chuyển sang:</strong> ${esc(`${e.to.ngay} ${e.to.gio_bat_dau}–${e.to.gio_ket_thuc} · GV ${e.toTeacher} · Xe ${e.toVehicle}`)}</p><p><strong>Lý do:</strong> ${esc(e.reason ?? '')}</p>`;
-    approve = ['manager', 'scheduler'].includes(e.stage) ? 'Duyệt và đổi lịch' : 'Duyệt, chuyển bước tiếp';
+const WEEKDAY = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+const dayLabel = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d ?? '') ? `${WEEKDAY[new Date(d + 'T12:00:00Z').getUTCDay()]}, ${dmy(d)}` : String(d ?? ''));
+/** Thời điểm ISO (UTC) → "dd/mm/yyyy HH:mm" giờ Việt Nam. */
+const vnTime = (iso: unknown) => { const t = Date.parse(String(iso ?? '')); if (!Number.isFinite(t)) return String(iso ?? ''); const x = new Date(t + 7 * 3600e3).toISOString(); return `${dmy(x.slice(0, 10))} ${x.slice(11, 16)}`; };
+const info = (label: string, value: string) => `<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #eef1f6"><span style="flex:0 0 150px;color:#667">${label}</span><strong style="flex:1;min-width:0">${value}</strong></div>`;
+const STAGE_HELP: Record<string, string> = { scheduler: 'Đang chờ người sắp lịch duyệt.', teacher: 'Đang chờ giáo viên duyệt.', teacher_source: 'Đang chờ giáo viên đang dạy buổi này duyệt.', teacher_target: 'Đang chờ giáo viên nhận lịch mới duyệt.', manager: 'Đang chờ quản lý duyệt (bước cuối).' };
+
+function detail(c: Ctx, e: any, admin: boolean, embed?: { action: string; back: string }): string {
+  const isMove = e.kind === 'move';
+  let h = `<h3 style="margin:0 0 2px">${isMove ? 'Đề nghị đổi giờ học thực hành' : 'Đề nghị đăng ký giờ học'}</h3><p style="margin:0 0 8px;color:#667">Học viên: <strong>${esc(e.studentName)}</strong> · Mã đề nghị #${e.id}</p>`;
+  let approve: string;
+  if (isMove) {
+    const f = e.from ?? {}, t = e.to ?? {};
+    const mark = (text: string, changed: boolean) => (changed ? `<mark style="background:#ffe58a;padding:0 4px;border-radius:4px">${esc(text)}</mark>` : esc(text));
+    const dChanged = (f.ngay ?? '') !== t.ngay, tChanged = (f.gio_bat_dau ?? '') !== t.gio_bat_dau || (f.gio_ket_thuc ?? '') !== t.gio_ket_thuc;
+    h += `<div style="display:grid;grid-template-columns:1fr;gap:6px;margin:6px 0 4px"><div style="background:#fdecec;border-left:4px solid #d64545;border-radius:8px;padding:8px 12px"><small style="color:#a33">LỊCH HIỆN TẠI (sẽ được thay thế)</small><div style="font-weight:700">${e.from ? `${esc(dayLabel(f.ngay ?? ''))} · ${esc(f.gio_bat_dau ?? '')}–${esc(f.gio_ket_thuc ?? '')}` : '—'}</div></div>`
+      + `<div style="text-align:center;color:#667;line-height:1">▼</div><div style="background:#e8f7ee;border-left:4px solid #1d9d57;border-radius:8px;padding:8px 12px"><small style="color:#17703f">HỌC VIÊN MUỐN ĐỔI SANG</small><div style="font-weight:700">${mark(dayLabel(t.ngay), dChanged)} · ${mark(`${t.gio_bat_dau}–${t.gio_ket_thuc}`, tChanged)}</div><div style="font-weight:400">Giáo viên: <strong>${esc(e.toTeacher)}</strong> · Xe: <strong>${esc(e.toVehicle)}</strong></div></div></div>` + info('Lý do của học viên', esc(e.reason || '—'));
+    approve = ['manager', 'scheduler'].includes(e.stage) ? 'Đồng ý — đổi lịch cho học viên' : 'Đồng ý — chuyển bước duyệt tiếp theo';
   } else {
-    h += `<p><strong>Loại:</strong> Học viên đăng ký giờ học</p><p><strong>Nội dung học:</strong> ${esc(e.content ?? '')}</p><p><strong>Khung giờ chọn:</strong> ${esc(slotLabel(e))}</p><p><strong>Ghi chú:</strong> ${esc(e.reason ?? '')}</p>`;
-    approve = ['manager', 'scheduler'].includes(e.stage) ? 'Duyệt và tạo buổi học' : admin ? 'Duyệt thay giáo viên, chuyển quản lý' : 'Duyệt, chuyển quản lý';
+    h += info('Nội dung học', esc(e.content || '—')) + info('Khung giờ học viên chọn', `${esc(dayLabel(e.to.ngay))} · ${esc(e.to.gio_bat_dau)}–${esc(e.to.gio_ket_thuc)}<br><span style="font-weight:400">Giáo viên: ${esc(e.toTeacher)} · Xe: ${esc(e.toVehicle)}</span>`) + info('Ghi chú của học viên', esc(e.reason || '—'));
+    approve = ['manager', 'scheduler'].includes(e.stage) ? 'Đồng ý — tạo buổi học' : admin ? 'Đồng ý thay giáo viên — chuyển quản lý' : 'Đồng ý — chuyển quản lý duyệt';
   }
-  h += `<p role="status"><strong>${esc(e.statusLabel)}</strong>${e.infeasible?.length ? ' — ' + esc((e.infeasible as string[]).join(' ')) : ''}</p>`;
-  if ((e.history as any[])?.length) h += `<ul class="dtlx-qldt-flow-history">${(e.history as any[]).map((x) => `<li>${esc(`${x.at} · ${Object.entries(STAGES).reduce((t, [k, v]) => t.split(k).join(v), String(x.event))}${x.note ? ' — ' + x.note : ''}`)}</li>`).join('')}</ul>`;
-  if (e.canReview) h += `<form method="post" class="dtlx-qldt-form dtlx-qldt-flow-review"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="business_action" value="booking_review"><input type="hidden" name="request_id" value="${e.id}"><input type="hidden" name="approval_stage" value="${esc(e.stage)}"><div class="dtlx-qldt-field"><label>Ý kiến (bắt buộc khi từ chối)</label><textarea name="admin_note" rows="3"></textarea></div><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary" name="decision" value="approve">${esc(approve)}</button><button class="dtlx-qldt-btn dtlx-qldt-btn-danger" name="decision" value="reject">Từ chối</button></div></form>`;
+  h += e.canReview ? `<div role="alert" style="margin:10px 0 4px;background:#fff4cc;border:1px solid #e0a100;border-radius:8px;padding:8px 12px;font-weight:700">👉 Đến lượt bạn duyệt đề nghị này</div>` : '';
+  h += `<div role="status" style="margin:10px 0 4px"><span class="dtlx-qldt-badge dtlx-qldt-badge-${e.status === 'approved' ? 'green' : ['rejected', 'infeasible'].includes(e.status) ? 'red' : 'blue'}">${esc(e.statusLabel)}</span></div><p style="margin:0 0 8px;color:#667;font-size:13px">${esc(STAGE_HELP[e.stage] ?? '')}${isMove ? ' Lịch cũ của học viên được giữ nguyên cho tới khi duyệt xong.' : ''}${e.infeasible?.length ? ' <strong style="color:#b32d2e">Không thực hiện được: ' + esc((e.infeasible as string[]).join(' ')) + '</strong>' : ''}</p>`;
+  if ((e.history as any[])?.length) h += `<h4 style="margin:10px 0 4px;font-size:13px">Quá trình xử lý</h4><ul class="dtlx-qldt-flow-history" style="margin:0 0 8px;padding-left:18px">${(e.history as any[]).map((x) => `<li><span style="color:#667">${esc(vnTime(x.at))}</span> — ${esc(Object.entries(STAGES).reduce((t, [k, v]) => t.split(k).join(v), String(x.event)))}${x.note ? ' (' + esc(x.note) + ')' : ''}</li>`).join('')}</ul>`;
+  if (e.canReview) h += `<form method="post"${embed ? ` action="${esc(embed.action)}"` : ''} class="dtlx-qldt-form dtlx-qldt-flow-review"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">${embed ? `<input type="hidden" name="back" value="${esc(embed.back)}">` : ''}<input type="hidden" name="business_action" value="booking_review"><input type="hidden" name="request_id" value="${e.id}"><input type="hidden" name="approval_stage" value="${esc(e.stage)}"><div class="dtlx-qldt-field"><label>Ý kiến của bạn <small>(bắt buộc nếu từ chối, để học viên biết lý do)</small></label><textarea name="admin_note" rows="3"></textarea></div><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary" name="decision" value="approve">${esc(approve)}</button><button class="dtlx-qldt-btn dtlx-qldt-btn-danger" name="decision" value="reject">Từ chối đề nghị</button></div></form>`;
   return h;
 }
 
@@ -59,6 +73,18 @@ export const view: View = {
     const entries: any[] = Array.isArray(er.data) ? er.data : [];
     const link = (w: string) => esc(url(SLUG, { tuan: w, ...(teacher ? { giao_vien: teacher } : {}) }));
     let h = layoutStart(c, SLUG, 'Đăng ký lịch học', { extraHead: '<link rel="stylesheet" href="/legacy/qldt-selfbook.css?v=1">' }) + flash(c);
+    if (waiting.length) {
+      const kind = c.q.get('loai') === 'book' || c.q.get('loai') === 'move' ? c.q.get('loai')! : '', all = [...waiting].sort((x, y) => x.id - y.id), shown = kind ? all.filter((e) => e.kind === kind) : all;
+      const nBook = all.filter((e) => e.kind === 'book').length, nMove = all.length - nBook, chip = (k: string, label: string, n: number) => `<a class="dtlx-qchip${kind === k ? ' on' : ''}" href="${esc(url(SLUG, { ...(k ? { loai: k } : {}), ...(wq ? { tuan: wq } : {}), ...(teacher ? { giao_vien: teacher } : {}) }))}">${label} <b>${n}</b></a>`;
+      const inWeek = new Set(entries.map((e) => e.id)), wd = (d: string) => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(d + 'T12:00:00Z').getUTCDay()];
+      h += `<style>.dtlx-qchips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.dtlx-qchip{display:inline-flex;gap:6px;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#0d2b6b;text-decoration:none;font-weight:700}.dtlx-qchip.on{background:#0d2b6b;color:#fff;border-color:#0d2b6b}.dtlx-qchip b{background:#fde3e3;color:#b32d2e;border-radius:999px;padding:0 8px}.dtlx-qchip.on b{background:#fff;color:#0d2b6b}.dtlx-qbulk{position:sticky;bottom:0;background:#fff;border-top:1px solid #dfe5ee;padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dtlx-qbulk input[name=admin_note]{flex:1 1 220px}</style>`;
+      h += `<div class="dtlx-qldt-card" id="hang-cho"><h2>Hàng chờ duyệt (${all.length}) <span class="dtlx-qldt-badge dtlx-qldt-badge-red">cũ nhất ở trên</span></h2><div class="dtlx-qchips">${chip('', 'Tất cả', all.length)}${chip('book', 'Đăng ký mới', nBook)}${chip('move', 'Đổi lịch', nMove)}</div>`;
+      h += `<form method="post" id="dtlx-bulk" class="dtlx-qldt-form"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="business_action" value="bulk_review"><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table" data-no-page><thead><tr><th><input type="checkbox" id="dtlx-bulk-all" aria-label="Chọn tất cả"></th><th>Mã</th><th>Học viên</th><th>Loại</th><th>Khung giờ</th><th>Lý do</th><th>Xem</th></tr></thead><tbody>`;
+      for (const e of shown) h += `<tr><td><input type="checkbox" name="ids" value="${e.id}" aria-label="Chọn #${e.id}"></td><td>#${e.id}</td><td>${esc(e.studentName)}</td><td>${e.kind === 'move' ? 'Đổi lịch' : 'Đăng ký'}</td><td>${esc(wd(e.to.ngay) + ' ' + dmy(e.to.ngay))} · ${esc(e.to.gio_bat_dau)}–${esc(e.to.gio_ket_thuc)}</td><td>${esc(String(e.reason ?? '').slice(0, 80))}</td><td>${inWeek.has(e.id) ? `<button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" data-sbc-open="dk-${e.id}">Xem &amp; duyệt</button>` : `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link(weekStart(e.to.ngay))}">Mở tuần</a>`}</td></tr>`;
+      if (!shown.length) h += '<tr><td colspan="7" class="dtlx-qldt-table-empty">Không có đề nghị nào ở nhóm này.</td></tr>';
+      h += `</tbody></table></div><div class="dtlx-qbulk"><span id="dtlx-bulk-n" role="status">Chưa chọn đề nghị nào</span><input name="admin_note" placeholder="Ý kiến (bắt buộc khi từ chối)" maxlength="300" aria-label="Ý kiến"><button type="submit" name="decision" value="approve" class="dtlx-qldt-btn dtlx-qldt-btn-primary" disabled>✔ Duyệt đã chọn</button><button type="submit" name="decision" value="reject" class="dtlx-qldt-btn" disabled>✖ Từ chối đã chọn</button></div></form>`;
+      h += `<script>(function(){var f=document.getElementById('dtlx-bulk');if(!f)return;var all=document.getElementById('dtlx-bulk-all'),n=document.getElementById('dtlx-bulk-n'),boxes=function(){return f.querySelectorAll('input[name=ids]');},btns=f.querySelectorAll('.dtlx-qbulk button');function upd(){var k=0;boxes().forEach(function(b){if(b.checked)k++;});n.textContent=k?('Đã chọn '+k+' đề nghị'):'Chưa chọn đề nghị nào';btns.forEach(function(b){b.disabled=!k;});}all.addEventListener('change',function(){boxes().forEach(function(b){b.checked=all.checked;});upd();});f.addEventListener('change',upd);f.addEventListener('submit',function(e){var d=e.submitter&&e.submitter.value,k=f.querySelectorAll('input[name=ids]:checked').length;if(d==='reject'&&!f.elements.admin_note.value.trim()){e.preventDefault();alert('Hãy ghi ý kiến khi từ chối.');return;}if(!confirm((d==='approve'?'Duyệt ':'Từ chối ')+k+' đề nghị đã chọn?'))e.preventDefault();});upd();})();</script></div>`;
+    }
     h += '<div class="dtlx-qldt-card"><h2>Đăng ký và đổi lịch học của học viên</h2><p>Lịch tuần chỉ hiện các khung giờ học viên đăng ký hoặc đề nghị đổi. Bấm vào một khung để xem chi tiết và duyệt. Giáo viên duyệt trước, quản lý duyệt cuối.</p>';
     if (waiting.length) h += `<div class="dtlx-sbc-waiting" role="status"><strong>${waiting.length} đề nghị đang chờ bạn duyệt:</strong><ul>${waiting.slice(0, 8).map((e) => `<li><a href="${link(weekStart(e.to.ngay))}#dk-${e.id}">${esc(`${dm(e.to.ngay)} ${e.to.gio_bat_dau}–${e.to.gio_ket_thuc} · ${e.studentName} · ${e.kind === 'move' ? 'đổi lịch' : e.content}`)}</a></li>`).join('')}</ul></div>`;
     h += `<div class="dtlx-sbc-toolbar"><a class="dtlx-qldt-btn" href="${link(addDay(week, -7))}" aria-label="Tuần trước">‹</a><a class="dtlx-qldt-btn" href="${link(weekStart(today))}">Tuần này</a><a class="dtlx-qldt-btn" href="${link(addDay(week, 7))}" aria-label="Tuần sau">›</a><strong>${esc(dmy(week) + ' – ' + dmy(days[6]))}</strong>`;
@@ -81,6 +107,8 @@ export const view: View = {
       h += '</div>';
     }
     h += '</div></div>';
+    // Điện thoại: lịch tuần dạng lưới rất rộng → thay bằng danh sách theo ngày (không phải cuộn ngang)
+    h += '<div class="dtlx-sbc-list" aria-label="Danh sách đăng ký và đổi lịch trong tuần">' + days.map((d, i) => { const rows = [...by[d]].sort((x, y) => x.a - y.a); return `<section class="dtlx-sbc-day${d === today ? ' is-today' : ''}"><h3>${names[i]} · ${esc(dmy(d))}</h3>${rows.length ? rows.map((b) => `<button type="button" class="dtlx-sbc-item ${esc(b.class)}" data-sbc-open="dk-${b.id}"><span class="dtlx-sbc-time">${esc(b.time)}</span><strong>${esc(b.text)}</strong><small>${esc(b.sub)}</small><em>${esc(b.status)}</em></button>`).join('') : '<p class="dtlx-sbc-none">Không có đăng ký hoặc đề nghị</p>'}</section>`; }).join('') + '</div>';
     for (const e of entries) h += `<dialog class="dtlx-sb-dialog dtlx-sbc-dialog" id="dk-${e.id}" aria-label="Chi tiết yêu cầu #${e.id}"><div class="dtlx-sb-dialog-head"><h2>${e.kind === 'move' ? 'Đề nghị đổi lịch' : 'Đăng ký lịch học'}</h2><button type="button" class="dtlx-sb-close" data-sbc-close aria-label="Đóng">×</button></div><div class="dtlx-sb-dialog-body">${detail(c, e, admin)}</div></dialog>`;
     if (!entries.length) h += `<p class="dtlx-sbc-empty">Tuần này chưa có đăng ký hoặc đề nghị đổi lịch nào${waiting.length ? '. Xem danh sách đang chờ ở phía trên.' : '.'}</p>`;
     return h + '</div>' + SCRIPT + layoutEnd();
@@ -88,8 +116,33 @@ export const view: View = {
 
   async post(c, form) {
     const f = (k: string) => String(form.get(k) ?? ''), id = Number(f('request_id')) || 0;
+    if (f('business_action') === 'bulk_review') {
+      const ids = [...new Set(form.getAll('ids').map((x) => Number(x)).filter((n) => n > 0))].slice(0, 100), approve = f('decision') === 'approve';
+      if (!ids.length) return redirect(url(SLUG, { msg: 'Chưa chọn đề nghị nào.', type: 'error' }));
+      if (!approve && !f('admin_note').trim()) return redirect(url(SLUG, { msg: 'Cần ghi ý kiến khi từ chối.', type: 'error' }));
+      const waiting = ((await api<any[]>(c, '/booking/waiting')).data ?? []) as any[], stage = new Map(waiting.map((e) => [e.id, e.stage]));
+      let ok = 0; const fails: string[] = [];
+      for (const i of ids) {
+        if (!stage.has(i)) { fails.push(`#${i}: không còn chờ bạn duyệt`); continue; }
+        const r = await api<any>(c, `/booking/${i}/review`, { body: { approve, stage: stage.get(i), note: f('admin_note') } });
+        if (r.status < 400) ok++; else fails.push(`#${i}: ${String(r.data?.message || 'lỗi').slice(0, 90)}`);
+      }
+      const msg = `${approve ? 'Đã duyệt' : 'Đã từ chối'} ${ok}/${ids.length} đề nghị.` + (fails.length ? ' Chưa xử lý được: ' + fails.slice(0, 3).join('; ') + (fails.length > 3 ? ` (+${fails.length - 3})` : '') : '');
+      return redirect(url(SLUG, { msg, type: fails.length ? 'error' : 'success' }));
+    }
     if (f('business_action') !== 'booking_review') return redirect(url(SLUG, { msg: 'Thao tác không thuộc màn hình này.', type: 'error' }));
     const r = await api<any>(c, `/booking/${id}/review`, { body: { approve: f('decision') === 'approve', stage: f('approval_stage'), note: f('admin_note') } });
-    return redirect(url(SLUG, r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    const back = f('back'), qs = r.status < 400 ? { msg: 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' };
+    // Duyệt từ hộp thoại nhúng ở trang khác (Tổng quan, Lịch): quay lại đúng trang đó kèm thông báo
+    if (back.startsWith('/admin') && !back.startsWith('//')) { const u = new URL(back, 'http://x'); u.searchParams.set('msg', qs.msg); u.searchParams.set('type', qs.type); return redirect(u.pathname + u.search); }
+    return redirect(url(SLUG, qs));
   },
 };
+
+/** Hộp thoại duyệt đề nghị đặt/đổi giờ để nhúng vào trang khác (lịch ở Tổng quan): bấm khối "chờ bạn duyệt" thì mở ngay, không chuyển trang. */
+export function reviewDialogs(c: Ctx, entries: any[], back: string): string {
+  if (!entries.length) return '';
+  const admin = c.me!.role === 'admin', embed = { action: url(SLUG), back };
+  return entries.map((e) => `<dialog class="dtlx-sb-dialog dtlx-sbc-dialog" id="dk-${e.id}" aria-label="Chi tiết yêu cầu #${e.id}"><div class="dtlx-sb-dialog-head"><h2>${e.kind === 'move' ? 'Đề nghị đổi lịch' : 'Đăng ký lịch học'}</h2><button type="button" class="dtlx-sb-close" data-sbc-close aria-label="Đóng">×</button></div><div class="dtlx-sb-dialog-body">${detail(c, e, admin, embed)}</div></dialog>`).join('')
+    + `<script>(function(){function close(d){if(d.close)d.close();else d.removeAttribute('open');}document.addEventListener('click',function(e){var x=e.target.closest?e.target.closest('[data-sbc-close]'):null;if(x){close(x.closest('dialog'));return;}if(e.target.tagName==='DIALOG'&&e.target.classList.contains('dtlx-sbc-dialog'))close(e.target);});})();</script>`;
+}

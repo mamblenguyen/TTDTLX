@@ -36,6 +36,6 @@ export const nhanXet: View = {
   async post(c, form) {
     const body: Record<string, string> = {}; for (const [k, v] of form.entries()) if (typeof v === 'string' && k !== 'dtlx_qldt_csrf') body[k] = v;
     const r = await api<any>(c, '/feedback', { body });
-    return redirect(url('nhan-xet', r.status < 400 ? { msg: 'Đã gửi nhận xét cho học viên.' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url('nhan-xet', r.status < 400 ? { msg: 'Đã gửi nhận xét cho học viên.' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };

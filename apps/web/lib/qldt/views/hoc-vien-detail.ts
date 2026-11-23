@@ -1,5 +1,6 @@
 /** Trang chi tiết học viên (views/student-detail.php + legal_render_student) và in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
 import { dmy, esc, numberFormat, url } from '../html';
+import { isHiddenPage } from '../menu-data';
 import { Ctx, api, coQuyenModule, isOffice, isScheduler } from '../session';
 import { bizTable } from './biz';
 import { EXTRA_FEE_TYPES } from './extra-fees';
@@ -14,31 +15,61 @@ interface Detail {
   events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: any[]; operationToken: string; fees: any; curriculum: any;
 }
 
+/** Biến một thẻ `.dtlx-qldt-card` (có <h2>) thành mục thu gọn <details>: tiêu đề + chip tóm tắt, nội dung chỉ mở khi bấm. Không còn class card nên JS "form workspace" của bản gốc không cắt thẻ này thành nút. */
+export function fold(html: string, chip = '', open = false): string {
+  const m = /^\s*<div class="dtlx-qldt-card"([^>]*)><h2>([\s\S]*?)<\/h2>([\s\S]*)<\/div>\s*$/.exec(html);
+  if (!m) return html;
+  return `<details class="dtlx-sec"${m[1]}${open ? ' open' : ''}><summary><span class="dtlx-sec-title">${m[2]}</span>${chip}</summary><div class="dtlx-sec-body">${m[3]}</div></details>\n`;
+}
+export const chip = (text: string, tone: 'green' | 'red' | 'gray' | 'blue' = 'gray') => `<span class="dtlx-qldt-badge dtlx-qldt-badge-${tone}">${esc(text)}</span>`;
+
+export const DETAIL_CSS = `<style>
+.dtlx-hd{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#fff;border-radius:10px;padding:12px 16px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:10px}
+.dtlx-hd-av{width:46px;height:46px;border-radius:50%;background:#0d2b6b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.dtlx-hd-main{flex:1;min-width:200px}.dtlx-hd-main h2{margin:0;font-size:18px;line-height:1.2}.dtlx-hd-sub{color:#667;font-size:13px;margin-top:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.dtlx-kpis{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.dtlx-kpi{flex:1;min-width:130px;background:#fff;border-radius:8px;padding:7px 12px;box-shadow:0 1px 6px rgba(13,43,107,.06);font-size:12px;color:#667}.dtlx-kpi b{display:block;font-size:15px;color:#111}.dtlx-kpi.bad b{color:#b32d2e}.dtlx-kpi.ok b{color:#1d6b3a}
+.dtlx-info{background:#fff;border-radius:10px;padding:10px 16px 12px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 18px}
+.dtlx-info div{min-width:0}.dtlx-info small{display:block;color:#889;font-size:11px;text-transform:uppercase;letter-spacing:.02em}.dtlx-info span{font-size:13px;word-break:break-word}.dtlx-info .wide{grid-column:1/-1}
+details.dtlx-sec{background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:8px}
+details.dtlx-sec>summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;font-weight:700;font-size:14px}
+details.dtlx-sec>summary::-webkit-details-marker{display:none}details.dtlx-sec>summary::before{content:'▸';color:#0d2b6b;transition:transform .15s}details.dtlx-sec[open]>summary::before{transform:rotate(90deg)}
+details.dtlx-sec>summary .dtlx-qldt-badge{font-weight:400}.dtlx-sec-body{padding:0 16px 14px}.dtlx-sec-body>p{margin:6px 0;font-size:13px}.dtlx-sec-body h3{font-size:14px;margin:12px 0 6px}
+.dtlx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+@media print{details.dtlx-sec:not([open])>.dtlx-sec-body{display:block}}
+</style>`;
+
 export async function detail(c: Ctx, id: number): Promise<string | null> {
   const r = await api<Detail>(c, `/students/${id}/detail`);
   if (r.status !== 200) return null;
   const d = r.data, m = d.meta;
-  const rows: [string, string][] = [['cccd', 'CCCD'], ['ngay_sinh', 'Ngày sinh'], ['gioi_tinh', 'Giới tính'], ['sdt', 'Điện thoại'], ['email', 'Thư điện tử'], ['dia_chi', 'Địa chỉ'], ['hang_dang_ky', 'Hạng đăng ký'], ['gks_so', 'Số giấy khám sức khỏe'], ['gks_han', 'Hạn giấy khám sức khỏe'], ['gplx_so', 'Số GPLX'], ['gplx_ngay_cap', 'Ngày cấp GPLX']];
-  let h = `<div class="dtlx-qldt-toolbar"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">← Danh sách học viên</a>${isOffice(c.me) ? `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('hoc-vien', { action: 'sua', id }))}">Sửa hồ sơ</a>` : ''}</div>
-<div class="dtlx-qldt-card"><h2>${esc(d.name)}</h2><p>${esc((d.code || '') + ' · ' + (d.status || 'Chưa xác định'))}</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><tbody>
-${rows.map(([k, label]) => `<tr><th>${esc(label)}</th><td>${esc(m[k] ?? '') || '—'}</td></tr>`).join('')}
-<tr><th>Lớp hiện tại</th><td>${d.className ? esc(d.className) : 'Chưa xếp lớp'}</td></tr>
-<tr><th>Người duyệt hồ sơ</th><td>${d.approver ? esc(d.approver) : 'Chưa ghi nhận'}</td></tr>
-<tr><th>Thời điểm duyệt</th><td>${esc(d.approvedAt) || '—'}</td></tr>
-</tbody></table></div></div>
-<div class="dtlx-qldt-card"><h2>Kiểm tra hồ sơ tiếp nhận</h2><p>Danh sách này kiểm tra thông tin tiếp nhận; điều kiện đào tạo và dự thi được theo dõi trong mục tiến độ.</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thông tin / giấy tờ</th><th>Kết quả</th></tr></thead><tbody>${Object.entries(d.checklist).map(([label, ok]) => `<tr><td>${esc(label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${ok ? 'green' : 'red'}">${ok ? 'Đã có' : 'Thiếu / chưa hợp lệ'}</span></td></tr>`).join('')}</tbody></table></div></div>
+  const cell = (label: string, v: unknown, wide = false) => `<div${wide ? ' class="wide"' : ''}><small>${esc(label)}</small><span>${esc(v === undefined || v === null || String(v) === '' ? '—' : String(v))}</span></div>`;
+  const checkOk = Object.values(d.checklist).filter(Boolean).length, checkAll = Object.keys(d.checklist).length;
+  const lacking = d.items.filter((it) => !it.ok), blocking = lacking.filter((it) => it.blocking).length;
+  const showFees = !isScheduler(c.me);
+  const f = d.fees, debt = showFees ? Math.max(0, f.total - f.paid) : 0, overdue = showFees ? (f.schedule as any[]).reduce((a, r2) => a + (r2.overdue ? r2.remaining : 0), 0) : 0;
+  const statusTone = d.status === 'Đang học' ? 'blue' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(d.status) ? 'green' : 'gray';
+  let h = DETAIL_CSS;
+  h += `<div class="dtlx-hd"><div class="dtlx-hd-av">${esc([...d.name][0] ?? '')}</div><div class="dtlx-hd-main"><h2>${esc(d.name)}</h2><div class="dtlx-hd-sub"><span>${esc(d.code || '')}</span>${chip(d.status || 'Chưa xác định', statusTone)}<span>· ${d.className ? 'Lớp ' + esc(d.className) : 'Chưa xếp lớp'}</span>${m.chi_nhanh ? `<span>· ${esc(m.chi_nhanh)}</span>` : ''}${m.hang_dang_ky ? `<span>· Hạng ${esc(m.hang_dang_ky)}</span>` : ''}</div></div>
+<div class="dtlx-no-print" style="display:flex;gap:8px;flex-wrap:wrap"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien'))}">← Danh sách học viên</a>${isOffice(c.me) ? `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('hoc-vien', { action: 'sua', id }))}">Sửa hồ sơ</a>` : ''}</div></div>
+<div class="dtlx-kpis"><div class="dtlx-kpi ${checkOk === checkAll ? 'ok' : 'bad'}">Hồ sơ tiếp nhận<b>${checkOk}/${checkAll} đạt</b></div><div class="dtlx-kpi ${blocking ? 'bad' : 'ok'}">Theo quy định<b>${lacking.length ? lacking.length + ' mục cần bổ sung' : 'Đủ'}</b></div>`;
+  if (showFees) h += `<div class="dtlx-kpi">Tổng học phí<b>${numberFormat(f.total)} đ</b></div><div class="dtlx-kpi ok">Đã đóng<b>${numberFormat(f.paid)} đ</b></div><div class="dtlx-kpi ${debt > 0 ? 'bad' : 'ok'}">Còn phải đóng<b>${numberFormat(debt)} đ</b>${overdue > 0 ? `<span style="color:#b32d2e">Quá hạn ${numberFormat(overdue)} đ</span>` : ''}</div>`;
+  h += '</div>';
+  h += `<div class="dtlx-info">${cell('CCCD', m.cccd)}${cell('Ngày sinh', m.ngay_sinh)}${cell('Giới tính', m.gioi_tinh)}${cell('Điện thoại', m.sdt)}${cell('Thư điện tử', m.email)}${cell('Hạng đăng ký', m.hang_dang_ky)}${cell('Chi nhánh', m.chi_nhanh)}${cell('Lớp hiện tại', d.className || 'Chưa xếp lớp')}${cell('Nguồn tuyển sinh', m.source)}${cell('Giấy khám sức khỏe', [m.gks_so, m.gks_han ? 'hạn ' + dmy(m.gks_han) : ''].filter(Boolean).join(' · '))}${cell('GPLX', [m.gplx_so, m.gplx_ngay_cap ? 'cấp ' + dmy(m.gplx_ngay_cap) : ''].filter(Boolean).join(' · '))}${cell('Duyệt hồ sơ', [d.approver, d.approvedAt].filter(Boolean).join(' · ') || 'Chưa ghi nhận')}${cell('Địa chỉ', m.dia_chi, true)}${m.ghi_chu ? cell('Ghi chú', m.ghi_chu, true) : ''}</div>`;
+  // Kiểm tra hồ sơ tiếp nhận: dạng chip thay cho bảng
+  h += fold(`<div class="dtlx-qldt-card"><h2>Kiểm tra hồ sơ tiếp nhận</h2><p>Kiểm tra thông tin tiếp nhận; điều kiện đào tạo và dự thi theo dõi ở mục tiến độ.</p><div class="dtlx-chips">${Object.entries(d.checklist).map(([label, ok]) => `<span class="dtlx-qldt-badge dtlx-qldt-badge-${ok ? 'green' : 'red'}">${ok ? '✓' : '✗'} ${esc(label)}</span>`).join('')}</div></div>`, chip(`${checkOk}/${checkAll}`, checkOk === checkAll ? 'green' : 'red'));
+  h += fold(renderDocuments(c, d.documents, d.operationToken), chip(`${d.documents.length} loại`));
+  let legal = `<div class="dtlx-qldt-card"><h2>Hồ sơ theo quy định hiện hành</h2><p>Theo Điều 13–14 Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD), hồ sơ dự sát hạch theo Thông tư 108/2026/TT-BCA và Điều 59–60 Luật TTATGT đường bộ.${d.isNew ? '' : ' <strong>Hồ sơ tiếp nhận trước ' + esc(dmy(LEGAL_RULES_SINCE)) + ': mục thiếu chỉ cảnh báo, không chặn.</strong>'}</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Giai đoạn</th><th>Yêu cầu</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>`;
+  for (const it of d.items) legal += `<tr><td>${it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch'}</td><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badgeOf(it.ok, it.blocking)}">${it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
+  legal += `</tbody></table></div><div class="dtlx-qldt-form-actions dtlx-no-print"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'x' }))}">In đơn đề nghị học lái xe (Phụ lục X)</a>${d.upgrade ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'xi' }))}">In bản khai thời gian lái xe an toàn (Phụ lục XI)</a>` : ''}</div></div>`;
+  h += fold(legal, lacking.length ? chip(`${lacking.length} cần bổ sung`, blocking ? 'red' : 'gray') : chip('Đủ', 'green'));
+  h += fold(curriculumCard(c, d.curriculum, c.me!.csrf), d.curriculum.lines ? chip(`${(d.curriculum.lines as any[]).length} mục`) : '');
+  if (showFees) h += fold(feesCard(c, d.fees), debt > 0 ? chip('Còn ' + numberFormat(debt) + ' đ', overdue > 0 ? 'red' : 'gray') : chip('Đã đóng đủ', 'green'), overdue > 0);
+  let hist = `<div class="dtlx-qldt-card"><h2>Lịch sử hồ sơ</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thay đổi</th><th>Lý do / ghi chú</th></tr></thead><tbody>
 `;
-  h += renderDocuments(c, d.documents, d.operationToken);
-  h += `<div class="dtlx-qldt-card"><h2>Hồ sơ theo quy định hiện hành</h2><p>Theo Điều 13–14 Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD), hồ sơ dự sát hạch theo Thông tư 108/2026/TT-BCA và Điều 59–60 Luật TTATGT đường bộ.${d.isNew ? '' : ' <strong>Hồ sơ tiếp nhận trước ' + esc(dmy(LEGAL_RULES_SINCE)) + ': mục thiếu chỉ cảnh báo, không chặn.</strong>'}</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Giai đoạn</th><th>Yêu cầu</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>`;
-  for (const it of d.items) h += `<tr><td>${it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch'}</td><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badgeOf(it.ok, it.blocking)}">${it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
-  h += `</tbody></table></div><div class="dtlx-qldt-form-actions dtlx-no-print"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'x' }))}">In đơn đề nghị học lái xe (Phụ lục X)</a>${d.upgrade ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'xi' }))}">In bản khai thời gian lái xe an toàn (Phụ lục XI)</a>` : ''}</div></div>\n`;
-  h += curriculumCard(c, d.curriculum, c.me!.csrf);
-  h += `<div class="dtlx-qldt-card"><h2>Lịch sử hồ sơ</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thay đổi</th><th>Lý do / ghi chú</th></tr></thead><tbody>
-`;
-  for (const e of d.events) h += `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.lines.length ? e.lines.join('; ') : 'Cập nhật thông tin hồ sơ')}</td><td>${esc(e.reason) || '—'}</td></tr>`;
-  if (!d.events.length) h += '<tr><td colspan="4">Chưa có lịch sử theo dõi mới. Các thay đổi từ trước vẫn nằm trong nhật ký hệ thống nếu đã được ghi nhận.</td></tr>';
-  h += '\n</tbody></table></div></div>\n\n';
-  if (!isScheduler(c.me)) h += feesCard(c, d.fees) + '\n';
+  for (const e of d.events) hist += `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.lines.length ? e.lines.join('; ') : 'Cập nhật thông tin hồ sơ')}</td><td>${esc(e.reason) || '—'}</td></tr>`;
+  if (!d.events.length) hist += '<tr><td colspan="4">Chưa có lịch sử theo dõi mới. Các thay đổi từ trước vẫn nằm trong nhật ký hệ thống nếu đã được ghi nhận.</td></tr>';
+  hist += '\n</tbody></table></div></div>';
+  h += fold(hist, chip(String(d.events.length)));
   return h;
 }
 
@@ -94,14 +125,14 @@ export function feesCard(c: Ctx, f: any, isStudent = false): string {
   const overdue = (f.schedule as any[]).reduce((a, r) => a + (r.overdue ? r.remaining : 0), 0);
   let h = `<div class="dtlx-qldt-card"><h2>Học phí và các lần thanh toán</h2><p>Tổng học phí: <strong>${vnd(f.total)}</strong> · Đã đóng ròng: <strong>${vnd(f.paid)}</strong> · Còn phải đóng: <strong>${vnd(Math.max(0, f.total - f.paid))}</strong></p>`;
   if (overdue > 0) h += `<div class="dtlx-qldt-fee-alert" role="alert">Học phí đã quá hạn: <strong>${vnd(overdue)}</strong>. Vui lòng thanh toán hoặc liên hệ trung tâm để đối soát.</div>`;
-  if ((f.schedule as any[]).length) h += '<h3>Lịch đóng học phí</h3>' + bizTable(['Đợt', 'Hạn đóng', 'Phải đóng', 'Đã phân bổ', 'Còn lại', 'Trạng thái'], (f.schedule as any[]).map((r, i) => ['Đợt ' + (i + 1), r.date, vnd(r.amount), vnd(r.paid), vnd(r.remaining), r.overdue ? 'Quá hạn' : r.remaining > 0 ? 'Chưa đến hạn' : 'Đã đóng đủ']));
+  if ((f.schedule as any[]).length) h += '<h3>Lịch đóng học phí</h3>' + bizTable(['Đợt', 'Hạn đóng', 'Phải đóng', 'Đã phân bổ', 'Còn lại', 'Trạng thái'], (f.schedule as any[]).map((r, i) => ['Đợt ' + (i + 1), r.date || 'Chưa định ngày', vnd(r.amount), vnd(r.paid), vnd(r.remaining), r.overdue ? 'Quá hạn' : r.remaining > 0 ? (r.date ? 'Chưa đến hạn' : 'Chưa định ngày') : 'Đã đóng đủ']));
   else h += '<p>Chưa thiết lập các đợt đóng học phí.</p>';
   const ex = f.extra as any[];
   if (ex.length) {
     const total = ex.reduce((a, r) => a + r.amount, 0), paid = ex.reduce((a, r) => a + r.settled, 0);
     if (isStudent) h += '<p>Để thanh toán khoản phí khác, vui lòng liên hệ trung tâm đối soát riêng.</p>';
     h += `<h3>Khoản phí khác</h3><p>Tổng: ${vnd(total)} · Đã thu: ${vnd(paid)} · Còn phải thu: ${vnd(total - paid)}</p>` + bizTable(['Khoản phí', 'Hạn đóng', 'Số tiền', 'Đã thu', 'Còn lại', 'Trạng thái', 'Ghi chú'], ex.map((r) => [EXTRA_LABELS[r.type] ?? 'Khoản khác', r.due, vnd(r.amount), vnd(r.settled), vnd(r.remaining), r.status, r.note]));
-    if (!isStudent && coQuyenModule(c.me, 'tai-san-cong-no')) h += `<p><a href="${esc(url('tai-san-cong-no'))}">Thu khoản phí tại Tài sản / công nợ</a></p>`;
+    if (!isStudent && !isHiddenPage('tai-san-cong-no') && coQuyenModule(c.me, 'tai-san-cong-no')) h += `<p><a href="${esc(url('tai-san-cong-no'))}">Thu khoản phí tại Tài sản / công nợ</a></p>`;
   }
   h += '<h3>Lịch sử phiếu thu</h3>' + bizTable(['Phiếu thu', 'Ngày thu', 'Số tiền', 'Phương thức', 'Ghi chú', 'Phân bổ khi thu'], (f.receipts as any[]).map((r) => [r.code, r.date, vnd(r.amount), r.method, r.note, r.allocation]));
   return h + '</div>';

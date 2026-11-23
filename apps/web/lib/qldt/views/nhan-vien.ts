@@ -1,8 +1,10 @@
 /** Nhân viên / Giáo viên – port của views/nhan-vien.php + staff-detail.php. */
-import { esc, url } from '../html';
+import { dmy, esc, url } from '../html';
+import { isHiddenPage } from '../menu-data';
 import { Ctx, api, apiForm } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import { docRow, docTableHead } from './hoc-vien-docs';
+import { DETAIL_CSS, chip, fold } from './hoc-vien-detail';
 import type { View } from '../router';
 
 const SLUG = 'nhan-vien';
@@ -28,7 +30,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
     <div class="dtlx-qldt-table-wrap">
         <table class="dtlx-qldt-table">
             <thead>
-                <tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>SĐT</th><th>Chuyên môn</th><th></th></tr>
+                <tr><th>Họ tên</th><th>Tên đăng nhập</th><th>Vai trò</th><th>SĐT</th><th>Chi nhánh</th><th>Chuyên môn</th><th></th></tr>
             </thead>
             <tbody>`;
   for (const s of d.rows as any[]) h += `
@@ -37,6 +39,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
                             <td>${esc(s.username)}</td>
                             <td><span class="dtlx-qldt-badge ${s.role === 'admin' ? 'dtlx-qldt-badge-red' : s.role === 'sap_lich' ? 'dtlx-qldt-badge-green' : 'dtlx-qldt-badge-blue'}">${ROLE_LABEL[s.role] ?? 'Giáo viên'}</span></td>
                             <td>${esc(s.phone)}</td>
+                            <td>${esc(s.branches || '—')}</td>
                             <td>${esc(s.specialty)}</td>
                             <td class="dtlx-qldt-row-actions">
                                 <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'xem', id: s.id }))}">Chi tiết</a>
@@ -53,7 +56,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
 
 async function formPage(c: Ctx, action: 'them' | 'sua', id: number): Promise<string | Response> {
   const r = await api<any>(c, action === 'sua' ? `/staff-form/${id}/edit` : '/staff-form/new');
-  if (r.status === 403) return back(r.data?.message === SUPER_ONLY || r.data?.message?.startsWith('Chỉ Quản trị viên cấp cao') ? SUPER_ONLY : r.data?.message || 'Có lỗi xảy ra.');
+  if (r.status === 403) return back(r.data?.message === SUPER_ONLY || r.data?.message?.startsWith('Chỉ Quản trị viên cấp cao') ? SUPER_ONLY : r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.');
   if (r.status === 404) return layoutStart(c, SLUG, 'Nhân viên / Giáo viên') + flash(c) + '<p>Không tìm thấy tài khoản.</p>' + layoutEnd();
   const f = r.data, v = f.v;
   const field = (label: string, input: string) => `<div class="dtlx-qldt-field"><label>${label}</label>${input}</div>`;
@@ -80,6 +83,7 @@ async function formPage(c: Ctx, action: 'them' | 'sua', id: number): Promise<str
                     </select>
                 </div>
             </div>
+            ${(f.branchOptions as any[])?.length ? `<div class="dtlx-qldt-field"><label>Chi nhánh làm việc</label><input type="hidden" name="chi_nhanh_submitted" value="1"><div style="display:flex;flex-wrap:wrap;gap:14px">${(f.branchOptions as any[]).map((b) => `<label><input type="checkbox" name="chi_nhanh_ids[]" value="${b.id}"${(f.branchIds as number[]).includes(b.id) ? ' checked' : ''}${f.isSuper ? '' : ' disabled'}> ${esc(b.name)}</label>`).join('')}</div><p class="description">Không tick chi nhánh nào = chi nhánh mặc định. Giáo viên chỉ ghi nhận nơi làm việc, không bị lọc dữ liệu theo chi nhánh.</p></div>` : ''}
             <div class="dtlx-qldt-field-row">
                 <div class="dtlx-qldt-field">
                     <label>Số điện thoại</label>
@@ -129,7 +133,8 @@ async function formPage(c: Ctx, action: 'them' | 'sua', id: number): Promise<str
                         <p class="description">Không chọn mục nào khi lưu = không được truy cập phân hệ nào. Tài khoản chưa cấu hình được áp dụng quyền mặc định. Muốn giới hạn thì chọn đúng các mục được phép, các mục còn lại sẽ tự ẩn khỏi trình đơn và chặn truy cập trực tiếp.</p>
                         <input type="hidden" name="module_quyen_submitted" value="1">
                         <div class="dtlx-qldt-checklist">
-                            ${(f.modules as [string, string][]).map(([slug, label]) => `<label><input type="checkbox" name="module_quyen[]" value="${esc(slug)}"${chk(Array.isArray(v.perms) && v.perms.includes(slug))}> ${esc(label)}</label>`).join('\n                            ')}
+                            ${(f.modules as [string, string][]).filter(([slug]) => isHiddenPage(slug)).map(([slug]) => (Array.isArray(v.perms) && v.perms.includes(slug) ? `<input type="hidden" name="module_quyen[]" value="${esc(slug)}">` : '')).join('')}
+                            ${(f.modules as [string, string][]).filter(([slug]) => !isHiddenPage(slug)).map(([slug, label]) => `<label><input type="checkbox" name="module_quyen[]" value="${esc(slug)}"${chk(Array.isArray(v.perms) && v.perms.includes(slug))}> ${esc(label)}</label>`).join('\n                            ')}
                         </div>
                     </div>
                 </details>
@@ -147,19 +152,31 @@ async function detailPage(c: Ctx, id: number): Promise<string | Response> {
   const r = await api<any>(c, `/staff-form/${id}/detail`);
   if (r.status === 403) return redirect(url('dashboard', { msg: r.data?.message || 'Bạn không có quyền.', type: 'error' }));
   if (r.status >= 400) return back(r.data?.message || 'Hồ sơ nhân sự không hợp lệ.');
-  const d = r.data;
-  let h = layoutStart(c, SLUG, 'Nhân viên / Giáo viên') + flash(c);
-  h += `<div class="dtlx-qldt-card"><h2>${esc(d.name)}</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><tbody>${(d.info as [string, string][]).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div></div>`;
-  h += `<div class="dtlx-qldt-card" id="giay-to"><h2>Giấy tờ đã nộp</h2><p>Bản giấy và bản scan có thể lưu cùng một giấy tờ. Tick “Đã nhận bản giấy” để ghi nhận tiếp nhận; chỉ tick “Đã kiểm tra bản giấy hợp lệ” sau khi đối chiếu.</p><form method="post" enctype="multipart/form-data" class="dtlx-qldt-form dtlx-qldt-doc-intake">${csrf(c)}<input type="hidden" name="operation_token" value="${esc(d.operationToken)}"><input type="hidden" name="business_action" value="document_intake">`;
-  h += docTableHead() + (d.documents as any[]).map((x, i) => docRow(i, x.type, x.label, x.note, x.required ? 'Bắt buộc' : '', x.status, true)).join('') + '</tbody></table></div><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu giấy tờ</button></div></form></div>\n';
-  if ((d.items as any[]).length) {
-    h += '<div class="dtlx-qldt-card"><h2>Tiêu chuẩn giáo viên theo Nghị định 94/2026/NĐ-CP</h2><p>Từ 01/7/2026 không còn yêu cầu số năm lái xe; giáo viên lý thuyết không bắt buộc GPLX. Bảng này để rà soát, không chặn xếp lịch.</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Tiêu chuẩn</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>';
-    for (const it of d.items as any[]) h += `<tr><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${it.ok ? 'green' : 'red'}">${it.ok ? 'Đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
-    h += '</tbody></table></div></div>';
+  const d = r.data, info = new Map<string, string>(d.info as [string, string][]);
+  const cell = (label: string, v: unknown, wide = false) => `<div${wide ? ' class="wide"' : ''}><small>${esc(label)}</small><span>${esc(v === undefined || v === null || String(v) === '' ? '—' : String(v))}</span></div>`;
+  const items = d.items as any[], okN = items.filter((x) => x.ok).length, teacher = d.role === 'giao_vien';
+  const roleTone = d.role === 'admin' ? 'red' : d.role === 'sap_lich' ? 'green' : 'blue';
+  const eduLine = [d.education.level, d.education.major, d.education.pedagogy ? 'Sư phạm: ' + d.education.pedagogy : ''].filter(Boolean).join(' · ');
+  let h = layoutStart(c, SLUG, 'Nhân viên / Giáo viên') + flash(c) + DETAIL_CSS;
+  h += `<div class="dtlx-hd"><div class="dtlx-hd-av">${esc([...String(d.name)][0] ?? '')}</div><div class="dtlx-hd-main"><h2>${esc(d.name)}</h2><div class="dtlx-hd-sub"><span>${esc(info.get('Mã nhân sự') || '')}</span>${chip(ROLE_LABEL[d.role] ?? 'Giáo viên', roleTone as any)}${d.superAdmin ? chip('Cấp cao', 'red') : ''}${chip(d.workStatus || 'Đang làm việc', d.workStatus === 'Đang làm việc' ? 'green' : 'gray')}${teacher && info.get('Loại giáo viên') ? `<span>· ${esc(info.get('Loại giáo viên')!)}</span>` : ''}${(d.branches as string[]).length ? `<span>· ${esc((d.branches as string[]).join(', '))}</span>` : ''}</div></div>`
+    + `<div class="dtlx-no-print" style="display:flex;gap:8px;flex-wrap:wrap"><a class="dtlx-qldt-btn" href="${esc(url(SLUG))}">← Danh sách</a>${c.me!.superAdmin ? `<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url(SLUG, { action: 'sua', id }))}">Sửa tài khoản</a>` : ''}</div></div>`;
+  h += `<div class="dtlx-kpis"><div class="dtlx-kpi">Giấy tờ<b>${(d.documents as any[]).length} loại</b></div>${items.length ? `<div class="dtlx-kpi ${okN === items.length ? 'ok' : 'bad'}">Tiêu chuẩn giáo viên<b>${okN}/${items.length} đạt</b></div>` : ''}<div class="dtlx-kpi">Lịch sử công tác<b>${(d.events as any[]).length} sự kiện</b></div></div>`;
+  h += `<div class="dtlx-info">${cell('Điện thoại', d.phone)}${cell('Thư điện tử', d.email)}${cell('Tên đăng nhập', info.get('Tên đăng nhập'))}${cell('Bộ phận', info.get('Bộ phận'))}${cell('Chức danh', info.get('Chức danh'))}${cell('Làm việc', [info.get('Ngày bắt đầu') ? 'từ ' + dmy(info.get('Ngày bắt đầu')!) : '', info.get('Ngày kết thúc') ? 'đến ' + dmy(info.get('Ngày kết thúc')!) : ''].filter(Boolean).join(' '))}${cell('Chi nhánh làm việc', (d.branches as string[]).join(', '))}${eduLine ? cell('Trình độ / chuyên ngành', eduLine) : ''}`
+    + (teacher || info.get('Hạng/chuyên môn được dạy') ? `${cell('Hạng / chuyên môn dạy', info.get('Hạng/chuyên môn được dạy'))}${cell('Giấy phép dạy thực hành', [info.get('Giấy phép dạy thực hành'), info.get('Hạn giấy phép') ? 'hạn ' + dmy(info.get('Hạn giấy phép')!) : ''].filter(Boolean).join(' · '))}${cell('GPLX', [info.get('Số GPLX'), info.get('Hạn GPLX') ? 'hạn ' + dmy(info.get('Hạn GPLX')!) : ''].filter(Boolean).join(' · '))}` : '')
+    + '</div>';
+  let docs = `<div class="dtlx-qldt-card" id="giay-to"><h2>Giấy tờ đã nộp</h2><p>Bản giấy và bản scan có thể lưu cùng một giấy tờ. Tick “Đã nhận bản giấy” để ghi nhận tiếp nhận; chỉ tick “Đã kiểm tra bản giấy hợp lệ” sau khi đối chiếu.</p><form method="post" enctype="multipart/form-data" class="dtlx-qldt-form dtlx-qldt-doc-intake">${csrf(c)}<input type="hidden" name="operation_token" value="${esc(d.operationToken)}"><input type="hidden" name="business_action" value="document_intake">`;
+  docs += docTableHead() + (d.documents as any[]).map((x, i) => docRow(i, x.type, x.label, x.note, x.required ? 'Bắt buộc' : '', x.status, true)).join('') + '</tbody></table></div><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu giấy tờ</button></div></form></div>';
+  h += fold(docs, chip(`${(d.documents as any[]).length} loại`));
+  if (items.length) {
+    let t = '<div class="dtlx-qldt-card"><h2>Tiêu chuẩn giáo viên theo Nghị định 94/2026/NĐ-CP</h2><p>Từ 01/7/2026 không còn yêu cầu số năm lái xe; giáo viên lý thuyết không bắt buộc GPLX. Bảng này để rà soát, không chặn xếp lịch.</p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Tiêu chuẩn</th><th>Kết quả</th><th>Ghi chú</th></tr></thead><tbody>';
+    for (const it of items) t += `<tr><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${it.ok ? 'green' : 'red'}">${it.ok ? 'Đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
+    h += fold(t + '</tbody></table></div></div>', chip(`${okN}/${items.length} đạt`, okN === items.length ? 'green' : 'red'));
   }
-  h += '<div class="dtlx-qldt-card"><h2>Lịch sử công tác và quyền</h2>';
-  for (const e of d.events as any[]) h += `<p>${esc(`${e.at} · ${e.actor} · ${e.from} → ${e.to} · ${e.roleFrom} → ${e.roleTo} · ${e.reason}`)}</p>`;
-  return h + '</div>' + layoutEnd();
+  let ev = '<div class="dtlx-qldt-card"><h2>Lịch sử công tác và quyền</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Trạng thái công tác</th><th>Vai trò</th><th>Lý do</th></tr></thead><tbody>';
+  for (const e of d.events as any[]) ev += `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc((e.from || '—') + ' → ' + (e.to || '—'))}</td><td>${esc((ROLE_LABEL[e.roleFrom] ?? (e.roleFrom || '—')) + ' → ' + (ROLE_LABEL[e.roleTo] ?? (e.roleTo || '—')))}</td><td>${esc(e.reason) || '—'}</td></tr>`;
+  if (!(d.events as any[]).length) ev += '<tr><td colspan="5" class="dtlx-qldt-table-empty">Chưa có lịch sử công tác.</td></tr>';
+  h += fold(ev + '</tbody></table></div></div>', chip(String((d.events as any[]).length)));
+  return h + layoutEnd();
 }
 
 export const view: View = {
@@ -169,7 +186,7 @@ export const view: View = {
     if (action === 'xoa' && id) {
       if (c.q.get('confirm') !== c.me!.csrf) return listPage(c);
       const r = await api<any>(c, `/staff-form/${id}/delete`, { body: {} });
-      return back(r.data?.message || 'Có lỗi xảy ra.');
+      return back(r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.');
     }
     if (action === 'xem' && id) return detailPage(c, id);
     if (action === 'them' || action === 'sua') return formPage(c, action, id);
@@ -181,7 +198,7 @@ export const view: View = {
     if (action === 'xem' && id && form.get('business_action') === 'document_intake') {
       const fwd = new FormData(); for (const [k, v] of form.entries()) if (!['dtlx_qldt_csrf', 'business_action'].includes(k)) fwd.append(k, v as any);
       const r = await apiForm<any>(c, `/staff-form/${id}/documents-intake`, fwd);
-      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Có lỗi xảy ra.';
+      const msg = r.status < 400 ? r.data.message : r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.';
       return redirect(url(SLUG, { action: 'xem', id, msg, type: r.status < 400 ? 'success' : 'error' }) + '#giay-to');
     }
     if (!['them', 'sua'].includes(action)) return back('Biểu mẫu cũ đã hết hạn. Vui lòng tải lại trang.');
@@ -189,7 +206,7 @@ export const view: View = {
     const fwd = new FormData(); for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf') fwd.append(k, v as any);
     const r = await apiForm<any>(c, action === 'sua' ? `/staff-form/${id}/save` : '/staff-form/save', fwd);
     if (r.status < 400) return back(r.data.message, 'success');
-    const msg = r.data?.message || 'Có lỗi xảy ra.';
+    const msg = r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.';
     return ['Vui lòng nhập đầy đủ Họ tên và Tên đăng nhập.', 'Mật khẩu tối thiểu 6 ký tự.'].includes(msg) && !(action === 'sua' && msg.startsWith('Mật')) ? back(msg, 'error', { action, ...(action === 'sua' ? { id } : {}) }) : back(msg);
   },
 };

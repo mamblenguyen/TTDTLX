@@ -42,7 +42,7 @@ export const view: View = {
     h += `<div class="dtlx-bd-toolbar"><a class="dtlx-qldt-btn" href="${board(prev)}" aria-label="Hôm trước">‹</a><a class="dtlx-qldt-btn" href="${board(data.today)}">Hôm nay</a><a class="dtlx-qldt-btn" href="${board(next)}" aria-label="Hôm sau">›</a>`;
     h += `<form method="get" action="${esc(url(SLUG))}" class="dtlx-bd-date"><label>Chọn ngày <input type="date" name="ngay" value="${esc(date)}" onchange="this.form.submit()"></label><noscript><button class="dtlx-qldt-btn" type="submit">Xem</button></noscript></form>`;
     h += '<button type="button" class="dtlx-qldt-btn" onclick="window.print()">In lịch ngày</button>';
-    h += `<form method="post" class="dtlx-bd-export" action="${esc(url(SLUG))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="dtlx_action" value="xuat-excel"><label>Xuất Excel từ <input type="date" name="tu" value="${esc(date.slice(0, 8) + '01')}" required></label><label>đến <input type="date" name="den" value="${esc(new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7), 0)).toISOString().slice(0, 10))}" required></label><button class="dtlx-qldt-btn" type="submit">Xuất Excel</button></form>`;
+    h += `<form method="post" class="dtlx-bd-export" action="${esc(url(SLUG))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="dtlx_action" value="xuat-excel"><label><span class="dtlx-cap" data-short="Từ ngày">Xuất Excel từ</span> <input type="date" name="tu" value="${esc(date.slice(0, 8) + '01')}" required></label><label><span class="dtlx-cap" data-short="Đến ngày">đến</span> <input type="date" name="den" value="${esc(new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7), 0)).toISOString().slice(0, 10))}" required></label><button class="dtlx-qldt-btn" type="submit">Xuất Excel</button></form>`;
     h += '<span class="dtlx-bd-legend"><i class="is-free"></i>Trống <i class="is-busy"></i>Có buổi <i class="is-off"></i>Nghỉ / ngoài giờ</span></div>';
     if (!data.teachers.length) h += '<p class="dtlx-sb-note">Chưa có giáo viên đang làm việc.</p></div>';
     else {
@@ -70,6 +70,7 @@ export const view: View = {
       h += '</div></div></div>';
     }
     // Danh sách buổi dạy từng giáo viên trong ngày
+    h += '<p class="dtlx-bd-phone-note">Trên điện thoại, lưới giáo viên × giờ được thay bằng danh sách lịch dạy từng giáo viên bên dưới. Để xếp lịch, bấm Xếp lịch hoặc mở Lịch.</p>';
     h += `<div class="dtlx-qldt-card dtlx-bd-list"><h2>Lịch dạy từng giáo viên ngày ${esc(dmy(date))}</h2>`;
     let any = false;
     for (const tc of data.teachers as any[]) {

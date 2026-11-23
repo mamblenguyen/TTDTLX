@@ -65,7 +65,7 @@ export const view: View = {
     for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf' && typeof v === 'string') body[k] = v;
     if (action === 'sua') { body.id = String(id); body.revision = body.calendar_revision ?? ''; } else delete body.id;
     const r = await api<any>(c, '/calendar/write', { body });
-    if (r.status >= 400) return redirect(url('lich-ca-nhan', { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    if (r.status >= 400) return redirect(url('lich-ca-nhan', { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
     return redirect(url('lich-ca-nhan', { ngay: body.ngay, event: r.data.id, msg: 'Đã lưu lịch.' }));
   },
 };

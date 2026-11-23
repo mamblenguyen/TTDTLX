@@ -48,7 +48,7 @@ async function page(c: Ctx, kind: 'finance' | 'vehicle'): Promise<string | Respo
 /** POST chung của các biểu mẫu nghiệp vụ sổ: create/reverse/review/category/bank_*. */
 async function post(c: Ctx, form: FormData, slug: string): Promise<Response> {
   const act = String(form.get('business_action') ?? ''), kind = String(form.get('kind') ?? 'finance');
-  const back = (r: any, okMsg: string) => redirect(url(slug, r.status < 400 ? { msg: okMsg, type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+  const back = (r: any, okMsg: string) => redirect(url(slug, r.status < 400 ? { msg: okMsg, type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   const allowed = slug === 'thu-chi' ? ['create', 'reverse', 'review', 'category', 'bank_import', 'bank_match'] : ['create', 'reverse', 'review'];
   if (!allowed.includes(act) || (slug === 'chi-phi-xe' && kind !== 'vehicle') || (slug === 'thu-chi' && kind !== 'finance' && ['create', 'reverse', 'review'].includes(act))) return redirect(url(slug, { msg: 'Thao tác không thuộc màn hình này.', type: 'error' }));
   const path = { create: 'create', reverse: 'reverse', review: 'review', category: 'category', bank_import: 'bank-import', bank_match: 'bank-match' }[act]!;
@@ -85,6 +85,6 @@ export const baoDuongXe: View = {
     const path = act === 'maintenance_create' ? 'maintenance' : act === 'maintenance_complete' ? 'maintenance-complete' : '';
     if (!path) return redirect(url('bao-duong-xe', { msg: 'Thao tác không thuộc màn hình này.', type: 'error' }));
     const r = await api<any>(c, '/ledger/' + path, { body });
-    return redirect(url('bao-duong-xe', r.status < 400 ? { msg: act === 'maintenance_create' ? 'Đã thêm lịch bảo dưỡng.' : 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Có lỗi xảy ra.', type: 'error' }));
+    return redirect(url('bao-duong-xe', r.status < 400 ? { msg: act === 'maintenance_create' ? 'Đã thêm lịch bảo dưỡng.' : 'Đã lưu nghiệp vụ.', type: 'success' } : { msg: r.data?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại, hoặc xem mục Trợ giúp.', type: 'error' }));
   },
 };
