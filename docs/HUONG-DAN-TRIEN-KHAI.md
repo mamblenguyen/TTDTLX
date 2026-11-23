@@ -55,9 +55,11 @@ User riêng cho việc triển khai (không có mật khẩu, không đăng nh�
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG docker deploy
 sudo -iu deploy docker version --format '{{.Server.Version}}'     # in số phiên bản Docker, KHÔNG báo permission denied
-sudo -iu deploy sh -c 'for c in git curl tar docker; do command -v $c || echo "THIEU: $c"; done'                    # phải in đủ 4 đường dẫn, KHÔNG có dòng THIEU
+sudo -u deploy sh -c 'for c in git curl tar docker; do command -v $c || echo "THIEU: $c"; done'                    # phải in đủ 4 đường dẫn, KHÔNG có dòng THIEU
 ```
 Báo lỗi `permission denied ... docker.sock`: chạy lại `sudo usermod -aG docker deploy` rồi lệnh thứ hai.
+
+> Lưu ý: không dùng `sudo -i` cho lệnh có biến `$` (như vòng lặp trên): lớp shell đăng nhập bên ngoài sẽ thay `$c` bằng chuỗi rỗng và lệnh chạy sai mà không báo lỗi. Dùng `sudo -u` (không có `-i`).
 
 > Người dùng thuộc nhóm `docker` có quyền tương đương root trên máy. Vì vậy `deploy` không có mật khẩu và chỉ chạy runner (mục C).
 
