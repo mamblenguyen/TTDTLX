@@ -1,12 +1,12 @@
 /** Khung giao diện dùng chung – port của inc/qldt/layout.php (layout_start / layout_end / render_tabs / render_flash). */
 import { esc, url } from './html';
-import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin } from './session';
-import { NavGroup, NavItem, PAGE_LINKS, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
+import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './session';
+import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
 
-const V = '?ver=1';
-export const CSS_HEAD = ['qldt', 'dialog', 'qldt-buttons', 'qldt-time24'];
+const V = '?ver=35';
+export const CSS_HEAD = ['qldt', 'dialog', 'qldt-buttons', 'qldt-time24', 'qldt-filters'];
 /** wp_enqueue_script(..., true): in ở chân trang theo thứ tự enqueue. */
-export const BASE_SCRIPTS = ['qldt', 'qldt-mobile', 'qldt-select', 'qldt-time24', 'dialog'];
+export const BASE_SCRIPTS = ['qldt', 'qldt-mobile', 'qldt-select', 'qldt-time24', 'dialog', 'qldt-table', 'qldt-a11y', 'qldt-offline', 'qldt-pwa', 'qldt-onboarding'];
 
 /** Số đơn cần xử lý theo trang (flow_pending_counts) – điền dần khi làm các mô-đun duyệt đơn. */
 export interface Pending { total: number; [slug: string]: number }
@@ -23,6 +23,7 @@ export function tabsOf(c: Ctx, groupId: string): Tab[] {
     const pages = tab.pages.filter((p) => {
       if (p.office && !isOffice(c.me)) return false;
       if (isScheduler(c.me) && !SCHEDULER_PAGES.includes(p.slug)) return false;
+      if (isHiddenPage(p.slug)) return false;
       if (p.module && !coQuyenModule(c.me, isScheduler(c.me) ? p.slug : p.perm ?? p.slug)) return false;
       return true;
     });
@@ -75,7 +76,7 @@ function pageLinks(c: Ctx, active: string): string {
   let html = '';
   const group = tabGroupOf(active);
   for (const [slug, label] of Object.entries(PAGE_LINKS[active] ?? {})) {
-    if (coQuyenModule(c.me, slug) && !(group && group === tabGroupOf(slug))) html += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(slug))}">${esc(label)}</a> `;
+    if (!isHiddenPage(slug) && coQuyenModule(c.me, slug) && !(group && group === tabGroupOf(slug))) html += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(slug))}">${esc(label)}</a> `;
   }
   return html;
 }
@@ -92,7 +93,9 @@ function nav(c: Ctx, current: string, pending: Pending): string {
         items.push({ ...it, slug: pages[0].slug, args: pages[0].args, active: pages.some((p) => p.slug === current) });
       } else {
         const slug = it.slug!;
+        if (isHiddenPage(slug)) continue;
         if (isScheduler(c.me) && !SCHEDULER_PAGES.includes(slug)) continue;
+        if (it.superOnly && !isSuperAdmin(c.me)) continue;
         if (it.module && !coQuyenModule(c.me, slug)) continue;
         items.push({ ...it, slug, active: slug === current });
       }
@@ -114,6 +117,61 @@ function nav(c: Ctx, current: string, pending: Pending): string {
   return html;
 }
 
+/** Thanh tab dưới cùng trên điện thoại cho mọi vai trò: tối đa 4 trang hay dùng (đã lọc theo quyền) + "Thêm" mở menu đầy đủ. Ẩn trên màn hình rộng (CSS). */
+const TAB_ICONS: Record<string, string> = {
+  dashboard: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+  card: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
+  check: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 12l3 3 5-6"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.9.8 3 2.8 3 5.7"/>',
+  inbox: '<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1 3h6l1-3h5"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+};
+interface TabCand { slug: string; label: string; icon: string; args?: Record<string, string | number>; badge?: 'total' }
+/** Thứ tự ưu tiên theo vai trò; lấy 4 mục đầu mà người dùng được vào. */
+const TAB_CANDIDATES: Record<string, TabCand[]> = {
+  hoc_vien: [{ slug: 'dashboard', label: 'Tổng quan', icon: 'dashboard' }, { slug: 'lich-ca-nhan', label: 'Lịch học', icon: 'calendar' }, { slug: 'thanh-toan', label: 'Học phí', icon: 'card' }, { slug: 'thong-bao', label: 'Thông báo', icon: 'bell' }],
+  giao_vien: [{ slug: 'dashboard', label: 'Tổng quan', icon: 'dashboard' }, { slug: 'lich-ca-nhan', label: 'Lịch tuần', icon: 'calendar' }, { slug: 'lich-hoc', label: 'Điểm danh', icon: 'check', args: { bang: 1 } }, { slug: 'thong-bao', label: 'Thông báo', icon: 'bell' }],
+  sap_lich: [{ slug: 'dashboard', label: 'Tổng quan', icon: 'dashboard' }, { slug: 'lich-tong', label: 'Lịch tổng', icon: 'calendar' }, { slug: 'lich-hoc', label: 'Điểm danh', icon: 'check', args: { bang: 1 } }, { slug: 'dang-ky-lich', label: 'Duyệt đơn', icon: 'inbox', badge: 'total' }, { slug: 'thong-bao', label: 'Thông báo', icon: 'bell' }],
+  admin: [{ slug: 'dashboard', label: 'Tổng quan', icon: 'dashboard' }, { slug: 'hoc-vien', label: 'Học viên', icon: 'people' }, { slug: 'lich-tong', label: 'Lịch tổng', icon: 'calendar' }, { slug: 'hoc-phi', label: 'Học phí', icon: 'card' }, { slug: 'thong-bao', label: 'Thông báo', icon: 'bell' }, { slug: 'lop-hoc', label: 'Lớp học', icon: 'people' }],
+};
+const tabIcon = (k: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[k]}</svg>`;
+function tabAllowed(c: Ctx, slug: string): boolean {
+  if (isStudent(c.me)) return true;
+  if (isScheduler(c.me)) return SCHEDULER_PAGES.includes(slug);
+  if (slug === 'lich-tong') return isOffice(c.me);
+  return needsModule(slug) ? coQuyenModule(c.me, slug) : true;
+}
+export function roleTabBar(c: Ctx, current: string, pending: Pending): string {
+  if (!c.me) return '';
+  const items = (TAB_CANDIDATES[c.me.role] ?? []).filter((t) => tabAllowed(c, t.slug)).slice(0, 4);
+  if (!items.length) return '';
+  const known = items.some((t) => t.slug === current);
+  const links = items.map((t) => {
+    const on = t.slug === current, n = t.badge ? pending.total : 0;
+    return `<a href="${esc(url(t.slug, t.args))}" class="dtlx-tabbar-item${on ? ' is-active' : ''}"${on ? ' aria-current="page"' : ''}><i class="dtlx-tabbar-ico">${tabIcon(t.icon)}${n > 0 ? `<b class="dtlx-tabbar-badge" aria-label="${n} đơn cần xử lý">${n > 99 ? '99+' : n}</b>` : ''}</i><span>${esc(t.label)}</span></a>`;
+  }).join('');
+  return `<nav class="dtlx-tabbar dtlx-no-print" aria-label="Điều hướng chính" data-n="${items.length + 1}">${links}<button type="button" class="dtlx-tabbar-item dtlx-tabbar-more${known ? '' : ' is-active'}" aria-controls="dtlx-qldt-sidebar"><i class="dtlx-tabbar-ico">${tabIcon('more')}</i><span>Thêm</span></button></nav>
+`;
+}
+
+/** Bộ lọc chi nhánh: chỉ hiện khi người dùng có từ 2 chi nhánh. Chọn một hoặc nhiều chi nhánh; rỗng hoặc chọn hết = không lọc thêm. */
+export function branchFilterHtml(c: Ctx): string {
+  const f = c.branchFilter;
+  if (!f?.show || !c.me) return '';
+  const sel = f.selected.filter((id) => f.branches.some((b) => b.id === id));
+  const label = !sel.length || sel.length === f.branches.length ? 'Tất cả chi nhánh' : sel.length === 1 ? f.branches.find((b) => b.id === sel[0])!.name : `${sel.length} chi nhánh`;
+  return `<div class="dtlx-branch-filter" id="dtlx-branch-filter">
+<style>.dtlx-branch-filter{position:relative;margin:0 0 10px}.dtlx-branch-filter>button{display:block;width:100%;height:auto;margin:0;text-align:left;appearance:none;-webkit-appearance:none;background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;line-height:1.3;cursor:pointer}.dtlx-branch-panel{display:none;margin-top:6px;background:#fff;color:#222;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:12px}.dtlx-branch-panel.is-open{display:block}.dtlx-branch-panel h4{margin:0 0 6px;font-size:14px}.dtlx-branch-panel label{display:block;margin:4px 0;font-size:13px}.dtlx-branch-panel .links{font-size:12px;margin-bottom:6px}.dtlx-branch-panel .links a{color:#1c4f9c;cursor:pointer;margin-right:8px}.dtlx-branch-panel button[type=submit]{margin:8px 0 0;width:100%}</style>
+<button type="button" aria-expanded="false" id="dtlx-branch-btn">${esc(label)}</button>
+<form method="post" action="${esc(url('chi-nhanh', { action: 'loc' }))}" class="dtlx-branch-panel" id="dtlx-branch-panel"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me.csrf)}"><input type="hidden" name="back" value="${esc(new URL(c.req.url).pathname + new URL(c.req.url).search)}">
+<h4>Lọc theo chi nhánh</h4><div class="links"><a data-all="1">Chọn tất cả</a><a data-all="0">Bỏ chọn</a></div>
+${f.branches.map((b) => `<label><input type="checkbox" name="chi_nhanh[]" value="${b.id}"${sel.includes(b.id) ? ' checked' : ''}> ${esc(b.name)}</label>`).join('')}
+<button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary">Áp dụng</button></form>
+<script>(function(){var w=document.getElementById('dtlx-branch-filter'),b=document.getElementById('dtlx-branch-btn'),p=document.getElementById('dtlx-branch-panel');b.addEventListener('click',function(e){e.stopPropagation();var o=p.classList.toggle('is-open');b.setAttribute('aria-expanded',o)});document.addEventListener('click',function(e){if(!w.contains(e.target))p.classList.remove('is-open')});p.querySelectorAll('[data-all]').forEach(function(a){a.addEventListener('click',function(){p.querySelectorAll('input[type=checkbox]').forEach(function(i){i.checked=a.getAttribute('data-all')==='1'})})})})();</script></div>`;
+}
+
 export const roleLabel = (c: Ctx) => (isAdmin(c.me) ? (isSuperAdmin(c.me) ? 'Quản trị viên cấp cao' : 'Quản trị viên') : isScheduler(c.me) ? 'Sắp lịch' : isStudent(c.me) ? 'Học viên' : 'Giáo viên');
 
 export interface LayoutOpts { pending?: Pending; extraHead?: string }
@@ -123,34 +181,45 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
   const pending = o.pending ?? (c.pending as Pending | undefined) ?? noPending();
   const current = currentTabSlug(c, active);
   const name = c.me?.name ?? '';
+  const tabBar = roleTabBar(c, current, pending);
   const css = CSS_HEAD.map((f) => `<link rel="stylesheet" href="/legacy/${f}.css${V}">`).join('\n');
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<meta name="theme-color" content="#0d2b6b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="QL đào tạo">
+<link rel="apple-touch-icon" href="/legacy/icons/apple-touch-icon.png">
 <title>${esc(title)} — Quản lý đào tạo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap">
 ${css}
 <link rel="stylesheet" href="/legacy/theme-bridge.css${V}">
+<link rel="stylesheet" href="/legacy/qldt-a11y.css${V}">
+<script>try{var v=parseInt(localStorage.getItem('dtlx-fs'),10);if(v>=0&&v<=3)document.documentElement.setAttribute('data-fs',v)}catch(e){}</script>
 ${o.extraHead ?? ''}</head>
-<body class="dtlx-qldt-body">
+<body class="dtlx-qldt-body${tabBar ? ' dtlx-has-tabbar' : ''}" data-role="${esc(c.me?.role ?? '')}" data-uid="${esc(String(c.me?.id ?? ''))}">
 <div class="dtlx-qldt-shell">
 <button type="button" class="dtlx-qldt-menu-toggle" aria-expanded="false" aria-controls="dtlx-qldt-sidebar"><span></span><span></span><span></span><b>Danh mục</b></button>
 <div class="dtlx-qldt-sidebar-backdrop" hidden></div>
 <aside class="dtlx-qldt-sidebar dtlx-qldt-mega" id="dtlx-qldt-sidebar" aria-label="Danh mục quản lý">
-<a class="dtlx-qldt-brand" href="${esc(url('dashboard'))}">${esc(c.siteName)}<span>Quản lý đào tạo</span></a>
+<a class="dtlx-qldt-brand" href="${esc(url('dashboard'))}"><img class="dtlx-qldt-brand-logo" src="/legacy/icons/icon-192.png" alt="" width="40" height="40"><div class="dtlx-qldt-brand-text">${esc(c.siteName)}<span>Quản lý đào tạo</span></div></a>
 <nav class="dtlx-qldt-nav">${nav(c, current, pending)}</nav>
+${branchFilterHtml(c)}
 <div class="dtlx-qldt-user"><span class="dtlx-qldt-user-avatar dtlx-qldt-user-avatar--empty">${esc([...name][0] ?? '')}</span>
 <div class="dtlx-qldt-user-name">${esc(name)}</div>
 <div class="dtlx-qldt-user-role">${esc(roleLabel(c))}</div>
 <a href="${esc(url('dang-xuat'))}" class="dtlx-qldt-logout">Đăng xuất</a>
 </div>
 </aside>
-<main class="dtlx-qldt-main">
+${tabBar}<main class="dtlx-qldt-main">
 ${renderTabs(c, active, pending)}
 <h1 class="dtlx-qldt-page-title">${esc(title)}</h1>
 <div class="dtlx-qldt-page-actions">${pageLinks(c, active)}</div>
