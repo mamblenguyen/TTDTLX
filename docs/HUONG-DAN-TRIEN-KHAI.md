@@ -1,9 +1,9 @@
-# Hướng dẫn triển khai từng bước (server nằm sau NAT, vào qua Cloudflare Tunnel + Tailscale)
+# Hướng dẫn triển khai từng bước (server sau NAT: vào qua Cloudflare Tunnel, deploy bằng runner tự host)
 
 ## Mô hình
 
 ```
-nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ GitHub Actions ──(Tailscale + SSH)──▶ SERVER
+nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ GitHub Actions ──(runner tự host chạy TRÊN server)──▶ SERVER
    (code)        (test ở local     (tự deploy)                                         │
                   + CI trên GitHub)                          người dùng ──Cloudflare──▶ tunnel riêng (container cloudflared) ──▶ web:3000
 ```
@@ -14,9 +14,9 @@ nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ GitHu
 
 ### Hiện trạng server đã khảo sát (để tham khảo)
 - Debian 13, x86_64, 10 nhân, RAM 3,8 GB (còn ~1,8 GB), đĩa còn 23 GB. Docker 29.x và Compose v5 **đã cài**, `khang` đã trong nhóm `docker`.
-- Server `192.168.100.5` (mạng nội bộ) + Tailscale `100.97.170.24`. **Không có cổng 443**; các site WordPress chạy trong Docker ở cổng `8094`, `8095`, `8096`, `8098`. Nginx trên máy chủ chỉ phục vụ site Laravel `365home.vn`, **không liên quan** và dự án này không dùng/đụng nó.
+- Server `192.168.100.5` (mạng nội bộ). **Không có cổng 443**; các site WordPress chạy trong Docker ở cổng `8094`, `8095`, `8096`, `8098`. Nginx trên máy chủ chỉ phục vụ site Laravel `365home.vn`, **không liên quan** và dự án này không dùng/đụng nó.
 - Tunnel `inet_tunnel` sẵn có của bạn trỏ tới `http://localhost:8080…8090`, tức là bộ kết nối của nó chạy ở **một máy khác** (không phải server này). **Dự án KHÔNG dùng và KHÔNG sửa `inet_tunnel`.** Dự án tự mang theo một tunnel riêng (container `cloudflared`), tạo mới trên Cloudflare.
-- Vì server nằm sau NAT nên GitHub Actions không SSH trực tiếp được → dùng **Tailscale** (đã có sẵn trên server) để máy chạy CI vào tailnet tạm thời.
+- Vì server nằm sau NAT (và không có quyền Admin Tailscale) nên GitHub Actions không SSH vào được → dùng **runner tự host cài ngay trên server**: runner chủ động kết nối ra GitHub nhận job, không mở cổng vào, không cần SSH hay Tailscale.
 
 ### Giá trị dùng trong hướng dẫn
 
@@ -26,7 +26,7 @@ nhánh riêng ──PR──▶ dev ──PR──▶ production ──▶ GitHu
 | Thư mục trên server | `/opt/ttdtlx/prod` |
 | Cổng kiểm tra cục bộ trên server | `8100` (web) và `8101` (phpMyAdmin), chỉ mở ở `127.0.0.1`; đang bị dùng bởi site khác: 8094, 8095, 8096, 8098 |
 | Tunnel Cloudflare | **mới**, tên `ttdtlx-prod` (không dùng `inet_tunnel`) |
-| IP Tailscale của server | `100.97.170.24` |
+| Runner GitHub trên server | nhãn `ttdtlx-prod`, chạy bằng user `deploy` |
 | Environment GitHub | `production` |
 
 **Không ảnh hưởng `trungtamdaylaixe.vn` và `trungtamdaylaixe.vn/admin` cũ:** dự án chỉ thêm một hostname mới (`admin.…`) vào Tunnel; các route và site hiện có không bị sửa. Đường dẫn `/admin` ở tên miền chính và subdomain `admin.` là hai thứ độc lập.
@@ -39,59 +39,68 @@ Làm **lần lượt từ A đến I**. Mỗi lệnh đều có cách kiểm tra
 
 Trên server:
 ```bash
-tailscale ip -4                                  # phải ra 100.97.170.24
-tailscale debug prefs 2>/dev/null | grep -i runssh   # "RunSSH": false là đúng (xem ghi chú 1)
-ss -ltn | grep -E ':(8100|8081)\b' || echo "8100 va 8081 con trong"
+ss -ltn | grep -E ':(8100|8101)' || echo "8100 va 8101 con trong"
+command -v git curl tar docker
 ```
-1. Nếu `RunSSH` là `true` (Tailscale SSH đang bật) thì báo tôi: cách đăng nhập SSH sẽ khác.
+1. Mọi lệnh trên đều in kết quả, không thay đổi gì. `git curl tar docker` phải đều có đường dẫn (cần cho runner).
 2. Trên Cloudflare, mục **DNS**: tìm bản ghi tên `admin` của `trungtamdaylaixe.vn`. **Phải chưa có.** Nếu đã có, báo tôi (thêm route Tunnel sẽ bị xung đột).
 3. (Thông tin) `inet_tunnel` chạy ở máy khác nên **không dùng** cho dự án này; dự án sẽ có tunnel riêng (mục F).
 
 ---
 
-## B. Chuẩn bị Tailscale cho CI (trên trang quản trị Tailscale)
+## B. Tạo user `deploy` trên server
 
-GitHub Actions sẽ vào tailnet bằng một **OAuth client** (không hết hạn như auth key), gắn thẻ `tag:ci`, rồi SSH tới `100.97.170.24`.
-
-1. Mở `https://login.tailscale.com/admin/acls` (cần quyền Admin của tailnet; nếu không có, báo tôi để dùng phương án self-hosted runner).
-2. Trong file chính sách, thêm (giữ nguyên phần còn lại, chỉ thêm khóa còn thiếu):
-   ```json
-   "tagOwners": { "tag:ci": ["autogroup:admin"] },
-   ```
-   Nếu chính sách của bạn **không** phải "cho phép tất cả", thêm quy tắc cho phép CI vào server cổng 22:
-   ```json
-   "grants": [ { "src": ["tag:ci"], "dst": ["100.97.170.24"], "ip": ["tcp:22"] } ]
-   ```
-   Bấm **Save**. (Không xóa, không sửa quy tắc hiện có.)
-3. Mở `https://login.tailscale.com/admin/settings/oauth` → **Generate OAuth client** → bật scope **Auth Keys: Write**, chọn tag **`tag:ci`** → tạo. Copy **Client ID** và **Client secret** (chỉ hiện một lần).
-
----
-
-## C. Tạo tài khoản `deploy` và khóa SSH
-
-**C1. Trên máy Windows (PowerShell)** – tạo cặp khóa riêng cho CI:
-```powershell
-ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\ttdtlx_deploy" -N '""' -C "github-actions-ttdtlx"
-Get-Content "$env:USERPROFILE\.ssh\ttdtlx_deploy.pub"
-```
-Dòng in ra (bắt đầu bằng `ssh-ed25519 AAAA...`) là **khóa công khai** – copy lại. Không gửi file `ttdtlx_deploy` (khóa riêng) cho ai.
-
-**C2. Trên server** – tạo user `deploy` (không có mật khẩu, chỉ đăng nhập bằng khóa; có quyền docker):
+User riêng cho việc triển khai (không có mật khẩu, không đăng nhập từ xa được). Trên server:
 ```bash
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG docker deploy
-sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
-echo 'DÁN_KHÓA_CÔNG_KHAI_Ở_ĐÂY' | sudo tee /home/deploy/.ssh/authorized_keys >/dev/null
-sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
-sudo chmod 600 /home/deploy/.ssh/authorized_keys
-sudo -iu deploy docker version --format '{{.Server.Version}}'    # in ra số phiên bản (không báo permission denied)
+sudo -iu deploy docker version --format '{{.Server.Version}}'     # in số phiên bản Docker, KHÔNG báo permission denied
+sudo -iu deploy sh -c 'command -v git curl tar'                    # phải in đủ 3 đường dẫn
+```
+Báo lỗi `permission denied ... docker.sock`: chạy lại `sudo usermod -aG docker deploy` rồi lệnh thứ hai.
+
+> Người dùng thuộc nhóm `docker` có quyền tương đương root trên máy. Vì vậy `deploy` không có mật khẩu và chỉ chạy runner (mục C).
+
+---
+
+## C. Cài GitHub Actions runner trên server (thay cho SSH/Tailscale)
+
+Server nằm sau mạng nội bộ nên GitHub không SSH vào được, và bạn không có quyền Admin Tailscale. Giải pháp: cài **runner tự host** ngay trên server. Runner **chủ động kết nối ra GitHub** để nhận job (không mở cổng vào, không cần SSH hay Tailscale), và job `deploy` chạy trực tiếp trên server. Mọi thứ vẫn hiện trong tab *Actions*.
+
+**C1. Lấy mã đăng ký runner** (Windows PowerShell; mã sống 1 giờ, chỉ dùng một lần, đừng gửi cho ai):
+```powershell
+gh api -X POST repos/mamblenguyen/TTDTLX/actions/runners/registration-token -q .token
 ```
 
-**C3. Kiểm tra từ Windows** (máy bạn phải đang ở cùng mạng nội bộ hoặc bật Tailscale):
-```powershell
-ssh -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" deploy@100.97.170.24 "echo dang-nhap-OK"
+**C2. Tải và cấu hình runner** (server; thay `DÁN_MÃ_ĐĂNG_KÝ`):
+```bash
+sudo -iu deploy
+mkdir -p ~/actions-runner && cd ~/actions-runner
+V=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | grep -oP '"tag_name":\s*"v\K[^"]+')
+echo "runner $V"
+curl -fsSLO https://github.com/actions/runner/releases/download/v${V}/actions-runner-linux-x64-${V}.tar.gz
+tar xzf actions-runner-linux-x64-${V}.tar.gz
+./config.sh --url https://github.com/mamblenguyen/TTDTLX --token DÁN_MÃ_ĐĂNG_KÝ \
+  --name prod-wordpress1 --labels ttdtlx-prod --unattended --replace
+exit
 ```
-Phải in `dang-nhap-OK` mà không hỏi mật khẩu.
+Cấu hình xong in `Runner successfully added`. Nếu `config.sh` báo thiếu thư viện hệ thống (ví dụ `libicu`), chạy `sudo /home/deploy/actions-runner/bin/installdependencies.sh` (lệnh này cài thêm vài gói qua `apt`, tức là **có thay đổi hệ thống**; xin phép bộ phận quản lý server nếu cần) rồi làm lại `config.sh`.
+
+**C3. Chạy runner như một dịch vụ** (tự khởi động cùng máy):
+```bash
+cd /home/deploy/actions-runner
+sudo ./svc.sh install deploy
+sudo ./svc.sh start
+sudo ./svc.sh status
+```
+
+**C4. Xác nhận runner online** (Windows):
+```powershell
+gh api repos/mamblenguyen/TTDTLX/actions/runners -q '.runners[] | [.name, .status, (.labels | map(.name) | join(","))] | @tsv'
+```
+Phải thấy `prod-wordpress1  online  self-hosted,Linux,X64,ttdtlx-prod`.
+
+Lưu ý bảo mật: runner chạy mã trong workflow của repo với quyền của user `deploy` (nhóm `docker` ≈ root). Repo của bạn là private và chỉ mình bạn có quyền ghi, nên chấp nhận được; **đừng thêm cộng tác viên vào repo** khi chưa cân nhắc điều này. Chỉ job `deploy` và `rollback` dùng runner này.
 
 ---
 
@@ -158,44 +167,16 @@ Token chỉ nằm trong `.env` trên server (CI không thấy). Tunnel `inet_tun
 
 ---
 
-## G. Khai báo secret và biến trên GitHub (Windows, PowerShell)
+## G. Khai báo biến trên GitHub (Windows, PowerShell)
 
-`gh` đã đăng nhập sẵn. Repo: `mamblenguyen/TTDTLX`. Environment `production` đã có (chỉ nhận nhánh `production`).
-
-**G1. Đối chiếu dấu vân tay máy chủ.** Trên server:
-```bash
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-```
-Trên Windows (máy phải thấy được `100.97.170.24`):
+Không còn secret SSH hay Tailscale. Chỉ cần hai **biến** của environment `production` (đã có sẵn, chỉ nhận nhánh `production`):
 ```powershell
-ssh-keyscan -t ed25519 100.97.170.24 | ssh-keygen -lf -
-```
-Hai dòng phải có **cùng chuỗi `SHA256:...`**.
-
-**G2. Đặt secret/biến:**
-```powershell
-$R   = "mamblenguyen/TTDTLX"
-$IP  = "100.97.170.24"
-$KEY = "$env:USERPROFILE\.ssh\ttdtlx_deploy"
-$e   = "production"
-
-gh secret set SSH_HOST --env $e --repo $R --body $IP
-gh secret set SSH_USER --env $e --repo $R --body "deploy"
-gh secret set SSH_PORT --env $e --repo $R --body "22"
-((Get-Content $KEY -Raw) -replace "`r`n","`n") | gh secret set SSH_PRIVATE_KEY --env $e --repo $R
-(ssh-keyscan -t ed25519 $IP 2>$null) | gh secret set SSH_KNOWN_HOSTS --env $e --repo $R
-gh secret set TS_OAUTH_CLIENT_ID --env $e --repo $R --body "DÁN_CLIENT_ID"
-gh secret set TS_OAUTH_SECRET    --env $e --repo $R --body "DÁN_CLIENT_SECRET"
-gh variable set DEPLOY_PATH --env $e --repo $R --body "/opt/ttdtlx/prod"
-gh variable set APP_URL     --env $e --repo $R --body "https://admin.trungtamdaylaixe.vn"
-```
-
-**G3. Kiểm tra đã đủ:**
-```powershell
-gh secret list   --env production --repo $R
+$R = "mamblenguyen/TTDTLX"
+gh variable set DEPLOY_PATH --env production --repo $R --body "/opt/ttdtlx/prod"
+gh variable set APP_URL     --env production --repo $R --body "https://admin.trungtamdaylaixe.vn"
 gh variable list --env production --repo $R
 ```
-Phải có đủ secret `SSH_HOST SSH_USER SSH_PORT SSH_PRIVATE_KEY SSH_KNOWN_HOSTS TS_OAUTH_CLIENT_ID TS_OAUTH_SECRET` và biến `DEPLOY_PATH APP_URL`.
+Phải thấy đúng hai biến `DEPLOY_PATH` và `APP_URL`. Nếu trước đó bạn đã đặt các secret `SSH_*` hoặc `TS_OAUTH_*`, xóa đi cho gọn: `gh secret delete TÊN --env production --repo $R`.
 
 ---
 
@@ -210,7 +191,7 @@ gh pr merge --merge                 # KHÔNG dùng --delete-branch (không xóa 
 ```
 Merge xong, workflow **CD** chạy trên `production`; các job phải xanh theo thứ tự:
 `ci` → `meta` → `build (api)` + `build (web)` → `smoke` → `deploy`.
-Job `deploy`: kiểm tra secret → vào Tailscale → SSH → chép file → kiểm tra server → chạy `deploy.sh` (kéo image, sao lưu DB, migrate, khởi động, chờ healthy) → kiểm tra truy cập `https://admin.trungtamdaylaixe.vn` (qua Cloudflare; lần đầu sẽ đỏ ở bước này nếu chưa làm mục H2, xem H2) → tạo GitHub Release.
+Job `deploy` (chạy trên server qua runner): kiểm tra biến → chép file → kiểm tra server (Docker, `.env`) → chạy `deploy.sh` (kéo image, sao lưu DB, migrate, khởi động, chờ healthy) → kiểm tra truy cập `https://admin.trungtamdaylaixe.vn` (lần đầu sẽ đỏ ở bước này nếu chưa làm mục H2, xem H2) → tạo GitHub Release.
 
 > Thứ tự: làm F (tạo tunnel + token) **trước** H; làm H2 (thêm hostname) **sau** H.
 
@@ -292,9 +273,11 @@ Lưu ý:
 Làm **sau** lần deploy đầu thành công:
 ```powershell
 mysqldump -u root -p --single-transaction --default-character-set=utf8mb4 TEN_DB_LOCAL | gzip > local.sql.gz
-scp -i "$env:USERPROFILE\.ssh\ttdtlx_deploy" local.sql.gz deploy@100.97.170.24:/opt/ttdtlx/prod/
+scp local.sql.gz khang@192.168.100.5:/tmp/
 ```
 ```bash
+sudo mv /tmp/local.sql.gz /opt/ttdtlx/prod/ && sudo chown deploy:deploy /opt/ttdtlx/prod/local.sql.gz
+sudo -iu deploy
 cd /opt/ttdtlx/prod
 ./dc.sh stop api web
 gunzip -c local.sql.gz | ./dc.sh exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
@@ -340,12 +323,10 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
 
 | Triệu chứng | Nguyên nhân & cách xử lý |
 |---|---|
-| `deploy` báo `Environment 'production' thiếu ...` | Chưa đặt secret/biến — làm lại mục G, kiểm tra bằng G3 |
-| Bước Tailscale lỗi (`requested tags ... are invalid` / `not permitted`) | Chưa khai báo `tagOwners` hoặc OAuth client chưa gắn `tag:ci` — làm lại mục B |
-| `ssh: connect ... timed out` | ACL Tailscale chưa cho `tag:ci` → `100.97.170.24:22` (mục B.2), hoặc `SSH_HOST` sai |
-| `Host key verification failed` | `SSH_KNOWN_HOSTS` sai/thiếu — làm lại G1, G2 (quét đúng IP `100.97.170.24`) |
-| `Permission denied (publickey)` | Sai khóa công khai trong `/home/deploy/.ssh/authorized_keys` hoặc sai quyền (700/600) — làm lại C2, C3 |
-| `permission denied ... docker.sock` | `deploy` chưa vào nhóm `docker` (C2); cần đăng nhập SSH mới |
+| `deploy` báo `Environment 'production' thiếu ...` | Chưa đặt biến `DEPLOY_PATH`/`APP_URL`: làm lại mục G |
+| Job `deploy` đứng ở "Waiting for a runner" / không bắt đầu | Runner offline. Trên server: `sudo /home/deploy/actions-runner/svc.sh status` (và `start` nếu cần); kiểm tra bằng lệnh ở C4 |
+| Runner không đăng ký được (`config.sh` lỗi) | Mã đăng ký hết hạn (sống 1 giờ): lấy mã mới ở C1; hoặc thiếu thư viện hệ thống (xem ghi chú ở C2) |
+| `permission denied ... docker.sock` ở bước deploy | User `deploy` chưa vào nhóm `docker` (mục B); khởi động lại dịch vụ runner: `sudo /home/deploy/actions-runner/svc.sh stop && sudo /home/deploy/actions-runner/svc.sh start` |
 | `thiếu .../.env` hoặc `.env thiếu giá trị ...` | Làm lại mục E |
 | `port is already allocated` | Cổng `WEB_PORT`/`DBADMIN_PORT` bị chiếm: đổi số trong `.env` (chỉ dùng để kiểm tra tại chỗ, không ảnh hưởng tunnel) |
 | `deploy` xanh nhưng bước "Kiểm tra sau triển khai" đỏ | Chưa làm mục H2 (thêm hostname vào tunnel `ttdtlx-prod`) hoặc tunnel chưa Healthy: `./dc.sh logs cloudflared` |

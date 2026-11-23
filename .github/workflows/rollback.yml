@@ -1,6 +1,7 @@
 name: Rollback
 
 # Chạy tay: quay server về một bản image đã build trước đó (mặc định: bản ngay trước bản đang chạy).
+# Chạy TRÊN server bằng runner tự host (nhãn ttdtlx-prod).
 # Lưu ý: migration CSDL KHÔNG tự hoàn tác. Nếu bản lỗi đã đổi schema, khôi phục file sao lưu trong <DEPLOY_PATH>/backups (xem docs/DEPLOY.md).
 on:
   workflow_dispatch:
@@ -19,49 +20,25 @@ concurrency:
 
 jobs:
   rollback:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, ttdtlx-prod]
     timeout-minutes: 15
     environment: production
     env:
-      SSH_HOST: ${{ secrets.SSH_HOST }}
-      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-      SSH_USER: ${{ secrets.SSH_USER }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       TAG: ${{ inputs.tag }}
-      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
     steps:
-      - name: Kiểm tra đã khai báo đủ secret/biến của environment
+      - name: Kiểm tra đã khai báo biến của environment
         run: |
-          miss=0
-          for v in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
-            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu $v"; miss=1; fi
-          done
-          exit $miss
-      - name: Kết nối Tailscale (server nằm sau NAT, chỉ vào được qua tailnet)
-        if: env.TS_OAUTH_CLIENT_ID != ''
-        uses: tailscale/github-action@v3
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-      - name: Chuẩn bị SSH
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
-          cat > ~/.ssh/config <<EOF
-          Host target
-            HostName $SSH_HOST
-            Port $SSH_PORT
-            User $SSH_USER
-            IdentityFile ~/.ssh/id_deploy
-            IdentitiesOnly yes
-            StrictHostKeyChecking yes
-          EOF
+          [ -n "$DEPLOY_PATH" ] || { echo "::error::Environment 'production' thiếu biến DEPLOY_PATH"; exit 1; }
       - name: Rollback
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PREFIX="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/ttdtlx"
-          printf '%s' "${{ secrets.GITHUB_TOKEN }}" | ssh target "cd '$DEPLOY_PATH' && T='$TAG'; [ -n \"\$T\" ] || T=\$(cat .previous-tag 2>/dev/null); [ -n \"\$T\" ] || { echo 'Không có tag để quay về'; exit 1; }; docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null && { ./deploy.sh '$PREFIX' \"\$T\"; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc; }"
+          cd "$DEPLOY_PATH"
+          T="$TAG"
+          [ -n "$T" ] || T="$(cat .previous-tag 2>/dev/null || true)"
+          [ -n "$T" ] || { echo "::error::Không có tag để quay về"; exit 1; }
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          ./deploy.sh "$PREFIX" "$T"

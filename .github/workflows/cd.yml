@@ -2,7 +2,7 @@ name: CD
 
 # Không có server dev: nhánh dev chỉ để tích hợp + test (ở local và trên CI).
 # Bước 2: merge vào dev        -> kiểm tra -> build image -> smoke (chạy thử cả quy trình deploy trên runner). KHÔNG deploy.
-# Bước 3: merge vào production -> kiểm tra -> build image -> smoke -> deploy lên SERVER -> kiểm tra -> tạo release
+# Bước 3: merge vào production -> kiểm tra -> build image -> smoke -> deploy lên SERVER (runner tự host trên server) -> kiểm tra -> tạo release
 on:
   push:
     branches: [dev, production]
@@ -117,80 +117,57 @@ jobs:
           docker compose ps -a || true
           docker compose logs --tail=150 || true
 
-  # Chỉ nhánh production mới deploy lên server (dev chỉ chạy CI + smoke).
+  # Chỉ nhánh production mới deploy. Job chạy TRÊN server bằng runner tự host (runner chủ động kết nối ra GitHub:
+  # không cần mở cổng vào, không cần SSH hay Tailscale).
   deploy:
     needs: [meta, build, smoke]
     if: github.ref_name == 'production'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: [self-hosted, ttdtlx-prod]
+    timeout-minutes: 25
     environment:
       name: production
       url: ${{ vars.APP_URL }}
     env:
-      SSH_HOST: ${{ secrets.SSH_HOST }}
-      SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
-      SSH_USER: ${{ secrets.SSH_USER }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       APP_URL: ${{ vars.APP_URL }}
-      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: deploy
-      - name: Kiểm tra đã khai báo đủ secret/biến của environment
+      - name: Kiểm tra đã khai báo đủ biến của environment
         run: |
           miss=0
-          for v in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH APP_URL; do
-            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu $v (Settings -> Environments)"; miss=1; fi
+          for v in DEPLOY_PATH APP_URL; do
+            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu biến $v (Settings -> Environments)"; miss=1; fi
           done
           exit $miss
-      - name: Kết nối Tailscale (server nằm sau NAT, chỉ vào được qua tailnet)
-        if: env.TS_OAUTH_CLIENT_ID != ''
-        uses: tailscale/github-action@v3
-        with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
-          tags: tag:ci
-      - name: Chuẩn bị SSH
+      - name: Đồng bộ file triển khai (không đụng .env)
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
-          cat > ~/.ssh/config <<EOF
-          Host target
-            HostName $SSH_HOST
-            Port $SSH_PORT
-            User $SSH_USER
-            IdentityFile ~/.ssh/id_deploy
-            IdentitiesOnly yes
-            StrictHostKeyChecking yes
-            ServerAliveInterval 30
-            ConnectTimeout 20
-          EOF
-      - name: Đồng bộ file triển khai (không đụng .env trên server)
-        run: |
-          tar -C deploy --exclude='./.env' -cf - . | ssh target "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xf - && chmod +x '$DEPLOY_PATH/deploy.sh' '$DEPLOY_PATH/dc.sh'"
+          mkdir -p "$DEPLOY_PATH"
+          cp -a deploy/. "$DEPLOY_PATH/"
+          chmod +x "$DEPLOY_PATH/deploy.sh" "$DEPLOY_PATH/dc.sh"
       - name: Kiểm tra server trước khi triển khai
         run: |
-          ssh target "
-            set -e
-            docker compose version >/dev/null 2>&1 || { echo 'LỖI: server chưa cài Docker Compose v2 (hoặc user không có quyền docker)'; exit 1; }
-            [ -f '$DEPLOY_PATH/.env' ] || { echo 'LỖI: thiếu $DEPLOY_PATH/.env trên server (chép từ deploy/.env.server.example)'; exit 1; }
-            cd '$DEPLOY_PATH'
-            if grep -Eq \"^COMPOSE_PROFILES=.*tunnel\" .env; then grep -Eq \"^TUNNEL_TOKEN=.+\" .env || { echo 'LỖI: .env bật profile tunnel nhưng thiếu TUNNEL_TOKEN'; exit 1; }; fi
-            for k in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD JWT_SECRET WEB_ORIGIN; do grep -Eq \"^\$k=.+\" .env || { echo \"LỖI: .env thiếu giá trị \$k\"; exit 1; }; done
-            echo 'Server sẵn sàng'
-          "
+          docker compose version >/dev/null 2>&1 || { echo "::error::Chưa có Docker Compose v2 hoặc runner không có quyền docker"; exit 1; }
+          cd "$DEPLOY_PATH"
+          [ -f .env ] || { echo "::error::Thiếu $DEPLOY_PATH/.env (tạo theo hướng dẫn, mục .env)"; exit 1; }
+          if grep -Eq "^COMPOSE_PROFILES=.*tunnel" .env; then
+            grep -Eq "^TUNNEL_TOKEN=.+" .env || { echo "::error::.env bật profile tunnel nhưng thiếu TUNNEL_TOKEN"; exit 1; }
+          fi
+          for k in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD JWT_SECRET WEB_ORIGIN; do
+            grep -Eq "^$k=.+" .env || { echo "::error::.env thiếu giá trị $k"; exit 1; }
+          done
+          echo "Server sẵn sàng"
       - name: Deploy
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREFIX: ${{ needs.meta.outputs.prefix }}
           TAG: ${{ needs.meta.outputs.tag }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | ssh target "cd '$DEPLOY_PATH' && docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null && { ./deploy.sh '$PREFIX' '$TAG'; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc; }"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          cd "$DEPLOY_PATH"
+          ./deploy.sh "$PREFIX" "$TAG"
       - name: Kiểm tra sau triển khai (từ bên ngoài, qua tên miền)
         run: |
           for i in $(seq 1 12); do
@@ -199,7 +176,7 @@ jobs:
             fi
             echo "chưa sẵn sàng ($i/12)..."; sleep 10
           done
-          echo "::error::Không truy cập được $APP_URL sau khi deploy (kiểm tra DNS, HTTPS, firewall cổng 80/443)"; exit 1
+          echo "::error::Không truy cập được $APP_URL sau khi deploy (đã làm bước thêm hostname vào tunnel chưa? Xem hướng dẫn)"; exit 1
 
   release:
     needs: [meta, deploy]
