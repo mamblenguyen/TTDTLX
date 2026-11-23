@@ -121,3 +121,9 @@ gunzip -c backups/db-XXXX.sql.gz | docker compose exec -T mysql sh -c 'mysql -ur
 - File tải lên nằm trong volume `uploads` (`UPLOAD_DIR=/data/uploads`); dữ liệu MySQL trong volume `mysql-data`.
 - Image production được rebuild từ `main` (không "promote" image của dev) nên bản chạy production luôn đúng commit của `main`.
 - Mật khẩu MySQL chỉ chữ + số vì được ghép vào `DATABASE_URL`.
+
+## Gói GitHub miễn phí + repo private
+Repo private trên gói Free **không** hỗ trợ branch protection và "Required reviewers" của environment (API trả 403/422).
+Khi đó: (1) quy ước chỉ merge vào `dev`/`main` qua PR; job `guard-source-branch` vẫn báo đỏ nếu PR vào `main` không đến từ `dev`
+nhưng không chặn được push trực tiếp; (2) production không có bước duyệt tay. Nâng gói GitHub Pro/Team hoặc chuyển repo public rồi
+chạy lại lệnh ở mục 5 và bật Required reviewers cho environment `production`.
