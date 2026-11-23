@@ -842,3 +842,10 @@ model Branch {
 
   @@map("branches")
 }
+
+/// Khóa nghiệp vụ đặt tên (xem src/common/lock.ts): giữ bằng SELECT ... FOR UPDATE trong giao dịch, tự nhả khi COMMIT.
+model AppLock {
+  name String @id @db.VarChar(100)
+
+  @@map("app_locks")
+}

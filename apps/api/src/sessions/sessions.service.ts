@@ -4,6 +4,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
+import { withNamedLock } from '../common/lock';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
 import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, categoryOf, sessionConflicts, simulationCategory, teacherIssues, vehicleErrors } from '../common/rules';
 import { dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
@@ -24,11 +25,7 @@ export class SessionsService {
 
   /** Chạy trong giao dịch có khóa toàn cục để hai người không xếp trùng cùng lúc (tương đương GET_LOCK của bản cũ). */
   async withLock<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      const got = (await tx.$queryRaw<{ l: number | bigint | null }[]>`SELECT GET_LOCK(${SESSION_LOCK}, 5) AS l`)[0]?.l;
-      if (Number(got) !== 1) throw new BadRequestException('Lịch đang được xử lý. Vui lòng thử lại.');
-      try { return await fn(tx); } finally { await tx.$queryRaw`SELECT RELEASE_LOCK(${SESSION_LOCK}) AS l`; }
-    }, { timeout: 20000, maxWait: 8000 });
+    return withNamedLock(this.prisma, SESSION_LOCK.replace(/^dtlx-/, ''), fn);
   }
 
   slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
