@@ -5,11 +5,6 @@ name: Rollback
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Môi trường
-        type: choice
-        options: [dev, production]
-        required: true
       tag:
         description: Tag image (vd sha-1a2b3c4). Để trống = bản trước đó
         type: string
@@ -19,14 +14,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: cd-rollback-${{ inputs.environment }}
+  group: cd-rollback-production
   cancel-in-progress: false
 
 jobs:
   rollback:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ inputs.environment }}
+    environment: production
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
@@ -40,7 +35,7 @@ jobs:
         run: |
           miss=0
           for v in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH; do
-            if [ -z "${!v}" ]; then echo "::error::Environment '${{ inputs.environment }}' thiếu $v"; miss=1; fi
+            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu $v"; miss=1; fi
           done
           exit $miss
       - name: Chuẩn bị SSH

@@ -1,7 +1,8 @@
 name: CD
 
-# Bước 2: merge vào dev  -> kiểm tra -> build image -> deploy server DEV (để test)
-# Bước 3: merge vào production -> kiểm tra -> build image -> (chờ duyệt) -> deploy PRODUCTION -> tạo release
+# Không có server dev: nhánh dev chỉ để tích hợp + test (ở local và trên CI).
+# Bước 2: merge vào dev        -> kiểm tra -> build image -> smoke (chạy thử cả quy trình deploy trên runner). KHÔNG deploy.
+# Bước 3: merge vào production -> kiểm tra -> build image -> smoke -> deploy lên SERVER -> kiểm tra -> tạo release
 on:
   push:
     branches: [dev, production]
@@ -113,13 +114,14 @@ jobs:
           docker compose ps -a || true
           docker compose logs --tail=150 || true
 
+  # Chỉ nhánh production mới deploy lên server (dev chỉ chạy CI + smoke).
   deploy:
     needs: [meta, build, smoke]
+    if: github.ref_name == 'production'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # production: cấu hình "Required reviewers" ở Settings -> Environments để buộc duyệt tay trước khi chạy
     environment:
-      name: ${{ needs.meta.outputs.environment }}
+      name: production
       url: ${{ vars.APP_URL }}
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -137,7 +139,7 @@ jobs:
         run: |
           miss=0
           for v in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS DEPLOY_PATH APP_URL; do
-            if [ -z "${!v}" ]; then echo "::error::Environment '${{ needs.meta.outputs.environment }}' thiếu $v (Settings -> Environments)"; miss=1; fi
+            if [ -z "${!v}" ]; then echo "::error::Environment 'production' thiếu $v (Settings -> Environments)"; miss=1; fi
           done
           exit $miss
       - name: Chuẩn bị SSH
