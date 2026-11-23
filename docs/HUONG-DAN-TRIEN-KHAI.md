@@ -100,6 +100,8 @@ gh api repos/mamblenguyen/TTDTLX/actions/runners -q '.runners[] | [.name, .statu
 ```
 Phải thấy `prod-wordpress1  online  self-hosted,Linux,X64,ttdtlx-prod`.
 
+> Báo `Failed: error: exists …service` khi chạy `install`: dịch vụ runner **đã được cài trước đó**. Bỏ `install`, chỉ chạy `sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh status'` (và `./svc.sh start` nếu chưa `active (running)`). Không gỡ/cài lại khi chưa cần.
+
 > Home của `deploy` là riêng tư: user `khang` không `cd` vào `/home/deploy` được. Mọi lệnh đụng tới thư mục runner phải chạy qua `sudo bash -c '...'` như trên.
 
 Lưu ý bảo mật: runner chạy mã trong workflow của repo với quyền của user `deploy` (nhóm `docker` ≈ root). Repo của bạn là private và chỉ mình bạn có quyền ghi, nên chấp nhận được; **đừng thêm cộng tác viên vào repo** khi chưa cân nhắc điều này. Chỉ job `deploy` và `rollback` dùng runner này.
