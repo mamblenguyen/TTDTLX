@@ -1,0 +1,94 @@
+name: CI
+
+# Bước 1: nhánh riêng lẻ -> PR vào dev (kiểm tra bắt buộc trước khi merge)
+# Bước 3: PR dev -> main cũng chạy lại toàn bộ kiểm tra + chặn PR vào main từ nhánh khác dev
+# Được cd.yml gọi lại (workflow_call) trước khi build/deploy.
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  guard-source-branch:
+    name: guard-source-branch
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chỉ cho phép dev -> main
+        run: |
+          if [ "${{ github.head_ref }}" != "dev" ]; then
+            echo "::error::PR vào main chỉ được tạo từ nhánh dev (hiện tại: ${{ github.head_ref }}). Hãy merge vào dev trước."
+            exit 1
+          fi
+
+  build-test:
+    name: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Prisma generate
+        run: npm run prisma:generate
+      - name: Kiểm tra kiểu (API)
+        run: npx tsc -p apps/api/tsconfig.json --noEmit
+      - name: Kiểm tra kiểu (Web)
+        run: npm run lint -w apps/web
+      - name: Test đơn vị (API)
+        run: npm test -w apps/api
+      - name: Test (Web)
+        run: npm test -w apps/web
+      - name: Build
+        run: npm run build
+        env:
+          API_URL: http://api:4000
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      DATABASE_URL: mysql://root:root@127.0.0.1:3306/ttdtlx_main
+      DATABASE_URL_TEST: mysql://root:root@127.0.0.1:3306/ttdtlx_test
+      JWT_SECRET: ci-jwt-secret-ci-jwt-secret-ci-jwt-secret
+      TZ: Asia/Ho_Chi_Minh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Tạo database test (utf8mb4)
+        run: |
+          mysql -h127.0.0.1 -uroot -proot -e "CREATE DATABASE ttdtlx_main CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE DATABASE ttdtlx_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+      - name: Prisma generate + migrate (chạy toàn bộ migration trên DB trống)
+        run: |
+          npm run prisma:generate
+          DATABASE_URL="$DATABASE_URL_TEST" npx prisma migrate deploy --schema apps/api/prisma/schema.prisma
+      - name: Test e2e
+        run: npm run test:e2e -w apps/api

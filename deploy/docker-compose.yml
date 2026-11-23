@@ -1,0 +1,93 @@
+# Chạy trên server (mỗi môi trường một thư mục, một file .env riêng). IMAGE_PREFIX và TAG do deploy.sh truyền vào.
+name: ttdtlx-${APP_ENV:-prod}
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  mysql:
+    <<: *restart
+    image: mysql:8.0
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Thiếu MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ttdtlx}
+      MYSQL_USER: ${MYSQL_USER:-ttdtlx}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Thiếu MYSQL_PASSWORD}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # Chạy một lần mỗi lần triển khai: áp dụng migration Prisma rồi thoát.
+  migrate:
+    image: ${IMAGE_PREFIX}-api:${TAG}
+    command: ["npx", "prisma", "migrate", "deploy", "--schema", "apps/api/prisma/schema.prisma"]
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-ttdtlx}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-ttdtlx}
+    depends_on:
+      mysql: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *restart
+    image: ${IMAGE_PREFIX}-api:${TAG}
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "4000"
+      DATABASE_URL: mysql://${MYSQL_USER:-ttdtlx}:${MYSQL_PASSWORD}@mysql:3306/${MYSQL_DATABASE:-ttdtlx}
+      JWT_SECRET: ${JWT_SECRET:?Thiếu JWT_SECRET}
+      WEB_ORIGIN: ${WEB_ORIGIN:?Thiếu WEB_ORIGIN}
+      UPLOAD_DIR: /data/uploads
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      PUSH_ENDPOINT_ALLOW: ${PUSH_ENDPOINT_ALLOW:-}
+      JOBS_DISABLED: ${JOBS_DISABLED:-0}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    <<: *restart
+    image: ${IMAGE_PREFIX}-web:${TAG}
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    depends_on:
+      api: { condition: service_healthy }
+    # Chỉ mở ra localhost: nếu không dùng Caddy kèm theo, đặt Nginx/Caddy ngoài trỏ vào đây.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+
+  # Bật bằng COMPOSE_PROFILES=proxy trong .env (HTTPS tự động qua Let's Encrypt).
+  caddy:
+    <<: *restart
+    profiles: ["proxy"]
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Thiếu SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - web
+
+volumes:
+  mysql-data:
+  uploads:
+  caddy-data:
+  caddy-config:

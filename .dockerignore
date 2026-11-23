@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.next
+.next-ui
+.git
+.github
+.env
+.env.*
+uploads
+docs/screenshots
+*.log
+*.tsbuildinfo
+coverage
