@@ -73,9 +73,9 @@ services:
       API_URL: http://api:4000
     depends_on:
       api: { condition: service_healthy }
-    # Chỉ mở ra localhost: nếu không dùng Caddy kèm theo, đặt Nginx/Caddy ngoài trỏ vào đây.
+    # Mặc định chỉ mở ở localhost. Nếu cổng vào (Cloudflare Tunnel/proxy) nằm ở máy khác trong mạng nội bộ, đặt WEB_BIND=<IP nội bộ của server>.
     ports:
-      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
 
   # Trang quản trị CSDL (phpMyAdmin) - mặc định TẮT. Bật bằng COMPOSE_PROFILES=dbadmin trong .env.
   # Chỉ mở ở 127.0.0.1; phải đặt sau Nginx + lớp bảo vệ (xem docs/HUONG-DAN-TRIEN-KHAI.md mục N).
