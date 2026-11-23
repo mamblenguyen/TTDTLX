@@ -124,6 +124,10 @@ jobs:
     if: github.ref_name == 'production'
     runs-on: [self-hosted, ttdtlx-prod]
     timeout-minutes: 25
+    # Cần packages: read để kéo image riêng tư từ ghcr.io bằng GITHUB_TOKEN (permissions cấp job ghi đè cấp workflow)
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: production
       url: ${{ vars.APP_URL }}
