@@ -64,24 +64,27 @@ export class CourseFormService {
     }
     const docs = 'document_policy_submitted' in b ? COURSE_DOC_KINDS.filter((k) => (Array.isArray(b.required_documents) ? b.required_documents : []).includes(k)) : Array.isArray(old?.documentRequirements) ? (old!.documentRequirements as string[]) : ['CCCD', 'Giấy khám sức khỏe'];
     const flag = (k: string) => (b[k] ? '1' : '0');
-    const data = {
+    // Các trường dành cho website công khai (mô tả thẻ, video, ưu đãi, thứ tự, giá ưu đãi…) chỉ được ghi khi biểu mẫu gửi kèm dấu `website_fields_submitted`.
+    // Giao diện hiện tại không còn các ô này nên khi lưu thì giữ nguyên giá trị đã có, không bị xóa.
+    const web = 'website_fields_submitted' in b;
+    const data = !web ? { ...od, status: sanitizeTextarea(b.status ?? od.status ?? '') } : {
       ...od, ...Object.fromEntries(['short', 'duration', 'schedule', 'status', 'branch_text', 'badge_text', 'button_text', 'age', 'usage'].map((k) => [k, sanitizeTextarea(b[k] ?? '')])),
       show_status: flag('show_status'), show_meta: flag('show_meta'), show_price: flag('show_price'), show_checklist: flag('show_checklist'), show_video: flag('show_video'),
       video_url: /^https?:\/\/\S+$/i.test(String(b.video_url ?? '').trim()) ? String(b.video_url).trim() : '', menu_order: parseInt(String(b.menu_order ?? '0'), 10) || 0, benefit_ids: selected,
       checklist_custom: selected.map((k) => options[k]), ...Object.fromEntries(Object.keys(DEFAULT_BENEFITS).map((k) => [k, selected.includes(k) ? '1' : '0'])),
     };
-    const row = { title: title.slice(0, 255), licenseClass: sanitizeTextarea(b.license ?? '').slice(0, 20), price: nonNeg(b.price), salePrice: nonNeg(b.sale_price) || null, hoursTheory: nonNeg(b.gio_lt), hoursPractice: nonNeg(b.gio_th), hoursSimulation: nonNeg(b.gio_mp), kmPractice: nonNeg(b.km_th), status: b.post_status === 'publish' ? 'publish' : 'draft', featured: !!b.featured, documentRequirements: docs as any, data: data as any };
+    const row = { title: title.slice(0, 255), licenseClass: sanitizeTextarea(b.license ?? '').slice(0, 20), price: nonNeg(b.price), salePrice: web ? nonNeg(b.sale_price) || null : old?.salePrice ?? null, hoursTheory: nonNeg(b.gio_lt), hoursPractice: nonNeg(b.gio_th), hoursSimulation: nonNeg(b.gio_mp), kmPractice: nonNeg(b.km_th), status: b.post_status === 'publish' ? 'publish' : 'draft', featured: web ? !!b.featured : !!old?.featured, documentRequirements: docs as any, data: data as any };
     const saved = await this.prisma.$transaction(async (tx) => {
       const c = id ? await tx.course.update({ where: { id }, data: row }) : await tx.course.create({ data: row });
       // đồng bộ nhãn ưu đãi của các khóa khác theo danh mục mới
-      for (const o of await tx.course.findMany({ where: { id: { not: c.id }, status: { in: ['publish', 'draft', 'private'] } } })) {
+      if (web) for (const o of await tx.course.findMany({ where: { id: { not: c.id }, status: { in: ['publish', 'draft', 'private'] } } })) {
         const od2 = dataOf(o); if (!Array.isArray(od2.benefit_ids)) continue;
         const keep = od2.benefit_ids.filter((k: string) => k in options);
         await tx.course.update({ where: { id: o.id }, data: { data: { ...od2, benefit_ids: keep, checklist_custom: keep.map((k: string) => options[k]) } } });
       }
       return c;
     });
-    await this.settings.set(u, BENEFITS_KEY, Object.entries(options));
+    if (web) await this.settings.set(u, BENEFITS_KEY, Object.entries(options));
     await this.audit.log(u, id ? 'update' : 'create', 'noi-dung-website', saved.id, title);
     return { id: saved.id, message: 'Đã lưu khóa học.' };
   }

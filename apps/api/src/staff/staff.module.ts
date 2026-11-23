@@ -8,6 +8,7 @@ import { dateOrNull, reqStr, str } from '../common/util';
 import { dbToDate } from '../common/time';
 import { MODULES } from '../common/constants';
 import { hashPassword } from '../auth/auth.service';
+import { BranchService } from '../common/branch.service';
 
 const ROLES_OK = ['admin', 'giao_vien', 'sap_lich'];
 const WORK = ['Đang làm việc', 'Tạm ngưng', 'Ngừng công tác'];
@@ -15,7 +16,7 @@ const out = (s: any, username?: string | null) => ({ ...s, permitExpiry: dbToDat
 
 @Injectable()
 export class StaffService {
-  constructor(private prisma: PrismaService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private branches: BranchService) {}
   /** Danh sách nhân sự (chọn giáo viên, người sắp lịch…). */
   async list(u: AuthUser, q: any) {
     const full = canAccess(u, 'nhan-vien');
@@ -23,7 +24,8 @@ export class StaffService {
     const acc = await this.prisma.account.findMany({ where: { role: { in: ROLES_OK }, entityId: { in: rows.map((r) => r.id) } }, select: { entityId: true, username: true } });
     const m = new Map(acc.map((a) => [a.entityId, a.username]));
     if (!full) return rows.map((s) => ({ id: s.id, fullName: s.fullName, role: s.role, teacherType: s.teacherType, specialty: s.specialty, licenseClasses: s.licenseClasses, workStatus: s.workStatus }));
-    return rows.map((s) => out(s, m.get(s.id)));
+    const names = new Map((await this.branches.all()).map((b) => [b.id, b.name])), def = await this.branches.defaultId();
+    return rows.map((s) => { const ids = Array.isArray(s.branchIds) && (s.branchIds as any[]).length ? (s.branchIds as any[]).map(Number) : [def]; return { ...out(s, m.get(s.id)), branchNames: ids.map((i) => names.get(i)).filter(Boolean) }; });
   }
   /** Danh mục module để cấp quyền (chỉ quản trị cấp cao). */
   modules(u: AuthUser) { if (!u.superAdmin) throw new ForbiddenException('Chỉ quản trị viên cấp cao được xem danh mục quyền module.'); return Object.entries(MODULES).map(([slug, label]) => ({ slug, label })); }

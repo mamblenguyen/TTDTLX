@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { Access, AdminOnly, CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, canAccess, isAdmin } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isOffice } from '../auth/access';
 import { dateOrNull, intOrNull, reqStr, str } from '../common/util';
 import { dbToDate } from '../common/time';
 import { LICENSE_CLASSES } from '../common/constants';
@@ -54,7 +54,7 @@ export class ClassesService {
     }
   }
   async create(u: AuthUser, body: any) {
-    if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được thêm lớp.');
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được thêm lớp.');
     const data = await this.data(body, true); await this.check(data, body, null);
     const c = await this.prisma.class.create({ data });
     await this.syncTeachers(c.id, body); await this.audit.log(u, 'create', 'lop-hoc', c.id, c.name); return this.get(u, c.id);
