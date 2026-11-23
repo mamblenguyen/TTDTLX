@@ -49,6 +49,7 @@ export class AttendanceService {
     const today = nowVN().date, hm = nowHM().time;
     const and: any[] = [];
     if (vis !== null) and.push({ classId: { in: vis.length ? vis : [0] } });
+    if (!isOffice(u)) and.push({ teacherId: u.entityId });   // giáo viên chỉ thấy buổi do chính mình dạy
     if (lop) and.push({ classId: lop });
     if (hide) and.push({ OR: [{ date: { gt: dateToDb(today) } }, { date: dateToDb(today), endTime: { gt: hm } }] });
     const where = and.length ? { AND: and } : {};

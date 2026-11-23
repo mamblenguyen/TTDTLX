@@ -166,8 +166,7 @@ export class SessionsService {
       and.push({ OR: [{ studentId: u.entityId }, { participants: { some: { studentId: u.entityId, kind: { in: ['participant', 'guest'] } } } }, { classId: me?.classId ?? -1, studentId: null, participants: { none: { kind: 'participant' } } }] });
       and.push({ participants: { none: { studentId: u.entityId, kind: 'excluded' } } });
     } else if (!isOffice(u)) {
-      const vis = (await this.scope.visibleClassIds(u)) ?? [];
-      and.push({ OR: [{ teacherId: u.entityId }, { classId: { in: vis.length ? vis : [-1] } }] });
+      and.push({ teacherId: u.entityId });   // giáo viên chỉ thấy buổi do chính mình dạy (không thấy buổi của thầy khác trong cùng lớp)
     }
     const rows = await this.prisma.session.findMany({ where: { ...where, ...(and.length ? { AND: and } : {}) }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
       include: { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { include: { student: { select: { fullName: true } } } }, attendance: { select: { id: true } } } });

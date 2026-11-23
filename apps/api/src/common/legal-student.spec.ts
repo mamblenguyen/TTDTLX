@@ -54,6 +54,15 @@ describe('studentItems – điều kiện theo quy định', () => {
     const c1 = run({ ...full, hang_dang_ky: 'C1', gplx_cu_hang: 'B', gplx_cu_so: 'S', gplx_cu_noi_cap: 'Sở', gplx_cu_ngay_cap: '2026-01-01' }).find((i) => i.label === 'Đủ 2 năm lái xe an toàn')!; expect([c1.ok, c1.blocking]).toEqual([false, false]); expect(c1.note).toMatch(/có thể học cấp mới hạng C1/);
     expect(run({ ...full, hang_dang_ky: 'D', gplx_cu_hang: 'A1' }).some((i) => i.label === 'Hạng đang có không thuộc lộ trình nâng lên D' && i.blocking)).toBe(true);
   });
+  it('tick "đã nhận GPLX bản giấy trực tiếp": không bắt nhập GPLX đang có; đã nhập đủ thì vẫn kiểm tra năm', () => {
+    const d = { ...full, hang_dang_ky: 'D', ngay_sinh: '1990-01-01', gplx_cu_truc_tiep: '1' };
+    expect(intakeReasons(run(d))).toEqual([]);
+    expect(run(d).some((i) => i.label === 'GPLX đang có: đã nhận bản giấy trực tiếp' && i.ok)).toBe(true);
+    expect(intakeReasons(run({ ...d, gplx_cu_hang: 'C' }))).toEqual([]);
+    const typedShort = run({ ...d, hang_dang_ky: 'C', gplx_cu_hang: 'B', gplx_cu_so: 'S1', gplx_cu_noi_cap: 'Sở', gplx_cu_ngay_cap: '2025-01-01', nam_lai_xe_an_toan: '2' }).find((i) => i.label === 'Đủ 2 năm lái xe an toàn')!;
+    expect([typedShort.ok, typedShort.blocking]).toEqual([false, true]);
+    expect(intakeReasons(run({ ...d, gplx_cu_truc_tiep: '' }))).toContain('Hạng D chỉ đào tạo nâng hạng — cần nhập GPLX đang có');
+  });
   it('dự sát hạch: tuổi (chặn khi có ngày thi hoặc vi phạm) và giấy khám còn hạn', () => {
     const young = run({ ...full, ngay_sinh: '2012-01-01' }); const age = young.find((i) => i.group === 'thi' && i.label.startsWith('Đủ 18 tuổi'))!; expect(age.label).toBe('Đủ 18 tuổi tại ngày sát hạch (tính đến hôm nay)'); expect([age.ok, age.blocking]).toEqual([false, false]); // chưa có ngày thi → mục không bắt buộc nên không chặn (đúng bản gốc)
     expect(run({ ...full, ngay_sinh: '2012-01-01' }, { examDate: '2027-01-01' }).find((i) => i.label === 'Đủ 18 tuổi tại ngày sát hạch')!.blocking).toBe(true);

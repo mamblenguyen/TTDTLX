@@ -232,6 +232,14 @@ describe('Lịch học: ghi, xung đột, khóa GET_LOCK, điểm danh', () => {
     expect(own.body.length).toBeGreaterThan(0);
     const other = await teacher2.get(`/api/sessions?from=${today}&to=${d(10)}`).expect(200);
     expect(other.body).toHaveLength(0);
+    // Giáo viên được gán vào lớp vẫn KHÔNG thấy buổi do giáo viên khác dạy trong lớp đó (lịch, bảng điểm danh).
+    const theirs = await admin.post('/api/sessions').send(sess({ teacherId: ids.teacher2, date: d(9), startTime: '15:00', endTime: '16:00', vehicleId: ids.vehicle2, studentId: ids.studentB, participantIds: [ids.studentB] })).expect(201);
+    const mine = await teacher.get(`/api/sessions?from=${today}&to=${d(10)}`).expect(200);
+    expect(mine.body.every((e: any) => e.teacherId === ids.teacher)).toBe(true);
+    expect(mine.body.map((e: any) => e.id)).not.toContain(theirs.body.id);
+    const hers = await teacher2.get(`/api/sessions?from=${today}&to=${d(10)}`).expect(200);
+    expect(hers.body.map((e: any) => e.id)).toContain(theirs.body.id);
+    await teacher.get(`/api/sessions/${theirs.body.id}`).expect(403);
   });
   it('điểm danh: chưa đến ngày bị từ chối; buổi quá khứ ghi giờ + km; buổi đã điểm danh bị khóa', async () => {
     await admin.post(`/api/sessions/${ids.session}/attendance`).send({ entries: [{ studentId: ids.studentA, status: 'co_mat' }] }).expect(400);

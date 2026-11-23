@@ -19,7 +19,13 @@ export function endpointAllowed(endpoint: string): boolean {
 }
 
 /** Đường dẫn mở khi bấm thông báo, theo loại. */
-export const pushUrlFor = (type: string) => (['schedule', 'reminder', 'attendance'].includes(type) ? '/admin/lich-ca-nhan' : '/admin/thong-bao');
+export function pushUrlFor(role: string, type: string): string {
+  if (['schedule', 'reminder', 'attendance'].includes(type)) return '/admin/lich-ca-nhan';
+  if (role === 'hoc_vien') return type === 'request' ? '/admin/yeu-cau' : ['debt', 'installment', 'payment'].includes(type) ? '/admin/thanh-toan' : '/admin/thong-bao';
+  if (type === 'request') return '/admin/dang-ky-lich';                    // đề nghị đặt/đổi giờ chờ duyệt (giáo viên, sắp lịch, quản lý)
+  if (role === 'admin' && type === 'payment') return '/admin/yeu-cau';      // học viên xác nhận thanh toán
+  return '/admin/thong-bao';
+}
 
 /** Thông báo đẩy (Web Push / VAPID) cho ứng dụng PWA. Đăng ký lưu theo từng người (khóa riêng) để không phình dữ liệu. */
 @Injectable()
@@ -88,7 +94,7 @@ export class PushService {
   async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = '') {
     if (s.push_enabled !== undefined && !Number(s.push_enabled) && s.push_enabled !== true) return;
     if (!typeAllowed(s.push_types, type)) return;
-    const p = { title, body: message, url: pushUrlFor(type), tag: tag || undefined };
+    const p = { title, body: message, url: pushUrlFor(role, type), tag: tag || undefined };
     try { if (role === 'admin' && !id) await this.sendToAdmins(p); else if (id) await this.sendTo(role, id, p); } catch (e: any) { this.log.warn('Không đẩy được thông báo: ' + (e?.message ?? e)); }
   }
 }

@@ -114,7 +114,11 @@ export function studentItems(m: Meta, o: { today: string; createdDate?: string; 
   }
 
   const need = upgradeNeed(m);
-  if (need !== null) {
+  const typed = need !== null && !!m.gplx_cu_so && isDate(m.gplx_cu_ngay_cap ?? '') && !!m.gplx_cu_noi_cap;
+  if (String(m.gplx_cu_truc_tiep ?? '') === '1' && !typed && (need !== null || UPGRADE_CLASSES.includes(hang))) {
+    // Đã nhận và đối chiếu bản giấy GPLX trực tiếp, không nhập số/ngày cấp vào máy: không bắt nhập, không tính thời gian lái xe an toàn.
+    add('hoc', 'GPLX đang có: đã nhận bản giấy trực tiếp', true, 'Nhân viên đã đối chiếu bản giấy; không nhập thông tin vào máy.');
+  } else if (need !== null) {
     const from = String(m.gplx_cu_hang), pair = `${from}>${hang}`;
     add('hoc', 'Thông tin GPLX đang có (số, hạng, ngày cấp, nơi cấp)', !!m.gplx_cu_so && isDate(m.gplx_cu_ngay_cap ?? '') && !!m.gplx_cu_noi_cap, `Nâng hạng ${from} lên ${hang}.`);
     const declared = m.nam_lai_xe_an_toan !== undefined && m.nam_lai_xe_an_toan !== '' && Number.isFinite(Number(m.nam_lai_xe_an_toan)) ? Number(m.nam_lai_xe_an_toan) : null;
