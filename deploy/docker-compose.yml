@@ -75,7 +75,7 @@ services:
     profiles: ["proxy"]
     image: caddy:2-alpine
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:?Thiếu SITE_ADDRESS}
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
