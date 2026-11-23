@@ -93,6 +93,19 @@ services:
     ports:
       - "${WEB_BIND:-127.0.0.1}:${DBADMIN_PORT:-8081}:80"
 
+  # Cloudflare Tunnel RIÊNG của dự án (không dùng chung tunnel nào khác). Bật bằng COMPOSE_PROFILES có "tunnel" + TUNNEL_TOKEN trong .env.
+  # Đường vào cấu hình trên Cloudflare: admin.<domain> -> http://web:3000 ; inet-phpmyadmin.<domain> -> http://phpmyadmin:80
+  cloudflared:
+    <<: *restart
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    mem_limit: ${TUNNEL_MEM:-128m}
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+
   # Bật bằng COMPOSE_PROFILES=proxy trong .env (HTTPS tự động qua Let's Encrypt).
   caddy:
     <<: *restart

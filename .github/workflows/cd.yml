@@ -180,6 +180,7 @@ jobs:
             docker compose version >/dev/null 2>&1 || { echo 'LỖI: server chưa cài Docker Compose v2 (hoặc user không có quyền docker)'; exit 1; }
             [ -f '$DEPLOY_PATH/.env' ] || { echo 'LỖI: thiếu $DEPLOY_PATH/.env trên server (chép từ deploy/.env.server.example)'; exit 1; }
             cd '$DEPLOY_PATH'
+            if grep -Eq \"^COMPOSE_PROFILES=.*tunnel\" .env; then grep -Eq \"^TUNNEL_TOKEN=.+\" .env || { echo 'LỖI: .env bật profile tunnel nhưng thiếu TUNNEL_TOKEN'; exit 1; }; fi
             for k in MYSQL_ROOT_PASSWORD MYSQL_PASSWORD JWT_SECRET WEB_ORIGIN; do grep -Eq \"^\$k=.+\" .env || { echo \"LỖI: .env thiếu giá trị \$k\"; exit 1; }; done
             echo 'Server sẵn sàng'
           "
