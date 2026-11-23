@@ -51,7 +51,9 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const target = new URL((e.notification.data && e.notification.data.url) || '/admin', self.location.origin).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) if (c.url.startsWith(self.location.origin + '/admin') && 'focus' in c) return c.navigate(target).then((x) => (x || c).focus());
-    return self.clients.openWindow(target);
+    // navigate() có thể bị từ chối (trang chưa do service worker kiểm soát, iOS…): khi đó mở thẳng địa chỉ đích.
+    const open = () => self.clients.openWindow(target);
+    for (const c of list) if (c.url.startsWith(self.location.origin + '/admin') && 'focus' in c && 'navigate' in c) return c.navigate(target).then((x) => (x || c).focus(), open).catch(open);
+    return open();
   }));
 });
