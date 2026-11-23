@@ -430,3 +430,65 @@ ls -lh backups/                           # sao lưu DB tự động trước m�
 | `certbot` thất bại | DNS chưa trỏ đúng, cổng 80 bị chặn (firewall/Cloudflare proxy) — kiểm tra bước B |
 | `smoke` đỏ trên CI | Lỗi nằm ở image/compose (chưa đụng tới server) — xem log job `smoke` rồi gửi cho tôi |
 | `deploy` lỗi giữa chừng | `deploy.sh` tự quay về bản cũ; xem log và `docker compose logs`; CSDL đã được sao lưu trong `backups/` |
+
+---
+
+## N. Trang quản trị CSDL (kiểu phpMyAdmin) trên một subdomain riêng
+
+Lưu ý: phpMyAdmin có sẵn trên server (MySQL 9.x, `localhost`) là của **các site WordPress**. CSDL của dự án này là MySQL 8 nằm **trong Docker**, phpMyAdmin cũ **không thấy** được. Vì vậy cần một phpMyAdmin riêng chạy cạnh dự án (đã có sẵn trong `docker-compose.yml`, mặc định tắt).
+
+> Đưa trang quản trị CSDL ra Internet là rủi ro lớn (bị dò mật khẩu liên tục). Phải bật **đủ 3 lớp**: Cloudflare Access → mật khẩu Nginx → đăng nhập phpMyAdmin.
+
+**N1. DNS (Cloudflare)**: thêm bản ghi `A`, tên `db-qldt`, trỏ về IP server, Proxy status **Proxied (mây cam)**. (Nếu cần xin chứng chỉ Let's Encrypt thì để mây xám lúc chạy certbot, xong bật lại cam và đặt SSL/TLS = **Full (strict)**.)
+
+**N2. Bật phpMyAdmin** (trên server, user `deploy`, thư mục môi trường cần xem — ví dụ production):
+```bash
+cd /opt/ttdtlx/prod
+cat >> .env <<'EOT'
+COMPOSE_PROFILES=dbadmin
+DBADMIN_PORT=8081
+DBADMIN_URL=https://db-qldt.ten-mien.vn/
+EOT
+docker compose up -d phpmyadmin
+curl -sI http://127.0.0.1:8081 | head -1        # HTTP/1.1 200 OK
+```
+(Với dev dùng `DBADMIN_PORT=8082` và tên miền `db-dev-qldt...` để không trùng cổng.) Khai báo `COMPOSE_PROFILES` trong `.env` giúp các lần deploy sau không gỡ phpMyAdmin đi.
+
+**N3. Mật khẩu lớp Nginx + vhost** (trên server, quyền sudo):
+```bash
+sudo apt-get install -y apache2-utils
+sudo htpasswd -c /etc/nginx/.htpasswd-ttdtlx quanly_db          # nhập mật khẩu mạnh
+sudo tee /etc/nginx/sites-available/ttdtlx-db.conf >/dev/null <<'EOT'
+server {
+    listen 80;
+    server_name db-qldt.ten-mien.vn;
+    client_max_body_size 128m;
+    auth_basic "Quan tri CSDL";
+    auth_basic_user_file /etc/nginx/.htpasswd-ttdtlx;
+    # allow IP.TINH.CUA.BAN; deny all;     # nếu có IP tĩnh, bỏ dấu # hai dòng này
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+EOT
+sudo ln -s /etc/nginx/sites-available/ttdtlx-db.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d db-qldt.ten-mien.vn -m email-cua-ban@ten-mien.vn --agree-tos --redirect -n
+```
+
+**N4. Cloudflare Access (lớp ngoài cùng, miễn phí đến 50 người)**: Cloudflare → *Zero Trust* → *Access* → *Applications* → *Add an application* → *Self-hosted* → Domain `db-qldt.ten-mien.vn` → Policy **Allow**, Include **Emails** = email của bạn → Login method **One-time PIN**. Từ đó mở trang sẽ phải nhập mã gửi qua email trước.
+
+**N5. Đăng nhập phpMyAdmin**: máy chủ để mặc định (`mysql`); tài khoản `ttdtlx`, mật khẩu = `MYSQL_PASSWORD` trong `.env` (`grep MYSQL_PASSWORD /opt/ttdtlx/prod/.env`). Chỉ dùng `root` (`MYSQL_ROOT_PASSWORD`) khi thật cần.
+
+**N6. Tắt khi không dùng**: xóa dòng `COMPOSE_PROFILES=dbadmin` trong `.env` rồi `docker compose stop phpmyadmin && docker compose rm -f phpmyadmin`.
+
+Lưu ý khi dùng: **không sửa cấu trúc bảng bằng tay** (schema do Prisma migration quản lý, sửa tay sẽ làm lệch); trước khi sửa/xóa dữ liệu production hãy sao lưu; mọi thay đổi nên đi qua ứng dụng.
+
+**Cách khác không cần subdomain (an toàn nhất)**: dùng dòng lệnh qua SSH:
+```bash
+cd /opt/ttdtlx/prod
+docker compose exec mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"'
+```
