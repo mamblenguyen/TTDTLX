@@ -19,6 +19,7 @@ export const view: View = {
     const log = ((await api<any[]>(c, '/notify-log')).data ?? []) as any[];
     const contactCard = `<div class="dtlx-qldt-card"><h2>Thông tin liên hệ &amp; trợ giúp</h2><p class="description">Hiển thị cho học viên, giáo viên và người sắp lịch ở nút "Gọi trung tâm", trang Trợ giúp và màn hình hướng dẫn.</p>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số điện thoại / hotline</label><input name="contact_phone" inputmode="tel" value="${v('contact_phone')}"></div><div class="dtlx-qldt-field"><label>Liên kết Zalo (https://zalo.me/…)</label><input name="contact_zalo" value="${v('contact_zalo')}"></div></div>
+<div class="dtlx-qldt-field"><label>Tên trung tâm (mở đầu tin báo Zalo)</label><input name="contact_center_name" maxlength="100" value="${v('contact_center_name')}"></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Giờ làm việc</label><input name="contact_hours" placeholder="VD: 7h30–17h, thứ 2–thứ 7" value="${v('contact_hours')}"></div><div class="dtlx-qldt-field"><label>Địa chỉ trung tâm</label><input name="contact_address" value="${v('contact_address')}"></div></div></div>`;
     const pushSel = String(s.push_types || '').split(',').filter(Boolean);
     const pushCard = `<div class="dtlx-qldt-card"><h2>Thông báo đẩy trên ứng dụng (miễn phí)</h2><p class="description">Gửi thẳng tới điện thoại / máy tính đã cài ứng dụng và bấm "Bật thông báo lịch học" (cần HTTPS). Không tốn phí như Zalo ZNS hay SMS, nên có thể bật cho mọi loại tin, kể cả nhắc lịch ngày mai.</p>

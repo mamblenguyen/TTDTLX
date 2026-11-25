@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { getRequestContext } from '../common/request-context';
 
 /** Bảng có cột branch_id trực tiếp. */
-export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction'] as const;
+export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction', 'ZaloTask'] as const;
 const DIRECT = new Set<string>(BRANCH_MODELS);
 /** Bảng không có branch_id: lọc theo khóa ngoại tới bảng cha (nạp danh sách id của cha một lần cho mỗi request). `orZero`: id = 0 nghĩa là "không gắn với cha" → vẫn cho xem. */
 type Parent = 'student' | 'session' | 'vehicle' | 'rentalVehicle' | 'rentalOrder';

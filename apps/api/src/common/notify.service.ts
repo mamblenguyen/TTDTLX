@@ -3,6 +3,8 @@ import { createTransport } from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from './settings.service';
 import { PushService } from './push.service';
+import { ZaloQueueService } from './zalo-queue.service';
+import { normChannel, queueReason } from './zalo-queue';
 import { NotifySettings, ZALO_DEFAULT_TYPES, ZaloRequest, canEmail, maskTarget, smsRequest, studentCanBeReminded, teacherCanBeReminded, typeAllowed, zaloReady, zaloRequest, zaloTokenExpired } from './notify-delivery';
 
 type Role = 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien';
@@ -13,7 +15,7 @@ export class NotifyService {
   private log = new Logger('Notify');
   /** Cho test thay đường gửi thật; mặc định gọi SMTP / eSMS. */
   sender: { email: (to: string, subject: string, text: string) => Promise<void>; sms: (body: object) => Promise<void>; zalo?: (req: ZaloRequest) => Promise<void> } = { email: (to, subject, text) => this.smtp(to, subject, text), sms: (body) => this.esms(body), zalo: (req) => this.zns(req) };
-  constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService) {}
+  constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService, private zaloQueue: ZaloQueueService) {}
 
   async send(role: Role, id: number, type: string, title: string, message: string, sourceKey: string): Promise<boolean> {
     try {
@@ -43,26 +45,43 @@ export class NotifyService {
   private async record(channel: string, status: 'sent' | 'failed', role: Role, id: number, target: string, type: string, title: string, error = '') {
     await this.prisma.auditLog.create({ data: { accountId: 0, actorName: maskTarget(target), actionName: `${channel}:${status}`, moduleName: 'gui-thong-bao', entityId: id, entityTitle: `${role === 'hoc_vien' ? 'Học viên' : 'Nhân sự'} · ${type} · ${title}${error ? ' — LỖI: ' + error : ''}`.slice(0, 255) } }).catch(() => undefined);
   }
-  private async attempt(channel: string, role: Role, id: number, target: string, type: string, title: string, fn: () => Promise<void>) {
-    try { await fn(); await this.record(channel, 'sent', role, id, target, type, title); } catch (e: any) { await this.record(channel, 'failed', role, id, target, type, title, String(e?.message ?? e).slice(0, 160)); this.log.warn(`${channel} lỗi: ${e?.message ?? e}`); }
+  private async attempt(channel: string, role: Role, id: number, target: string, type: string, title: string, fn: () => Promise<void>): Promise<boolean> {
+    try { await fn(); await this.record(channel, 'sent', role, id, target, type, title); return true; } catch (e: any) { await this.record(channel, 'failed', role, id, target, type, title, String(e?.message ?? e).slice(0, 160)); this.log.warn(`${channel} lỗi: ${e?.message ?? e}`); return false; }
   }
 
   /** Gửi ra ngoài: email (SMTP), SMS (eSMS) và Zalo (ZNS theo số điện thoại, chỉ cho học viên). Mỗi kênh độc lập: lỗi một kênh không ảnh hưởng kênh khác. */
   async deliver(role: Role, id: number, title: string, message: string, type = '', sourceKey = '') {
     const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
-    await this.push.notify(role, id, type, title, message, s as any, sourceKey);   // thông báo đẩy PWA (miễn phí, độc lập các kênh khác)
+    const pushed = await this.push.notify(role, id, type, title, message, s as any, sourceKey);   // thông báo đẩy PWA (miễn phí, độc lập các kênh khác)
+    const zns = await this.deliverExternal(s, role, id, title, message, type, sourceKey);
+    // Học viên không nhận được qua app/Zalo tự động → để người sắp lịch báo tay (hàng đợi "Cần báo Zalo").
+    if (role === 'hoc_vien' && id) await this.queueManualZalo(id, type, title, message, sourceKey, pushed, zns).catch((e) => this.log.warn('Hàng đợi báo Zalo lỗi: ' + (e?.message ?? e)));
+  }
+
+  private async queueManualZalo(id: number, type: string, title: string, message: string, sourceKey: string, pushSent: number, zns: { tried: boolean; sent: boolean }) {
+    const st = await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true, status: true, phone: true } });
+    if (!st || !studentCanBeReminded(st.status) || !st.phone) return;
+    const acc = await this.prisma.account.findFirst({ where: { entityId: id, role: 'hoc_vien' }, select: { lastLogin: true } });
+    const reason = queueReason({ type, channel: normChannel(st.contactChannel), pushSent, lastLogin: acc?.lastLogin ?? null, now: new Date(), znsSent: zns.sent, znsTried: zns.tried });
+    if (reason) await this.zaloQueue.enqueue(id, reason, { type, title, message, key: sourceKey || `n-${Date.now()}` });
+  }
+
+  /** Email, SMS và Zalo tự động (ZNS). Trả về ZNS đã thử/đã gửi được hay chưa. */
+  private async deliverExternal(s: NotifySettings, role: Role, id: number, title: string, message: string, type: string, sourceKey: string): Promise<{ tried: boolean; sent: boolean }> {
+    const zns = { tried: false, sent: false };
     const wantZalo = role === 'hoc_vien' && zaloReady(s) && typeAllowed(s.zalo_types, type, ZALO_DEFAULT_TYPES);
-    if (!s.email_enabled && !s.sms_enabled && !wantZalo) return;
+    if (!s.email_enabled && !s.sms_enabled && !wantZalo) return zns;
     let email: string | null = null, phone: string | null = null, name = '';
     if (role === 'admin' && !id) email = s.admin_email || null;
-    else { const c = await this.contactOf(role, id); if (!c) return; email = c.email; phone = c.phone; name = c.name; }
+    else { const c = await this.contactOf(role, id); if (!c) return zns; email = c.email; phone = c.phone; name = c.name; }
     if (typeAllowed(s.email_types, type) && canEmail(s, email)) await this.attempt('email', role, id, email!, type, title, () => this.sender.email(email!, title, message));
     const sms = smsRequest(s, phone, `${title} - ${message}`);
     if (sms) await this.attempt('sms', role, id, String(phone), type, title, () => this.sender.sms(sms));
     if (wantZalo) {
       const z = zaloRequest(s, phone, { name, title, content: message, trackingId: sourceKey || `n-${Date.now()}`, type });
-      if (z && this.sender.zalo) await this.attempt('zalo', role, id, String(phone), type, title, () => this.sender.zalo!(z));
+      if (z && this.sender.zalo) { zns.tried = true; zns.sent = await this.attempt('zalo', role, id, String(phone), type, title, () => this.sender.zalo!(z)); }
     }
+    return zns;
   }
 
   /** Gửi mã xác nhận (đặt lại mật khẩu) trực tiếp, không qua bộ lọc loại thông báo: SMS, rồi Zalo, rồi email; dừng ở kênh đầu tiên gửi được. */

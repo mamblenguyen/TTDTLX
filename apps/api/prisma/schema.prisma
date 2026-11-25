@@ -166,6 +166,7 @@ model Student {
   emergencyName      String?   @map("emergency_name") @db.VarChar(150)
   emergencyPhone     String?   @map("emergency_phone") @db.VarChar(30)
   photoFileId        Int?      @map("photo_file_id")
+  contactChannel     String    @default("auto") @map("contact_channel") @db.VarChar(10) // auto | zalo | app – kênh nhận thông báo
   note               String?   @db.Text // ghi chú của hồ sơ
   data               Json? // giấy tờ pháp lý, GKSK, bằng cũ… (trường ít dùng)
   createdAt          DateTime  @default(now()) @map("created_at")
@@ -466,6 +467,27 @@ model Notification {
   @@unique([sourceKey])
   @@index([recipientRole, recipientId, isRead])
   @@map("notifications")
+}
+
+/// Hàng đợi "Cần báo Zalo": tin cần người sắp lịch báo tay cho học viên không dùng app. Mỗi học viên một dòng đang chờ; tin mới được gộp vào `items`.
+model ZaloTask {
+  id        Int       @id @default(autoincrement())
+  studentId Int       @map("student_id")
+  ownerId   Int       @default(0) @map("owner_id") // người sắp lịch phụ trách học viên lúc tạo (0 = chưa có)
+  branchId  Int       @default(0) @map("branch_id")
+  reason    String    @db.VarChar(20) // channel | no_push | stale_push | zns_failed
+  items     Json // [{ type, title, message, at, key }]
+  status    String    @default("pending") @db.VarChar(10) // pending | done | skipped
+  doneBy    Int       @default(0) @map("done_by")
+  doneAt    DateTime? @map("done_at")
+  note      String?   @db.VarChar(255)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([studentId, status])
+  @@index([ownerId, status])
+  @@map("zalo_tasks")
 }
 
 model VehicleCost {
