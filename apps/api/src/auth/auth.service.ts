@@ -47,6 +47,28 @@ export class AuthService {
     return { token: this.jwt.sign({ sub: account.id, ah: passwordStamp(account.passwordHash) }, remember ? { expiresIn: '30d' } : undefined), user };
   }
 
+  /** Tự đổi mật khẩu khi đang đăng nhập. Sai mật khẩu hiện tại được tính vào số lần nhập sai (khóa 15 phút sau 5 lần). Trả token mới vì dấu mật khẩu đổi: các thiết bị khác phải đăng nhập lại. */
+  async changePassword(accountId: number, current: unknown, next: unknown, oldToken = ''): Promise<{ token: string; remember: boolean }> {
+    const cur = String(current ?? ''), nw = String(next ?? '');
+    if (!cur) throw new BadRequestException('Vui lòng nhập mật khẩu hiện tại.');
+    if (nw.length < 6) throw new BadRequestException('Mật khẩu mới tối thiểu 6 ký tự.');
+    if (nw.length > 200) throw new BadRequestException('Mật khẩu mới quá dài.');
+    if (nw === cur) throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại.');
+    const a = await this.prisma.account.findUnique({ where: { id: accountId } });
+    if (!a || !a.active) throw new BadRequestException('Tài khoản không hợp lệ.');
+    if (a.lockedUntil && a.lockedUntil > new Date()) throw new BadRequestException('Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.');
+    if (!verifyPassword(cur, a.passwordHash)) {
+      const attempts = a.failedAttempts + 1, lock = attempts >= MAX_ATTEMPTS;
+      await this.prisma.account.update({ where: { id: a.id }, data: { failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MINUTES * 60_000) : null } });
+      throw new BadRequestException(lock ? 'Nhập sai nhiều lần, tài khoản tạm khóa 15 phút.' : 'Mật khẩu hiện tại không đúng.');
+    }
+    const hash = hashPassword(nw);
+    await this.prisma.account.update({ where: { id: a.id }, data: { passwordHash: hash, failedAttempts: 0, lockedUntil: null } });
+    let remember = false;
+    try { const p: any = this.jwt.decode(oldToken); remember = !!p?.exp && !!p?.iat && p.exp - p.iat > 24 * 3600; } catch { /* phiên thường */ }
+    return { token: this.jwt.sign({ sub: a.id, ah: passwordStamp(hash) }, remember ? { expiresIn: '30d' } : undefined), remember };
+  }
+
   /** Hệ thống đã có nhân viên chưa (chưa có thì trang đăng nhập hiện form tạo quản trị viên đầu tiên). */
   async hasStaff(): Promise<boolean> { return (await this.prisma.staff.count()) > 0; }
 

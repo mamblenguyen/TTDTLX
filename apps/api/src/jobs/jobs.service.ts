@@ -13,6 +13,20 @@ const md5 = (s: string) => createHash('md5').update(s).digest('hex');
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
 
+/** Giờ chạy việc hằng ngày (giờ Việt Nam). Mặc định 18:00 để "nhắc lịch ngày mai" đến vào buổi tối thay vì nửa đêm; đặt JOBS_DAILY_AT=HH:MM để đổi. */
+export function dailyAt(raw: string | undefined = process.env.JOBS_DAILY_AT): [number, number] {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw ?? '').trim());
+  const h = m ? Number(m[1]) : 18, mi = m ? Number(m[2]) : 0;
+  return h <= 23 && mi <= 59 ? [h, mi] : [18, 0];
+}
+/** Số mili giây từ `now` đến lần chạy kế tiếp lúc h:mi giờ Việt Nam (luôn lớn hơn 0). */
+export function msUntilNext(now: number, h: number, mi: number): number {
+  const vn = new Date(now + 7 * 3600e3), next = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), h, mi) - 7 * 3600e3;
+  return (next > now ? next : next + 86400e3) - now;
+}
+/** Chạy bù khi khởi động chỉ trong giờ ban ngày (07:00–21:00) để khởi động lại ban đêm không làm điện thoại rung. */
+export const catchUpAllowed = (now: number) => { const h = new Date(now + 7 * 3600e3).getUTCHours(); return h >= 7 && h < 21; };
+
 /**
  * Tác vụ chạy nền hằng ngày (thay cho wp_schedule_event 'dtlx_qldt_daily_event' + quét hết hạn lúc init).
  * Mọi thông báo có khóa nguồn (source_key) duy nhất nên chạy lại / chạy bù sau khi máy chủ tắt không gửi trùng.
@@ -25,12 +39,11 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
-    // Chạy bù ngay sau khi khởi động (an toàn nhờ khóa nguồn), rồi mỗi ngày lúc 00:10 giờ Việt Nam.
-    this.timers.push(setTimeout(() => void this.runDaily(), 30_000));
+    // Chạy bù sau khi khởi động (an toàn nhờ khóa nguồn) nhưng chỉ ban ngày, rồi mỗi ngày vào giờ đã đặt (mặc định 18:00 giờ Việt Nam).
+    if (catchUpAllowed(Date.now())) this.timers.push(setTimeout(() => void this.runDaily(), 30_000));
+    const [h, mi] = dailyAt();
     const schedule = () => {
-      const now = Date.now(), vn = new Date(now + 7 * 3600e3), next = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), 0, 10) - 7 * 3600e3;
-      const wait = (next > now ? next : next + 86400e3) - now;
-      this.timers.push(setTimeout(() => { void this.runDaily(); schedule(); }, wait));
+      this.timers.push(setTimeout(() => { void this.runDaily(); schedule(); }, msUntilNext(Date.now(), h, mi)));
     };
     schedule();
   }

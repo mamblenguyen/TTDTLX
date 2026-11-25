@@ -1089,6 +1089,65 @@ describe('Cài đặt giấy tờ theo hạng', () => {
   });
 });
 
+describe('Thông báo xin nghỉ, báo học viên bị gỡ lớp, tự đổi mật khẩu', () => {
+  const notes = (role: string, rid: number, type = 'leave') => prisma.notification.findMany({ where: { recipientRole: role, recipientId: rid, notificationType: type }, orderBy: { id: 'asc' } });
+  it('giáo viên gửi đơn xin nghỉ → báo người sắp lịch và quản trị; được duyệt / từ chối / bị hủy bởi người khác → báo lại giáo viên', async () => {
+    const mkSlot = async (day: number) => (await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(day), dateTo: d(day), timeFrom: '13:00', timeTo: '14:00', reason: 'Khám bệnh' }).expect(201)).body.id as number;
+    const a = await mkSlot(61);
+    const sl = await notes('sap_lich', ids.sched), ad = await notes('admin', 0);
+    expect(sl.filter((n) => n.sourceKey === `slot-${a}-new-sl${ids.sched}`)).toHaveLength(1);
+    const n = ad.find((x) => x.sourceKey === `slot-${a}-new-admin`)!; expect(n.title).toBe('Giáo viên xin nghỉ dạy, chờ xử lý'); expect(n.message).toContain('GV Một'); expect(n.message).toContain('13:00–14:00'); expect(n.message).toContain('Khám bệnh');
+    // Sắp lịch ghi lịch nghỉ thay giáo viên (không phải đơn chờ) → không báo ngược cho văn phòng
+    const before = (await notes('admin', 0)).length;
+    await sched.post('/api/teacher-slots').send({ teacherId: ids.teacher, slotType: 'unavailable', dateFrom: d(62), dateTo: d(62), timeFrom: '13:00', timeTo: '14:00', reason: 'Do sắp lịch ghi' }).expect(201);
+    expect((await notes('admin', 0)).length).toBe(before);
+    // duyệt (không còn buổi trùng) → giáo viên được báo
+    await sched.post(`/api/teacher-slots/${a}/resolve`).send({ acts: {} }).expect(201);
+    expect((await notes('giao_vien', ids.teacher)).find((x) => x.sourceKey === `slot-${a}-ok`)).toMatchObject({ title: 'Đơn xin nghỉ dạy đã được duyệt' });
+    // quản trị từ chối
+    const b = await mkSlot(63); await admin.post(`/api/teacher-slots/${b}/reject`).expect(201);
+    expect((await notes('giao_vien', ids.teacher)).find((x) => x.sourceKey === `slot-${b}-reject`)).toMatchObject({ title: 'Đơn xin nghỉ dạy đã được từ chối' });
+    // giáo viên tự hủy đơn của mình → không báo lại chính mình; người sắp lịch hủy → có báo
+    const c1 = await mkSlot(64); await teacher.post(`/api/teacher-slots/${c1}/cancel`).expect(201);
+    expect((await notes('giao_vien', ids.teacher)).some((x) => x.sourceKey === `slot-${c1}-cancel`)).toBe(false);
+    const c2 = await mkSlot(65); await sched.post(`/api/teacher-slots/${c2}/cancel`).expect(201);
+    expect((await notes('giao_vien', ids.teacher)).find((x) => x.sourceKey === `slot-${c2}-cancel`)).toMatchObject({ title: 'Đơn xin nghỉ dạy đã được hủy' });
+  });
+
+  it('gỡ học viên khỏi lớp → học viên nhận thông báo (sau khi lưu thành công, không báo khi bị chặn)', async () => {
+    const c = await prisma.class.create({ data: { name: 'Lớp báo gỡ', licenseClass: 'B', capacity: 20 } });
+    const s1 = await prisma.student.create({ data: { fullName: 'HV Báo gỡ', licenseClass: 'B', status: 'Đang học', classId: c.id } });
+    const s2 = await prisma.student.create({ data: { fullName: 'HV Bị chặn', licenseClass: 'B', status: 'Đang học', classId: c.id } });
+    const sess = await prisma.session.create({ data: { classId: c.id, teacherId: ids.teacher, date: dateToDbUtc(d(-1)), startTime: '08:00', endTime: '09:00', type: 'Lý thuyết', category: '' } });
+    await prisma.attendance.create({ data: { sessionId: sess.id, studentId: s2.id, attendanceStatus: 'co_mat' } });
+    expect((await sched.post(`/api/class-form/${c.id}/save`).send({ go_hoc_vien_ids: [s1.id, s2.id] })).status).toBe(400);
+    expect(await notes('hoc_vien', s1.id, 'schedule')).toHaveLength(0);
+    expect((await sched.post(`/api/class-form/${c.id}/save`).send({ go_hoc_vien_ids: [s1.id] })).status).toBe(201);
+    const n = await notes('hoc_vien', s1.id, 'schedule'); expect(n).toHaveLength(1); expect(n[0].title).toBe('Bạn không còn thuộc lớp Lớp báo gỡ'); expect(n[0].message).toContain('liên hệ trung tâm');
+    await prisma.attendance.deleteMany({ where: { sessionId: sess.id } }); await prisma.session.delete({ where: { id: sess.id } }); await prisma.student.deleteMany({ where: { id: { in: [s1.id, s2.id] } } }); await prisma.class.delete({ where: { id: c.id } });
+  });
+
+  it('tự đổi mật khẩu: kiểm tra đầu vào, đúng mật khẩu cũ, thiết bị khác phải đăng nhập lại, thiết bị này giữ phiên', async () => {
+    const mkUser = async (name: string, username: string) => { const s = await prisma.staff.create({ data: { fullName: name, role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } }); await prisma.account.create({ data: { username, passwordHash: hashPassword(PW), role: 'giao_vien', entityId: s.id } }); };
+    await mkUser('GV Đổi MK', 'gvdoimk');
+    const a = await login('gvdoimk'), other = await login('gvdoimk');   // hai thiết bị
+    const send = (b: any) => a.post('/api/auth/change-password').send(b);
+    expect((await send({ current_password: PW, new_password: '12345' })).status).toBe(400);           // quá ngắn
+    expect((await send({ current_password: PW, new_password: PW })).status).toBe(400);                // trùng mật khẩu cũ
+    expect((await send({ current_password: '', new_password: 'MatKhauMoi1' })).status).toBe(400);     // thiếu mật khẩu cũ
+    const wrong = await send({ current_password: 'saisaisai', new_password: 'MatKhauMoi1' }); expect([wrong.status, wrong.body.message]).toEqual([400, 'Mật khẩu hiện tại không đúng.']);
+    expect((await request(app.getHttpServer()).post('/api/auth/change-password').send({ current_password: PW, new_password: 'MatKhauMoi1' })).status).toBe(401);   // chưa đăng nhập
+    const ok = await send({ current_password: PW, new_password: 'MatKhauMoi1' }); expect([ok.status, ok.body.ok]).toEqual([200, true]);
+    expect((await a.get('/api/auth/me')).status).toBe(200);                                           // thiết bị đang đổi: cookie mới, vẫn đăng nhập
+    expect((await other.get('/api/auth/me')).status).toBe(401);                                       // thiết bị khác: hết hiệu lực
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'gvdoimk', password: PW }).expect(401);
+    await request(app.getHttpServer()).post('/api/auth/login').send({ username: 'gvdoimk', password: 'MatKhauMoi1' }).expect(200);
+    // nhập sai mật khẩu cũ nhiều lần thì khóa như đăng nhập
+    for (let i = 0; i < 4; i++) await send({ current_password: 'sai' + i, new_password: 'MatKhauMoi2' });
+    const locked = await send({ current_password: 'sai9', new_password: 'MatKhauMoi2' }); expect([locked.status, locked.body.message]).toEqual([400, 'Nhập sai nhiều lần, tài khoản tạm khóa 15 phút.']);
+  });
+});
+
 describe('Lớp học theo luồng gốc (class-form)', () => {
   let courseId = 0, classId = 0;
   const body = (o: Record<string, any> = {}) => ({ ten_lop: 'Lớp Form 01', course_id: courseId, ngay_khai_giang: d(10), ngay_ket_thuc: d(100), si_so_toi_da: '25', exam_parts: ['ly_thuyet', 'sa_hinh'], gio_lt: '0', gio_th: '0', gio_mp: '0', km_th: '0', trang_thai: 'Đang mở', san_tap: 'Sân A', gv_lt_ids: [ids.teacher], gv_lt_id: ids.teacher, gv_th_ids: [ids.teacher, ids.teacher2], gv_th_id: ids.teacher2, ...o });
@@ -1120,9 +1179,10 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     const t = await save({ ten_lop: 'GV đổi tên', course_id: 0, gv_th_ids: [], gv_lt_ids: [] }, teacher, classId); expect([t.status, t.body.message]).toEqual([201, 'Đã cập nhật lớp học.']);
     const c = await prisma.class.findUniqueOrThrow({ where: { id: classId }, include: { teachers: true } }); expect([c.name, c.courseId, c.teachers.length]).toEqual(['GV đổi tên', courseId, 3]);
     expect((await save({}, teacher2, classId)).status).toBe(201); // GV Hai cũng được phân công thực hành nên sửa được
-    expect((await teacher.get(`/api/class-form/${classId}`)).status).toBe(200); expect((await sched.get(`/api/class-form/${classId}`)).status).toBe(403);
+    expect((await teacher.get(`/api/class-form/${classId}`)).status).toBe(200); expect((await sched.get(`/api/class-form/${classId}`)).status).toBe(200);   // Sắp lịch mở được lớp có sẵn (chỉ để xếp / gỡ học viên)
+    expect((await teacher2.get('/api/class-form/' + (await prisma.class.create({ data: { name: 'Lớp khác', licenseClass: 'B' } })).id)).status).toBe(403);
   });
-  it('Sắp lịch tạo được lớp mới (kể cả xếp học viên) nhưng không sửa/xóa được lớp có sẵn', async () => {
+  it('Sắp lịch tạo được lớp mới (kể cả xếp học viên) nhưng không đổi thông tin hay xóa được lớp có sẵn', async () => {
     const form0 = await sched.get('/api/class-form/new'); expect(form0.status).toBe(200);
     const cids: number[] = form0.body.candidates.map((x: any) => x.id);
     expect(cids.length).toBeGreaterThan(1); expect([...cids].sort((a, b) => b - a)).toEqual(cids);   // danh sách học viên xếp từ mới đến cũ
@@ -1131,11 +1191,37 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     const r = await save({ ten_lop: 'Lớp do Sắp lịch tạo', hoc_vien_ids: [stu.id] }, sched);
     expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học và xếp 1 học viên vào lớp.']);
     expect((await prisma.student.findUniqueOrThrow({ where: { id: stu.id } })).classId).toBe(r.body.id);
-    expect((await save({ ten_lop: 'Đổi tên' }, sched, r.body.id)).status).toBe(400);   // sửa lớp: vẫn chỉ quản trị / giáo viên được phân công
+    const keep = await save({ ten_lop: 'Đổi tên', si_so_toi_da: '3' }, sched, r.body.id); expect(keep.status).toBe(201);   // Sắp lịch chỉ sửa danh sách học viên: thông tin lớp giữ nguyên
+    const kept = await prisma.class.findUniqueOrThrow({ where: { id: r.body.id } }); expect([kept.name, kept.capacity]).toEqual(['Lớp do Sắp lịch tạo', 25]);
     expect((await sched.delete(`/api/classes/${r.body.id}`)).status).toBe(403);
     expect((await sched.get('/api/class-form')).body.canCreate).toBe(true);
     expect((await teacher.get('/api/class-form')).body.canCreate).toBe(false);
     expect((await save({ ten_lop: 'GV tạo lớp' }, teacher)).status).toBe(403);   // giáo viên vẫn không được tạo lớp
+  });
+  it('gỡ học viên khỏi lớp (quản trị và Sắp lịch, không cần lý do); chặn khi đã có điểm danh hoặc còn buổi xếp riêng', async () => {
+    const mk = (name: string) => prisma.student.create({ data: { fullName: name, licenseClass: 'B', courseId, status: 'Đang học', classId } });
+    const [a, b2, att, own] = [await mk('HV Gỡ A'), await mk('HV Gỡ B'), await mk('HV Có điểm danh'), await mk('HV Buổi riêng')];
+    const form = (await admin.get(`/api/class-form/${classId}`).expect(200)).body; expect(form.studentsOnly).toBe(false);
+    const sess = await prisma.session.create({ data: { classId, teacherId: ids.teacher, date: dateToDbUtc(d(-1)), startTime: '08:00', endTime: '09:00', type: 'Lý thuyết', category: '' } });
+    await prisma.attendance.create({ data: { sessionId: sess.id, studentId: att.id, attendanceStatus: 'co_mat' } });
+    const future = await prisma.session.create({ data: { classId, teacherId: ids.teacher, studentId: own.id, date: dateToDbUtc(d(6)), startTime: '08:00', endTime: '09:00', type: 'Thực hành', category: 'sa_hinh' } });
+    expect((await sched.get(`/api/class-form/${classId}`).expect(200)).body.studentsOnly).toBe(true);
+    const cand = (await admin.get(`/api/class-form/${classId}`).expect(200)).body.candidates; expect(cand.find((x: any) => x.id === att.id)).toMatchObject({ inClass: true, locked: true }); expect(cand.find((x: any) => x.id === a.id)).toMatchObject({ inClass: true, locked: false });
+    // đã có điểm danh → chặn, nêu tên; không gỡ ai (giao dịch hủy)
+    const blocked = await admin.post(`/api/class-form/${classId}/save`).send(body({ go_hoc_vien_ids: [a.id, att.id] })); expect(blocked.status).toBe(400); expect(blocked.body.message).toMatch(/HV Có điểm danh.*đã có điểm danh/);
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: a.id } })).classId).toBe(classId);
+    // còn buổi sắp tới xếp riêng → chặn
+    const blocked2 = await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [own.id] }); expect(blocked2.status).toBe(400); expect(blocked2.body.message).toMatch(/HV Buổi riêng.*1 buổi sắp tới/);
+    // quản trị gỡ A (kèm lưu thông tin lớp), Sắp lịch gỡ B; không cần lý do
+    const r1 = await admin.post(`/api/class-form/${classId}/save`).send(body({ go_hoc_vien_ids: [a.id] })); expect([r1.status, r1.body.message]).toEqual([201, 'Đã cập nhật lớp học và gỡ 1 học viên khỏi lớp.']);
+    const r2 = await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [b2.id] }); expect([r2.status, r2.body.message]).toEqual([201, 'Đã cập nhật danh sách học viên của lớp và gỡ 1 học viên khỏi lớp.']);
+    for (const s of [a, b2]) { const row = await prisma.student.findUniqueOrThrow({ where: { id: s.id } }); expect([row.classId, row.classJoinedAt]).toEqual([null, null]); expect(JSON.stringify(row.data)).toContain('Gỡ khỏi lớp từ form lớp học'); }
+    // gỡ học viên không thuộc lớp → báo lỗi; giáo viên không gỡ được
+    expect((await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [a.id] })).status).toBe(400);
+    expect((await teacher.post(`/api/class-form/${classId}/save`).send(body({ go_hoc_vien_ids: [att.id, own.id] }))).status).toBe(201);   // giáo viên: trường này bị bỏ qua
+    expect([(await prisma.student.findUniqueOrThrow({ where: { id: own.id } })).classId, (await prisma.student.findUniqueOrThrow({ where: { id: att.id } })).classId]).toEqual([classId, classId]);
+    await prisma.session.delete({ where: { id: future.id } }); await prisma.attendance.deleteMany({ where: { sessionId: sess.id } }); await prisma.session.delete({ where: { id: sess.id } });
+    await prisma.student.deleteMany({ where: { id: { in: [a.id, b2.id, att.id, own.id] } } });
   });
   it('"Chọn tất cả giáo viên phù hợp": loại người sai chuyên môn/tạm nghỉ, nêu lý do; lưu lớp nêu rõ tên giáo viên chưa phù hợp', async () => {
     const q = (a: Agent, license: string) => a.get('/api/class-form/eligible-teachers').query({ kind: 'th', license, date: d(5) });

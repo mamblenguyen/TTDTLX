@@ -48,6 +48,16 @@ export class AuthController {
   @Public() @Post('logout') @HttpCode(200)
   logout(@Res({ passthrough: true }) res: Response) { res.clearCookie(COOKIE, { path: '/' }); return { ok: true }; }
 
+  /** Mọi vai trò tự đổi mật khẩu của mình. Đặt lại cookie phiên mới để thiết bị đang dùng không bị đăng xuất. */
+  @Post('change-password') @HttpCode(200)
+  async changePassword(@CurrentUser() u: AuthUser, @Body() b: { current_password?: string; new_password?: string }, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const h = String(req.headers?.authorization ?? '');
+    const old = (req as any).cookies?.[COOKIE] ?? (h.startsWith('Bearer ') ? h.slice(7) : '');
+    const r = await this.auth.changePassword(u.accountId, b?.current_password, b?.new_password, old);
+    this.setCookie(res, r.token, r.remember);
+    return { ok: true, token: r.token, message: 'Đã đổi mật khẩu.' };
+  }
+
   @Get('me')
   me(@CurrentUser() u: AuthUser, @Req() req: Request) {
     const h = String(req.headers?.authorization ?? '');

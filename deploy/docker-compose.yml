@@ -57,6 +57,7 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       PUSH_ENDPOINT_ALLOW: ${PUSH_ENDPOINT_ALLOW:-}
       JOBS_DISABLED: ${JOBS_DISABLED:-0}
+      JOBS_DAILY_AT: ${JOBS_DAILY_AT:-}
     volumes:
       - uploads:/data/uploads
     depends_on:

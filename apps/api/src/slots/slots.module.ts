@@ -14,6 +14,29 @@ import { str } from '../common/util';
 export class SlotsService {
   constructor(private prisma: PrismaService, private sessions: SessionsService, private audit: AuditService, private notify: NotifyService) {}
 
+  private slotText(s: { dateFrom: any; dateTo: any; timeFrom: string; timeTo: string }) {
+    const f = typeof s.dateFrom === 'string' ? s.dateFrom : dbToDate(s.dateFrom), t = typeof s.dateTo === 'string' ? s.dateTo : dbToDate(s.dateTo), vn = (x: string) => x.split('-').reverse().join('/');
+    return `${vn(f)}${f !== t ? ' – ' + vn(t) : ''} ${s.timeFrom}–${s.timeTo}`;
+  }
+  /** Giáo viên gửi đơn chờ xử lý: báo mọi người sắp lịch đang làm việc và quản trị viên. Lỗi gửi không làm hỏng việc tạo đơn. */
+  private async tellOffice(slot: { id: number; slotType: string; dateFrom: any; dateTo: any; timeFrom: string; timeTo: string; reason: string | null }, teacherName: string) {
+    try {
+      const leave = slot.slotType === 'unavailable';
+      const title = leave ? 'Giáo viên xin nghỉ dạy, chờ xử lý' : 'Giáo viên đăng ký lịch rảnh, chờ duyệt';
+      const msg = `${teacherName}: ${this.slotText(slot)}${slot.reason ? ' · ' + slot.reason : ''}`;
+      const sl = await this.prisma.staff.findMany({ where: { role: 'sap_lich', workStatus: { not: 'Ngừng công tác' } }, select: { id: true } });
+      for (const s of sl) await this.notify.send('sap_lich', s.id, 'leave', title, msg, `slot-${slot.id}-new-sl${s.id}`);
+      await this.notify.send('admin', 0, 'leave', title, msg, `slot-${slot.id}-new-admin`);
+    } catch { /* bỏ qua */ }
+  }
+  /** Báo lại giáo viên khi đơn của mình được duyệt / bị từ chối / bị hủy bởi người khác. */
+  private async tellTeacher(slot: { id: number; teacherId: number; slotType: string; dateFrom: any; dateTo: any; timeFrom: string; timeTo: string }, result: 'duyệt' | 'từ chối' | 'hủy', key: string) {
+    try {
+      const what = slot.slotType === 'unavailable' ? 'Đơn xin nghỉ dạy' : 'Đăng ký lịch rảnh';
+      await this.notify.send('giao_vien', slot.teacherId, 'leave', `${what} đã được ${result === 'duyệt' ? 'duyệt' : result === 'từ chối' ? 'từ chối' : 'hủy'}`, `${this.slotText(slot)}`, `slot-${slot.id}-${key}`);
+    } catch { /* bỏ qua */ }
+  }
+
   private canManage(u: AuthUser) { return isScheduler(u) || (isAdmin(u) && canAccess(u, 'giao-vien-nghiep-vu')); }
 
   async list(u: AuthUser, q: any) {
@@ -48,6 +71,7 @@ export class SlotsService {
       if (!conflicts) { await this.prisma.teacherSlot.update({ where: { id: slot.id }, data: { status: 'approved', reviewedBy: u.entityId } }); status = 'approved'; }
       await this.notify.send('giao_vien', teacherId, 'schedule', b.slotType === 'unavailable' ? 'Đã ghi lịch nghỉ cho bạn' : 'Đã ghi lịch rảnh cho bạn', `${from}${from !== to ? ' – ' + to : ''} ${b.timeFrom}–${b.timeTo} · ${reason}${conflicts ? ` · Đang xử lý ${conflicts} buổi dạy trùng.` : ''}`, `slot-${slot.id}-rec`);
     }
+    if (u.role === 'giao_vien' && status === 'pending') await this.tellOffice(slot, u.name);
     await this.audit.log(u, 'create', 'xin-nghi', slot.id);
     return { id: slot.id, status, conflicts };
   }
@@ -130,6 +154,8 @@ export class SlotsService {
       await tx.teacherSlot.update({ where: { id }, data: { status: 'approved', reviewedBy: u.entityId } });
     });
     for (const [role, rid, title, msg, key] of notices) await this.notify.send(role as any, rid, 'schedule', title, msg, key);
+    const done = await this.prisma.teacherSlot.findUnique({ where: { id } });
+    if (done) await this.tellTeacher(done, 'duyệt', 'ok');
     await this.audit.log(u, 'resolve', 'xin-nghi', id);
     return { ok: true };
   }
@@ -140,13 +166,16 @@ export class SlotsService {
     if (!(this.canManage(u) || (s.teacherId === u.entityId && s.status === 'pending'))) throw new ForbiddenException('Không có quyền hủy.');
     if (dbToDate(s.dateTo) < nowVN().date || !['pending', 'approved'].includes(s.status)) throw new BadRequestException('Lịch đã xử lý hoặc không thể thay đổi hồi tố.');
     await this.prisma.teacherSlot.update({ where: { id }, data: { status: 'cancelled', reviewedBy: u.entityId } });
+    if (s.teacherId !== u.entityId) await this.tellTeacher(s, 'hủy', 'cancel');   // người khác hủy đơn của giáo viên thì báo lại
     await this.audit.log(u, 'cancel', 'xin-nghi', id);
     return { ok: true };
   }
   async reject(u: AuthUser, id: number) {
     if (!isAdmin(u) || !canAccess(u, 'giao-vien-nghiep-vu')) throw new ForbiddenException('Chỉ quản trị viên.');
     const s = await this.prisma.teacherSlot.findUnique({ where: { id } }); if (!s || s.status !== 'pending') throw new BadRequestException('Lịch đã xử lý.');
-    await this.prisma.teacherSlot.update({ where: { id }, data: { status: 'rejected', reviewedBy: u.entityId } }); return { ok: true };
+    await this.prisma.teacherSlot.update({ where: { id }, data: { status: 'rejected', reviewedBy: u.entityId } });
+    await this.tellTeacher(s, 'từ chối', 'reject');
+    return { ok: true };
   }
 }
 
