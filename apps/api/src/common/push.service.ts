@@ -91,12 +91,13 @@ export class PushService {
     return n;
   }
 
-  /** Gọi từ NotifyService: gửi đẩy theo Cài đặt (bật/tắt, loại thông báo). Không bao giờ ném lỗi. */
-  async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = '') {
-    if (s.push_enabled !== undefined && !Number(s.push_enabled) && s.push_enabled !== true) return;
-    if (!typeAllowed(s.push_types, type)) return;
+  /** Gọi từ NotifyService: gửi đẩy theo Cài đặt (bật/tắt, loại thông báo). Không bao giờ ném lỗi; trả về số thiết bị gửi được. */
+  async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = ''): Promise<number> {
+    if (s.push_enabled !== undefined && !Number(s.push_enabled) && s.push_enabled !== true) return 0;
+    if (!typeAllowed(s.push_types, type)) return 0;
     const p = { title, body: message, url: pushUrlFor(role, type), tag: tag || undefined };
-    try { if (role === 'admin' && !id) await this.sendToAdmins(p); else if (id) await this.sendTo(role, id, p); } catch (e: any) { this.log.warn('Không đẩy được thông báo: ' + (e?.message ?? e)); }
+    try { if (role === 'admin' && !id) return await this.sendToAdmins(p); if (id) return await this.sendTo(role, id, p); } catch (e: any) { this.log.warn('Không đẩy được thông báo: ' + (e?.message ?? e)); }
+    return 0;
   }
 }
 

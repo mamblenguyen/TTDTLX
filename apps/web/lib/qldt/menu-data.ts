@@ -70,6 +70,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
     { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }] },
     { label: 'Giờ dạy giáo viên', pages: [{ slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
     { label: 'Xin nghỉ dạy', pages: [{ slug: 'xin-nghi', label: 'Xin nghỉ dạy' }] },
+    { label: 'Báo khách qua Zalo', pages: [{ slug: 'bao-zalo', label: 'Báo khách qua Zalo', office: true }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'lich-nghiep-vu', label: 'Học bù / đổi lịch / bảo lưu', module: true },
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: true, perm: 'lich-nghiep-vu' },
@@ -105,8 +106,8 @@ export const PAGE_LINKS: Record<string, Record<string, string>> = {
 /** router.php: các trang hợp lệ và giới hạn theo vai trò. */
 export const ALLOWED_PAGES = ['quen-mat-khau', 'dang-nhap', 'dashboard', 'hoc-vien', 'lop-hoc', 'ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'dang-ky-lich', 'lich-tong', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'tep-ho-so', 'chon-ghi-danh',
   'lich-hoc', 'nhan-vien', 'xe-tap-lai', 'tien-do', 'hoc-phi', 'sat-hach', 'bao-cao', 'nhat-ky', 'hop-dong', 'ho-so-so', 'thong-bao', 'yeu-cau', 'thu-chi', 'chi-phi-xe', 'diem-danh-qr', 'cong-cu',
-  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup'];
-export const SCHEDULER_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh'];
+  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup', 'bao-zalo'];
+export const SCHEDULER_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh', 'bao-zalo'];
 export const STUDENT_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'yeu-cau', 'thong-bao', 'diem-danh-qr', 'hop-dong', 'lich-ca-nhan', 'thanh-toan', 'tep-ho-so', 'chon-ghi-danh'];
 /** daotaolaixe_qldt_module_list(): các trang cần quyền module (nhân viên không phải Sắp lịch). */
 export const MODULE_PAGES = ['ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'nhan-vien', 'xe-tap-lai', 'thue-xe', 'thu-chi', 'chi-phi-xe', 'hoc-phi', 'hop-dong', 'ho-so-so', 'sat-hach', 'bao-cao', 'nhat-ky', 'cong-cu', 'noi-dung-website', 'cai-dat', 'nhan-xet', 'bao-duong-xe'];

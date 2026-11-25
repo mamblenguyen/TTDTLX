@@ -22,6 +22,7 @@ import { StudentDocsService } from './student-docs.service';
 import { PrivateFilesService } from '../common/private-files.service';
 import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
+import { normChannel } from '../common/zalo-queue';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'gplx_cu_truc_tiep', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
@@ -53,7 +54,7 @@ export class StudentFormService {
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
-      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '',
+      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -246,7 +247,7 @@ export class StudentFormService {
         cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap) || null, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null,
         phone: phone || null, address: sanitizeText(b.dia_chi) || null, email: email || null, licenseClass: license || null, classId: classId || null, status,
         tuitionTotal: tuition, feeSchedule: schedule.length ? (schedule as any) : Prisma.DbNull, emergencyName: sanitizeText(b.emergency_name) || null, emergencyPhone: sanitizeText(b.emergency_phone) || null,
-        currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data, note: sanitizeTextarea(b.ghi_chu).slice(0, 5000) || null,
+        contactChannel: normChannel(b.kenh_nhan_tin !== undefined ? b.kenh_nhan_tin : before?.contactChannel), currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data, note: sanitizeTextarea(b.ghi_chu).slice(0, 5000) || null,
         branchId: before && !String(b.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(b.chi_nhanh, before?.branchId ?? 0),
       };
       if (!id) row.intakeDate = dateToDb(today);

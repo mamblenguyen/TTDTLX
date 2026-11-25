@@ -67,6 +67,7 @@ ${branchSelect}
 <div class="dtlx-qldt-field-row">
 ${f('Họ tên *', `<input type="text" name="ho_ten" value="${esc(draft?.values.ho_ten ?? base.ho_ten ?? '')}" required>`)}
 ${f('Số điện thoại', `<input name="sdt" id="dtlx-hv-sdt" inputmode="tel" value="${esc(m('sdt'))}">`)}
+${f('Kênh nhận thông báo', `<select name="kenh_nhan_tin">${[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']].map(([v, l]) => `<option value="${v}"${(m('kenh_nhan_tin') || 'auto') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><small>Học viên không dùng app sẽ nằm trong mục "Báo khách qua Zalo" để người sắp lịch báo tay.</small>`)}
 </div>
 <div class="dtlx-qldt-field-row">
 ${f('Ngày sinh', `<input type="date" name="ngay_sinh" value="${esc(m('ngay_sinh'))}">`)}
