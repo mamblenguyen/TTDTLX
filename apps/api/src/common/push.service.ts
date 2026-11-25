@@ -21,6 +21,7 @@ export function endpointAllowed(endpoint: string): boolean {
 /** Đường dẫn mở khi bấm thông báo, theo loại. */
 export function pushUrlFor(role: string, type: string): string {
   if (['schedule', 'reminder', 'attendance'].includes(type)) return '/admin/lich-ca-nhan';
+  if (type === 'leave') return '/admin/xin-nghi';                           // đơn xin nghỉ / lịch rảnh (gửi, duyệt, từ chối)
   if (role === 'hoc_vien') return type === 'request' ? '/admin/yeu-cau' : ['debt', 'installment', 'payment'].includes(type) ? '/admin/thanh-toan' : '/admin/thong-bao';
   if (type === 'request') return '/admin/dang-ky-lich';                    // đề nghị đặt/đổi giờ chờ duyệt (giáo viên, sắp lịch, quản lý)
   if (role === 'admin' && type === 'payment') return '/admin/yeu-cau';      // học viên xác nhận thanh toán

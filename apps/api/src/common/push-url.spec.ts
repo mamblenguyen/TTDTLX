@@ -12,6 +12,9 @@ describe('pushUrlFor: bấm thông báo đẩy mở đúng trang', () => {
     for (const t of ['debt', 'installment', 'payment']) expect(pushUrlFor('hoc_vien', t)).toBe('/admin/thanh-toan');
     for (const t of ['feedback', 'training', 'expiry']) expect(pushUrlFor('hoc_vien', t)).toBe('/admin/thong-bao');
   });
+  it('đơn xin nghỉ / lịch rảnh (loại leave) → trang Xin nghỉ dạy, mọi vai trò', () => {
+    for (const role of ['giao_vien', 'sap_lich', 'admin']) expect(pushUrlFor(role, 'leave')).toBe('/admin/xin-nghi');
+  });
   it('quản trị: xác nhận thanh toán → Đơn trực tuyến & xác nhận thanh toán; hết hạn → Thông báo', () => {
     expect(pushUrlFor('admin', 'payment')).toBe('/admin/yeu-cau');
     expect(pushUrlFor('admin', 'expiry')).toBe('/admin/thong-bao');
