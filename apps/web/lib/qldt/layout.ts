@@ -106,10 +106,10 @@ function nav(c: Ctx, current: string, pending: Pending): string {
       continue;
     }
     const groupActive = items.some((i) => i.active), panel = 'dtlx-qldt-mega-' + g.id;
-    html += `<div class="dtlx-qldt-mega-group${groupActive ? ' is-current' : ''}"><button type="button" class="dtlx-qldt-mega-trigger${groupActive ? ' is-active' : ''}" aria-expanded="false" aria-controls="${esc(panel)}">${esc(g.label)}${g.id === 'lich' ? badge(pending.total) : ''}</button>`
+    html += `<div class="dtlx-qldt-mega-group${groupActive ? ' is-current' : ''}"><button type="button" class="dtlx-qldt-mega-trigger${groupActive ? ' is-active' : ''}" aria-expanded="false" aria-controls="${esc(panel)}">${esc(g.label)}${g.id === 'lich' ? badge(pending.total + (pending['bao-zalo'] ?? 0)) : ''}</button>`
       + `<div class="dtlx-qldt-mega-panel" id="${esc(panel)}"><div class="dtlx-qldt-mega-inner"><div class="dtlx-qldt-mega-intro"><strong>${esc(g.label)}</strong><p>${esc(g.desc)}</p></div><div class="dtlx-qldt-mega-links">`;
     for (const it of items) {
-      const b = 'lich' === it.hub ? badge(pending.total) : 'giao-vien-nghiep-vu' === it.slug ? badge(pending['giao-vien-nghiep-vu'] ?? 0) : '';
+      const b = 'lich' === it.hub ? badge(pending.total + (pending['bao-zalo'] ?? 0)) : 'giao-vien-nghiep-vu' === it.slug ? badge(pending['giao-vien-nghiep-vu'] ?? 0) : '';
       html += `<a href="${esc(url(it.slug, it.args))}" class="${it.active ? 'is-active' : ''}"${it.active ? ' aria-current="page"' : ''}><span class="dtlx-qldt-mega-label">${esc(it.label)}${b}</span><span class="dtlx-qldt-mega-desc">${esc(it.desc)}</span></a>`;
     }
     html += '</div></div></div></div>';
@@ -223,6 +223,15 @@ ${tabBar}<main class="dtlx-qldt-main">
 ${renderTabs(c, active, pending)}
 <h1 class="dtlx-qldt-page-title">${esc(title)}</h1>
 <div class="dtlx-qldt-page-actions">${pageLinks(c, active)}</div>
+${zaloReminder(c, active, pending)}`;
+}
+
+/** Nhắc người sắp lịch còn học viên chờ báo Zalo (hiện trên các trang sắp lịch, sau mỗi thao tác xếp/đổi/hủy lịch). */
+const ZALO_REMIND_PAGES = ['lich-tong', 'lich-hoc', 'lich-ca-nhan', 'lich-nghiep-vu', 'dang-ky-lich', 'lop-hoc', 'gio-day', 'xin-nghi'];
+function zaloReminder(c: Ctx, active: string, pending: Pending): string {
+  const n = pending['bao-zalo'] ?? 0;
+  if (!n || !isOffice(c.me) || !ZALO_REMIND_PAGES.includes(active)) return '';
+  return `<div class="dtlx-qldt-card dtlx-qldt-note dtlx-no-print" role="status"><strong>${n} học viên cần báo qua Zalo</strong> về thay đổi lịch/học phí. <a href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>
 `;
 }
 

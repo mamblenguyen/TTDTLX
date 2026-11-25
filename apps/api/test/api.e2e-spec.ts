@@ -3013,3 +3013,47 @@ describe('Nhật ký: tải thêm theo con trỏ', () => {
     expect(byMod.rows.every((r: any) => r.module === mod)).toBe(true);
   });
 });
+
+describe('Hàng đợi "Cần báo Zalo": học viên không dùng app để người sắp lịch báo tay', () => {
+  let notifySvc: NotifyService, settingsSvc: SettingsService, prevCfg: any, origSender: any;
+  const key = () => 'zq-' + Date.now() + Math.random();
+  beforeAll(async () => {
+    notifySvc = app.get(NotifyService); settingsSvc = app.get(SettingsService); prevCfg = await settingsSvc.get('dtlx_qldt_notify_settings'); origSender = notifySvc.sender;
+    notifySvc.sender = { email: async () => undefined, sms: async () => undefined, zalo: async () => undefined };
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 0, zalo_oa_enabled: 0 });   // không có ZNS tự động
+    await prisma.student.update({ where: { id: ids.studentA }, data: { phone: '0900000001', status: 'Đang học', contactChannel: 'auto' } });
+    await prisma.zaloTask.deleteMany({});
+  });
+  afterAll(async () => { notifySvc.sender = origSender; await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prevCfg ?? {}); await prisma.student.update({ where: { id: ids.studentA }, data: { contactChannel: 'auto' } }); });
+
+  it('đổi lịch cho học viên chưa cài app → vào hàng đợi; các tin sau gộp vào cùng một việc', async () => {
+    await notifySvc.send('hoc_vien', ids.studentA, 'schedule', 'Đổi giờ học', 'Thứ 2 đổi sang 8h', key());
+    await notifySvc.send('hoc_vien', ids.studentA, 'debt', 'Nhắc học phí còn thiếu', 'Còn nợ 1.000.000 VNĐ', key());
+    const list = (await sched.get('/api/zalo-tasks').expect(200)).body;
+    const t = list.items.find((x: any) => x.studentId === ids.studentA);
+    expect(t).toMatchObject({ reason: 'no_push', count: 2, link: 'https://zalo.me/84900000001' });
+    expect(t.text).toContain('Đổi giờ học'); expect(t.text).toContain('Nhắc học phí còn thiếu');
+    expect(list.summary.pending).toBeGreaterThan(0);
+    expect((await sched.get('/api/dashboard/pending').expect(200)).body['bao-zalo']).toBeGreaterThan(0);
+  });
+
+  it('loại tin không thuộc lịch học/học phí và khách chọn "chỉ app" thì không vào hàng đợi', async () => {
+    await prisma.zaloTask.deleteMany({});
+    await notifySvc.send('hoc_vien', ids.studentA, 'feedback', 'Nhận xét mới', 'Tốt', key());
+    await sched.post(`/api/zalo-tasks/channel/${ids.studentA}`).send({ channel: 'app' }).expect(201);
+    await notifySvc.send('hoc_vien', ids.studentA, 'schedule', 'Hủy buổi', 'Hủy thứ 3', key());
+    expect(await prisma.zaloTask.count()).toBe(0);
+    await sched.post(`/api/zalo-tasks/channel/${ids.studentA}`).send({ channel: 'zalo' }).expect(201);
+    await notifySvc.send('hoc_vien', ids.studentA, 'schedule', 'Hủy buổi', 'Hủy thứ 3', key());
+    expect((await prisma.zaloTask.findFirst({}))!.reason).toBe('channel');
+  });
+
+  it('đánh dấu đã báo / bỏ qua: chỉ một lần, bỏ qua phải có lý do; giáo viên và học viên không truy cập được', async () => {
+    const t = (await prisma.zaloTask.findFirst({ where: { status: 'pending' } }))!;
+    await sched.post(`/api/zalo-tasks/${t.id}/skip`).send({}).expect(400);
+    await sched.post(`/api/zalo-tasks/${t.id}/done`).send({}).expect(201);
+    await admin.post(`/api/zalo-tasks/${t.id}/done`).send({}).expect(404);
+    expect((await sched.get('/api/zalo-tasks').query({ status: 'done' }).expect(200)).body.items.some((x: any) => x.id === t.id)).toBe(true);
+    await teacher.get('/api/zalo-tasks').expect(403);
+  });
+});

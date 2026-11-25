@@ -1,7 +1,7 @@
 import { Controller, ForbiddenException, Get, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
-import { AuthUser, canAccess, isAdmin, isScheduler, isStudent } from '../auth/access';
+import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
 import { scheduleBalance } from '../common/fee-schedule';
 import { ScopeService } from '../common/scope.service';
@@ -35,9 +35,10 @@ export class DashboardExtrasService {
 
   /** flow_pending_counts: đơn đang chờ bạn xử lý theo trang. */
   async pending(u: AuthUser) {
-    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
+    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, 'bao-zalo': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
     if (isStudent(u) || !u.entityId) return out;
     const admin = isAdmin(u), today = nowVN().date;
+    if (isOffice(u)) { out['bao-zalo'] = await this.prisma.zaloTask.count({ where: { status: 'pending' } }); }   // việc "Cần báo Zalo" đang chờ
     const push = (page: string, id: number, student: string, text: string) => { (out as any)[page]++; out.total++; if (out.items.length < 6) out.items.push({ id, student, text, page }); };
     if (admin) {
       const rows = await this.prisma.request.findMany({ where: { status: 'pending' }, orderBy: { id: 'desc' }, take: 300, include: { student: { select: { fullName: true } } } });

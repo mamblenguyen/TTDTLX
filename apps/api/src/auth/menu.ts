@@ -15,6 +15,7 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
     { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh' }] },
     { label: 'Giờ dạy giáo viên', pages: [{ slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
     { label: 'Xin nghỉ dạy', pages: [{ slug: 'xin-nghi', label: 'Xin nghỉ dạy' }] },
+    { label: 'Báo khách qua Zalo', pages: [{ slug: 'bao-zalo', label: 'Báo khách qua Zalo', office: true }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'lich-nghiep-vu', label: 'Học bù / đổi lịch / bảo lưu', module: 'lich-nghiep-vu' },
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: 'lich-nghiep-vu' },
