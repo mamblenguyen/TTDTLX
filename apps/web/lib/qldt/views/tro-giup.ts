@@ -1,8 +1,9 @@
 /** Trợ giúp: thông tin liên hệ trung tâm, hướng dẫn nhanh theo vai trò, câu hỏi thường gặp. Mở được cho mọi vai trò. */
-import { esc } from '../html';
+import { esc, url } from '../html';
 import { Ctx, api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
+import { redirect } from './dang-nhap';
 
 const GUIDE: Record<string, [string, string][]> = {
   hoc_vien: [
@@ -33,6 +34,7 @@ const GUIDE: Record<string, [string, string][]> = {
   ],
 };
 const FAQ: [string, string][] = [
+  ['Đổi mật khẩu như thế nào?', 'Vào Cài đặt & Trợ giúp, kéo xuống thẻ "Đổi mật khẩu", nhập mật khẩu hiện tại và mật khẩu mới (tối thiểu 6 ký tự). Sau khi đổi, các thiết bị khác đang đăng nhập phải đăng nhập lại.'],
   ['Tôi quên mật khẩu?', 'Học viên: ở trang đăng nhập bấm "Quên mật khẩu", nhập tên đăng nhập và số điện thoại đã đăng ký để nhận mã xác nhận. Giáo viên, nhân viên: liên hệ quản trị viên.'],
   ['Chữ nhỏ khó đọc?', 'Vào mục Cài đặt & Trợ giúp, dùng nút A− / A+ ở phần Cài đặt cá nhân để đổi cỡ chữ. Cài đặt này được nhớ trên máy của bạn.'],
   ['Cài ứng dụng như thế nào?', 'Chrome/Edge: bấm biểu tượng cài đặt ở thanh địa chỉ hoặc nút "Cài đặt" ở thanh xanh dưới màn hình. iPhone (Safari): nút Chia sẻ → Thêm vào MH chính.'],
@@ -48,6 +50,13 @@ export const view: View = {
 <div class="dtlx-qldt-field"><label>Cỡ chữ</label><div data-dtlx-fs-host></div><p class="description">Chọn mức chữ dễ đọc nhất với bạn. Cài đặt được nhớ trên máy này.</p></div>
 <div class="dtlx-qldt-field"><label>Thông báo trên thiết bị</label><div data-dtlx-push-host></div><p class="description">Nhận nhắc lịch học và tin quan trọng ngay trên điện thoại hoặc máy tính, miễn phí. Trên iPhone cần cài ứng dụng lên màn hình chính trước.</p></div>
 <div class="dtlx-qldt-field"><label>Hướng dẫn</label><button type="button" class="dtlx-qldt-btn" data-dtlx-onboard>▶ Xem lại hướng dẫn từng bước</button></div></div>`;
+    h += `<div class="dtlx-qldt-card" id="doi-mat-khau"><h2>Đổi mật khẩu</h2>
+<form method="post" class="dtlx-qldt-form" autocomplete="off"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">
+<div class="dtlx-qldt-field"><label for="mk-cu">Mật khẩu hiện tại</label><input type="password" id="mk-cu" name="current_password" autocomplete="current-password" required></div>
+<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label for="mk-moi">Mật khẩu mới (tối thiểu 6 ký tự)</label><input type="password" id="mk-moi" name="new_password" autocomplete="new-password" minlength="6" required></div>
+<div class="dtlx-qldt-field"><label for="mk-lai">Nhập lại mật khẩu mới</label><input type="password" id="mk-lai" name="confirm_password" autocomplete="new-password" minlength="6" required></div></div>
+<p class="description">Sau khi đổi, các thiết bị khác đang đăng nhập bằng tài khoản này phải đăng nhập lại. Thiết bị này giữ nguyên.</p>
+<button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary">Đổi mật khẩu</button></form></div>`;
     const rows = [
       ct.phone ? `<p>📞 <strong>Hotline:</strong> <a href="tel:${esc(ct.phone.replace(/[^0-9+]/g, ''))}">${esc(ct.phone)}</a></p>` : '',
       ct.zalo && /^https:\/\//.test(ct.zalo) ? `<p>💬 <strong>Zalo:</strong> <a href="${esc(ct.zalo)}" target="_blank" rel="noopener">${esc(ct.zalo)}</a></p>` : '',
@@ -58,5 +67,14 @@ export const view: View = {
     h += `<div class="dtlx-qldt-card"><h2>Hướng dẫn nhanh</h2><ol style="margin:0;padding-left:22px;line-height:1.7">${(GUIDE[role] ?? GUIDE.admin).map(([t, d]) => `<li><strong>${esc(t)}.</strong> ${esc(d)}</li>`).join('')}</ol></div>`;
     h += `<div class="dtlx-qldt-card"><h2>Câu hỏi thường gặp</h2>${FAQ.map(([q, a]) => `<details style="padding:8px 0;border-bottom:1px solid #eef1f6"><summary style="cursor:pointer;font-weight:700;min-height:32px">${esc(q)}</summary><p style="margin:8px 0 0">${esc(a)}</p></details>`).join('')}</div>`;
     return h + layoutEnd();
+  },
+
+  async post(c: Ctx, form: FormData) {
+    const back = (msg: string, type: 'success' | 'error', cookies: string[] = []) => redirect(c, url('tro-giup', { msg, type }) + '#doi-mat-khau', cookies);
+    const cur = String(form.get('current_password') ?? ''), nw = String(form.get('new_password') ?? ''), again = String(form.get('confirm_password') ?? '');
+    if (!cur || !nw) return back('Vui lòng nhập mật khẩu hiện tại và mật khẩu mới.', 'error');
+    if (nw !== again) return back('Mật khẩu nhập lại không khớp.', 'error');
+    const r = await api<any>(c, '/auth/change-password', { body: { current_password: cur, new_password: nw } });
+    return r.status < 400 ? back('Đã đổi mật khẩu. Các thiết bị khác cần đăng nhập lại.', 'success', r.setCookies) : back(r.data?.message || 'Chưa đổi được mật khẩu. Hãy thử lại.', 'error');
   },
 };

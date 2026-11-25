@@ -8,6 +8,7 @@ import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { sanitizeText } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
 import { BranchService } from '../common/branch.service';
+import { NotifyService } from '../common/notify.service';
 import { studentChanges } from '../common/student-rules';
 import { EXAM_PARTS, REQ_KEYS, classTeacherIds, normalizeTeacherPick, teacherIssues, teacherNames, validateClass } from '../common/class-rules';
 
@@ -18,7 +19,7 @@ const PER_PAGE = 20;
 /** Lớp học theo views/lop-hoc.php: danh sách có tìm kiếm + phân trang, form thêm/sửa, lưu có đầy đủ kiểm tra. */
 @Injectable()
 export class ClassFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService, private notify: NotifyService) {}
 
   /** Giáo viên chỉ sửa được lớp mình được phân công. */
   private async teacherCanEdit(u: AuthUser, id: number) {
@@ -40,7 +41,7 @@ export class ClassFormService {
     for (const c of rows) {
       const names = (k: string) => c.teachers.filter((t) => t.kind === k).map((t) => t.staff.fullName);
       const extra = await this.defaultNames(c);
-      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', canEdit: isAdmin(u) || (await this.teacherCanEdit(u, c.id)) });
+      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', canEdit: isOffice(u) || (await this.teacherCanEdit(u, c.id)) });
     }
     return { isAdmin: isAdmin(u), canCreate: isOffice(u), total, page, perPage: PER_PAGE, search, rows: out };
   }
@@ -57,7 +58,7 @@ export class ClassFormService {
     if (id) {
       c = await this.prisma.class.findUnique({ where: { id }, include: { teachers: true } });
       if (!c) throw new NotFoundException('Không tìm thấy lớp học.');
-      if (!isAdmin(u) && !(await this.teacherCanEdit(u, id))) throw new ForbiddenException('Giáo viên chỉ sửa được lớp mình được phân công.');
+      if (!isOffice(u) && !(await this.teacherCanEdit(u, id))) throw new ForbiddenException('Giáo viên chỉ sửa được lớp mình được phân công.');
     }
     const courses = await this.prisma.course.findMany({ where: { status: { in: ['publish', 'draft'] } }, orderBy: { title: 'asc' }, take: 100, select: { id: true, title: true, licenseClass: true, curriculum: true } });
     const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
@@ -76,11 +77,12 @@ export class ClassFormService {
     const extra = [...new Set([...sel('lt'), ...sel('th')])].filter((x) => !known.has(x));
     const more = extra.length ? await this.prisma.staff.findMany({ where: { id: { in: extra } }, select: { id: true, fullName: true } }) : [];
     return {
-      classNames, id, isAdmin: isAdmin(u), canAssign: isAdmin(u) || !id,   // Sắp lịch được tạo lớp mới và xếp học viên ngay khi tạo; sửa lớp có sẵn vẫn là việc của quản trị/giáo viên được phân công
+      classNames, id, isAdmin: isAdmin(u), canAssign: isOffice(u),   // quản trị và Sắp lịch xếp / gỡ học viên được cả khi tạo lớp lẫn lớp có sẵn
+      studentsOnly: !!id && isScheduler(u),   // Sắp lịch mở lớp có sẵn chỉ để xếp / gỡ học viên, không sửa thông tin lớp
       values: c ? { name: c.name, courseId: c.courseId ?? 0, license: c.licenseClass ?? '', location: c.location ?? '', start: dbToDate(c.startDate), end: dbToDate(c.endDate), capacity: c.capacity || 30, status: c.status || 'Đang mở', parts: Array.isArray(d.exam_parts) ? d.exam_parts : EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, Number(d[k]) || 0])) } : { name: '', courseId: defCourse, license: '', location: '', start: defStart, end: '', capacity: 30, status: 'Đang mở', parts: EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, 0])) },
       branch: c ? c.branchId || (await this.branches.defaultId()) : (await this.branches.options(u)).current, branchOptions: (await this.branches.options(u)).branches,
-      candidates: isAdmin(u) || !id ? await this.candidates(id) : [],
-      owners: isAdmin(u) || !id ? await this.owners() : [], defaultOwner: isScheduler(u) ? u.entityId : 0,
+      candidates: isOffice(u) ? await this.candidates(id) : [],
+      owners: isOffice(u) ? await this.owners() : [], defaultOwner: isScheduler(u) ? u.entityId : 0,
       examParts: EXAM_PARTS, teachers: [...teachers, ...more], selected: { lt: sel('lt'), th: sel('th') }, defaults: { lt: c?.theoryTeacherId ?? 0, th: c?.practiceTeacherId ?? 0 },
       courses: courses.map((k) => ({ id: k.id, title: k.title, license: k.licenseClass, curriculum: Array.isArray(k.curriculum) ? k.curriculum : [] })),
     };
@@ -96,7 +98,9 @@ export class ClassFormService {
   private async candidates(classId: number) {
     const defId = await this.branches.defaultId();
     const rows = await this.prisma.student.findMany({ where: { status: { notIn: ['Nghỉ', 'Lưu trữ'] }, OR: [{ classId: null }, ...(classId ? [{ classId }] : [])] }, orderBy: { id: 'desc' }, take: 5000, select: { id: true, fullName: true, phone: true, licenseClass: true, courseId: true, branchId: true, classId: true, ownerId: true, cccd: true } });
-    return rows.map((s) => ({ id: s.id, name: s.fullName, phone: s.phone ?? '', license: s.licenseClass ?? '', course: s.courseId ?? 0, branch: s.branchId || defId, owner: s.ownerId ?? 0, cccd: s.cccd ?? '', inClass: s.classId === classId && !!classId }));
+    // Học viên đã có điểm danh trong lớp này thì không gỡ khỏi lớp được (sẽ làm sai tiến độ học)
+    const attended = new Set<number>(classId ? (await this.prisma.attendance.findMany({ where: { session: { classId } }, select: { studentId: true }, distinct: ['studentId'] })).map((a) => a.studentId) : []);
+    return rows.map((s) => ({ id: s.id, name: s.fullName, phone: s.phone ?? '', license: s.licenseClass ?? '', course: s.courseId ?? 0, branch: s.branchId || defId, owner: s.ownerId ?? 0, cccd: s.cccd ?? '', inClass: s.classId === classId && !!classId, locked: s.classId === classId && !!classId && attended.has(s.id) }));
   }
 
   /** Dữ kiện giáo viên dùng để kiểm tra chuyên môn / giấy phép / thời gian công tác. */
@@ -120,10 +124,12 @@ export class ClassFormService {
   /** Lưu lớp (thêm: id=null). Mọi kiểm tra theo thứ tự của views/lop-hoc.php. */
   async save(u: AuthUser, id: number | null, b: Record<string, any>) {
     if (!id && !isOffice(u)) throw new ForbiddenException('Không có quyền.');
-    if (id && !isAdmin(u) && !(await this.teacherCanEdit(u, id))) fail('Giáo viên chỉ sửa được lớp mình được phân công.');
+    if (id && !isOffice(u) && !(await this.teacherCanEdit(u, id))) fail('Giáo viên chỉ sửa được lớp mình được phân công.');
+    if (id && isScheduler(u)) return this.saveStudentsOnly(u, id, b);   // Sắp lịch: chỉ xếp / gỡ học viên, thông tin lớp giữ nguyên
     const name = sanitizeText(b.ten_lop);
     if (!name) fail('Vui lòng nhập Tên lớp.');
-    return withNamedLock(this.prisma, 'calendar-write', async (tx) => {
+    const gone: { id: number; name: string }[] = [];
+    const res = await withNamedLock(this.prisma, 'calendar-write', async (tx) => {
       const before: any = id ? await tx.class.findUnique({ where: { id }, include: { teachers: true } }) : null;
       if (id && !before) fail('Lớp không hợp lệ.');
       const body: Record<string, any> = { ...b };
@@ -182,14 +188,68 @@ export class ClassFormService {
       await tx.classTeacher.deleteMany({ where: { classId: saved.id } });
       const rows = [...pickLt.ids.map((staffId) => ({ classId: saved.id, staffId, kind: 'lt' })), ...pickTh.ids.map((staffId) => ({ classId: saved.id, staffId, kind: 'th' }))];
       if (rows.length) await tx.classTeacher.createMany({ data: rows });
+      const removed = id && isAdmin(u) ? await this.removeStudents(tx, u, saved, body.go_hoc_vien_ids, today, gone) : 0;
       const assigned = isAdmin(u) || !id ? await this.assignStudents(tx, u, saved, body.hoc_vien_ids, v.size, today) : 0;
       await this.audit.log(u, id ? 'update' : 'create', 'lop-hoc', saved.id, name);
-      if (assigned) return { id: saved.id, message: (id ? 'Đã cập nhật lớp học' : 'Đã thêm lớp học') + ` và xếp ${assigned} học viên vào lớp.` };
-      return { id: saved.id, message: id ? 'Đã cập nhật lớp học.' : 'Đã thêm lớp học.' };
+      return { id: saved.id, message: (id ? 'Đã cập nhật lớp học' : 'Đã thêm lớp học') + this.studentTail(assigned, removed) };
     });
+    await this.tellRemoved(res.id, gone);
+    return res;
   }
 
-  /** Xếp học viên vào lớp ngay trong form lớp (quản trị, hoặc Sắp lịch khi tạo lớp mới). Vi phạm bất kỳ điều kiện nào → báo lỗi nêu tên và lý do, không lưu gì (giao dịch bị hủy). */
+  private studentTail(assigned: number, removed: number): string {
+    const parts = [assigned ? `xếp ${assigned} học viên vào lớp` : '', removed ? `gỡ ${removed} học viên khỏi lớp` : ''].filter(Boolean);
+    return parts.length ? ' và ' + parts.join(', ') + '.' : '.';
+  }
+
+  /** Sắp lịch mở lớp có sẵn: chỉ xếp thêm / gỡ học viên, không đụng thông tin lớp. */
+  private async saveStudentsOnly(u: AuthUser, id: number, b: Record<string, any>) {
+    const gone: { id: number; name: string }[] = [];
+    const res = await withNamedLock(this.prisma, 'calendar-write', async (tx) => {
+      const cls: any = await tx.class.findUnique({ where: { id } });
+      if (!cls) return fail('Lớp không hợp lệ.');
+      const today = nowVN().date;
+      const removed = await this.removeStudents(tx, u, cls, b.go_hoc_vien_ids, today, gone);
+      const assigned = await this.assignStudents(tx, u, cls, b.hoc_vien_ids, cls.capacity, today);
+      if (assigned || removed) await this.audit.log(u, 'update', 'lop-hoc', cls.id, cls.name);
+      return { id: cls.id, message: 'Đã cập nhật danh sách học viên của lớp' + this.studentTail(assigned, removed) };
+    });
+    await this.tellRemoved(res.id, gone);
+    return res;
+  }
+
+  /** Báo cho học viên vừa bị gỡ khỏi lớp (sau khi lưu thành công), để họ không bất ngờ khi lịch học biến mất. */
+  private async tellRemoved(classId: number, gone: { id: number; name: string }[]) {
+    if (!gone.length) return;
+    const c = await this.prisma.class.findUnique({ where: { id: classId }, select: { name: true } });
+    for (const s of gone) await this.notify.send('hoc_vien', s.id, 'schedule', `Bạn không còn thuộc lớp ${c?.name ?? ''}`, `Trung tâm đã gỡ bạn khỏi lớp ${c?.name ?? ''} nên lịch học của lớp này không còn hiển thị. Vui lòng liên hệ trung tâm hoặc người phụ trách hồ sơ nếu cần xếp lớp khác.`, `class-remove-${classId}-${s.id}-${Date.now()}`).catch(() => false);
+  }
+
+  /** Gỡ học viên khỏi lớp (quản trị, Sắp lịch). Chặn khi học viên đã có điểm danh trong lớp (làm sai tiến độ) hoặc còn buổi sắp tới xếp riêng cho học viên. Không cần lý do. */
+  private async removeStudents(tx: any, u: AuthUser, cls: any, raw: unknown, today: string, gone: { id: number; name: string }[]): Promise<number> {
+    const ids = [...new Set((Array.isArray(raw) ? raw : raw === undefined || raw === '' ? [] : [raw]).map((x: any) => parseInt(String(x), 10) || 0).filter((x: number) => x > 0))];
+    if (!ids.length) return 0;
+    const students: any[] = await tx.student.findMany({ where: { id: { in: ids }, classId: cls.id } });
+    if (students.length !== ids.length) fail('Có học viên không còn thuộc lớp này. Hãy tải lại trang rồi thử lại.');
+    const attended = new Set<number>((await tx.attendance.findMany({ where: { studentId: { in: ids }, session: { classId: cls.id } }, select: { studentId: true }, distinct: ['studentId'] })).map((a: any) => a.studentId));
+    if (attended.size) fail(`Không gỡ được ${students.filter((s) => attended.has(s.id)).map((s) => s.fullName).join(', ')}: đã có điểm danh trong lớp này, gỡ sẽ làm sai tiến độ học. Nếu học viên đã nghỉ học, hãy đổi trạng thái ở hồ sơ học viên.`);
+    for (const s of students) {
+      const own = await tx.session.count({ where: { classId: cls.id, studentId: s.id, date: { gte: dateToDb(today) } } });
+      if (own) fail(`Không gỡ được ${s.fullName}: còn ${own} buổi sắp tới xếp riêng cho học viên này. Hãy hủy hoặc đổi các buổi đó trước.`);
+    }
+    for (const s of students) {
+      await tx.sessionParticipant.deleteMany({ where: { studentId: s.id, session: { classId: cls.id, date: { gte: dateToDb(today) } } } });   // bỏ khỏi danh sách tham gia các buổi sắp tới của lớp
+      const d = dataOf(s);
+      d.events = [...(Array.isArray(d.events) ? d.events : []), { at: new Date().toISOString(), actor: u.entityId, name: s.fullName, reason: 'Gỡ khỏi lớp từ form lớp học', changes: studentChanges({ classId: s.classId, licenseClass: s.licenseClass, status: s.status }, { classId: null, licenseClass: s.licenseClass, status: s.status }) }];
+      d.studentRevision = (Number(d.studentRevision) || 0) + 1;
+      await tx.student.update({ where: { id: s.id }, data: { classId: null, classJoinedAt: null, data: d } });
+      await this.audit.log(u, 'update', 'hoc-vien', s.id, s.fullName, { class_id: null, reason: 'Gỡ khỏi lớp từ form lớp học' });
+      gone.push({ id: s.id, name: s.fullName });
+    }
+    return students.length;
+  }
+
+  /** Xếp học viên vào lớp ngay trong form lớp (quản trị hoặc Sắp lịch). Vi phạm bất kỳ điều kiện nào → báo lỗi nêu tên và lý do, không lưu gì (giao dịch bị hủy). */
   private async assignStudents(tx: any, u: AuthUser, cls: any, raw: unknown, capacity: number, today: string): Promise<number> {
     const ids = [...new Set((Array.isArray(raw) ? raw : raw === undefined || raw === '' ? [] : [raw]).map((x: any) => parseInt(String(x), 10) || 0).filter((x: number) => x > 0))];
     if (!ids.length) return 0;
