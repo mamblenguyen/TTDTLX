@@ -22,6 +22,7 @@ export function endpointAllowed(endpoint: string): boolean {
 export function pushUrlFor(role: string, type: string, tag = ''): string {
   if (role === 'hoc_vien' && /^theory-/.test(tag)) return '/admin/ly-thuyet';   // lịch / nhắc lý thuyết: mở trang có nút Xác nhận tham gia
   if (['schedule', 'reminder', 'attendance'].includes(type)) return '/admin/lich-ca-nhan';
+  if (type === 'practice_ready') return '/admin/xep-thuc-hanh';           // học viên xong lý thuyết, chờ xếp thực hành
   if (type === 'theory_approval') return '/admin/duyet-ly-thuyet';        // nhắc văn phòng duyệt lịch lý thuyết sáng thứ Hai
   if (type === 'leave') return '/admin/xin-nghi';                           // đơn xin nghỉ / lịch rảnh (gửi, duyệt, từ chối)
   if (role === 'hoc_vien') return type === 'request' ? '/admin/yeu-cau' : ['debt', 'installment', 'payment'].includes(type) ? '/admin/thanh-toan' : '/admin/thong-bao';

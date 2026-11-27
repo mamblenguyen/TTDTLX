@@ -8,6 +8,7 @@ import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, nowVN } from '../src/common/time';
 import { JobsService } from '../src/jobs/jobs.service';
+import { PracticeService } from '../src/sessions/practice.service';
 import { NotifyService } from '../src/common/notify.service';
 import { SettingsService } from '../src/common/settings.service';
 import { isoWeekday } from '../src/common/notify-delivery';
@@ -3055,5 +3056,65 @@ describe('Hàng đợi "Cần báo Zalo": học viên không dùng app để ng�
     await admin.post(`/api/zalo-tasks/${t.id}/done`).send({}).expect(404);
     expect((await sched.get('/api/zalo-tasks').query({ status: 'done' }).expect(200)).body.items.some((x: any) => x.id === t.id)).toBe(true);
     await teacher.get('/api/zalo-tasks').expect(403);
+  });
+});
+describe('Chờ xếp thực hành sau lý thuyết: danh sách, gợi ý giờ rảnh, xếp buổi, nhắc', () => {
+  let sid: number; const made: number[] = [];
+  const rows = [
+    { id: 'sh', ten: 'Thực hành sa hình', loai: 'sa_hinh', so_luong: 4, don_vi: 'buoi', bat_buoc: true },
+    { id: 'dat', ten: 'Thực hành đường trường (DAT)', loai: 'duong_truong', so_luong: 810, don_vi: 'km', gio_kem: 20, bat_buoc: true },
+    { id: 'bd', ten: 'Chạy ban đêm', loai: 'ban_dem', so_luong: 2, don_vi: 'gio', bat_buoc: true },
+  ];
+  beforeAll(async () => {
+    const s = await prisma.student.create({ data: { fullName: 'HV Chờ Thực Hành', licenseClass: 'B', classId: ids.class, status: 'Đang học', phone: '0900000099', curriculumSnapshot: { rows },
+      data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-01T01:00:00.000Z' } } } });
+    sid = s.id;
+  });
+  afterAll(async () => { await prisma.session.deleteMany({ where: { id: { in: made } } }); await prisma.notification.deleteMany({ where: { recipientRole: 'hoc_vien', recipientId: sid } }); await prisma.student.delete({ where: { id: sid } }); });
+
+  it('xong lý thuyết, còn thiếu thực hành → có trong danh sách chờ (chỉ văn phòng xem được)', async () => {
+    const r = await sched.get('/api/practice/queue').expect(200);
+    const me = r.body.items.find((x: any) => x.id === sid);
+    expect(me).toMatchObject({ upcoming: 0, classId: ids.class });
+    expect(me.needs.map((n: any) => n.text)).toEqual(['Thực hành sa hình: còn 4 buổi', 'Thực hành đường trường (DAT): còn 810 km · 20 giờ', 'Chạy ban đêm: còn 2 giờ']);
+    await teacher.get('/api/practice/queue').expect(403);
+  });
+
+  it('gợi ý sa hình: thầy thực hành của lớp, xe còn hạn, từ ngày mai; xếp một chạm rồi giờ đó không còn được gợi ý', async () => {
+    const g = await sched.get(`/api/practice/suggest/${sid}`).query({ loai: 'sa_hinh', dur: 120 }).expect(200);
+    expect(g.body.suggestions.length).toBeGreaterThan(0);
+    const cls = await prisma.class.findUniqueOrThrow({ where: { id: ids.class }, include: { teachers: true } });
+    const classPractice = [cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean);
+    for (const s of g.body.suggestions) { expect(classPractice).toContain(s.teacherId); expect(s.date > today).toBe(true); }
+    const pick = g.body.suggestions[0];
+    const r = await sched.post('/api/practice/schedule').send({ studentId: sid, category: 'sa_hinh', date: pick.date, start: pick.start, end: pick.end, teacherId: pick.teacherId, vehicleId: pick.vehicleId }).expect(201);
+    made.push(r.body.session.id);
+    expect(r.body.session).toMatchObject({ type: 'Thực hành', category: 'sa_hinh', date: pick.date, start: pick.start, teacherId: pick.teacherId });
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: sid, title: 'Lịch học thực hành mới' } })).toBe(1);
+    const g2 = await sched.get(`/api/practice/suggest/${sid}`).query({ loai: 'sa_hinh', dur: 120 }).expect(200);
+    expect(g2.body.suggestions.some((s: any) => s.date === pick.date && s.start === pick.start)).toBe(false);
+    expect(g2.body.upcoming).toBe(1);
+    // xếp trùng giờ đã có → hệ thống kiểm tra lại và từ chối
+    await sched.post('/api/practice/schedule').send({ studentId: sid, category: 'sa_hinh', date: pick.date, start: pick.start, end: pick.end, teacherId: pick.teacherId, vehicleId: pick.vehicleId }).expect(400);
+  });
+
+  it('gợi ý DAT khi còn thiếu giờ ban đêm: ưu tiên buổi tối', async () => {
+    const g = await sched.get(`/api/practice/suggest/${sid}`).query({ loai: 'duong_truong', dur: 120 }).expect(200);
+    expect(g.body.suggestions[0]).toMatchObject({ start: '18:00', night: true });
+  });
+
+  it('nhắc học viên phần còn thiếu: mỗi ngày một lần', async () => {
+    expect((await sched.post(`/api/practice/remind/${sid}`).send({}).expect(201)).body.message).toContain('Đã nhắc');
+    expect((await sched.post(`/api/practice/remind/${sid}`).send({}).expect(201)).body.message).toContain('Hôm nay đã nhắc');
+    const n = await prisma.notification.findFirstOrThrow({ where: { recipientRole: 'hoc_vien', recipientId: sid, title: 'Nhắc tiến độ thực hành' } });
+    expect(n.message).toContain('Thực hành sa hình: còn 4 buổi'); expect(n.message).toContain('1 buổi thực hành sắp tới');
+  });
+
+  it('việc nền: báo "xong lý thuyết, chờ xếp thực hành" đúng một lần', async () => {
+    const svc = app.get(PracticeService);
+    expect(await svc.readyNotifications()).toBeGreaterThan(0);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: sid, title: 'Hoàn thành lý thuyết — chuẩn bị học thực hành' } })).toBe(1);
+    await svc.readyNotifications();
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: sid, title: 'Hoàn thành lý thuyết — chuẩn bị học thực hành' } })).toBe(1);
   });
 });
