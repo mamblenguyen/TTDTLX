@@ -60,6 +60,7 @@ ${contactCard}${pushCard}${zaloCard}
 <div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Loại thông báo</th><th>Giờ gửi</th><th>Thời gian báo</th></tr></thead><tbody>
 ${row('classReminder', `Báo trước <input type="number" min="0" max="14" name="classReminder_daysBefore" value="${g.classReminder.daysBefore}" style="width:70px"> ngày <small>(0 = gửi ngay trong ngày học; 1 = hôm trước)</small>`)}
 ${row('theoryApproval', `Vào ${wdSel('theoryApproval_weekday', g.theoryApproval.weekday)} hằng tuần <small>(nhắc văn phòng duyệt lịch lý thuyết)</small>`)}
+${g.practiceReady ? row('practiceReady', '<small>Mỗi ngày kiểm tra học viên vừa xong chuỗi lý thuyết: báo học viên phần thực hành còn thiếu và báo người sắp lịch (mỗi học viên một lần)</small>') : ''}
 ${row('debt', `Vào ${wdSel('debt_weekday', g.debt.weekday)} hằng tuần`)}
 ${row('installment', `Mốc ngày so với hạn: <input name="installment_marks" value="${esc((g.installment.marks as number[]).join(', '))}" style="width:150px"> <small>(dương = trước hạn, 0 = đúng hạn, âm = trễ; vd 3, 0, -1, -7)</small>`)}
 ${row('expiry', `Cảnh báo trước <input type="number" min="1" max="365" name="expiry_withinDays" value="${g.expiry.withinDays}" style="width:80px"> ngày`)}
@@ -76,6 +77,7 @@ ${row('expiry', `Cảnh báo trước <input type="number" min="1" max="365" nam
       const body = {
         classReminder: { enabled: on('classReminder_enabled'), time: f('classReminder_time'), daysBefore: f('classReminder_daysBefore') },
         theoryApproval: { enabled: on('theoryApproval_enabled'), time: f('theoryApproval_time'), weekday: f('theoryApproval_weekday') },
+        practiceReady: { enabled: on('practiceReady_enabled'), time: f('practiceReady_time') },
         debt: { enabled: on('debt_enabled'), time: f('debt_time'), weekday: f('debt_weekday') },
         installment: { enabled: on('installment_enabled'), time: f('installment_time'), marks: f('installment_marks') },
         expiry: { enabled: on('expiry_enabled'), time: f('expiry_time'), withinDays: f('expiry_withinDays') },
