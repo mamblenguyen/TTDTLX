@@ -105,8 +105,10 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 
   /** Chạy tất cả các việc ngay (không xét giờ / ngày trong tuần đã đặt ở việc tuần). Dùng cho chạy tay. */
   async runDaily(today = nowVN().date) {
+    // Giữ tên kết quả như trước (classReminders, debtReminders, …) để nơi gọi / kiểm thử cũ không đổi.
+    const NAME: Record<JobKey, string> = { classReminder: 'classReminders', debt: 'debtReminders', installment: 'installmentReminders', expiry: 'expiryScan', theoryApproval: 'theoryApproval' };
     const cfg = await this.scheduleConfig(), out: Record<string, number> = {};
-    for (const key of JOB_KEYS) { try { out[key] = await this.runJob(key, cfg, today); } catch (e: any) { this.log.error(`${key}: ${e?.message ?? e}`); out[key] = -1; } }
+    for (const key of JOB_KEYS) { try { out[NAME[key]] = await this.runJob(key, cfg, today); } catch (e: any) { this.log.error(`${key}: ${e?.message ?? e}`); out[NAME[key]] = -1; } }
     this.log.log('Chạy tất cả việc nhắc: ' + JSON.stringify(out));
     return out;
   }
