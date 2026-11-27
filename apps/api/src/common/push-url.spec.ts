@@ -20,3 +20,15 @@ describe('pushUrlFor: bấm thông báo đẩy mở đúng trang', () => {
     expect(pushUrlFor('admin', 'expiry')).toBe('/admin/thong-bao');
   });
 });
+
+import { pushUrlFor as pushUrlForTheory } from './push.service';
+describe('pushUrlFor theory_approval', () => { it('mở trang duyệt lịch lý thuyết', () => { expect(pushUrlForTheory('sap_lich', 'theory_approval')).toBe('/admin/duyet-ly-thuyet'); expect(pushUrlForTheory('admin', 'theory_approval')).toBe('/admin/duyet-ly-thuyet'); }); });
+
+describe('pushUrlFor: thông báo lý thuyết của học viên mở trang xác nhận', () => {
+  it('khóa nguồn theory-* → /admin/ly-thuyet; thông báo lịch khác vẫn mở lịch tuần', () => {
+    expect(pushUrlForTheory('hoc_vien', 'schedule', 'theory-12-1795')).toBe('/admin/ly-thuyet');
+    expect(pushUrlForTheory('hoc_vien', 'reminder', 'theory-reminder-9-abc-hv-12')).toBe('/admin/ly-thuyet');
+    expect(pushUrlForTheory('hoc_vien', 'reminder', 'reminder-9-abc-hv-12')).toBe('/admin/lich-ca-nhan');
+    expect(pushUrlForTheory('giao_vien', 'schedule', 'theory-12-1795')).toBe('/admin/lich-ca-nhan');
+  });
+});

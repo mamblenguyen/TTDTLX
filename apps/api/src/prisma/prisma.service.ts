@@ -45,7 +45,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         if (scope.ids === null) return next(params);
         const ids = scope.ids;
         if (DIRECT.has(model)) {
-          const cond = { branchId: { in: ids } };
+          // Buổi lý thuyết chung (không thuộc lớp nào) dùng chung cho mọi chi nhánh: một thầy, một link, mọi học viên.
+          const cond = model === 'Session' ? { OR: [{ branchId: { in: ids } }, { classId: null, type: 'Lý thuyết' }] } : { branchId: { in: ids } };
           if (READ_MANY.has(params.action)) params.args = { ...(params.args ?? {}), where: and(params.args?.where, cond) };
           else if (READ_UNIQUE.has(params.action)) params.args = { ...params.args, where: andUnique(params.args.where, cond) };
         } else if (VIA[model] && (READ_MANY.has(params.action) || READ_UNIQUE.has(params.action))) {

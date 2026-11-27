@@ -26,7 +26,7 @@ export class AttendanceService {
 
   private module(u: AuthUser) { if (!canAccess(u, 'lich-nghiep-vu') && !isScheduler(u)) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.'); }
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'attendance', accountId: u.accountId } }); return token; }
-  private async canEdit(u: AuthUser, s: { classId: number | null; teacherId: number | null }) { return (await this.scope.canSeeClass(u, s.classId)) && (isOffice(u) || s.teacherId === u.entityId); }
+  private async canEdit(u: AuthUser, s: { classId: number | null; teacherId: number | null }) { if (s.classId === null && s.teacherId !== null && s.teacherId === u.entityId) return true; /* buổi lý thuyết chung không thuộc lớp nào */ return (await this.scope.canSeeClass(u, s.classId)) && (isOffice(u) || s.teacherId === u.entityId); }
   private rowOf(s: any): RowSession { const by = (k: string) => s.participants.filter((p: any) => p.kind === k).map((p: any) => p.studentId); return { id: s.id, label: '', date: dbToDate(s.date), classId: s.classId, teacherId: s.teacherId, vehicleId: s.vehicleId, start: s.startTime, end: s.endTime, room: s.room, studentId: s.studentId, participants: by('participant'), excluded: by('excluded'), guests: by('guest'), attended: s.attendance.map((a: any) => a.studentId) }; }
 
   /** attendance_members(): học viên của lớp (+ đã điểm danh + khách) còn đủ điều kiện của buổi. */

@@ -13,6 +13,8 @@ import { sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
 import { changeParts, dayFull, recentChange, vnStamp } from '../common/schedule-change';
 import { availabilityErrors, sessionConflicts, teacherIssues } from '../common/rules';
 import { SessionInput, SessionsService } from './sessions.service';
+import { TheoryService } from './theory.service';
+import { confirmState } from '../common/theory';
 
 const err = (status: number, message: string, code: string): never => { throw new HttpException({ message, code }, status); };
 const firstOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + delta, 1)); return x.toISOString().slice(0, 10); };
@@ -24,7 +26,7 @@ export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: nu
 
 @Injectable()
 export class CalendarService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService) {}
 
   private namesCache: { at: number; t: Map<number, string>; v: Map<number, string> } | null = null;
   /** Tên giáo viên/xe để mô tả đổi lịch (nhớ 10 giây để không truy vấn lặp cho từng buổi). */
@@ -44,17 +46,26 @@ export class CalendarService {
   /** calendar_event(): dạng sự kiện mà JS lịch cần. */
   private async toEvent(u: AuthUser, r: any, visible: number[] | null) {
     const classOk = !isStudent(u) && (visible === null || (!!r.classId && visible.includes(r.classId)));
-    const editable = classOk && (isOffice(u) || r.teacherId === u.entityId);
+    // Buổi lý thuyết chung (không thuộc lớp nào): không sửa bằng form buổi học thường; đổi giờ/link/giáo viên ở Cài đặt → Lịch lý thuyết.
+    const theory = !r.classId && (r.data as any)?.theory === true;
+    const editable = theory ? isOffice(u) : classOk && (isOffice(u) || r.teacherId === u.entityId);
     const locked = (r.attendance?.length ?? (await this.prisma.attendance.count({ where: { sessionId: r.id } }))) > 0;
     const parts = this.partsOf(r);
     const e: Record<string, any> = {
-      id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? '', date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, content: r.content ?? '',
+      id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? (theory ? (r.content || 'Lý thuyết') : ''), date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, content: r.content ?? '',
       teacher_id: r.teacherId ?? 0, teacher_name: r.teacher?.fullName ?? '', vehicle_id: r.vehicleId ?? 0, vehicle_name: r.vehicle ? r.vehicle.plateNumber : '',
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
     const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, m.v) }; }
-    if (editable && (canAccess(u, 'lich-nghiep-vu') || isScheduler(u))) e.attendance_url = `/admin/lich-nghiep-vu?session_id=${r.id}`;
+    if (theory) {
+      e.theory = true; e.can_manage = isOffice(u);
+      if (isStudent(u)) { // học viên: trạng thái nút "Xác nhận tham gia" trong popup
+        const done = (r.participants ?? []).some((p: any) => p.kind === 'confirmed' && p.studentId === u.entityId) || (r.attendance ?? []).some((a: any) => a.studentId === u.entityId && a.attendanceStatus === 'co_mat');
+        e.confirm = { state: confirmState(dbToDate(r.date), r.startTime, nowVN()), done };
+      }
+    }
+    if ((editable || (theory && !isStudent(u) && (isOffice(u) || r.teacherId === u.entityId))) && (canAccess(u, 'lich-nghiep-vu') || isScheduler(u))) e.attendance_url = `/admin/lich-nghiep-vu?session_id=${r.id}`;
     if (editable && !locked) e.revision = sessionRevision(r, parts);
     if (locked && isOffice(u)) e.adjust_revision = sessionRevision(r, parts);
     return e;
@@ -86,7 +97,7 @@ export class CalendarService {
     const evs = [];
     for (const r of rows) evs.push(await this.toEvent(u, r, visible));
     const classes = student ? [] : await this.prisma.class.findMany({ where: visible === null ? {} : { id: { in: visible.length ? visible : [0] } }, orderBy: { name: 'asc' }, include: { teachers: true } });
-    const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
     const vehicles = student ? [] : await this.prisma.vehicle.findMany({ orderBy: { name: 'asc' } });
     const tlist = (c: any, k: 'lt' | 'th') => { const ids = c.teachers.filter((t: any) => t.kind === k).map((t: any) => t.staffId); const one = k === 'lt' ? c.theoryTeacherId : c.practiceTeacherId; if (one && !ids.includes(one)) ids.unshift(one); return ids; };
     return {
@@ -94,7 +105,7 @@ export class CalendarService {
       initial_event: initial, initial_view: ['month', 'week', 'day'].includes(q.che_do) ? q.che_do : 'month', class_filter: admin ? Number(q.lop) || 0 : 0, teacher_filter: admin ? Number(q.giao_vien) || 0 : 0, vehicle_filter: Number(q.xe) || 0, type_filter: String(q.loai ?? ''),
       events: evs,
       classes: classes.map((c) => ({ id: c.id, name: c.name, theory_teacher: c.theoryTeacherId ?? 0, teachers_lt: tlist(c, 'lt'), teachers_th: tlist(c, 'th'), practice_teacher: c.practiceTeacherId ?? 0, location: c.location ?? '', license: c.licenseClass ?? '' })),
-      teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })),
+      teachers: teachers.map((t) => ({ id: t.id, name: t.fullName, type: t.teacherType ?? '' })),
       vehicles: vehicles.map((v) => ({ id: v.id, off: (v.data as any)?.training_off === true, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
       students: student ? [] : await this.studentOptions(u),
       practice_categories: PRACTICE_CATEGORIES, types: SESSION_TYPES,
@@ -173,11 +184,13 @@ export class CalendarService {
     if (id) {
       const r = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
       const vis = await this.scope.visibleClassIds(u);
-      const editable = !!r && (vis === null || (!!r.classId && vis.includes(r.classId))) && (isOffice(u) || r.teacherId === u.entityId);
+      const theoryRow = !!r && !r.classId && (r.data as any)?.theory === true;
+      const editable = !!r && (theoryRow ? isOffice(u) : (vis === null || (!!r.classId && vis.includes(r.classId))) && (isOffice(u) || r.teacherId === u.entityId));
       if (!r || !editable) err(403, 'Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.', 'forbidden');
       if (!revision || revision !== sessionRevision(r, this.partsOf(r))) err(409, 'Lịch đã được cập nhật. Hãy tải lại lịch trước khi thao tác.', 'stale');
       if (r!.attendance.length) err(409, 'Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ học.', 'attendance');
       before = r; beforeSnap = this.snap(r);
+      if (theoryRow) return this.theory.writeFromCalendar(u, action, r, b); // buổi lý thuyết chung không thuộc lớp: không qua kiểm tra lớp của form thường
     }
     let input: SessionInput | null = null;
     try {

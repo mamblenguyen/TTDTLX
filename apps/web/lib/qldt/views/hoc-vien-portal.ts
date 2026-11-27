@@ -47,7 +47,9 @@ export async function portal(c: Ctx): Promise<string | Response> {
   const sFees = feesCard(c, d.fees, true);
   const sResults = `<div class="dtlx-qldt-card"><h2>Kết quả sát hạch</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Lần thi</th><th>Lý thuyết</th><th>Mô phỏng</th><th>Sa hình</th><th>Đường trường</th><th>Chung cuộc</th></tr></thead><tbody>${(d.results as any[]).map((x) => `<tr><td>${x.attempt}</td>${(x.cells as string[]).map((v) => `<td>${v}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="6">Chưa có kết quả.</td></tr>'}</tbody></table></div></div>`;
   const sPending = d.pending <= 0 ? '' : `<div class="dtlx-qldt-card"><h2>Việc cần làm</h2><div class="dtlx-qldt-field-row"><div><p><strong>${d.pending} yêu cầu đang chờ xử lý</strong></p><a class="dtlx-qldt-btn" href="${esc(url('yeu-cau'))}">Theo dõi yêu cầu</a></div></div></div>`;
-  h += grid([sPending, sCourse]) + sProgress + sUpcoming + sFees + sFeedback + sResults;
+  const lt = (await api<any>(c, '/theory/me')).data, next = lt?.sessions?.find((s: any) => s.canConfirm) ?? lt?.sessions?.find((s: any) => !s.confirmed && !s.absent);
+  const sTheory = !lt?.enabled || !lt?.eligible ? '' : `<div class="dtlx-qldt-card"><h2>Lịch học lý thuyết</h2>${lt.mode ? `<p>${esc(lt.modeLabel)} · đã xác nhận ${lt.confirmedCount}/${lt.total} buổi${next ? `<br>Buổi tiếp theo: <strong>${esc(WD[new Date(next.date + 'T12:00:00Z').getUTCDay()])} ${esc(dmy(next.date))} lúc ${esc(next.start)}</strong>` : ''}</p>` : (lt.pendingMode ? `<p>Bạn đã chọn <strong>${esc(lt.pendingLabel)}</strong>, đang chờ trung tâm duyệt và xếp lịch (thứ Hai hằng tuần).</p>` : '<p>Bạn chưa chọn hình thức học lý thuyết (online / trực tiếp).</p>')}<a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url('ly-thuyet'))}">${next?.canConfirm ? 'Xác nhận tham gia' : lt.mode ? 'Xem lịch lý thuyết' : lt.pendingMode ? 'Xem lựa chọn' : 'Chọn hình thức học'}</a></div>`;
+  h += grid([sPending, sCourse]) + sTheory + sProgress + sUpcoming + sFees + sFeedback + sResults;
   return h + '</div>' + layoutEnd(cal.redirect ? [] : cal.scripts);
 }
 

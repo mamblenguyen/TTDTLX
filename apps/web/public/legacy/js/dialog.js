@@ -87,6 +87,22 @@
         });
     });
 
+    // Nút gửi biểu mẫu có data-dtlx-confirm: hỏi bằng popup rồi mới gửi (kèm đúng nút đã bấm).
+    document.addEventListener('click', function (event) {
+        var btn = event.target.closest('button[data-dtlx-confirm]');
+        if (!btn || !btn.form) return;
+        event.preventDefault();
+        window.dtlxDialog.confirm(btn.getAttribute('data-dtlx-confirm'), {
+            title: btn.getAttribute('data-dtlx-confirm-title') || 'Xác nhận thao tác',
+            confirmText: btn.getAttribute('data-dtlx-confirm-button') || 'Xác nhận',
+            danger: btn.getAttribute('data-dtlx-confirm-danger') !== '0'
+        }).then(function (accepted) {
+            if (!accepted) return;
+            if (typeof btn.form.requestSubmit === 'function') btn.form.requestSubmit(btn);
+            else btn.form.submit();
+        });
+    });
+
     document.addEventListener('submit', function (event) {
         var form = event.target.closest('form[data-dtlx-confirm]');
         if (!form || form.dataset.dtlxConfirmed === '1') return;

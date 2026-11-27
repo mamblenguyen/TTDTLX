@@ -93,7 +93,7 @@
         var note = document.createElement('div'); note.className = 'at-note warn'; note.setAttribute('role', 'status');
         note.textContent = 'Chưa có mạng: điểm danh đã được lưu tạm trên máy và sẽ tự gửi khi có mạng trở lại. Bạn có thể rời trang.';
         form.parentNode.insertBefore(note, form); note.scrollIntoView({ block: 'center' });
-      }, function () { restore(); window.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); });
+      }, function () { restore(); window.dtlxDialog.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); });
     }
   });
 })();

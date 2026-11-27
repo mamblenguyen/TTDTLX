@@ -20,3 +20,12 @@ describe('giờ chạy việc hằng ngày', () => {
     expect(catchUpAllowed(vn('2026-11-23T21:00:00'))).toBe(false); expect(catchUpAllowed(vn('2026-11-23T00:10:00'))).toBe(false);
   });
 });
+
+import { morningAt } from './jobs.service';
+describe('morningAt', () => {
+  it('mặc định 08:00, đọc được HH:MM, sai thì về mặc định', () => {
+    expect(morningAt(undefined)).toEqual([8, 0]);
+    expect(morningAt('07:30')).toEqual([7, 30]);
+    expect(morningAt('25:00')).toEqual([8, 0]);
+  });
+});
