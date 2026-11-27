@@ -124,3 +124,10 @@
 .dtlx-suggest { margin: 12px 0 4px; padding: 10px 12px; background: #eef6ff; border: 1px solid #bcd6f5; border-radius: 10px; }
 .dtlx-suggest h3 { margin: 6px 0; font-size: 14px; color: #0d2b6b; }
 .dtlx-suggest-btn { display: block; width: 100%; margin: 6px 0; text-align: left; background: #fff; border-color: #1269e8; color: #0d2b6b; font-weight: 700; }
+.dtlx-th-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #dbe3ef}.dtlx-th-tabs[hidden],.dtlx-th-panel[hidden]{display:none}
+.dtlx-th-tabs button{border:0;background:none;padding:8px 14px;font-weight:700;color:#64748b;border-bottom:3px solid transparent;margin-bottom:-1px}.dtlx-th-tabs button.is-on{color:#0d2b6b;border-bottom-color:#1269e8}
+#dtlx-calendar-form[data-tab="students"]>*:not(.dtlx-calendar-dialog-head):not([data-th-tabs]):not([data-th-panel]):not(#dtlx-calendar-error):not(#dtlx-calendar-readonly){display:none!important}
+.dtlx-th-msg{min-height:1.2em;margin:4px 0;color:#116a39}.dtlx-th-msg.is-bad{color:#b32d2e}
+.dtlx-th-list{list-style:none;margin:8px 0;padding:0;max-height:260px;overflow:auto;border:1px solid #e5eaf3;border-radius:10px}.dtlx-th-list:empty{display:none}
+.dtlx-th-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #eef1f6}.dtlx-th-row:last-child{border-bottom:0}.dtlx-th-name{flex:1}
+.dtlx-th-flag{font-size:13px;color:#64748b}.dtlx-th-flag.is-ok{color:#116a39;font-weight:700}.dtlx-th-empty{padding:10px 12px;color:#64748b}.dtlx-th-only{display:flex;gap:8px;align-items:center;margin:8px 0}.dtlx-th-only input{width:auto}

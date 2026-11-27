@@ -172,9 +172,9 @@ export class SessionsService {
       include: { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { include: { student: { select: { fullName: true } } } }, attendance: { select: { id: true } } } });
     return rows.map((r) => ({
       id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, category: r.category, content: r.content ?? '', location: r.location ?? '', room: r.room ?? '', km: Number(r.km),
-      classId: r.classId, className: r.class?.name ?? '', teacherId: r.teacherId, teacherName: r.teacher?.fullName ?? '', vehicleId: r.vehicleId, vehicleName: r.vehicle ? r.vehicle.plateNumber : '',
+      classId: r.classId, className: r.class?.name ?? (!r.classId && (r.data as any)?.theory ? (r.content || 'Lý thuyết') : ''), teacherId: r.teacherId, teacherName: r.teacher?.fullName ?? '', vehicleId: r.vehicleId, vehicleName: r.vehicle ? r.vehicle.plateNumber : '',
       studentId: r.studentId, studentName: r.student?.fullName ?? '', participants: r.participants.filter((p) => p.kind === 'participant').map((p) => ({ id: p.studentId, name: p.student.fullName })),
-      locked: r.attendance.length > 0, editable: isOffice(u) || r.teacherId === u.entityId,
+      locked: r.attendance.length > 0, editable: (isOffice(u) || r.teacherId === u.entityId) && !(!r.classId && (r.data as any)?.theory),
     }));
   }
   async get(u: AuthUser, id: number) {

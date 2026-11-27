@@ -29,6 +29,17 @@ export function metricsOf(att: AttendedSession[]): Metrics {
 }
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Lý thuyết tại lớp theo lịch cố định: học xong chuỗi buổi theo lịch (qua buổi cuối) thì mặc định đủ số buổi, không cần học hết
+ * (nhiều học viên không đi đủ được). Nút "Xác nhận tham gia" và điểm danh buổi lý thuyết đều KHÔNG tính vào tiến độ lý thuyết (xem ProgressService).
+ */
+export function applyTheory(m: Metrics, rows: CurriculumRow[], finished: boolean): Metrics {
+  if (!finished) return m;
+  const c = (m.cats.ly_thuyet ??= { sessions: 0, hours: 0, km: 0, days: 0 });
+  for (const r of rows) if (r.loai === 'ly_thuyet') { c.sessions = Math.max(c.sessions, r.so_luong); c.hours = Math.max(c.hours, r.gio_kem ?? 0); c.days = Math.max(c.days, r.so_luong); }
+  return m;
+}
+
 export interface ProgressItem { row: CurriculumRow; value: number; hours: number; tracked: boolean; ok: boolean }
 export function progressOf(rows: CurriculumRow[], metrics: Metrics, onlineHours = 0): ProgressItem[] {
   return rows.map((row) => {

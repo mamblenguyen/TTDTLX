@@ -3,6 +3,7 @@ import { dmy, esc, numberFormat, url } from '../html';
 import { isHiddenPage } from '../menu-data';
 import { Ctx, api, coQuyenModule, isOffice, isScheduler } from '../session';
 import { bizTable } from './biz';
+import { officeCard } from './ly-thuyet';
 import { EXTRA_FEE_TYPES } from './extra-fees';
 import { renderDocuments } from './hoc-vien-docs';
 
@@ -62,6 +63,7 @@ export async function detail(c: Ctx, id: number): Promise<string | null> {
   for (const it of d.items) legal += `<tr><td>${it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch'}</td><td>${esc(it.label)}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badgeOf(it.ok, it.blocking)}">${it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</span></td><td>${esc(it.note)}</td></tr>`;
   legal += `</tbody></table></div><div class="dtlx-qldt-form-actions dtlx-no-print"><a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'x' }))}">In đơn đề nghị học lái xe (Phụ lục X)</a>${d.upgrade ? `<a class="dtlx-qldt-btn" href="${esc(url('hoc-vien', { action: 'in-don', id, mau: 'xi' }))}">In bản khai thời gian lái xe an toàn (Phụ lục XI)</a>` : ''}</div></div>`;
   h += fold(legal, lacking.length ? chip(`${lacking.length} cần bổ sung`, blocking ? 'red' : 'gray') : chip('Đủ', 'green'));
+  if (isOffice(c.me)) { const lt = await officeCard(c, id); if (lt) h += fold(lt, 'Online / trực tiếp'); }
   h += fold(curriculumCard(c, d.curriculum, c.me!.csrf), d.curriculum.lines ? chip(`${(d.curriculum.lines as any[]).length} mục`) : '');
   if (showFees) h += fold(feesCard(c, d.fees), debt > 0 ? chip('Còn ' + numberFormat(debt) + ' đ', overdue > 0 ? 'red' : 'gray') : chip('Đã đóng đủ', 'green'), overdue > 0);
   let hist = `<div class="dtlx-qldt-card"><h2>Lịch sử hồ sơ</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Thời điểm</th><th>Người thực hiện</th><th>Thay đổi</th><th>Lý do / ghi chú</th></tr></thead><tbody>

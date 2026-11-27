@@ -23,6 +23,8 @@ import { PrivateFilesService } from '../common/private-files.service';
 import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 import { normChannel } from '../common/zalo-queue';
+import { TheoryService } from '../sessions/theory.service';
+import { isTheoryMode } from '../common/theory';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'gplx_cu_truc_tiep', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
@@ -34,7 +36,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -54,7 +56,7 @@ export class StudentFormService {
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
-      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto',
+      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -302,7 +304,16 @@ export class StudentFormService {
       return { id: saved.id, receiptId, generatedPassword };
     }).catch(async (e) => { await this.pfiles.cleanup(created); throw e; });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
-    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.') };
+    // Chọn học lý thuyết online/trực tiếp → ghi nhận, văn phòng duyệt thứ Hai mới xếp (lỗi không làm mất hồ sơ đã lưu).
+    let theoryNote = '';
+    if (b.ly_thuyet_mode !== undefined && (isTheoryMode(b.ly_thuyet_mode) || b.ly_thuyet_mode === "")) {
+      try {
+        const r: any = await this.theory.choose(u, result.id, b.ly_thuyet_mode);
+        if (r.pending) theoryNote = ` Đã ghi nhận hình thức lý thuyết (${String(r.pendingLabel).toLowerCase()}), chờ duyệt xếp lịch ở mục "Duyệt lịch lý thuyết".`;
+        else if (r.changed) theoryNote = ` Đã xếp lại ${r.sessions.length} buổi lý thuyết (${String(r.modeLabel).toLowerCase()}).`;
+      } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
+    }
+    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + theoryNote };
   }
 
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */

@@ -3,7 +3,8 @@ import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 import { AttendanceController, AttendanceService } from './attendance.service';
 import { GioDayController, GioDayService } from './gio-day.service';
+import { TheoryController, TheoryService } from './theory.service';
 import { CalendarController, CalendarService } from './calendar.service';
 
-@Module({ controllers: [SessionsController, CalendarController, AttendanceController, GioDayController], providers: [SessionsService, CalendarService, AttendanceService, GioDayService], exports: [SessionsService, AttendanceService] })
+@Module({ controllers: [SessionsController, TheoryController, CalendarController, AttendanceController, GioDayController], providers: [SessionsService, TheoryService, CalendarService, AttendanceService, GioDayService], exports: [SessionsService, TheoryService, AttendanceService] })
 export class SessionsModule {}

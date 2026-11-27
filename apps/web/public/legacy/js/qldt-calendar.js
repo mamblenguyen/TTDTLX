@@ -178,7 +178,99 @@
             reorderTeachers();
             updateFreeTeachers();
             form.elements.xe_id.required = form.elements.loai.value === 'Thực hành';
+            thSetup(event);
             showModal(dialog);
+        }
+        /* Tab "Học viên" của buổi lý thuyết chung: xem danh sách, thêm học viên mới, bỏ học viên */
+        var th = { id: 0, bound: false, timer: 0, can: false };
+        function thEl(sel) { return form.querySelector(sel); }
+        function thCall(action, data) {
+            var body = new URLSearchParams(data || {}); body.set('calendar_action', action); body.set('dtlx_qldt_csrf', cfg.csrf);
+            return fetch(cfg.endpoint, {method: 'POST', credentials: 'same-origin', body: body, headers: {'Accept': 'application/json'}})
+                .then(function (r) { return r.json(); }).catch(function () { return {success: false, data: {message: 'Không nhận được phản hồi. Hãy thử lại.'}}; });
+        }
+        function thMsg(text, bad) { var m = thEl('[data-th-msg]'); m.textContent = text || ''; m.className = 'dtlx-th-msg' + (bad ? ' is-bad' : ''); }
+        function thTab(name) {
+            form.setAttribute('data-tab', name);
+            form.querySelectorAll('[data-th-tab]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-th-tab') === name); });
+            thEl('[data-th-panel]').hidden = name !== 'students';
+            if (name === 'students') thLoad();
+        }
+        function thRender(d) {
+            th.can = !!d.canManage;
+            var list = thEl('[data-th-list]'); list.replaceChildren();
+            thEl('[data-th-count]').textContent = '(' + d.students.length + ')';
+            d.students.forEach(function (s) {
+                var li = el('li', 'dtlx-th-row'), name = el('span', 'dtlx-th-name', s.name);
+                li.appendChild(name); li.appendChild(el('span', 'dtlx-th-flag' + (s.confirmed ? ' is-ok' : ''), s.confirmed ? 'Đã xác nhận' : 'Chưa xác nhận'));
+                if (th.can) { var cb = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm', s.confirmed ? 'Bỏ xác nhận' : 'Xác nhận hộ'); cb.type = 'button'; cb.setAttribute('data-th-confirm', s.id); cb.setAttribute('data-on', s.confirmed ? '0' : '1'); li.appendChild(cb); var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm', 'Bỏ'); b.type = 'button'; b.setAttribute('data-th-remove', s.id); li.appendChild(b); }
+                list.appendChild(li);
+            });
+            if (!d.students.length) list.appendChild(el('li', 'dtlx-th-empty', 'Chưa có học viên nào trong buổi này.'));
+            thEl('[data-th-add]').hidden = !th.can;
+        }
+        function thLoad() { thMsg('Đang tải…'); thCall('th_roster', {id: th.id}).then(function (r) { if (r.success) { thMsg(''); thRender(r.data); } else thMsg(r.data && r.data.message, true); }); }
+        function thSearch() {
+            var q = thEl('[data-th-q]').value.trim(), box = thEl('[data-th-results]');
+            if (!q) { box.replaceChildren(); return; }
+            thCall('th_candidates', {id: th.id, q: q}).then(function (r) {
+                box.replaceChildren();
+                if (!r.success) { thMsg(r.data && r.data.message, true); return; }
+                r.data.forEach(function (s) {
+                    var li = el('li', 'dtlx-th-row'); li.appendChild(el('span', 'dtlx-th-name', s.name + ' · ' + s.license + (s.phone ? ' · ' + s.phone : '') + (s.hasPlan ? ' · đã có lịch lý thuyết' : '')));
+                    var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-primary', 'Thêm'); b.type = 'button'; b.setAttribute('data-th-pick', s.id); li.appendChild(b); box.appendChild(li);
+                });
+                if (!r.data.length) box.appendChild(el('li', 'dtlx-th-empty', 'Không có học viên phù hợp (đúng hạng, đang học, chưa có trong buổi).'));
+            });
+        }
+        function thAct(action, data, ok) {
+            thMsg('Đang xử lý…');
+            thCall(action, Object.assign({id: th.id}, data)).then(function (r) { if (r.success) { thMsg(ok); thRender(r.data); if (action === 'th_add') thSearch(); } else thMsg(r.data && r.data.message, true); });
+        }
+        function thSetup(event) {
+            var jb = root.querySelector('[data-calendar-confirm-join]'), sj = !!(cfg.student && event && event.theory && event.confirm);
+            if (jb) {
+                jb.hidden = !(sj && event.confirm.state === 'open' && !event.confirm.done); th.joinId = sj ? event.id : 0;
+                if (!jb.dataset.bound) {
+                    jb.dataset.bound = '1';
+                    jb.addEventListener('click', function () {
+                        if (busy || !th.joinId) return; jb.disabled = true; error.textContent = '';
+                        thCall('th_confirm', {id: th.joinId}).then(function (r) { if (r.success) window.location.reload(); else { jb.disabled = false; error.textContent = (r.data && r.data.message) || 'Chưa xác nhận được.'; } });
+                    });
+                }
+                jb.disabled = false;
+            }
+            var show = !!(event && event.theory && !cfg.student);
+            thEl('[data-th-tabs]').hidden = !show; th.id = show ? event.id : 0;
+            if (!th.bound) {
+                th.bound = true;
+                form.addEventListener('click', function (e) {
+                    var t = e.target.closest ? e.target.closest('[data-th-tab],[data-th-remove],[data-th-pick],[data-th-confirm]') : null; if (!t) return;
+                    if (t.hasAttribute('data-th-tab')) thTab(t.getAttribute('data-th-tab'));
+                    else if (t.hasAttribute('data-th-confirm')) thAct('th_staff_confirm', {student_id: t.getAttribute('data-th-confirm'), on: t.getAttribute('data-on')}, 'Đã cập nhật xác nhận tham gia.');
+                    else if (t.hasAttribute('data-th-remove')) { var rid = t.getAttribute('data-th-remove'); confirmChange('Bỏ học viên này khỏi buổi học?').then(function (ok) { if (ok) thAct('th_remove', {student_id: rid}, 'Đã bỏ học viên khỏi buổi.'); }); }
+                    else thAct('th_add', {student_id: t.getAttribute('data-th-pick'), only: thEl('[data-th-only]').checked ? '1' : ''}, 'Đã thêm học viên.');
+                });
+                var q = thEl('[data-th-q]');
+                q.addEventListener('input', function () { clearTimeout(th.timer); th.timer = setTimeout(thSearch, 250); });
+                q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); thSearch(); } });
+            }
+            thEl('[data-th-q]').value = ''; thEl('[data-th-results]').replaceChildren(); thEl('[data-th-only]').checked = false; thEl('[data-th-q]').disabled = false; thEl('[data-th-only]').disabled = false; thMsg('');
+            thEl('[data-th-count]').textContent = '';
+            thTab('info');
+            var grp = form.querySelector('.dtlx-flow-group'), car = form.elements.xe_id && form.elements.xe_id.closest('label');
+            if (grp) grp.style.display = show ? 'none' : ''; if (car) car.style.display = show ? 'none' : '';
+            if (sj) document.getElementById('dtlx-calendar-readonly').textContent = event.confirm.done ? 'Bạn đã xác nhận tham gia buổi này.' : event.confirm.state === 'open' ? 'Bấm Xác nhận tham gia để báo bạn sẽ đến học (không ảnh hưởng tiến độ).' : 'Buổi học đã kết thúc.';
+            if (show) {
+                // Buổi lý thuyết: chỉ liệt kê giáo viên dạy lý thuyết (hoặc cả hai); giữ người đang được gán để không mất dữ liệu cũ.
+                var sel = form.elements.giao_vien_id, cur = sel.value, type = {};
+                (cfg.teachers || []).forEach(function (t) { type[String(t.id)] = t.type || ''; });
+                Array.from(sel.options).forEach(function (o) { if (o.value && String(o.value) !== String(cur) && type[o.value] === 'Thực hành') o.remove(); });
+                form.elements.lop_id.required = false; form.elements.lop_id.disabled = true; form.elements.loai.disabled = true; form.elements.xe_id.required = false;
+                document.getElementById('dtlx-calendar-readonly').textContent = event.editable
+                    ? 'Buổi lý thuyết chung (không thuộc lớp nào): sửa ngày, giờ, giáo viên, link/địa điểm tại đây; học viên trong buổi sẽ được báo. Thêm hoặc bỏ học viên ở tab Học viên. Đổi mặc định cho các buổi sau ở Cài đặt → Lịch lý thuyết.'
+                    : 'Buổi lý thuyết chung: chỉ văn phòng được sửa. Bạn có thể điểm danh và xem danh sách học viên.';
+            }
         }
         function confirmChange(text) {
             return new Promise(function (resolve) {

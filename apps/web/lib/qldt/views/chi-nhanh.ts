@@ -26,7 +26,7 @@ function listHtml(c: Ctx, d: any): string {
       + `<td data-l="Liên hệ">${esc(r.phone || '—')}${r.email ? `<br><small>${esc(r.email)}</small>` : ''}</td><td data-l="Người phụ trách">${esc(r.manager || '—')}</td><td data-l="Trạng thái"><span class="dtlx-bdg ${off ? 'off' : 'on'}">${off ? 'Ngừng' : 'Hoạt động'}</span></td>`
       + `<td class="dtlx-qldt-row-actions"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'sua', id: r.id }))}">Sửa</a>`
       + (r.isDefault ? '' : `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'doi-trang-thai' }))}">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm">${off ? 'Mở lại' : 'Ngừng'}</button></form>`
-        + `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'xoa' }))}" onsubmit="return confirm('Xóa chi nhánh ${esc(r.name).replace(/'/g, '')}? Chỉ xóa được chi nhánh chưa có dữ liệu.')">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e">Xóa</button></form>`)
+        + `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'xoa' }))}" data-dtlx-confirm="Xóa chi nhánh ${esc(r.name)}? Chỉ xóa được chi nhánh chưa có dữ liệu." data-dtlx-confirm-title="Xóa chi nhánh" data-dtlx-confirm-button="Xóa chi nhánh">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e">Xóa</button></form>`)
       + '</td></tr>';
   }
   return h + '</tbody></table></div></div>' + layoutEnd();

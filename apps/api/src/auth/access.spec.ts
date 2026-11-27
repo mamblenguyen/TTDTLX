@@ -28,7 +28,7 @@ describe('menu theo vai trò', () => {
     expect(buildMenu(u('giao_vien')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-ca-nhan');
   });
   it('tab Duyệt đơn của Sắp lịch chỉ có Đăng ký lịch học', () => { const t = tabsFor(u('sap_lich'), 'lich'); const duyet = t.find((x) => x.label === 'Duyệt đơn'); expect(duyet?.pages.map((p) => p.slug)).toEqual(['dang-ky-lich']); });
-  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'yeu-cau', 'thong-bao', 'hop-dong', 'thanh-toan']); });
+  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'ly-thuyet', 'yeu-cau', 'thong-bao', 'hop-dong', 'thanh-toan']); });
 });
 
 describe('mật khẩu', () => {

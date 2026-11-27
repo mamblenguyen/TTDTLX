@@ -210,13 +210,16 @@
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-sb-withdraw]'), function (b) {
     b.addEventListener('click', function () {
-      if (busy || !window.confirm('Rút đề nghị này?')) return;
-      busy = true; b.disabled = true;
-      post({ calendar_action: 'sb_withdraw', request_id: b.getAttribute('data-sb-withdraw'), operation_token: token }).then(function (res) {
-        busy = false;
-        if (res.success) { say('Đã rút đề nghị.', 'ok', true); setTimeout(function () { window.location.reload(); }, 1200); return; }
-        b.disabled = false; say((res.data && res.data.message) || 'Không rút được đề nghị.', 'error', true);
-      }).catch(function () { busy = false; b.disabled = false; say('Không kết nối được máy chủ.', 'error', true); });
+      if (busy) return;
+      window.dtlxDialog.confirm('Rút đề nghị này?', { title: 'Rút đề nghị', confirmText: 'Rút đề nghị' }).then(function (ok) {
+        if (!ok || busy) return;
+        busy = true; b.disabled = true;
+        post({ calendar_action: 'sb_withdraw', request_id: b.getAttribute('data-sb-withdraw'), operation_token: token }).then(function (res) {
+          busy = false;
+          if (res.success) { say('Đã rút đề nghị.', 'ok', true); setTimeout(function () { window.location.reload(); }, 1200); return; }
+          b.disabled = false; say((res.data && res.data.message) || 'Không rút được đề nghị.', 'error', true);
+        }).catch(function () { busy = false; b.disabled = false; say('Không kết nối được máy chủ.', 'error', true); });
+      });
     });
   });
 })();

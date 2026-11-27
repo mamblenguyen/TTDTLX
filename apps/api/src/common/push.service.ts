@@ -19,8 +19,10 @@ export function endpointAllowed(endpoint: string): boolean {
 }
 
 /** Đường dẫn mở khi bấm thông báo, theo loại. */
-export function pushUrlFor(role: string, type: string): string {
+export function pushUrlFor(role: string, type: string, tag = ''): string {
+  if (role === 'hoc_vien' && /^theory-/.test(tag)) return '/admin/ly-thuyet';   // lịch / nhắc lý thuyết: mở trang có nút Xác nhận tham gia
   if (['schedule', 'reminder', 'attendance'].includes(type)) return '/admin/lich-ca-nhan';
+  if (type === 'theory_approval') return '/admin/duyet-ly-thuyet';        // nhắc văn phòng duyệt lịch lý thuyết sáng thứ Hai
   if (type === 'leave') return '/admin/xin-nghi';                           // đơn xin nghỉ / lịch rảnh (gửi, duyệt, từ chối)
   if (role === 'hoc_vien') return type === 'request' ? '/admin/yeu-cau' : ['debt', 'installment', 'payment'].includes(type) ? '/admin/thanh-toan' : '/admin/thong-bao';
   if (type === 'request') return '/admin/dang-ky-lich';                    // đề nghị đặt/đổi giờ chờ duyệt (giáo viên, sắp lịch, quản lý)
@@ -95,7 +97,7 @@ export class PushService {
   async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = ''): Promise<number> {
     if (s.push_enabled !== undefined && !Number(s.push_enabled) && s.push_enabled !== true) return 0;
     if (!typeAllowed(s.push_types, type)) return 0;
-    const p = { title, body: message, url: pushUrlFor(role, type), tag: tag || undefined };
+    const p = { title, body: message, url: pushUrlFor(role, type, tag), tag: tag || undefined };
     try { if (role === 'admin' && !id) return await this.sendToAdmins(p); if (id) return await this.sendTo(role, id, p); } catch (e: any) { this.log.warn('Không đẩy được thông báo: ' + (e?.message ?? e)); }
     return 0;
   }
