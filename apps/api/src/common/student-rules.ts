@@ -5,9 +5,9 @@ import { isDate } from './time';
 export const STUDENT_STATUS_LIST = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ', 'Đang học', 'Bảo lưu', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX', 'Nghỉ', 'Lưu trữ'];
 
 const MAP: Record<string, string[]> = {
-  '': ['Mới tiếp nhận', 'Chờ bổ sung'],
-  'Mới tiếp nhận': ['Chờ bổ sung', 'Đã duyệt hồ sơ', 'Nghỉ', 'Lưu trữ'],
-  'Chờ bổ sung': ['Mới tiếp nhận', 'Đã duyệt hồ sơ', 'Nghỉ', 'Lưu trữ'],
+  '': ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ', 'Đang học'],   // tạo xong có thể vào học ngay
+  'Mới tiếp nhận': ['Chờ bổ sung', 'Đã duyệt hồ sơ', 'Đang học', 'Nghỉ', 'Lưu trữ'],
+  'Chờ bổ sung': ['Mới tiếp nhận', 'Đã duyệt hồ sơ', 'Đang học', 'Nghỉ', 'Lưu trữ'],
   'Đã duyệt hồ sơ': ['Chờ bổ sung', 'Đang học', 'Nghỉ', 'Lưu trữ'],
   'Đang học': ['Chờ bổ sung', 'Bảo lưu', 'Chờ thi', 'Nghỉ', 'Lưu trữ'],
   'Bảo lưu': ['Chờ bổ sung', 'Đang học', 'Nghỉ', 'Lưu trữ'],

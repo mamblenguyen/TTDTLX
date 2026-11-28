@@ -56,7 +56,7 @@ export class StudentFormService {
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
-      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
+      emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -73,6 +73,7 @@ export class StudentFormService {
     const today = nowVN().date;
     const name = sanitizeText(b.ho_ten);
     if (!name) fail('Vui lòng nhập Họ tên.');
+    let docWarn = '';   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
     const result = await withNamedLock(this.prisma, 'student-save', async (tx) => {
       let before: any = null;
       if (id) {
@@ -195,23 +196,20 @@ export class StudentFormService {
       if (!STUDENT_STATUS_LIST.includes(status)) fail('Trạng thái hồ sơ không hợp lệ.');
       const from = before?.status ?? '';
       if (!studentTransition(from, status)) fail('Chuyển trạng thái không đúng trình tự. Hãy tiếp nhận, duyệt hồ sơ rồi mới chuyển sang đang học.');
-      const reason = sanitizeTextarea(b.change_reason);
-      if (id && (from !== status || classId !== (before.classId ?? 0) || license !== (before.licenseClass ?? '')) && !reason) fail('Cần ghi lý do thay đổi trạng thái, lớp hoặc hạng đăng ký.');
+      const reason = sanitizeTextarea(b.change_reason);   // không bắt buộc: nhật ký vẫn ghi người đổi và thời điểm
+      // Ô tick "Hồ sơ đã đủ": thay cho việc kiểm từng giấy tờ. Biểu mẫu gửi kèm cờ để biết ô bỏ tick; gọi không kèm cờ thì giữ giá trị cũ.
+      const docsOk = b.ho_so_du_f !== undefined ? !!b.ho_so_du && String(b.ho_so_du) !== '0' : !!bd.ho_so_du;
 
       const photo = !!before?.photoFileId || !!bd.anh_the_private || !!(bd.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in bd.nhan_truc_tiep['Ảnh 3×4']) || bd.nhan_truc_tiep['Ảnh 3×4'].verified));
       const asInput = (o: { cccd: string; dob: string; phone: string; address: string; license: string; foreign: boolean; residence: string }) => ({ cccd: o.cccd, dob: o.dob, phone: o.phone, address: o.address, licenseClass: o.license, foreign: o.foreign, residenceNo: o.residence, hasPhoto: photo });
       const prev = asInput({ cccd: before?.cccd ?? '', dob: dbToDate(before?.dob), phone: before?.phone ?? '', address: before?.address ?? '', license: before?.licenseClass ?? '', foreign: bd.quoc_tich === 'Nước ngoài', residence: bd.cu_tru_so ?? '' });
       const proposed = asInput({ cccd, dob: String(b.ngay_sinh ?? ''), phone: phone || '', address: sanitizeText(b.dia_chi), license, foreign: b.quoc_tich === 'Nước ngoài', residence: sanitizeText(b.cu_tru_so) });
-      const prevOk = checklistComplete(studentChecklist(prev, today)), propOk = checklistComplete(studentChecklist(proposed, today));
-      if (from === status && ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi', 'Đã thi đạt', 'Đã cấp GPLX'].includes(status) && prevOk && !propOk) fail('Không được xóa thông tin bắt buộc của hồ sơ đã duyệt. Hãy chuyển sang chờ bổ sung và ghi lý do nếu cần rà soát lại.');
+      void prev; void proposed;   // CCCD, ngày sinh, địa chỉ, ảnh… không còn bắt buộc; chỉ cảnh báo ở bước Chờ thi
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) {
         if (!isOffice(u)) fail('Chỉ quản trị viên hoặc Sắp lịch được duyệt hồ sơ.');
-        if (!propOk) fail('Cần đủ CCCD (hoặc giấy tờ cư trú với người nước ngoài), ngày sinh, liên hệ, địa chỉ, hạng đăng ký và ảnh thẻ đã lưu trước khi duyệt. Hãy lưu hồ sơ tiếp nhận trước.');
-        // biz_document_checklist: mọi giấy tờ trong chính sách của hồ sơ phải còn hiệu lực (Kho hồ sơ số).
-        if (id) { const policy: string[] = Array.isArray(bd.document_policy) ? bd.document_policy : []; if (policy.length && Object.values(await this.submittedMap(tx, id, this.metaOf(before), policy)).includes(false)) fail('Cần kiểm tra/duyệt giấy tờ bắt buộc tại Kho hồ sơ số.'); }
-        const meta = this.metaOf({ ...before, fullName: name, cccd, phone: phone || '', address: sanitizeText(b.dia_chi), licenseClass: license, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null, cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap), currentLicense: sanitizeText(b.gplx_cu_hang), data: { ...bd, gks_so: sanitizeText(b.gks_so), gks_han: sanitizeText(b.gks_han), ...Object.fromEntries(LEGAL_FIELDS.filter((k) => k in b && k !== 'gplx_cu_hang').map((k) => [k, sanitizeText(b[k])])) } });
-        const reasons = intakeReasons(await this.itemsOf(tx, id ?? 0, meta, before?.createdAt ? before.createdAt.toISOString().slice(0, 10) : ''));
-        if (reasons.length) fail('Hồ sơ học chưa đủ theo quy định: ' + reasons.join('; ') + '.');
+        if (!docsOk) fail('Hãy tick "Hồ sơ đã đủ" để xác nhận trước khi duyệt hoặc cho vào học.');
+        if (!phone) fail('Cần số điện thoại học viên (dùng để báo lịch học).');
+        if (!license) fail('Cần chọn hạng đăng ký học.');
         if (status === 'Đang học' && !classId) fail('Cần xếp lớp trước khi chuyển sang đang học.');
       }
       if (status === 'Chờ thi' && status !== from && id) {
@@ -220,17 +218,20 @@ export class StudentFormService {
         const prog = await this.progress.forStudent(id);
         const rows = await this.progress.curriculumFor({ curriculumSnapshot: before.curriculumSnapshot, courseId: before.courseId, currentLicense: sanitizeText(b.gplx_cu_hang) || null, classId: classId || null });
         const elig = eligibility({
-          classId, status, legalBlocking: items.filter((x) => x.blocking).map((x) => x.label),
-          profileOk: profileReady({ foreign: meta.quoc_tich === 'Nước ngoài', cu_tru_so: meta.cu_tru_so, cccd, hasPhoto: photo, gks_so: String(meta.gks_so ?? ''), gks_han: String(meta.gks_han ?? '') }, isDate, today),
+          classId, status, legalBlocking: [],   // giấy tờ chỉ cảnh báo, không chặn
+          profileOk: true,
           curriculum: curriculumReasons(prog?.items ?? [], rows.length > 0),
         });
         if (!elig.ready) fail(elig.reasons.join('; '));
+        const missing = [...items.filter((x) => x.blocking).map((x) => x.label), ...(profileReady({ foreign: meta.quoc_tich === 'Nước ngoài', cu_tru_so: meta.cu_tru_so, cccd, hasPhoto: photo, gks_so: String(meta.gks_so ?? ''), gks_han: String(meta.gks_han ?? '') }, isDate, today) ? [] : ['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn'])];
+        if (missing.length) docWarn = ' Lưu ý hồ sơ còn thiếu: ' + [...new Set(missing)].join('; ') + '.';
       }
       if (['Đã thi đạt', 'Đã cấp GPLX'].includes(status) && status !== from && !(await tx.examResult.findFirst({ where: { studentId: id ?? 0, overallResult: 'dat' }, select: { id: true } }))) fail('Chưa có kết quả sát hạch đạt.');
       if (status === 'Đã cấp GPLX' && (!b.gplx_so || !isDate(String(b.gplx_ngay_cap ?? '')))) fail('Cần số GPLX và ngày cấp để xác nhận đã cấp GPLX.');
 
       /* ---------- ghi ---------- */
       const data = bd;
+      data.ho_so_du = docsOk;
       for (const k of ['gks_so', 'gks_ngay_cap', 'gks_co_so', 'gks_han', 'gplx_so', 'gplx_ngay_cap', 'source']) data[k] = sanitizeText(b[k]);
       for (const k of LEGAL_FIELDS) if (k in b && k !== 'gplx_cu_hang') data[k] = sanitizeText(b[k]);
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) { data.duyet_boi = u.entityId; data.duyet_luc = new Date().toISOString(); }
@@ -313,7 +314,7 @@ export class StudentFormService {
         else if (r.changed) theoryNote = ` Đã xếp lại ${r.sessions.length} buổi lý thuyết (${String(r.modeLabel).toLowerCase()}).`;
       } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
     }
-    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + theoryNote };
+    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + docWarn + theoryNote };
   }
 
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */

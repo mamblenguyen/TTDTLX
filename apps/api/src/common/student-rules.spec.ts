@@ -7,8 +7,8 @@ describe('studentTransition (port students.php)', () => {
   });
   it('phải đi đúng trình tự tiếp nhận → duyệt → đang học', () => {
     expect(studentTransition('', 'Mới tiếp nhận')).toBe(true);
-    expect(studentTransition('', 'Đang học')).toBe(false);
-    expect(studentTransition('Mới tiếp nhận', 'Đang học')).toBe(false);
+    expect(studentTransition('', 'Đang học')).toBe(true);   // vào học ngay khi tạo
+    expect(studentTransition('Mới tiếp nhận', 'Đang học')).toBe(true);   // một lần lưu, không cần qua Đã duyệt
     expect(studentTransition('Mới tiếp nhận', 'Đã duyệt hồ sơ')).toBe(true);
     expect(studentTransition('Đã duyệt hồ sơ', 'Đang học')).toBe(true);
     expect(studentTransition('Đang học', 'Đã cấp GPLX')).toBe(false);
