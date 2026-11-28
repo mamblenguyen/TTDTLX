@@ -42,6 +42,15 @@ describe('điểm danh (attendance-ui.php)', () => {
     expect((validateAttendance(dat, now, [e('1', 'vang', '0', '0')], [], ok) as any).rows.get(1).night).toBe(0);   // vắng: không cộng gì
     expect((validateAttendance({ ...dat, category: 'sa_hinh' }, now, [e('1')], [], ok) as any).rows.get(1).night).toBeNull(); // buổi khác bỏ qua giờ tối
   });
+  it('DAT: giờ thực học theo phiên chạy, vượt giờ đã xếp vẫn hợp lệ đến 8 giờ; buổi khác vẫn bị giới hạn theo thời lượng', () => {
+    const dat = { type: 'Thực hành', date: '2026-01-05', start: '13:00', end: '15:00', km: 0, category: 'duong_truong' }, now = { date: '2026-01-06', time: '09:00' }, ok = () => null;
+    const e = (hours: string, km = '100') => ({ id: 1, status: 'co_mat', hours, km, night: '0' });
+    expect((validateAttendance(dat, now, [e('5')], [], ok) as any).rows.get(1).hours).toBe(5);
+    expect((validateAttendance(dat, now, [e('8', '300')], [], ok) as any).rows.get(1).hours).toBe(8);
+    expect(validateAttendance(dat, now, [e('8.5')], [], ok)).toMatchObject({ error: expect.stringContaining('tối đa 8 giờ') });
+    expect(validateAttendance(dat, now, [e('4', '600')], [], ok)).toMatchObject({ error: expect.stringContaining('Số km quá lớn') });
+    expect(validateAttendance({ ...dat, category: 'sa_hinh' }, now, [e('3')], [], ok)).toMatchObject({ error: expect.stringContaining('Giờ vượt thời lượng') });
+  });
   it('revision danh sách không phụ thuộc thứ tự', () => { expect(rosterRevision([3, 1, 2])).toBe(rosterRevision([1, 2, 3])); });
 });
 
