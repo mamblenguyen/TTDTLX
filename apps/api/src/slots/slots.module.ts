@@ -111,7 +111,7 @@ export class SlotsService {
   }
 
   /** Xử lý từng buổi bị trùng (thay người dạy / dời lịch) rồi duyệt nghỉ – trong một giao dịch. */
-  async resolve(u: AuthUser, id: number, b: { acts?: Record<string, { act: 'sub' | 'move'; teacherId?: number; date?: string; from?: string; to?: string }> }) {
+  async resolve(u: AuthUser, id: number, b: { auto?: boolean; acts?: Record<string, { act: 'sub' | 'move'; teacherId?: number; date?: string; from?: string; to?: string }> }) {
     if (!this.canManage(u)) throw new ForbiddenException('Bạn không có quyền thực hiện nghiệp vụ này.');
     const notices: [string, number, string, string, string][] = [];
     await this.sessions.withLock(async (tx) => {
@@ -119,8 +119,10 @@ export class SlotsService {
       if (!slot || slot.status !== 'pending' || slot.slotType !== 'unavailable') throw new BadRequestException('Khung nghỉ không còn chờ xử lý.');
       const sl = { teacherId: slot.teacherId, dateFrom: dbToDate(slot.dateFrom), dateTo: dbToDate(slot.dateTo), timeFrom: slot.timeFrom, timeTo: slot.timeTo, weekdays: slot.weekdays };
       for (const c of await this.conflicts(tx, sl)) {
-        const a = b.acts?.[String(c.id)]; const label = `${dbToDate(c.date)} ${c.startTime}–${c.endTime}`;
-        if (!a || !['sub', 'move'].includes(a.act)) throw new BadRequestException(`Chọn cách xử lý cho buổi ${label} (thay người dạy hoặc dời lịch).`);
+        let a = b.acts?.[String(c.id)]; const label = `${dbToDate(c.date)} ${c.startTime}–${c.endTime}`;
+        // Duyệt nhanh: buổi chưa chọn cách xử lý thì tự thay bằng giáo viên rảnh đầu tiên (nếu có).
+        if ((!a || !['sub', 'move'].includes(a.act)) && b.auto) { const subs = await this.substitutes(tx, c, slot.teacherId); if (subs.length) a = { act: 'sub', teacherId: subs[0].id }; }
+        if (!a || !['sub', 'move'].includes(a.act)) throw new BadRequestException(b.auto ? `Buổi ${label} không có giáo viên rảnh để thay. Mở "Chọn cách xử lý từng buổi" để dời lịch.` : `Chọn cách xử lý cho buổi ${label} (thay người dạy hoặc dời lịch).`);
         const parts = await tx.sessionParticipant.findMany({ where: { sessionId: c.id, kind: 'participant' } });
         const students = [...new Set([...(c.studentId ? [c.studentId] : []), ...parts.map((p: any) => p.studentId)])];
         let msg = '';
@@ -171,7 +173,7 @@ export class SlotsService {
     return { ok: true };
   }
   async reject(u: AuthUser, id: number) {
-    if (!isAdmin(u) || !canAccess(u, 'giao-vien-nghiep-vu')) throw new ForbiddenException('Chỉ quản trị viên.');
+    if (!this.canManage(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được từ chối.');
     const s = await this.prisma.teacherSlot.findUnique({ where: { id } }); if (!s || s.status !== 'pending') throw new BadRequestException('Lịch đã xử lý.');
     await this.prisma.teacherSlot.update({ where: { id }, data: { status: 'rejected', reviewedBy: u.entityId } });
     await this.tellTeacher(s, 'từ chối', 'reject');

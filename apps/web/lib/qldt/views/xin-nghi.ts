@@ -15,40 +15,46 @@ const csrf = (c: any) => `<input type="hidden" name="dtlx_qldt_csrf" value="${es
 const SCRIPT_ALLDAY = `<script>(function(){var b=document.getElementById('xn-allday');if(!b)return;b.addEventListener('click',function(){document.getElementById('xn-tf').value='00:00';document.getElementById('xn-tt').value='23:59';});var f=document.getElementById('xn-from'),t=document.getElementById('xn-to');f.addEventListener('change',function(){if(t.value<f.value)t.value=f.value;});})();</script>`;
 const SCRIPT_LEAVE = '<script>(function(){document.querySelectorAll("[data-leave-row]").forEach(function(r){var a=r.querySelector("[data-leave-act]"),s=r.querySelector("[data-leave-sub]"),m=r.querySelector("[data-leave-move]");function u(){s.hidden=a.value!=="sub";m.hidden=a.value!=="move";}a.addEventListener("change",u);u();});})();</script>';
 
+/** Thẻ duyệt nghỉ: mỗi đơn chờ có nút Duyệt và Từ chối một chạm; cần xử lý buổi trùng thì tự thay giáo viên rảnh, muốn chọn khác thì mở phần chi tiết. */
+async function approvalCards(c: any, rows: any[], today: string): Promise<string> {
+  const pend = rows.filter((s) => s.status === 'pending' && s.dateTo >= today).slice(0, 30);
+  let h = `<div class="dtlx-qldt-card" id="xu-ly-nghi"><h2>Đơn xin nghỉ chờ duyệt${pend.length ? ` <span class="dtlx-qldt-badge dtlx-qldt-badge-red">${pend.length}</span>` : ''}</h2>`;
+  if (!pend.length) return h + '<p>Không có đơn nào đang chờ.</p></div>';
+  for (const s of pend) {
+    const dr = await api<any>(c, `/teacher-slots/${s.id}`), d = dr.data ?? {}, conf: any[] = d.conflicts ?? [];
+    const when = dmy(s.dateFrom) + (s.dateTo !== s.dateFrom ? ' – ' + dmy(s.dateTo) : '') + (s.weekdays ? ' (' + wdLabel(s.weekdays) + ')' : '');
+    const free = conf.filter((x) => (x.substitutes ?? []).length), stuck = conf.length - free.length;
+    h += `<section class="dtlx-qldt-card dtlx-leave-card"><div class="dtlx-leave-head"><div><h3>${esc(s.teacherName)} nghỉ ${esc(when)}, ${esc(s.timeFrom + '–' + s.timeTo)}</h3>${s.reason ? `<p class="description">Lý do: ${esc(s.reason)}</p>` : ''}`
+      + (conf.length ? `<p><span class="dtlx-qldt-badge dtlx-qldt-badge-${stuck ? 'red' : 'blue'}">${conf.length} buổi trùng lịch</span> ${stuck ? `${stuck} buổi chưa có giáo viên rảnh, cần dời lịch.` : 'Duyệt sẽ tự thay giáo viên rảnh và báo học viên.'}</p>` : '<p><span class="dtlx-qldt-badge dtlx-qldt-badge-green">Không trùng buổi nào</span></p>')
+      + `</div><div class="dtlx-leave-btns">`
+      + (stuck ? '' : `<form method="post">${csrf(c)}<input type="hidden" name="business_action" value="slot_quick"><input type="hidden" name="slot_id" value="${s.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary" data-dtlx-confirm="Duyệt nghỉ cho ${esc(s.teacherName)}${conf.length ? ' và tự thay giáo viên cho ' + conf.length + ' buổi trùng' : ''}?" data-dtlx-confirm-title="Duyệt nghỉ" data-dtlx-confirm-button="Duyệt" data-dtlx-confirm-danger="0">Duyệt</button></form>`)
+      + `<form method="post">${csrf(c)}<input type="hidden" name="business_action" value="slot_reject"><input type="hidden" name="slot_id" value="${s.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-danger" data-dtlx-confirm="Từ chối đơn xin nghỉ của ${esc(s.teacherName)}? Giáo viên sẽ được báo." data-dtlx-confirm-title="Từ chối" data-dtlx-confirm-button="Từ chối">Từ chối</button></form></div></div>`;
+    if (conf.length) {
+      h += `<details${stuck ? ' open' : ''}><summary>${stuck ? 'Chọn cách xử lý từng buổi (bắt buộc)' : 'Muốn chọn người thay hoặc dời lịch khác?'}</summary><form method="post" class="dtlx-leave-form">${csrf(c)}<input type="hidden" name="business_action" value="slot_resolve"><input type="hidden" name="slot_id" value="${s.id}"><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Buổi</th><th>Lớp · loại</th><th>Cách xử lý</th></tr></thead><tbody>`;
+      for (const x of conf) {
+        const subs: any[] = x.substitutes ?? [];
+        h += `<tr data-leave-row><td><strong>${esc(dmy(x.date))}</strong><br>${esc(x.start + '–' + x.end)}</td><td>${esc(x.className + ' · ' + x.type)}<br><small>${x.students} học viên</small></td><td><select name="act[${x.id}]" data-leave-act><option value="sub"${subs.length ? ' selected' : ' disabled'}>Thay người dạy${subs.length ? '' : ' (không có giáo viên rảnh)'}</option><option value="move"${subs.length ? '' : ' selected'}>Dời lịch</option></select><div data-leave-sub${subs.length ? '' : ' hidden'}><select name="sub[${x.id}]">${subs.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div data-leave-move${subs.length ? ' hidden' : ''} class="dtlx-leave-move"><input type="date" name="date[${x.id}]" min="${today}" value="${esc(x.date)}"> <input type="time" name="from[${x.id}]" value="${esc(x.start)}"> – <input type="time" name="to[${x.id}]" value="${esc(x.end)}"></div></td></tr>`;
+      }
+      h += `</tbody></table></div><div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Xử lý các buổi và duyệt nghỉ</button></div></form></details>`;
+    }
+    h += '</section>';
+  }
+  return h + SCRIPT_LEAVE + LEAVE_CSS + '</div>';
+}
+const LEAVE_CSS = '<style>.dtlx-leave-head{display:flex;flex-wrap:wrap;gap:12px 16px;justify-content:space-between;align-items:flex-start}.dtlx-leave-head>div:first-child{flex:1 1 280px;min-width:0}.dtlx-leave-btns{display:flex;gap:8px;flex-wrap:wrap}.dtlx-leave-btns form{margin:0}.dtlx-leave-card details{margin-top:10px}.dtlx-leave-card summary{cursor:pointer;font-weight:600;padding:6px 0}@media (max-width:782px){.dtlx-leave-btns{width:100%}.dtlx-leave-btns form{flex:1}.dtlx-leave-btns .dtlx-qldt-btn{width:100%;min-height:44px}}</style>';
+
 export const view: View = {
   async get(c) {
-    const me = c.me!, sched = me.role === 'sap_lich', admin = me.role === 'admin' || sched;
+    const me = c.me!, sched = me.role === 'sap_lich', admin = me.role === 'admin' || sched, approver = admin;   // Sắp lịch và Quản trị cùng duyệt được
     if (me.role === 'hoc_vien') return redirect(url('dashboard'));
     const [list, cfg] = await Promise.all([api<any>(c, '/teacher-slots', { query: { type: 'unavailable' } }), admin ? api<any>(c, '/calendar/config') : Promise.resolve({ data: { teachers: [] } } as any)]);
     const rows: any[] = (list.data ?? []).slice(0, 50), today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
     let h = layoutStart(c, SLUG, 'Xin nghỉ dạy') + flash(c);
     h += c.me!.role === 'giao_vien' ? teacherBar('nghi', (x) => url(x)) : '';
+    if (approver) h += await approvalCards(c, rows, today);
     h += `<div class="dtlx-qldt-card"><h2>${sched ? 'Ghi lịch nghỉ cho giáo viên' : 'Gửi đề nghị nghỉ dạy'}</h2><p>Chọn ngày và giờ nghỉ. Nếu trùng buổi đã xếp, quản lý sẽ thay giáo viên dạy hoặc dời lịch rồi mới duyệt nghỉ; học viên bị ảnh hưởng được thông báo.</p><form method="post" class="dtlx-revenue-filter dtlx-leave-request">${csrf(c)}<input type="hidden" name="business_action" value="slot_create"><input type="hidden" name="slot_type" value="unavailable">`;
     h += admin ? `<div class="dtlx-qldt-field"><label>Giáo viên *</label><select name="teacher_id" required><option value="">— Chọn —</option>${(cfg.data.teachers as any[]).map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div>` : `<input type="hidden" name="teacher_id" value="${me.id}">`;
     h += `<div class="dtlx-qldt-field"><label for="xn-from">Từ ngày</label><input type="date" id="xn-from" name="date_from" min="${today}" value="${today}" required></div><div class="dtlx-qldt-field"><label for="xn-to">Đến ngày</label><input type="date" id="xn-to" name="date_to" min="${today}" value="${today}" required></div><div class="dtlx-qldt-field"><label for="xn-tf">Từ giờ</label><input type="time" id="xn-tf" name="time_from" value="07:00" required></div><div class="dtlx-qldt-field"><label for="xn-tt">Đến giờ</label><input type="time" id="xn-tt" name="time_to" value="09:00" required></div><div class="dtlx-qldt-field"><label>&nbsp;</label><button type="button" class="dtlx-qldt-btn" id="xn-allday">Nghỉ cả ngày</button></div><div class="dtlx-qldt-field" style="flex:1 1 100%"><label for="xn-reason">Lý do</label><input type="text" id="xn-reason" name="reason" maxlength="300" required placeholder="VD: Việc gia đình"></div><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">${sched ? 'Ghi lịch nghỉ' : 'Gửi đề nghị nghỉ'}</button></form>${SCRIPT_ALLDAY}</div>`;
-    if (sched) {
-      const pend = rows.filter((s) => s.status === 'pending' && s.dateTo >= today).slice(0, 30);
-      h += `<div class="dtlx-qldt-card" id="xu-ly-nghi"><h2>Xử lý giáo viên xin nghỉ${pend.length ? ` <span class="dtlx-qldt-badge dtlx-qldt-badge-red">${pend.length}</span>` : ''}</h2>`;
-      if (!pend.length) h += '<p>Không có khung nghỉ nào đang chờ xử lý.</p></div>';
-      else {
-        h += '<p>Duyệt nghỉ cho giáo viên. Nếu trùng buổi đã xếp, chọn <strong>thay người dạy</strong> (giáo viên rảnh của lớp) hoặc <strong>dời lịch</strong> (chọn ngày giờ mới). Học viên bị ảnh hưởng sẽ được thông báo.</p>';
-        for (const s of pend) {
-          const dr = await api<any>(c, `/teacher-slots/${s.id}`), d = dr.data, conf: any[] = d.conflicts ?? [];
-          h += `<section class="dtlx-qldt-card"><h3>#${s.id} · ${esc(s.teacherName)} nghỉ ${esc(dmy(s.dateFrom) + (s.dateTo !== s.dateFrom ? ' – ' + dmy(s.dateTo) : ''))}${s.weekdays ? ' (' + esc(wdLabel(s.weekdays)) + ')' : ''}, ${esc(s.timeFrom + '–' + s.timeTo)}</h3>${s.reason ? `<p>Lý do: ${esc(s.reason)}</p>` : ''}<form method="post" class="dtlx-leave-form">${csrf(c)}<input type="hidden" name="business_action" value="slot_resolve"><input type="hidden" name="slot_id" value="${s.id}">`;
-          if (!conf.length) h += '<p>Không có buổi nào bị ảnh hưởng.</p>';
-          else {
-            h += `<p><strong>${conf.length} buổi bị ảnh hưởng</strong></p><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Buổi</th><th>Lớp · loại</th><th>Cách xử lý</th></tr></thead><tbody>`;
-            for (const x of conf) {
-              const subs: any[] = x.substitutes ?? [];
-              h += `<tr data-leave-row><td><strong>${esc(dmy(x.date))}</strong><br>${esc(x.start + '–' + x.end)}</td><td>${esc(x.className + ' · ' + x.type)}<br><small>${x.students} học viên</small></td><td><select name="act[${x.id}]" data-leave-act><option value="">— Chọn —</option><option value="sub"${subs.length ? ' selected' : ' disabled'}>Thay người dạy${subs.length ? '' : ' (không có giáo viên rảnh)'}</option><option value="move"${subs.length ? '' : ' selected'}>Dời lịch</option></select><div data-leave-sub${subs.length ? '' : ' hidden'}><select name="sub[${x.id}]">${subs.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div data-leave-move${subs.length ? ' hidden' : ''} class="dtlx-leave-move"><input type="date" name="date[${x.id}]" min="${today}" value="${esc(x.date)}"> <input type="time" name="from[${x.id}]" value="${esc(x.start)}"> – <input type="time" name="to[${x.id}]" value="${esc(x.end)}"></div></td></tr>`;
-            }
-            h += '</tbody></table></div>';
-          }
-          h += `<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">${conf.length ? 'Xử lý các buổi và duyệt nghỉ' : 'Duyệt nghỉ'}</button></div></form></section>`;
-        }
-        h += SCRIPT_LEAVE + '</div>';
-      }
-    }
     h += `<div class="dtlx-qldt-card"><h2>${admin ? 'Các đề nghị nghỉ gần đây' : 'Đề nghị của tôi'}</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr>${admin ? '<th>Giáo viên</th>' : ''}<th>Ngày nghỉ</th><th>Giờ</th><th>Lý do</th><th>Trạng thái</th>${sched ? '<th></th>' : ''}</tr></thead><tbody>`;
     for (const r of rows) {
       const badge = r.status === 'approved' ? 'green' : r.status === 'pending' ? 'gray' : 'red';
@@ -67,6 +73,8 @@ export const view: View = {
       const r = await api<any>(c, '/teacher-slots', { body: { teacherId: Number(f('teacher_id')), slotType: f('slot_type'), dateFrom: f('date_from'), dateTo: f('date_to'), timeFrom: f('time_from'), timeTo: f('time_to'), reason: f('reason') } });
       return done(r, 'Đã lưu nghiệp vụ.');
     }
+    if (act === 'slot_quick') return done(await api<any>(c, `/teacher-slots/${Number(f('slot_id'))}/resolve`, { body: { auto: true, acts: {} } }), 'Đã duyệt nghỉ và báo giáo viên, học viên.');
+    if (act === 'slot_reject') return done(await api<any>(c, `/teacher-slots/${Number(f('slot_id'))}/reject`, { body: {} }), 'Đã từ chối đơn nghỉ và báo giáo viên.');
     if (act === 'slot_review') return done(await api<any>(c, `/teacher-slots/${Number(f('slot_id'))}/cancel`, { method: 'POST', body: {} }), 'Đã lưu nghiệp vụ.');
     if (act === 'slot_resolve') {
       const acts: Record<string, any> = {};
