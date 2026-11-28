@@ -3370,3 +3370,34 @@ describe('Xếp trọn gói + báo một lượt', () => {
     await sched.post('/api/practice/plan/confirm').send({}).expect(400);
   });
 });
+
+describe('Duyệt nghỉ nhanh: Duyệt / Từ chối một chạm cho Sắp lịch và Quản trị', () => {
+  const slot = async (day: number, from = '13:00', to = '14:00') => (await teacher.post('/api/teacher-slots').send({ slotType: 'unavailable', dateFrom: d(day), dateTo: d(day), timeFrom: from, timeTo: to, reason: 'Việc riêng' }).expect(201)).body.id as number;
+  it('Sắp lịch từ chối được; giáo viên thì không', async () => {
+    const a = await slot(71); await teacher.post(`/api/teacher-slots/${a}/reject`).expect(403);
+    await sched.post(`/api/teacher-slots/${a}/reject`).expect(201);
+    expect((await prisma.teacherSlot.findUniqueOrThrow({ where: { id: a } })).status).toBe('rejected');
+    await sched.post(`/api/teacher-slots/${a}/reject`).expect(400);   // đã xử lý
+  });
+  it('duyệt nhanh khi không trùng buổi: một lần gọi', async () => {
+    const a = await slot(72); await admin.post(`/api/teacher-slots/${a}/resolve`).send({ auto: true, acts: {} }).expect(201);
+    expect((await prisma.teacherSlot.findUniqueOrThrow({ where: { id: a } })).status).toBe('approved');
+  });
+  it('duyệt nhanh khi trùng buổi: tự thay giáo viên rảnh; không có người rảnh thì từ chối kèm hướng dẫn', async () => {
+    await admin.patch(`/api/classes/${ids.class}`).send({ practiceTeacherIds: [ids.teacher, ids.teacher2] }).expect(200);
+    const ses = await admin.post('/api/sessions').send({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(73), startTime: '10:00', endTime: '11:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA] }).expect(201);
+    const a = await slot(73, '10:00', '11:00');
+    await sched.post(`/api/teacher-slots/${a}/resolve`).send({ auto: true, acts: {} }).expect(201);
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: ses.body.id } })).teacherId).toBe(ids.teacher2);   // đã thay GV Hai
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher2, title: 'Bạn được phân dạy thay' } })).toBeGreaterThan(0);
+    // không có giáo viên rảnh: GV Hai cũng bận cùng giờ
+    await prisma.session.update({ where: { id: ses.body.id }, data: { teacherId: ids.teacher } });
+    const block = await prisma.session.create({ data: { classId: ids.class2, teacherId: ids.teacher2, vehicleId: ids.vehicle2, date: new Date(d(74) + 'T00:00:00Z'), startTime: '10:00', endTime: '11:00', type: 'Thực hành', category: 'sa_hinh' } });
+    const ses2 = await admin.post('/api/sessions').send({ classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: d(74), startTime: '10:00', endTime: '11:00', type: 'Thực hành', category: 'sa_hinh', studentId: ids.studentA, participantIds: [ids.studentA] }).expect(201);
+    const b = await slot(74, '10:00', '11:00');
+    const r = await sched.post(`/api/teacher-slots/${b}/resolve`).send({ auto: true, acts: {} }); expect(r.status).toBe(400); expect(r.body.message).toContain('không có giáo viên rảnh');
+    expect((await prisma.teacherSlot.findUniqueOrThrow({ where: { id: b } })).status).toBe('pending');   // không duyệt dở
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: ses2.body.id } })).teacherId).toBe(ids.teacher);
+    await prisma.session.delete({ where: { id: block.id } });
+  });
+});
