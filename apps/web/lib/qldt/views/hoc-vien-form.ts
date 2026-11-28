@@ -51,7 +51,7 @@ export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutS
     return `<option value="${esc(k.licenseClass)}" data-course-id="${k.id}" data-hoc-phi="${esc(price)}"${isSel ? ' selected' : ''}>${esc(`${k.title} (${k.licenseClass})`)}</option>`;
   }).join('') + (curLicense && !seen.includes(curLicense) ? `<option selected value="${esc(curLicense)}">${esc(curLicense)} (đang lưu trong hồ sơ)</option>` : '');
   const classOptions = `<option value="">— Chưa xếp lớp —</option>` + (Array.isArray(classes.data) ? classes.data : []).map((k) => `<option value="${k.id}" ${sel(Number(m('lop_id')) || 0, k.id)}>${esc(k.name)}</option>`).join('');
-  const statusSelect = `<div class="dtlx-qldt-field-row">\n<div class="dtlx-qldt-field">\n<label>Trạng thái</label>\n<select name="trang_thai">\n${STUDENT_STATUS.map((tt) => `<option value="${esc(tt)}" ${sel(m('trang_thai') || 'Mới tiếp nhận', tt)}>${esc(tt)}</option>`).join('\n')}\n</select>\n</div>\n</div>`;
+  const statusSelect = `<div class="dtlx-qldt-field-row">\n<div class="dtlx-qldt-field">\n<label>Trạng thái</label>\n<select name="trang_thai">\n${STUDENT_STATUS.map((tt) => `<option value="${esc(tt)}" ${sel(m('trang_thai') || 'Mới tiếp nhận', tt)}>${esc(tt)}</option>`).join('\n')}\n</select>\n<p class="description">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng, lớp và tick Hồ sơ đã đủ).</p>\n</div>\n<div class="dtlx-qldt-field">\n<label>Hồ sơ</label>\n<input type="hidden" name="ho_so_du_f" value="1"><label class="dtlx-qldt-doc-check"><input type="checkbox" name="ho_so_du" value="1"${m('ho_so_du') === '1' || m('ho_so_du') === 1 ? ' checked' : ''}> Hồ sơ đã đủ</label>\n<p class="description">Tick để xác nhận đã nhận đủ giấy tờ. Chi tiết giấy tờ điền sau, không bắt buộc.</p>\n</div>\n</div>`;
   const hangSelect = (cur: string) => '<option value="">— Chưa có —</option>' + hangOptions.map((h) => `<option${sel(cur, h)}>${esc(h)}</option>`).join('');
   const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
   const isNew = !hasStudent;
@@ -78,7 +78,7 @@ ${f('Số CCCD', `<input name="cccd" maxlength="12" inputmode="numeric" value="$
 </div>
 ${f('Địa chỉ', `<input name="dia_chi" value="${esc(m('dia_chi'))}">`)}
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạng đăng ký học</label><select id="dtlx-qldt-hang-dang-ky" name="hang_dang_ky"><option value="">— Chọn hạng —</option>${licenseOptions}</select><input type="hidden" name="course_id" id="dtlx-hv-course-id" value="${selId}"></div><div class="dtlx-qldt-field"><label>Lớp học</label><select name="lop_id">${classOptions}</select></div></div>
-${hasStudent ? statusSelect : ''}
+${statusSelect}
 ${isAdmin(c.me) ? `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Người phụ trách lịch học (Sắp lịch)</label><select name="nguoi_phu_trach"><option value="0">— Chưa gán —</option>\n${(Array.isArray(sched.data) ? sched.data : []).map((s) => `<option value="${s.id}" ${sel(Number(m('nguoi_phu_trach')) || 0, s.id)}>${esc(s.fullName)}</option>`).join('\n')}\n</select></div></div>` : ''}
 <details class="dtlx-qldt-more dtlx-qldt-fold" style="margin-top:10px"><summary>Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
 <div class="dtlx-qldt-field-row">
@@ -125,7 +125,7 @@ ${formDocuments(c, docForm.rows, m, draft?.values.docs ?? null)}
 <div class="dtlx-qldt-field"><label>Thư điện tử</label><input type="email" name="email" value="${esc(m('email'))}"></div>
 </div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Người liên hệ khẩn cấp</label><input name="emergency_name" value="${esc(m('emergency_name'))}"></div><div class="dtlx-qldt-field"><label>Điện thoại khẩn cấp</label><input name="emergency_phone" value="${esc(m('emergency_phone'))}"></div></div>
-${!hasStudent ? statusSelect : ''}
+
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày nộp đơn đề nghị học</label><input type="date" name="don_ngay" value="${esc(don)}"></div><div class="dtlx-qldt-field"><label>Từng bị tước quyền sử dụng GPLX</label><select name="tuoc_gplx">${[['', '— Chưa khai —'], ['khong', 'Không'], ['co', 'Có']].map(([v, t]) => `<option value="${v}"${sel(tuoc, v)}>${t}</option>`).join('')}</select></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Ngày chụp ảnh 3×4 (nếu biết)</label><input type="date" name="anh_ngay_chup" value="${esc(m('anh_ngay_chup'))}"></div><div class="dtlx-qldt-field"><label>Ngày ký bản khai thời gian lái xe an toàn</label><input type="date" name="ban_khai_ngay" value="${esc(m('ban_khai_ngay'))}"></div></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Số xác nhận hoàn thành khóa / chứng chỉ</label><input name="xn_hoan_thanh_so" value="${esc(m('xn_hoan_thanh_so'))}"></div><div class="dtlx-qldt-field"><label>Ngày cấp xác nhận</label><input type="date" name="xn_hoan_thanh_ngay" value="${esc(m('xn_hoan_thanh_ngay'))}"></div></div>
@@ -146,7 +146,7 @@ ${formGksk(c, docForm.gksk, draft?.values.docs ?? null)}
 </div>
 </details>
 <div class="dtlx-qldt-card">
-<div class="dtlx-qldt-field"><label>Lý do thay đổi / ghi chú tiếp nhận</label><textarea name="change_reason" rows="3">${esc(draft?.values.change_reason ?? '')}</textarea><p class="description">Bắt buộc khi đổi trạng thái, lớp hoặc hạng. Thông tin được lưu vào lịch sử hồ sơ.</p></div>
+<div class="dtlx-qldt-field"><label>Ghi chú thay đổi (không bắt buộc)</label><textarea name="change_reason" rows="2">${esc(draft?.values.change_reason ?? '')}</textarea><p class="description">Có thể bỏ trống. Hệ thống vẫn lưu người đổi và thời điểm vào lịch sử hồ sơ.</p></div>
 <div class="dtlx-qldt-form-actions">
 <button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu</button>
 <a href="${esc(url('hoc-vien'))}" class="dtlx-qldt-btn">Huỷ</a>
