@@ -148,7 +148,8 @@ export class SessionsService {
   /** Giờ bắt đầu đã qua (giờ Việt Nam) thì không xếp mới và không đổi sang mốc đó. */
   private isPast(date: string, start: string) { const n = nowVN(); return date < n.date || (date === n.date && toMinutes(start) < n.minutes); }
 
-  async create(u: AuthUser, input: SessionInput) {
+  /** `quiet`: không báo giáo viên từng buổi (nơi gọi sẽ gửi một tin tổng hợp, vd. xếp trọn gói). */
+  async create(u: AuthUser, input: SessionInput, opts: { quiet?: boolean } = {}) {
     if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể xếp lịch vào thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
     const id = await this.withLock(async (tx) => {
       const v = await this.validate(tx, u, input);
@@ -156,7 +157,7 @@ export class SessionsService {
       return s.id;
     });
     await this.audit.log(u, 'create', 'lich-hoc', id);
-    await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}`, `ses-${id}-new`);
+    if (!opts.quiet) await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}`, `ses-${id}-new`);
     return this.get(u, id);
   }
 
@@ -234,6 +235,8 @@ export class SessionsService {
     const hours = Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60);
     const allowed = new Set([...s.participants.filter((p) => p.kind !== 'excluded').map((p) => p.studentId), ...(s.studentId ? [s.studentId] : []), ...(!s.studentId && !s.participants.some((p) => p.kind === 'participant') ? s.class?.students.map((x) => x.id) ?? [] : [])]);
     const STATUS = ['co_mat', 'vang', 'vang_co_phep', 'tre'];
+    // Buổi chạy DAT phải có báo cáo kèm ảnh phiên chạy: ghi có mặt chỉ qua màn Điểm danh (lich-nghiep-vu), không đi đường tắt này.
+    if (s.type === 'Thực hành' && s.category === 'duong_truong' && entries.some((e) => e.status === 'co_mat')) throw new BadRequestException('Buổi chạy DAT cần báo cáo giờ, km, giờ chạy tối và ảnh phiên chạy: hãy dùng màn Điểm danh buổi học.');
     for (const e of entries) {
       if (!allowed.has(e.studentId)) throw new BadRequestException('Học viên không thuộc buổi học này.');
       if (!STATUS.includes(e.status)) throw new BadRequestException('Trạng thái điểm danh không hợp lệ.');

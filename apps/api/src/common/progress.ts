@@ -4,7 +4,7 @@ import { nightFraction } from './time';
 import { SESSION_CATEGORIES } from './constants';
 
 export interface CurriculumRow { id: string; ten: string; loai: string; so_luong: number; toi_da?: number; don_vi: 'buoi' | 'gio' | 'km' | 'ngay'; gio_kem?: number; ap_dung_tu?: string[]; bat_buoc: boolean; ghi_chu?: string }
-export interface AttendedSession { type: string; category?: string | null; content?: string | null; date: string; start: string; end: string; hours: number; km: number; vehicleKind?: string | null; vehicleClass?: string | null }
+export interface AttendedSession { /** giờ chạy tối do giáo viên báo cáo (buổi DAT); null/không có = tính theo giờ của buổi */ nightHours?: number | null; type: string; category?: string | null; content?: string | null; date: string; start: string; end: string; hours: number; km: number; vehicleKind?: string | null; vehicleClass?: string | null }
 export interface CatMetric { sessions: number; hours: number; km: number; days: number }
 export interface Metrics { cats: Record<string, CatMetric>; night: number; auto: number; truck: number }
 
@@ -18,7 +18,7 @@ export function metricsOf(att: AttendedSession[]): Metrics {
     c.sessions++; c.hours += a.hours; c.km += a.km; if (a.date) days[cat].add(a.date);
     if (cat === 'duong_truong') {
       const t = vehicleTraits(a.vehicleKind, a.vehicleClass);
-      m.night += a.hours * nightFraction(a.start, a.end);
+      m.night += a.nightHours != null ? a.nightHours : a.hours * nightFraction(a.start, a.end);
       if (t.auto) m.auto += a.hours;
       if (t.truck) m.truck += a.hours;
     }

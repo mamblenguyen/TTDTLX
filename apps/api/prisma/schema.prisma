@@ -275,6 +275,7 @@ model Attendance {
   attendanceStatus String    @map("attendance_status") @db.VarChar(20) // co_mat | vang | ...
   hours            Decimal   @default(0) @db.Decimal(8, 2)
   distanceKm       Decimal   @default(0) @map("distance_km") @db.Decimal(10, 2)
+  nightHours       Decimal?  @map("night_hours") @db.Decimal(8, 2) // báo cáo chạy DAT: giờ chạy ban đêm do giáo viên nhập (null = tự tính theo giờ buổi)
   result           String?   @db.VarChar(30)
   note             String?   @db.Text
   checkinIp        String?   @map("checkin_ip") @db.VarChar(45)

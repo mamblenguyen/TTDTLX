@@ -57,7 +57,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           else params.args = { ...params.args, where: andUnique(params.args.where, cond) };
         }
       } catch (e) { this.tripBreaker(e); }
-      try { const r = await next(params); this.failures = 0; return r; }
+      try {
+        const r = await next(params); this.failures = 0;
+        // Bản ghi cha vừa được tạo trong chính request này (vd. buổi học mới) → bỏ danh sách id cha đã nạp, để các thao tác sau trên bản ghi con không bị lọc sót.
+        if ((params.action === 'create' || params.action === 'createMany') && ctx?.cache) { const p = model.charAt(0).toLowerCase() + model.slice(1) + ':'; for (const k of Object.keys(ctx.cache)) if (k.startsWith(p)) delete ctx.cache[k]; }
+        return r;
+      }
       catch (e: any) {
         // Lỗi cú pháp/schema do bộ lọc (không phải lỗi dữ liệu): hai lần liên tiếp thì tắt lọc.
         const msg = String(e?.message ?? ''); // chỉ tính lỗi do chính điều kiện chi nhánh gây ra (không tắt lọc vì dữ liệu người dùng nhập sai)
