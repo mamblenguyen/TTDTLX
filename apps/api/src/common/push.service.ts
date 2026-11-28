@@ -7,7 +7,7 @@ import { AuthUser } from '../auth/access';
 import { typeAllowed } from './notify-delivery';
 
 interface Sub { endpoint: string; keys: { p256dh: string; auth: string }; at: number }
-export interface PushPayload { title: string; body: string; url: string; tag?: string }
+export interface PushPayload { title: string; body: string; url: string; tag?: string; notificationId?: number }
 
 /** Chỉ gửi tới các dịch vụ đẩy thông báo của trình duyệt (chống giả mạo địa chỉ để máy chủ gọi ra ngoài tùy ý – SSRF). */
 const ALLOWED_HOSTS = /(^|\.)(googleapis\.com|push\.services\.mozilla\.com|mozilla\.com|push\.apple\.com|notify\.windows\.com|windows\.com)$/i;
@@ -19,8 +19,11 @@ export function endpointAllowed(endpoint: string): boolean {
 }
 
 /** Đường dẫn mở khi bấm thông báo, theo loại. */
-export function pushUrlFor(role: string, type: string): string {
+export function pushUrlFor(role: string, type: string, tag = ''): string {
+  if (role === 'hoc_vien' && /^theory-/.test(tag)) return '/admin/ly-thuyet';   // lịch / nhắc lý thuyết: mở trang có nút Xác nhận tham gia
   if (['schedule', 'reminder', 'attendance'].includes(type)) return '/admin/lich-ca-nhan';
+  if (type === 'practice_ready') return '/admin/xep-thuc-hanh';           // học viên xong lý thuyết, chờ xếp thực hành
+  if (type === 'theory_approval') return '/admin/duyet-ly-thuyet';        // nhắc văn phòng duyệt lịch lý thuyết sáng thứ Hai
   if (type === 'leave') return '/admin/xin-nghi';                           // đơn xin nghỉ / lịch rảnh (gửi, duyệt, từ chối)
   if (role === 'hoc_vien') return type === 'request' ? '/admin/yeu-cau' : ['debt', 'installment', 'payment'].includes(type) ? '/admin/thanh-toan' : '/admin/thong-bao';
   if (type === 'request') return '/admin/dang-ky-lich';                    // đề nghị đặt/đổi giờ chờ duyệt (giáo viên, sắp lịch, quản lý)
@@ -49,6 +52,9 @@ export class PushService {
   private keyOf = (role: string, id: number) => `push:${role}:${id}`;
   private async subsOf(role: string, id: number): Promise<Sub[]> { const v = await this.settings.get<Sub[]>(this.keyOf(role, id)); return Array.isArray(v) ? v : []; }
 
+  /** Dùng cho màn hình nghiệp vụ: người này hiện có ít nhất một thiết bị đăng ký Web Push. */
+  async hasSubscription(role: string, id: number): Promise<boolean> { return id > 0 && (await this.subsOf(role, id)).length > 0; }
+
   async publicKey() { return (await this.vapid()).publicKey; }
   async status(u: AuthUser) { return { subscribed: (await this.subsOf(u.role, u.entityId)).length > 0 }; }
 
@@ -73,7 +79,7 @@ export class PushService {
     const subs = await this.subsOf(role, id);
     if (!subs.length) return 0;
     await this.vapid();
-    const body = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, tag: p.tag });
+    const body = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, tag: p.tag, notificationId: p.notificationId || 0 });
     const dead = new Set<string>(); let ok = 0;
     await Promise.all(subs.map(async (s) => {
       try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 86400, timeout: 8000 }); ok++; }
@@ -92,10 +98,10 @@ export class PushService {
   }
 
   /** Gọi từ NotifyService: gửi đẩy theo Cài đặt (bật/tắt, loại thông báo). Không bao giờ ném lỗi; trả về số thiết bị gửi được. */
-  async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = ''): Promise<number> {
+  async notify(role: string, id: number, type: string, title: string, message: string, s: { push_enabled?: any; push_types?: string }, tag = '', notificationId = 0): Promise<number> {
     if (s.push_enabled !== undefined && !Number(s.push_enabled) && s.push_enabled !== true) return 0;
     if (!typeAllowed(s.push_types, type)) return 0;
-    const p = { title, body: message, url: pushUrlFor(role, type), tag: tag || undefined };
+    const p = { title, body: message, url: pushUrlFor(role, type, tag), tag: tag || undefined, notificationId };
     try { if (role === 'admin' && !id) return await this.sendToAdmins(p); if (id) return await this.sendTo(role, id, p); } catch (e: any) { this.log.warn('Không đẩy được thông báo: ' + (e?.message ?? e)); }
     return 0;
   }

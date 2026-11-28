@@ -1,0 +1,132 @@
+/** Lịch lý thuyết cố định: cấu hình chung, tính 6 buổi liên tiếp theo ngày đăng ký, cửa sổ xác nhận tham gia, nội dung báo Zalo. Hàm thuần, không đụng CSDL. */
+import { createHmac, timingSafeEqual } from 'crypto';
+import { addDays, isDate, isHM, toMinutes, weekdayOf } from './time';
+
+export type TheoryMode = 'online' | 'offline';
+export const THEORY_MODES: TheoryMode[] = ['online', 'offline'];
+export const MODE_LABEL: Record<TheoryMode, string> = { online: 'Học online', offline: 'Học trực tiếp' };
+export const WEEKDAY_LABEL = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
+/** Hạng từ B trở lên (không gồm A1, A). */
+export const THEORY_LICENSES = ['B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
+
+export interface TheoryModeCfg { weekday: number; start: string; end: string; place: string; joinUrl: string; passcode: string }
+export interface TheoryConfig { enabled: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
+
+export const DEFAULT_THEORY: TheoryConfig = {
+  enabled: true, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
+  online: { weekday: 4, start: '18:00', end: '21:00', place: '', joinUrl: '', passcode: '' }, // online: thứ 5 lúc 18:00, 3 tiếng
+  offline: { weekday: 7, start: '09:30', end: '12:30', place: '', joinUrl: '', passcode: '' }, // trực tiếp: Chủ nhật lúc 9:30, 3 tiếng
+};
+
+const text = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+function cleanMode(raw: any, def: TheoryModeCfg): TheoryModeCfg {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const wd = Math.trunc(Number(r.weekday)), start = isHM(r.start) ? r.start : def.start;
+  return {
+    weekday: wd >= 1 && wd <= 7 ? wd : def.weekday,
+    start,
+    end: isHM(r.end) && r.end > start ? r.end : '', // thiếu/sai → tự đặt sau 3 giờ
+    place: text(r.place, 500), joinUrl: text(r.joinUrl, 500), passcode: text(r.passcode, 100),
+  };
+}
+/** Chuẩn hóa cấu hình đọc từ CSDL / form; giá trị sai quay về mặc định. */
+export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
+  const r: any = raw && typeof raw === 'object' ? raw : {};
+  const n = Math.trunc(Number(r.sessions));
+  const lead = Number(r.leadHours);
+  const lic = Array.isArray(r.licenses) ? [...new Set(r.licenses.map((x: unknown) => String(x).toUpperCase()))].filter((x): x is string => THEORY_LICENSES.includes(x as string)) : null;
+  const cfg: TheoryConfig = {
+    enabled: r.enabled === undefined ? true : r.enabled === true || r.enabled === '1' || r.enabled === 'on',
+    sessions: n >= 1 && n <= 24 ? n : DEFAULT_THEORY.sessions,
+    licenses: lic && lic.length ? lic : [...DEFAULT_THEORY.licenses],
+    leadHours: Number.isFinite(lead) && lead >= 0 && lead <= 168 ? lead : DEFAULT_THEORY.leadHours,
+    teacherId: Math.max(0, Math.trunc(Number(r.teacherId)) || 0),
+    online: cleanMode(r.online, DEFAULT_THEORY.online), offline: cleanMode(r.offline, DEFAULT_THEORY.offline),
+  };
+  for (const m of THEORY_MODES) if (!cfg[m].end) cfg[m].end = addHours(cfg[m].start, 3);
+  return cfg;
+}
+function addHours(hm: string, h: number): string { const t = Math.min(23 * 60 + 59, toMinutes(hm) + h * 60); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
+/** Lỗi nhập cấu hình (trả cho admin sửa); rỗng nếu hợp lệ. */
+export function theoryConfigErrors(raw: any): string[] {
+  const e: string[] = [];
+  for (const m of THEORY_MODES) {
+    const r = raw?.[m];
+    if (!r) continue;
+    if (!isHM(r.start) || !isHM(r.end)) e.push(`${MODE_LABEL[m]}: cần nhập giờ bắt đầu và kết thúc hợp lệ (HH:MM).`);
+    else if (r.end <= r.start) e.push(`${MODE_LABEL[m]}: giờ kết thúc phải sau giờ bắt đầu.`);
+    const wd = Math.trunc(Number(r.weekday));
+    if (!(wd >= 1 && wd <= 7)) e.push(`${MODE_LABEL[m]}: ngày trong tuần không hợp lệ.`);
+    if (r.joinUrl && !/^https?:\/\//i.test(String(r.joinUrl).trim())) e.push('Link học online phải bắt đầu bằng http:// hoặc https://.');
+  }
+  const n = Math.trunc(Number(raw?.sessions));
+  if (raw?.sessions !== undefined && !(n >= 1 && n <= 24)) e.push('Số buổi lý thuyết phải từ 1 đến 24.');
+  return e;
+}
+
+export const isTheoryMode = (v: unknown): v is TheoryMode => v === 'online' || v === 'offline';
+export const theoryLicenseOk = (cfg: TheoryConfig, license?: string | null) => cfg.licenses.includes(String(license ?? '').toUpperCase());
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+
+/**
+ * Ngày của các buổi lý thuyết: buổi đầu là ngày đúng thứ cấu hình mà giờ học còn cách thời điểm đăng ký ít nhất `leadHours` giờ,
+ * rồi mỗi tuần một buổi. Đăng ký T7 chọn online → CN hôm sau; chọn trực tiếp → T5 tuần sau.
+ */
+export function theoryDates(today: string, nowMin: number, m: TheoryModeCfg, count: number, leadHours: number): string[] {
+  if (!isDate(today) || count < 1) return [];
+  const startMin = toMinutes(m.start);
+  let d = today;
+  for (let i = 0; i < 15; i++, d = addDays(d, 1)) {
+    if (weekdayOf(d) !== m.weekday) continue;
+    if (daysBetween(today, d) * 1440 + startMin - nowMin >= leadHours * 60) break;
+  }
+  return Array.from({ length: count }, (_, i) => addDays(d, 7 * i));
+}
+
+/** Nhãn ngắn của hình thức kèm lịch cố định, vd "Học online (Thứ Năm 18:00)". */
+export const modeWithSchedule = (mode: TheoryMode, m: TheoryModeCfg) => `${MODE_LABEL[mode]} (${WEEKDAY_LABEL[m.weekday]} ${m.start})`;
+
+/**
+ * Xác nhận tham gia: mở ngay khi đã có lịch, đóng sau ngày học. Chỉ để học viên báo sẽ đến học, KHÔNG ảnh hưởng tiến độ.
+ * (Giữ tham số giờ bắt đầu để không đổi chỗ gọi.)
+ */
+export function confirmState(date: string, _start: string, now: { date: string; minutes: number }): 'open' | 'closed' {
+  return now.date > date ? 'closed' : 'open';
+}
+
+/** Chuỗi 6 buổi đã học xong chưa (ngày + giờ kết thúc của buổi cuối đã qua). */
+export function theoryFinished(th: { endDate?: string; endTime?: string } | null | undefined, now: { date: string; minutes: number }): boolean {
+  if (!th?.endDate || !isDate(th.endDate)) return false;
+  if (now.date !== th.endDate) return now.date > th.endDate;
+  const e = toMinutes(th.endTime);
+  return e >= 0 && now.minutes >= e;
+}
+
+export interface PlanSession { date: string; start: string; end: string }
+const dmyOf = (d: string) => d.split('-').reverse().join('/');
+export function sessionLine(s: PlanSession): string { return `${WEEKDAY_LABEL[weekdayOf(s.date)]} ${dmyOf(s.date)} lúc ${s.start}`; }
+
+/** Nội dung thông báo / tin Zalo gửi tay kèm link học hoặc địa chỉ. */
+export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = ''): { title: string; message: string } {
+  const where = mode === 'online'
+    ? (m.joinUrl ? `Link học: ${m.joinUrl}${m.passcode ? ` (mật khẩu: ${m.passcode})` : ''}` : 'Link học online sẽ được gửi sau.')
+    : (m.place ? `Địa điểm: ${m.place}` : 'Địa điểm học sẽ được thông báo sau.');
+  const lines = sessions.map((s, i) => `Buổi ${i + 1}: ${sessionLine(s)}`);
+  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [`${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.')].join('\n') };
+}
+
+/* ---------- Link xác nhận tham gia không cần đăng nhập (gửi qua Zalo / tin nhắn) ---------- */
+const confirmSig = (studentId: number, enrolledAt: string, secret: string) => createHmac('sha256', secret).update(`theory-confirm:${studentId}:${enrolledAt}`).digest('base64url').slice(0, 24);
+/** Mã riêng của từng học viên; đổi khi học viên được xếp lịch lại (enrolledAt đổi) nên mã cũ tự vô hiệu. */
+export const makeConfirmToken = (studentId: number, enrolledAt: string, secret: string) => `${studentId.toString(36)}.${confirmSig(studentId, enrolledAt, secret)}`;
+export function parseConfirmToken(token: unknown): { studentId: number; sig: string } | null {
+  const m = /^([0-9a-z]{1,10})\.([A-Za-z0-9_-]{24})$/.exec(String(token ?? ''));
+  const id = m ? parseInt(m[1], 36) : 0;
+  return m && id > 0 ? { studentId: id, sig: m[2] } : null;
+}
+export function verifyConfirmToken(parsed: { studentId: number; sig: string } | null, enrolledAt: unknown, secret: string): boolean {
+  if (!parsed || !enrolledAt) return false;
+  const a = Buffer.from(parsed.sig), b = Buffer.from(confirmSig(parsed.studentId, String(enrolledAt), secret));
+  return a.length === b.length && timingSafeEqual(a, b);
+}

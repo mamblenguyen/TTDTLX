@@ -43,6 +43,9 @@
       else if (inp.readOnly) { inp.value = inp.dataset.keep || (inp.dataset.kind === 'hours' && duration > 0 && rows.length === 1 ? String(duration) : ''); inp.readOnly = false; }
     });
     row.querySelectorAll('.at-step button').forEach(function (b) { b.disabled = vang; });
+    var ni = row.querySelector('input[name^="night["]'), ph = row.querySelector('input[type="file"][name^="photos["]');
+    if (ni) { if (vang) { ni.dataset.keep = ni.value; ni.value = ''; } else if (ni.disabled && ni.dataset.keep) ni.value = ni.dataset.keep; ni.disabled = vang; }
+    if (ph) { if (!ph.dataset.had) ph.dataset.had = row.querySelector('.at-thumbs') ? '1' : '0'; ph.disabled = vang; ph.required = !vang && ph.dataset.had !== '1'; }
     if (individual) {
       var sel = row.querySelector('select[name^="ket_qua["]'), note = row.querySelector('input[name^="nhan_xet["]');
       if (sel) { sel.disabled = vang; sel.required = !vang; }
@@ -93,7 +96,7 @@
         var note = document.createElement('div'); note.className = 'at-note warn'; note.setAttribute('role', 'status');
         note.textContent = 'Chưa có mạng: điểm danh đã được lưu tạm trên máy và sẽ tự gửi khi có mạng trở lại. Bạn có thể rời trang.';
         form.parentNode.insertBefore(note, form); note.scrollIntoView({ block: 'center' });
-      }, function () { restore(); window.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); });
+      }, function () { restore(); window.dtlxDialog.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); });
     }
   });
 })();

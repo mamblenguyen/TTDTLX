@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from './settings.service';
 import { PushService } from './push.service';
 import { ZaloQueueService } from './zalo-queue.service';
-import { normChannel, queueReason } from './zalo-queue';
+import { REASON_LABEL, normChannel, queueReason } from './zalo-queue';
 import { NotifySettings, ZALO_DEFAULT_TYPES, ZaloRequest, canEmail, maskTarget, smsRequest, studentCanBeReminded, teacherCanBeReminded, typeAllowed, zaloReady, zaloRequest, zaloTokenExpired } from './notify-delivery';
 
 type Role = 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien';
@@ -18,11 +18,12 @@ export class NotifyService {
   constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService, private zaloQueue: ZaloQueueService) {}
 
   async send(role: Role, id: number, type: string, title: string, message: string, sourceKey: string): Promise<boolean> {
+    let notificationId = 0;
     try {
-      await this.prisma.notification.create({ data: { recipientRole: role, recipientId: id, notificationType: type, title: title.slice(0, 255), message, sourceKey: sourceKey.slice(0, 191) } });
+      notificationId = (await this.prisma.notification.create({ data: { recipientRole: role, recipientId: id, notificationType: type, title: title.slice(0, 255), message, sourceKey: sourceKey.slice(0, 191) } })).id;
     } catch (e: any) { if (e?.code !== 'P2002') throw e; return false; /* đã gửi */ }
     // Thông báo trong hệ thống đã lưu; lỗi gửi ngoài không được làm hỏng nghiệp vụ gọi vào.
-    await this.deliver(role, id, title, message, type, sourceKey).catch((e) => this.log.warn('Gửi thông báo ra ngoài lỗi: ' + (e?.message ?? e)));
+    await this.deliver(role, id, title, message, type, sourceKey, notificationId).catch((e) => this.log.warn('Gửi thông báo ra ngoài lỗi: ' + (e?.message ?? e)));
     return true;
   }
 
@@ -50,26 +51,39 @@ export class NotifyService {
   }
 
   /** Gửi ra ngoài: email (SMTP), SMS (eSMS) và Zalo (ZNS theo số điện thoại, chỉ cho học viên). Mỗi kênh độc lập: lỗi một kênh không ảnh hưởng kênh khác. */
-  async deliver(role: Role, id: number, title: string, message: string, type = '', sourceKey = '') {
-    const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
-    const pushed = await this.push.notify(role, id, type, title, message, s as any, sourceKey);   // thông báo đẩy PWA (miễn phí, độc lập các kênh khác)
-    const zns = await this.deliverExternal(s, role, id, title, message, type, sourceKey);
-    // Học viên không nhận được qua app/Zalo tự động → để người sắp lịch báo tay (hàng đợi "Cần báo Zalo").
-    if (role === 'hoc_vien' && id) await this.queueManualZalo(id, type, title, message, sourceKey, pushed, zns).catch((e) => this.log.warn('Hàng đợi báo Zalo lỗi: ' + (e?.message ?? e)));
+  /** Ghi một lần chuyển thông báo ra ngoài (Push / Zalo / báo tay Zalo) để văn phòng biết tin nào chưa tới hoặc chưa được mở. Lỗi ghi không chặn việc gửi. */
+  private async track(notificationId: number, role: Role, id: number, type: string, channel: string, status: string, title: string, message: string, sourceKey: string, deviceCount = 0, error = '') {
+    await this.prisma.notificationDelivery.create({ data: { notificationId, recipientRole: role, recipientId: id, notificationType: type, channel, status, title: title.slice(0, 255), message, sourceKey: sourceKey.slice(0, 191) || null, deviceCount, error: error.slice(0, 500) || null } })
+      .catch((e) => this.log.warn('Không ghi được lần gửi thông báo: ' + (e?.message ?? e)));
   }
 
-  private async queueManualZalo(id: number, type: string, title: string, message: string, sourceKey: string, pushSent: number, zns: { tried: boolean; sent: boolean }) {
+  async deliver(role: Role, id: number, title: string, message: string, type = '', sourceKey = '', notificationId = 0) {
+    const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
+    let channel = 'auto';
+    if (role === 'hoc_vien' && id) channel = normChannel((await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true } }))?.contactChannel);
+    // Zalo là kênh dự phòng: khách chọn Zalo thì bỏ Push; còn auto/app chỉ gọi ZNS khi Push không tới thiết bị nào.
+    const hadPush = channel !== 'zalo' && id > 0 && await this.push.hasSubscription(role, id);
+    const pushed = channel === 'zalo' ? 0 : await this.push.notify(role, id, type, title, message, s as any, sourceKey, notificationId);   // thông báo đẩy PWA
+    if (channel !== 'zalo' && id) await this.track(notificationId, role, id, type, 'push', pushed > 0 ? 'sent' : hadPush ? 'failed' : 'no_subscription', title, message, sourceKey, pushed, pushed > 0 ? '' : hadPush ? 'Thiết bị từ chối hoặc subscription hết hạn.' : 'Chưa đăng ký thông báo đẩy.');
+    const zns = await this.deliverExternal(s, role, id, title, message, type, sourceKey, channel === 'zalo' || (channel === 'auto' && pushed === 0), notificationId);
+    // Học viên không nhận được qua app/Zalo tự động → để người sắp lịch báo tay (hàng đợi "Cần báo Zalo").
+    if (role === 'hoc_vien' && id) await this.queueManualZalo(id, type, title, message, sourceKey, pushed, zns, notificationId).catch((e) => this.log.warn('Hàng đợi báo Zalo lỗi: ' + (e?.message ?? e)));
+  }
+
+  private async queueManualZalo(id: number, type: string, title: string, message: string, sourceKey: string, pushSent: number, zns: { tried: boolean; sent: boolean }, notificationId = 0) {
     const st = await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true, status: true, phone: true } });
     if (!st || !studentCanBeReminded(st.status) || !st.phone) return;
     const acc = await this.prisma.account.findFirst({ where: { entityId: id, role: 'hoc_vien' }, select: { lastLogin: true } });
     const reason = queueReason({ type, channel: normChannel(st.contactChannel), pushSent, lastLogin: acc?.lastLogin ?? null, now: new Date(), znsSent: zns.sent, znsTried: zns.tried });
-    if (reason) await this.zaloQueue.enqueue(id, reason, { type, title, message, key: sourceKey || `n-${Date.now()}` });
+    if (!reason) return;
+    await this.zaloQueue.enqueue(id, reason, { type, title, message, key: sourceKey || `n-${Date.now()}` });
+    await this.track(notificationId, 'hoc_vien', id, type, 'zalo_manual', 'queued', title, message, sourceKey, 0, REASON_LABEL[reason]);
   }
 
   /** Email, SMS và Zalo tự động (ZNS). Trả về ZNS đã thử/đã gửi được hay chưa. */
-  private async deliverExternal(s: NotifySettings, role: Role, id: number, title: string, message: string, type: string, sourceKey: string): Promise<{ tried: boolean; sent: boolean }> {
+  private async deliverExternal(s: NotifySettings, role: Role, id: number, title: string, message: string, type: string, sourceKey: string, allowZalo = true, notificationId = 0): Promise<{ tried: boolean; sent: boolean }> {
     const zns = { tried: false, sent: false };
-    const wantZalo = role === 'hoc_vien' && zaloReady(s) && typeAllowed(s.zalo_types, type, ZALO_DEFAULT_TYPES);
+    const wantZalo = allowZalo && role === 'hoc_vien' && zaloReady(s) && typeAllowed(s.zalo_types, type, ZALO_DEFAULT_TYPES);
     if (!s.email_enabled && !s.sms_enabled && !wantZalo) return zns;
     let email: string | null = null, phone: string | null = null, name = '';
     if (role === 'admin' && !id) email = s.admin_email || null;
@@ -79,9 +93,26 @@ export class NotifyService {
     if (sms) await this.attempt('sms', role, id, String(phone), type, title, () => this.sender.sms(sms));
     if (wantZalo) {
       const z = zaloRequest(s, phone, { name, title, content: message, trackingId: sourceKey || `n-${Date.now()}`, type });
-      if (z && this.sender.zalo) { zns.tried = true; zns.sent = await this.attempt('zalo', role, id, String(phone), type, title, () => this.sender.zalo!(z)); }
+      if (z && this.sender.zalo) {
+        zns.tried = true; zns.sent = await this.attempt('zalo', role, id, String(phone), type, title, () => this.sender.zalo!(z));
+        await this.track(notificationId, role, id, type, 'zalo', zns.sent ? 'sent' : 'failed', title, message, sourceKey, 0, zns.sent ? '' : 'Zalo OA từ chối gửi (xem Nhật ký gửi thông báo).');
+      }
     }
     return zns;
+  }
+
+  /** Super admin / Sắp lịch chủ động gửi tin qua Zalo OA (ZNS) cho một người, không qua bộ lọc loại thông báo. Mọi kết quả đều được ghi lại. */
+  async sendZaloOa(role: 'hoc_vien' | 'giao_vien', id: number, type: string, title: string, message: string, trackingId: string, notificationId = 0): Promise<{ sent: boolean; reason?: string }> {
+    const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
+    const fail = async (reason: string) => { await this.track(notificationId, role, id, type, 'zalo', 'failed', title, message, trackingId, 0, reason); return { sent: false, reason }; };
+    if (!zaloReady(s)) return fail('Chưa bật hoặc chưa cấu hình Zalo OA.');
+    const c = await this.contactOf(role, id);
+    if (!c) return fail('Tài khoản không còn hoạt động hoặc hồ sơ không còn đủ điều kiện nhận tin.');
+    const z = zaloRequest(s, c.phone, { name: c.name, title, content: message, trackingId, type });
+    if (!z || !this.sender.zalo) return fail('Số điện thoại không hợp lệ hoặc chưa có mẫu tin Zalo.');
+    if (!(await this.attempt('zalo', role, id, String(c.phone), type, title, () => this.sender.zalo!(z)))) return fail('Zalo OA từ chối gửi (xem Nhật ký gửi thông báo).');
+    await this.track(notificationId, role, id, type, 'zalo', 'sent', title, message, trackingId);
+    return { sent: true };
   }
 
   /** Gửi mã xác nhận (đặt lại mật khẩu) trực tiếp, không qua bộ lọc loại thông báo: SMS, rồi Zalo, rồi email; dừng ở kênh đầu tiên gửi được. */

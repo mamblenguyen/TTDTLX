@@ -8,6 +8,8 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
   'hoc-vien': [
     { label: 'Danh sách học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách học viên' }] },
     { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
+    { label: 'Duyệt lịch lý thuyết', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lịch lý thuyết', office: true }] },
+    { label: 'Chờ xếp thực hành', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }] },
   ],
   lich: [
     { label: 'Lịch tổng', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }] },
@@ -34,6 +36,7 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
   'cai-dat': [
     { label: 'Thông báo', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: 'cai-dat' }] },
     { label: 'Giấy tờ theo hạng', pages: [{ slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: 'cai-dat' }] },
+    { label: 'Lịch lý thuyết', pages: [{ slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: 'cai-dat' }] },
   ],
   'bao-cao': [
     { label: 'Thống kê', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: 'bao-cao' }] },
@@ -62,10 +65,10 @@ const STAFF_GROUPS: MenuGroup[] = [
   { id: 'he-thong', label: 'Hệ thống', desc: 'Thông báo, báo cáo, nhật ký và cài đặt.', items: [
     mod('thong-bao', 'Thông báo', 'Thông báo nội bộ'), hub('bao-cao', 'Báo cáo', 'Thống kê · Báo cáo quản trị'),
     mod('nhat-ky', 'Nhật ký hệ thống', 'Lịch sử thao tác'), mod('cong-cu', 'Xuất dữ liệu / Sao lưu', 'Xuất Excel, sao lưu dữ liệu'),
-    hub('cai-dat', 'Cài đặt', 'Thông báo · Giấy tờ theo hạng') ] },
+    hub('cai-dat', 'Cài đặt', 'Thông báo · Giấy tờ theo hạng · Lịch lý thuyết') ] },
 ];
 const STUDENT_GROUPS: MenuGroup[] = [
-  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] }, { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
+  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] }, { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] }, { items: [{ slug: 'ly-thuyet', label: 'Lịch lý thuyết' }] },
   { items: [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }] }, { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
   { items: [{ slug: 'hop-dong', label: 'Hợp đồng của tôi' }] }, { items: [{ slug: 'thanh-toan', label: 'Đóng học phí' }] },
 ];

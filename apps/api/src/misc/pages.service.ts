@@ -22,7 +22,30 @@ export class PagesService {
     const rows = await this.prisma.notification.findMany({ where: this.mine(u), orderBy: [{ isRead: 'asc' }, { id: 'desc' }], take: 200 });
     return rows.map((r) => ({ id: r.id, type: r.notificationType, title: r.title, message: r.message ?? '', read: r.isRead, at: new Date(r.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }));
   }
-  async read(u: AuthUser, id: number) { await this.prisma.notification.updateMany({ where: { id, ...this.mine(u) }, data: { isRead: true } }); return { ok: true }; }
+  async read(u: AuthUser, id: number) {
+    const r = await this.prisma.notification.updateMany({ where: { id, ...this.mine(u) }, data: { isRead: true } });
+    if (r.count) await this.prisma.notificationDelivery.updateMany({ where: { notificationId: id, readAt: null }, data: { readAt: new Date() } });   // mở từ app / bấm thông báo đẩy
+    return { ok: true };
+  }
+
+  /** Tình trạng gửi ra ngoài gần đây (Push / Zalo / báo tay Zalo): tin nào chưa tới, lỗi, hoặc chưa được mở. */
+  async deliveries(q: { status?: string; channel?: string }) {
+    const where: any = {};
+    if (['sent', 'failed', 'no_subscription', 'queued'].includes(String(q.status))) where.status = q.status;
+    if (['push', 'zalo', 'zalo_manual'].includes(String(q.channel))) where.channel = q.channel;
+    const rows = await this.prisma.notificationDelivery.findMany({ where, orderBy: { id: 'desc' }, take: 100 });
+    const ids = (role: string) => [...new Set(rows.filter((r) => (role === 'hoc_vien' ? r.recipientRole === role : r.recipientRole !== 'hoc_vien') && r.recipientId).map((r) => r.recipientId))];
+    const names = new Map<string, string>([
+      ...(await this.prisma.student.findMany({ where: { id: { in: ids('hoc_vien') } }, select: { id: true, fullName: true } })).map((x) => [`hoc_vien:${x.id}`, x.fullName] as [string, string]),
+      ...(await this.prisma.staff.findMany({ where: { id: { in: ids('staff') } }, select: { id: true, fullName: true } })).map((x) => [`staff:${x.id}`, x.fullName] as [string, string]),
+    ]);
+    const at = (d: Date | null) => (d ? new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '');
+    const summary = await this.prisma.notificationDelivery.groupBy({ by: ['channel', 'status'], _count: { _all: true } });
+    return {
+      summary: summary.map((x) => ({ channel: x.channel, status: x.status, count: x._count._all })),
+      rows: rows.map((r) => ({ id: r.id, notificationId: r.notificationId, role: r.recipientRole, name: names.get(`${r.recipientRole === 'hoc_vien' ? 'hoc_vien' : 'staff'}:${r.recipientId}`) ?? (r.recipientId ? `#${r.recipientId}` : 'Tất cả'), type: r.notificationType, channel: r.channel, status: r.status, title: r.title, error: r.error ?? '', devices: r.deviceCount, at: at(r.createdAt), readAt: at(r.readAt) })),
+    };
+  }
   async remove(u: AuthUser, id: number) { await this.prisma.notification.deleteMany({ where: { id, ...this.mine(u) } }); return { ok: true }; }
 
   /** Thông tin liên hệ công khai cho mọi người dùng đã đăng nhập (số điện thoại, Zalo, giờ làm việc, địa chỉ trung tâm). */
@@ -78,5 +101,6 @@ export class PagesController {
   @Post('notify-settings') @StaffOnly() @Access('cai-dat') nsSave(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveNotifySettings(u, b); }
   @Post('notify-test') @StaffOnly() @Access('cai-dat') nsTest(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.notifyTest(u, b); }
   @Get('notify-log') @StaffOnly() @Access('cai-dat') nsLog() { return this.s.notifyLog(); }
+  @Get('notify-deliveries') @StaffOnly() @Access('cai-dat') nsDeliveries(@Query() q: any) { return this.s.deliveries(q); }
   @Get('audit-page') @StaffOnly() @Access('nhat-ky') audit(@Query() q: any) { return this.s.audit(q); }
 }

@@ -44,11 +44,13 @@ self.addEventListener('push', (e) => {
   const url = typeof d.url === 'string' && d.url.startsWith('/admin') ? d.url : '/admin';
   e.waitUntil(self.registration.showNotification(String(d.title || 'Thông báo'), {
     body: String(d.body || ''), icon: '/legacy/icons/icon-192.png?v=2', badge: '/legacy/icons/icon-192.png?v=2', lang: 'vi',
-    tag: d.tag || undefined, renotify: !!d.tag, data: { url },
+    tag: d.tag || undefined, renotify: !!d.tag, data: { url, notificationId: Number(d.notificationId) || 0 },
   }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const nid = e.notification.data && Number(e.notification.data.notificationId);   // ghi nhận đã mở tin (theo dõi giao nhận)
+  if (nid > 0) fetch('/api/notices/' + nid + '/mark-read', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   const target = new URL((e.notification.data && e.notification.data.url) || '/admin', self.location.origin).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     // navigate() có thể bị từ chối (trang chưa do service worker kiểm soát, iOS…): khi đó mở thẳng địa chỉ đích.

@@ -80,7 +80,7 @@ export class MiscService {
 
   /* ---------- thông báo ---------- */
   notifications(u: AuthUser, q: any) { return this.prisma.notification.findMany({ where: { recipientRole: u.role, recipientId: { in: [0, u.entityId] }, ...(q.unread === '1' ? { isRead: false } : {}) }, orderBy: { id: 'desc' }, take: 100 }); }
-  async markRead(u: AuthUser, id: number) { await this.prisma.notification.updateMany({ where: { id, recipientRole: u.role, recipientId: { in: [0, u.entityId] } }, data: { isRead: true } }); return { ok: true }; }
+  async markRead(u: AuthUser, id: number) { if ((await this.prisma.notification.updateMany({ where: { id, recipientRole: u.role, recipientId: { in: [0, u.entityId] } }, data: { isRead: true } })).count) await this.prisma.notificationDelivery.updateMany({ where: { notificationId: id, readAt: null }, data: { readAt: new Date() } }); return { ok: true }; }
   async deleteNotice(u: AuthUser, id: number) { await this.prisma.notification.deleteMany({ where: { id, recipientRole: u.role, recipientId: { in: [0, u.entityId] } } }); return { ok: true }; }
 
   async audits(q: any) { const { skip, take } = page(q); return this.prisma.auditLog.findMany({ orderBy: { id: 'desc' }, skip, take }); }

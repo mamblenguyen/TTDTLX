@@ -22,6 +22,7 @@ describe('curriculum (curriculum.php)', () => {
     expect(km(presetRows('B1', ''))).toMatchObject({ so_luong: 710 }); expect(km(presetRows('C1', ''))).toMatchObject({ so_luong: 825, gio_kem: 24 });
     const d2 = presetRows('d2', '').filter((r) => r.loai === 'duong_truong'); expect(d2.map((r) => [r.so_luong, r.ap_dung_tu])).toEqual([[328, ['B']], [210, ['C1']], [210, ['C']]]);
     expect(presetRows('D', '').some((r) => r.loai === 'xe_tai')).toBe(true); expect(presetRows('XX', '').find((r) => r.loai === 'duong_truong')).toMatchObject({ so_luong: 0 });
-    expect(presetRows('B', '').every((r) => r.bat_buoc)).toBe(true);
+    expect(presetRows('B', '').filter((r) => r.loai !== 'san_tho').every((r) => r.bat_buoc)).toBe(true);
+    expect(presetRows('B', '').find((r) => r.loai === 'san_tho')).toMatchObject({ so_luong: 4, toi_da: 6, bat_buoc: false });   // sân thô: tự chọn 4–6 buổi
   });
 });

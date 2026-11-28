@@ -1,15 +1,18 @@
 /** Điểm danh + bảng buổi học (port của views/lich-hoc.php, attendance-ui.php, biz_attendance_save). */
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
+import { PushService } from '../common/push.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/access';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { sanitizeTextarea, sanitizeText } from '../common/fee-schedule';
-import { RESULT_OPTIONS, attendanceDefaults, hoursBetween, rosterRevision, sessionEnded, validateAttendance } from '../common/attendance';
+import { DAT_MAX_PHOTOS, RESULT_OPTIONS, attendanceDefaults, hoursBetween, isDatSession, rosterRevision, sessionEnded, validateAttendance } from '../common/attendance';
+import { PrivateFilesService, sniffMime } from '../common/private-files.service';
 import { eligible, RowSession } from '../common/rules';
 import { withNamedLock } from '../common/lock';
 import { pad } from '../common/time';
@@ -22,11 +25,29 @@ const INC = { participants: true, attendance: true, class: { select: { name: tru
 
 @Injectable()
 export class AttendanceService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private push: PushService, private files: PrivateFilesService) {}
+
+  /** Ảnh phiên chạy DAT: chỉ nhận ảnh (JPEG/PNG/WebP), gom theo học viên từ các trường `photos[<id học viên>]`. */
+  private photosOf(files: Express.Multer.File[] | undefined): Map<number, Express.Multer.File[]> {
+    const out = new Map<number, Express.Multer.File[]>();
+    for (const f of files ?? []) {
+      const m = /^photos\[(\d+)\]$/.exec(f.fieldname);
+      if (!m) continue;
+      if (!(sniffMime(f.buffer) ?? '').startsWith('image/')) fail('Ảnh phiên chạy DAT phải là ảnh JPEG, PNG hoặc WebP hợp lệ.');
+      out.set(Number(m[1]), [...(out.get(Number(m[1])) ?? []), f]);
+    }
+    return out;
+  }
+  private async photoMap(attendanceIds: number[]) {
+    const rows = attendanceIds.length ? await this.prisma.privateFile.findMany({ where: { ownerType: 'dat_photo', ownerId: { in: attendanceIds } }, orderBy: { id: 'asc' }, select: { id: true, ownerId: true, originalName: true } }) : [];
+    const m = new Map<number, { id: number; name: string }[]>();
+    for (const r of rows) m.set(r.ownerId, [...(m.get(r.ownerId) ?? []), { id: r.id, name: r.originalName }]);
+    return m;
+  }
 
   private module(u: AuthUser) { if (!canAccess(u, 'lich-nghiep-vu') && !isScheduler(u)) throw new ForbiddenException('Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.'); }
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'attendance', accountId: u.accountId } }); return token; }
-  private async canEdit(u: AuthUser, s: { classId: number | null; teacherId: number | null }) { return (await this.scope.canSeeClass(u, s.classId)) && (isOffice(u) || s.teacherId === u.entityId); }
+  private async canEdit(u: AuthUser, s: { classId: number | null; teacherId: number | null }) { if (s.classId === null && s.teacherId !== null && s.teacherId === u.entityId) return true; /* buổi lý thuyết chung không thuộc lớp nào */ return (await this.scope.canSeeClass(u, s.classId)) && (isOffice(u) || s.teacherId === u.entityId); }
   private rowOf(s: any): RowSession { const by = (k: string) => s.participants.filter((p: any) => p.kind === k).map((p: any) => p.studentId); return { id: s.id, label: '', date: dbToDate(s.date), classId: s.classId, teacherId: s.teacherId, vehicleId: s.vehicleId, start: s.startTime, end: s.endTime, room: s.room, studentId: s.studentId, participants: by('participant'), excluded: by('excluded'), guests: by('guest'), attended: s.attendance.map((a: any) => a.studentId) }; }
 
   /** attendance_members(): học viên của lớp (+ đã điểm danh + khách) còn đủ điều kiện của buổi. */
@@ -55,10 +76,48 @@ export class AttendanceService {
     const where = and.length ? { AND: and } : {};
     const [total, rows, classes] = await Promise.all([
       this.prisma.session.count({ where }),
-      this.prisma.session.findMany({ where, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], skip: (page - 1) * LIMIT, take: LIMIT, include: { class: { select: { name: true } } } }),
+      this.prisma.session.findMany({ where, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], skip: (page - 1) * LIMIT, take: LIMIT, include: INC }),
       this.prisma.class.findMany({ where: vis === null ? {} : { id: { in: vis.length ? vis : [0] } }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     ]);
-    return { total, page, limit: LIMIT, lop, hide, classes, rows: rows.map((r) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, className: r.class?.name ?? '', type: r.type || 'Lý thuyết', content: r.content ?? '' })) };
+    const canSendZalo = (isAdmin(u) && u.superAdmin) || isScheduler(u);
+    const out = [];
+    for (const r of rows) {
+      let noPush = 0;
+      if (canSendZalo) {
+        const members = await this.members(this.prisma, r);
+        const targets: { role: 'hoc_vien' | 'giao_vien'; id: number }[] = [
+          ...(r.teacherId ? [{ role: 'giao_vien' as const, id: r.teacherId }] : []),
+          ...members.map((m: any) => ({ role: 'hoc_vien' as const, id: m.id })),
+        ];
+        const states = await Promise.all(targets.map((t) => this.push.hasSubscription(t.role, t.id)));
+        noPush = states.filter((x) => !x).length;
+      }
+      out.push({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, className: r.class?.name ?? '', type: r.type || 'Lý thuyết', content: r.content ?? '', noPush });
+    }
+    return { total, page, limit: LIMIT, lop, hide, classes, canSendZalo, rows: out };
+  }
+
+  /** Super admin/Sắp lịch chủ động gửi lịch qua Zalo OA cho người chưa đăng ký Web Push. */
+  async sendSessionZalo(u: AuthUser, id: number) {
+    if (!((isAdmin(u) && u.superAdmin) || isScheduler(u))) throw new ForbiddenException('Chỉ Quản trị viên cấp cao hoặc Sắp lịch được gửi Zalo OA.');
+    const s = await this.prisma.session.findUnique({ where: { id }, include: INC });
+    if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Buổi học không tồn tại hoặc ngoài phạm vi phụ trách.');
+    const members = await this.members(this.prisma, s);
+    const targets: { role: 'hoc_vien' | 'giao_vien'; id: number; name: string }[] = [
+      ...(s.teacherId ? [{ role: 'giao_vien' as const, id: s.teacherId, name: s.teacher?.fullName ?? 'Giáo viên' }] : []),
+      ...members.map((m: any) => ({ role: 'hoc_vien' as const, id: m.id, name: m.fullName })),
+    ];
+    const missing: typeof targets = [];
+    for (const t of targets) if (!(await this.push.hasSubscription(t.role, t.id))) missing.push(t);
+    if (!missing.length) return { sent: 0, failed: 0, message: 'Tất cả học viên và giáo viên của buổi này đã bật thông báo đẩy.' };
+    const date = dbToDate(s.date), title = 'Thông báo lịch học', message = `${s.class?.name ?? 'Buổi học'} · ${date} ${s.startTime}–${s.endTime} · ${s.type}`;
+    let sent = 0; const errors: string[] = [];
+    for (const t of missing) {
+      const r = await this.notify.sendZaloOa(t.role, t.id, 'schedule', title, message, `manual-session-${id}-${t.role}-${t.id}-${Date.now()}`);
+      if (r.sent) sent++; else errors.push(`${t.name}: ${r.reason ?? 'không gửi được'}`);
+    }
+    await this.audit.log(u, 'update', 'lich-hoc', id, `Gửi Zalo OA lịch học: thành công ${sent}, lỗi ${errors.length}`);
+    return { sent, failed: errors.length, errors, message: `Đã gửi Zalo OA cho ${sent}/${missing.length} người chưa bật thông báo đẩy.${errors.length ? ' Có ' + errors.length + ' người gửi lỗi.' : ''}` };
   }
 
   /** Danh sách buổi cho ô chọn (khi chưa chọn session_id). */
@@ -75,28 +134,35 @@ export class AttendanceService {
     const s = await this.prisma.session.findUnique({ where: { id }, include: { ...INC, student: { select: { id: true } } } });
     if (!s || !(await this.canEdit(u, s))) throw new ForbiddenException('Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.');
     const members = await this.members(this.prisma, s);
-    const now = nowHM(), lite = { type: s.type, date: dbToDate(s.date), start: s.startTime, end: s.endTime, km: Number(s.km) };
+    const now = nowHM(), lite = { type: s.type, date: dbToDate(s.date), start: s.startTime, end: s.endTime, km: Number(s.km), category: s.category };
     const validTime = hoursBetween(lite.start, lite.end) > 0 && isDate(lite.date);
     const ended = sessionEnded(lite, now), has = s.attendance.length > 0;
     const parts = s.participants.filter((p) => p.kind === 'participant');
     const individual = s.type === 'Thực hành' && (!!s.studentId || parts.length > 0);
     const att = new Map(s.attendance.map((a) => [a.studentId, a]));
+    const dat = isDatSession(lite), photos = dat ? await this.photoMap(s.attendance.map((a) => a.id)) : new Map<number, { id: number; name: string }[]>();
     const parts2 = { p: parts.map((p) => p.studentId).sort((a, b) => a - b), x: s.participants.filter((p) => p.kind === 'excluded').map((p) => p.studentId).sort((a, b) => a - b), g: s.participants.filter((p) => p.kind === 'guest').map((p) => p.studentId).sort((a, b) => a - b) };
     return {
       token: await this.token(u), revision: sessionRevision(s, parts2), rosterRevision: rosterRevision(members.map((m: any) => m.id)),
       type: s.type, date: lite.date, start: s.startTime, end: s.endTime, duration: Math.round(hoursBetween(lite.start, lite.end) * 100) / 100, teacher: s.teacher?.fullName ?? '',
       title: s.class?.name ?? '', info: `${lite.date} · ${s.startTime}–${s.endTime} · ${s.type} · Giáo viên: ${s.teacher?.fullName ?? ''}`,
-      memberCount: members.length, has, validTime, ended, editable: ended && (!has || isAdmin(u)), individual, resultOptions: RESULT_OPTIONS,
+      memberCount: members.length, has, validTime, ended, editable: ended && (!has || isAdmin(u)), individual, resultOptions: RESULT_OPTIONS, dat, maxPhotos: DAT_MAX_PHOTOS, canAddPhotos: dat && ended && has,
+      sessionKm: Number(s.km) || 0,
       members: members.map((m: any) => {
         const a = att.get(m.id);
         const d = attendanceDefaults(lite, members.length, a ? { hours: Number(a.hours), km: Number(a.distanceKm) } : null, has);
-        return { id: m.id, name: m.fullName, status: a?.attendanceStatus === 'vang' ? 'vang' : 'co_mat', hours: d.hours, km: d.km, result: a?.result ?? '', note: a?.note ?? '' };
+        return { id: m.id, name: m.fullName, status: a?.attendanceStatus === 'vang' ? 'vang' : 'co_mat', hours: d.hours, km: d.km, night: a?.nightHours == null ? '' : Number(a.nightHours), result: a?.result ?? '', note: a?.note ?? '', photos: a ? (photos.get(a.id) ?? []) : [] };
       }),
     };
   }
 
-  async save(u: AuthUser, b: Record<string, any>) {
+  async save(u: AuthUser, b: Record<string, any>, files?: Express.Multer.File[]) {
     this.module(u);
+    const photos = this.photosOf(files), created: string[] = [];
+    try { return await this.saveInner(u, b, photos, created); } catch (e) { await this.files.cleanup(created); throw e; }
+  }
+
+  private async saveInner(u: AuthUser, b: Record<string, any>, photos: Map<number, Express.Multer.File[]>, created: string[]) {
     const sid = Number(b.session_id) || 0, tok = String(b.operation_token ?? '');
     if (!/^[a-f0-9]{32}$/.test(tok)) fail('Biểu mẫu đã xử lý hoặc hết hạn.');
     const result = await withNamedLock(this.prisma, 'calendar-write', async (tx) => {
@@ -111,11 +177,11 @@ export class AttendanceService {
       if (String(b.revision ?? '') !== sessionRevision(ses, { p: parts('participant'), x: parts('excluded'), g: parts('guest') })) fail('Điểm danh đã đổi; vui lòng tải lại.');
       const members = await this.members(tx, ses);
       if (b.roster_revision !== undefined && String(b.roster_revision) !== rosterRevision(members.map((m: any) => m.id))) fail('Danh sách học viên đã thay đổi. Hãy tải lại danh sách trước khi điểm danh.');
-      const att = (b.attendance && typeof b.attendance === 'object') ? b.attendance : {}, hrs = b.hours ?? {}, kms = b.kms ?? {};
-      const entries = Object.keys(att).map((k) => ({ id: Number(k), status: String(att[k]), hours: String(hrs[k] ?? ''), km: String(kms[k] ?? '') }));
+      const att = (b.attendance && typeof b.attendance === 'object') ? b.attendance : {}, hrs = b.hours ?? {}, kms = b.kms ?? {}, nights = b.night && typeof b.night === 'object' ? b.night : null;
+      const entries = Object.keys(att).map((k) => ({ id: Number(k), status: String(att[k]), hours: String(hrs[k] ?? ''), km: String(kms[k] ?? ''), ...(nights ? { night: String(nights[k] ?? '') } : {}) }));
       const row = this.rowOf(ses), allowed = new Set(members.map((m: any) => m.id));
       const old = ses.attendance.map((a: any) => a.studentId);
-      const lite = { type: ses.type, date: dbToDate(ses.date), start: ses.startTime, end: ses.endTime, km: Number(ses.km) };
+      const lite = { type: ses.type, date: dbToDate(ses.date), start: ses.startTime, end: ses.endTime, km: Number(ses.km), category: ses.category };
       const v = validateAttendance(lite, nowHM(), entries, old, (id) => {
         if (!id) return 'Mã đối tượng không hợp lệ.';
         if (row.excluded.includes(id)) return 'Học viên đã đổi sang buổi khác.';
@@ -134,8 +200,15 @@ export class AttendanceService {
           if (!RESULT_OPTIONS.some(([k]) => k === result)) fail(`Giáo viên cần nhập kết quả thực hành cho học viên ${members.find((m: any) => m.id === id)?.fullName ?? ''}.`);
           note = sanitizeText(notes[id] ?? '').slice(0, 300);
         }
-        const data = { attendanceStatus: r.status, hours: r.status === 'co_mat' ? r.hours : 0, distanceKm: r.status === 'co_mat' ? r.km : 0, result, note, checkedAt: new Date() };
-        await tx.attendance.upsert({ where: { sessionId_studentId: { sessionId: sid, studentId: id } }, create: { sessionId: sid, studentId: id, ...data }, update: data });
+        const data = { attendanceStatus: r.status, hours: r.status === 'co_mat' ? r.hours : 0, distanceKm: r.status === 'co_mat' ? r.km : 0, nightHours: isDatSession(lite) && r.status === 'co_mat' ? r.night : null, result, note, checkedAt: new Date() };
+        const saved = await tx.attendance.upsert({ where: { sessionId_studentId: { sessionId: sid, studentId: id } }, create: { sessionId: sid, studentId: id, ...data }, update: data });
+        if (isDatSession(lite) && r.status === 'co_mat') {
+          // Báo cáo DAT phải có ảnh phiên chạy (ảnh từ thiết bị giám sát) để đối chiếu giờ và km.
+          const mine = photos.get(id) ?? [], before = await tx.privateFile.count({ where: { ownerType: 'dat_photo', ownerId: saved.id } });
+          if (before + mine.length === 0) fail(`Cần tải ít nhất một ảnh phiên chạy DAT cho học viên ${members.find((m: any) => m.id === id)?.fullName ?? ''}.`);
+          if (before + mine.length > DAT_MAX_PHOTOS) fail(`Mỗi học viên tối đa ${DAT_MAX_PHOTOS} ảnh cho một buổi DAT.`);
+          for (const f of mine) await this.files.store(tx, f.buffer, f.originalname, 'dat_photo', saved.id, u.accountId, created);
+        }
       }
       await tx.session.update({ where: { id: sid }, data: { completed: true, allocationMode: 'individual', data: { ...((ses.data as any) ?? {}), attendance_reason: reason } } });
       await this.audit.log(u, 'update', 'diem-danh', sid, 'Điểm danh', { before: Object.fromEntries(ses.attendance.map((a: any) => [a.studentId, a.attendanceStatus])), after: Object.fromEntries([...rows].map(([k, r]) => [k, r.status])), reason });
@@ -143,6 +216,28 @@ export class AttendanceService {
     });
     for (const [id, r] of result.changed) await this.notify.send('hoc_vien', id, 'attendance', r.status === 'vang' ? 'Thông báo vắng học' : 'Đã ghi nhận có mặt', `${result.name} — ${result.date} · ${result.date} · ${r.status === 'vang' ? 'Vắng. Liên hệ trung tâm nếu cần học bù.' : 'Có mặt.'}`, `attendance-${result.sid}-${id}-${randomBytes(4).toString('hex')}`);
     return { message: 'Đã lưu nghiệp vụ.', session_id: result.sid };
+  }
+
+  /** Bổ sung ảnh phiên chạy DAT cho học viên đã được điểm danh có mặt (không đổi giờ/km). Giáo viên của buổi hoặc quản trị/sắp lịch. */
+  async addPhotos(u: AuthUser, b: Record<string, any>, files?: Express.Multer.File[]) {
+    this.module(u);
+    const sid = Number(b.session_id) || 0, studentId = Number(b.student_id) || 0, created: string[] = [];
+    const s = sid ? await this.prisma.session.findUnique({ where: { id: sid }, include: INC }) : null;
+    if (!s || !(await this.canEdit(u, s))) throw new ForbiddenException('Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.');
+    if (!isDatSession(s)) fail('Chỉ buổi chạy DAT mới có ảnh phiên chạy.');
+    const a = s.attendance.find((x) => x.studentId === studentId);
+    if (!a || a.attendanceStatus !== 'co_mat') fail('Học viên chưa được điểm danh có mặt ở buổi này.');
+    const mine = this.photosOf((files ?? []).map((f) => ({ ...f, fieldname: `photos[${studentId}]` }) as Express.Multer.File)).get(studentId) ?? [];
+    if (!mine.length) fail('Chưa chọn ảnh.');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const before = await tx.privateFile.count({ where: { ownerType: 'dat_photo', ownerId: a!.id } });
+        if (before + mine.length > DAT_MAX_PHOTOS) fail(`Mỗi học viên tối đa ${DAT_MAX_PHOTOS} ảnh cho một buổi DAT.`);
+        for (const f of mine) await this.files.store(tx, f.buffer, f.originalname, 'dat_photo', a!.id, u.accountId, created);
+      });
+    } catch (e) { await this.files.cleanup(created); throw e; }
+    await this.audit.log(u, 'update', 'diem-danh', sid, `Bổ sung ${mine.length} ảnh phiên chạy DAT`);
+    return { message: `Đã tải ${mine.length} ảnh.`, session_id: sid };
   }
 }
 
@@ -153,5 +248,7 @@ export class AttendanceController {
   @Get('table') table(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.table(u, q); }
   @Get('picker') picker(@CurrentUser() u: AuthUser) { return this.s.picker(u); }
   @Get('session/:id') screen(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.screen(u, id); }
-  @Post('save') save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.save(u, b); }
+  @Post('session/:id/zalo-oa') sendZalo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.sendSessionZalo(u, id); }
+  @Post('save') @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024, files: 60 } })) save(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() files: Express.Multer.File[]) { return this.s.save(u, b, files); }
+  @Post('photos') @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024, files: 10 } })) photos(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() files: Express.Multer.File[]) { return this.s.addPhotos(u, b, files); }
 }

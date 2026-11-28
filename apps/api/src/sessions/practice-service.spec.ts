@@ -1,0 +1,44 @@
+import { PracticeService } from './practice.service';
+
+const items = (saHinhDone: number) => [{ row: { id: 's', ten: 'Thực hành sa hình', loai: 'sa_hinh', so_luong: 4, don_vi: 'buoi', bat_buoc: true }, value: saHinhDone, hours: 0, tracked: true, ok: saHinhDone >= 4 }];
+const stu = (id: number, opts: any = {}) => ({ id, fullName: 'HV' + id, profileCode: 'HV-' + id, licenseClass: 'B', classId: 5, ownerId: opts.ownerId ?? null, phone: '', class: { name: 'B-K1' }, owner: opts.ownerId ? { fullName: 'Sắp lịch' } : null,
+  data: { theory: { mode: 'online', enrolledAt: '2026-10-01T01:00:00.000Z', endDate: opts.endDate ?? '2026-11-05', endTime: '21:00' } } });
+
+function make(rows: any[], done: Record<number, number>, upcoming: Record<number, number> = {}) {
+  const send = jest.fn(async () => true);
+  const prisma: any = {
+    student: { findMany: async ({ where }: any) => rows.filter((r) => !where.ownerId || r.ownerId === where.ownerId) },
+    session: { count: async ({ where }: any) => upcoming[where.OR[0].studentId] ?? 0, findFirst: async () => null },
+  };
+  const progress: any = { forStudent: async (id: number) => ({ items: items(done[id] ?? 0) }) };
+  const theory: any = { config: async () => ({ licenses: ['B'] }) };
+  const svc = new PracticeService(prisma, progress, { send } as any, { log: async () => undefined } as any, {} as any, theory, { get: async () => null, set: async () => undefined } as any);
+  return { svc, send };
+}
+const office: any = { role: 'sap_lich', entityId: 7, accountId: 1 };
+
+describe('chờ xếp thực hành', () => {
+  it('chỉ gồm học viên đã xong lý thuyết và còn thiếu thực hành; chưa có buổi sắp tới lên đầu', async () => {
+    const { svc } = make([stu(1), stu(2), stu(3, { endDate: '2999-01-01' }), stu(4)], { 2: 4 }, { 1: 2 });
+    const r = await svc.queue(office, {});
+    expect(r.items.map((x: any) => x.id)).toEqual([4, 1]);          // 2 đủ thực hành, 3 chưa xong lý thuyết; 4 chưa có buổi sắp tới
+    expect(r.items[1]).toMatchObject({ upcoming: 2, needs: [expect.objectContaining({ text: 'Thực hành sa hình: còn 4 buổi' })] });
+  });
+  it('"chỉ của tôi" lọc theo người sắp lịch phụ trách', async () => {
+    const { svc } = make([stu(1, { ownerId: 7 }), stu(2, { ownerId: 8 })], {});
+    expect((await svc.queue(office, { mine: '1' })).items.map((x: any) => x.id)).toEqual([1]);
+  });
+  it('người không phải văn phòng không xem được', async () => {
+    const { svc } = make([], {});
+    await expect(svc.queue({ role: 'giao_vien', entityId: 3 } as any, {})).rejects.toThrow();
+  });
+  it('xong lý thuyết: báo học viên + người phụ trách (không có thì báo quản trị); khóa nguồn cố định để chỉ báo một lần', async () => {
+    const { svc, send } = make([stu(1, { ownerId: 7 }), stu(2), stu(3, { endDate: '2999-01-01' })], {});
+    expect(await svc.readyNotifications()).toBe(4);
+    const calls = send.mock.calls as any[];
+    expect(calls.map((c) => [c[0], c[1], c[2]])).toEqual([['hoc_vien', 1, 'reminder'], ['sap_lich', 7, 'practice_ready'], ['hoc_vien', 2, 'reminder'], ['admin', 0, 'practice_ready']]);
+    expect(calls[0][4]).toContain('Thực hành sa hình: còn 4 buổi');
+    expect(calls[0][5]).toBe('practice-ready-1-20261001010000');
+    expect(calls[1][4]).toContain('HV1 (HV-1) đã xong lý thuyết');
+  });
+});

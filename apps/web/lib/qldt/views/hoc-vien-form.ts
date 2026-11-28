@@ -33,6 +33,8 @@ export async function render(c: Ctx, action: 'them' | 'sua', id: number, layoutS
     ? (draft.values.fee_dates as string[]).map((d, i) => ({ date: d, amount: Number((draft.values.fee_amounts as any[])[i] ?? 0) })).filter((r) => r.date || r.amount) : (base.fee_schedule ?? []);
   const feeChoice = String(draft?.values.fee_installments ?? (feeRows.length ? 'existing' : '0'));
 
+  const thc = (await api<any>(c, '/theory/config')).data?.config, TWD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
+  const thLabel = (k: 'online' | 'offline') => (k === 'online' ? 'Học online' : 'Học trực tiếp') + (thc?.[k] ? ` (${TWD[thc[k].weekday]} ${thc[k].start})` : '');
   const bopt = (await api<any>(c, '/branches/options')).data ?? { branches: [], current: 0, multi: false };
   const curBranch = Number(draft?.values.chi_nhanh ?? base.chi_nhanh ?? 0) || bopt.current;
   const branchSelect = (bopt.branches as any[]).length ? `<div class="dtlx-qldt-field"><label for="dtlx-hv-branch">Chi nhánh</label><select id="dtlx-hv-branch" name="chi_nhanh">${(bopt.branches as any[]).map((b) => `<option value="${b.id}"${b.id === curBranch ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}${base.chi_nhanh && !(bopt.branches as any[]).some((b) => b.id === base.chi_nhanh) ? `<option value="${base.chi_nhanh}" selected>(chi nhánh hiện tại — ngoài phạm vi của bạn)</option>` : ''}</select></div>` : '';
@@ -67,6 +69,7 @@ ${branchSelect}
 <div class="dtlx-qldt-field-row">
 ${f('Họ tên *', `<input type="text" name="ho_ten" value="${esc(draft?.values.ho_ten ?? base.ho_ten ?? '')}" required>`)}
 ${f('Số điện thoại', `<input name="sdt" id="dtlx-hv-sdt" inputmode="tel" value="${esc(m('sdt'))}">`)}
+${f('Học lý thuyết (chờ duyệt thứ Hai)', `<select name="ly_thuyet_mode">${[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]].map(([v, l]) => `<option value="${v}"${String(m('ly_thuyet_mode') || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><small>Chỉ hạng B trở lên. Lưu hồ sơ chỉ ghi nhận lựa chọn; mỗi thứ Hai duyệt ở mục "Duyệt lịch lý thuyết" thì mới xếp 6 buổi. Học viên đã được xếp lịch mà đổi hình thức thì xếp lại ngay.</small>`)}
 ${f('Kênh nhận thông báo', `<select name="kenh_nhan_tin">${[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']].map(([v, l]) => `<option value="${v}"${(m('kenh_nhan_tin') || 'auto') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><small>Học viên không dùng app sẽ nằm trong mục "Báo khách qua Zalo" để người sắp lịch báo tay.</small>`)}
 </div>
 <div class="dtlx-qldt-field-row">

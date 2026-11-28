@@ -97,7 +97,7 @@
       btn.addEventListener('click', function () {
         btn.disabled = true;
         var turningOff = !!sub; set('dtlx-push-off', turningOff ? '1' : '0');
-        (sub ? disable().then(function () { return null; }) : enable()).then(function (s) { sub = s; btn.disabled = false; paint(sub); if (s) api('test', {}).catch(function () { /* bỏ qua */ }); }, function (e) { btn.disabled = false; paint(sub); alert('Không bật được thông báo: ' + (e && e.message ? e.message : 'thử lại sau')); });
+        (sub ? disable().then(function () { return null; }) : enable()).then(function (s) { sub = s; btn.disabled = false; paint(sub); if (s) api('test', {}).catch(function () { /* bỏ qua */ }); }, function (e) { btn.disabled = false; paint(sub); window.dtlxDialog.alert('Không bật được thông báo: ' + (e && e.message ? e.message : 'thử lại sau')); });
       });
       // Nhắc nhẹ một lần: chưa quyết định và chưa từng đóng lời nhắc
       if (!sub && Notification.permission === 'default' && get('dtlx-push-dismissed') !== '1' && (standalone || !/iPhone|iPad|iPod/.test(navigator.userAgent || ''))) {

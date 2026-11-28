@@ -1,8 +1,15 @@
-import { Injectable, Logger, Module, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, OnApplicationBootstrap, OnApplicationShutdown, Put } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotifyService } from '../common/notify.service';
+import { SettingsService } from '../common/settings.service';
+import { AuditService } from '../common/audit.service';
+import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
+import { AuthUser } from '../auth/access';
+import { DEFAULT_SCHEDULE, JOB_KEYS, JOB_LABEL, JobKey, ScheduleConfig, dayWord, dueNow, normalizeSchedule, scheduleErrors } from '../common/notify-schedule';
 import { AttendanceService } from '../sessions/attendance.service';
 import { SessionsModule } from '../sessions/sessions.module';
+import { TheoryService } from '../sessions/theory.service';
+import { PracticeService } from '../sessions/practice.service';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { INSTALLMENT_MARKS, daysUntil, isoWeekKey, isoWeekday, studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 import { scheduleBalance } from '../common/fee-schedule';
@@ -10,6 +17,7 @@ import { paidAmount } from '../common/student-rules';
 import { createHash } from 'node:crypto';
 
 const md5 = (s: string) => createHash('md5').update(s).digest('hex');
+export const SCHEDULE_KEY = 'notify_schedule';
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
 
@@ -18,6 +26,12 @@ export function dailyAt(raw: string | undefined = process.env.JOBS_DAILY_AT): [n
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw ?? '').trim());
   const h = m ? Number(m[1]) : 18, mi = m ? Number(m[2]) : 0;
   return h <= 23 && mi <= 59 ? [h, mi] : [18, 0];
+}
+/** Giờ chạy việc buổi sáng (giờ Việt Nam), mặc định 08:00; đặt JOBS_MORNING_AT=HH:MM để đổi. Dùng cho nhắc duyệt lịch lý thuyết vào thứ Hai. */
+export function morningAt(raw: string | undefined = process.env.JOBS_MORNING_AT): [number, number] {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw ?? '').trim());
+  const h = m ? Number(m[1]) : 8, mi = m ? Number(m[2]) : 0;
+  return h <= 23 && mi <= 59 ? [h, mi] : [8, 0];
 }
 /** Số mili giây từ `now` đến lần chạy kế tiếp lúc h:mi giờ Việt Nam (luôn lớn hơn 0). */
 export function msUntilNext(now: number, h: number, mi: number): number {
@@ -35,41 +49,89 @@ export const catchUpAllowed = (now: number) => { const h = new Date(now + 7 * 36
 export class JobsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private log = new Logger('Jobs');
   private timers: NodeJS.Timeout[] = [];
-  constructor(private prisma: PrismaService, private notify: NotifyService, private attendance: AttendanceService) {}
+  constructor(private prisma: PrismaService, private notify: NotifyService, private attendance: AttendanceService, private theory: TheoryService, private settings: SettingsService, private practice: PracticeService) {}
+
+  /** Cấu hình lịch gửi: giá trị đã lưu ở Cài đặt; chưa lưu thì dùng mặc định (giờ nhắc lịch theo biến môi trường JOBS_DAILY_AT / JOBS_MORNING_AT như trước). */
+  async scheduleConfig(): Promise<ScheduleConfig> {
+    const [dh, dm] = dailyAt(), [mh, mm] = morningAt(), hm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    const base: ScheduleConfig = { ...DEFAULT_SCHEDULE,
+      classReminder: { ...DEFAULT_SCHEDULE.classReminder, time: hm(dh, dm) }, debt: { ...DEFAULT_SCHEDULE.debt, time: hm(dh, dm) },
+      installment: { ...DEFAULT_SCHEDULE.installment, time: hm(dh, dm) }, expiry: { ...DEFAULT_SCHEDULE.expiry, time: hm(dh, dm) },
+      theoryApproval: { ...DEFAULT_SCHEDULE.theoryApproval, time: hm(mh, mm) } };
+    return normalizeSchedule(await this.settings.get(SCHEDULE_KEY, null), base);
+  }
+  async saveSchedule(u: AuthUser, body: unknown) {
+    const errs = scheduleErrors(body);
+    if (errs.length) throw new BadRequestException(errs.join(' '));
+    const cfg = normalizeSchedule(body, await this.scheduleConfig());
+    await this.settings.set(u, SCHEDULE_KEY, cfg);
+    return cfg;
+  }
+
+  private lastRun: Partial<Record<JobKey, string>> = {};
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
-    // Chạy bù sau khi khởi động (an toàn nhờ khóa nguồn) nhưng chỉ ban ngày, rồi mỗi ngày vào giờ đã đặt (mặc định 18:00 giờ Việt Nam).
-    if (catchUpAllowed(Date.now())) this.timers.push(setTimeout(() => void this.runDaily(), 30_000));
-    const [h, mi] = dailyAt();
-    const schedule = () => {
-      this.timers.push(setTimeout(() => { void this.runDaily(); schedule(); }, msUntilNext(Date.now(), h, mi)));
-    };
-    schedule();
+    // Mỗi phút xem việc nào đến giờ (theo cấu hình ở Cài đặt, đổi giờ có hiệu lực ngay, không cần khởi động lại). Chạy bù khi
+    // khởi động lại chỉ trong giờ ban ngày; mọi thông báo có khóa nguồn nên chạy lại không gửi trùng.
+    this.timers.push(setTimeout(() => void this.tick(), 30_000));
+    this.timers.push(setInterval(() => void this.tick(), 60_000));
   }
   onApplicationShutdown() { for (const t of this.timers) clearTimeout(t); }
 
-  /** Chạy toàn bộ việc hằng ngày; mỗi việc độc lập, lỗi một việc không chặn việc khác. */
-  async runDaily(today = nowVN().date) {
-    const out: Record<string, number> = {};
-    for (const [name, fn] of [['classReminders', () => this.classReminders(today)], ['debtReminders', () => this.debtReminders(today)], ['installmentReminders', () => this.installmentReminders(today)], ['expiryScan', () => this.expiryScan(today)]] as const) {
-      try { out[name] = await fn(); } catch (e: any) { this.log.error(`${name}: ${e?.message ?? e}`); out[name] = -1; }
+  /** Chạy các việc đã đến giờ. Lỗi một việc không chặn việc khác, không làm sập tiến trình. */
+  async tick(nowMs = Date.now()) {
+    let cfg: ScheduleConfig;
+    try { cfg = await this.scheduleConfig(); } catch (e: any) { this.log.error(`Không đọc được lịch gửi: ${e?.message ?? e}`); return []; }
+    const now = nowVN(new Date(nowMs)), ran: JobKey[] = [];
+    for (const key of JOB_KEYS) {
+      const c = cfg[key];
+      if (!c.enabled || !dueNow(c.time, now, this.lastRun[key], catchUpAllowed(nowMs))) continue;
+      this.lastRun[key] = now.date;
+      try { const n = await this.runJob(key, cfg, now.date); this.log.log(`${JOB_LABEL[key]}: ${n}`); ran.push(key); } catch (e: any) { this.log.error(`${key}: ${e?.message ?? e}`); }
     }
-    this.log.log('Việc hằng ngày: ' + JSON.stringify(out));
+    return ran;
+  }
+
+  /** Chạy một việc theo cấu hình (cũng dùng để chạy tay khi cần). */
+  runJob(key: JobKey, cfg: ScheduleConfig, today = nowVN().date): Promise<number> {
+    switch (key) {
+      case 'classReminder': return this.classReminders(today, cfg.classReminder.daysBefore);
+      case 'theoryApproval': return this.theory.mondayReminders(today, cfg.theoryApproval.weekday);
+      case 'practiceReady': return this.practice.readyNotifications(today);
+      case 'debt': return this.debtReminders(today, cfg.debt.weekday);
+      case 'installment': return this.installmentReminders(today, cfg.installment.marks);
+      case 'expiry': return this.expiryScan(today, cfg.expiry.withinDays);
+    }
+  }
+
+  /** Chạy tất cả các việc ngay (không xét giờ / ngày trong tuần đã đặt ở việc tuần). Dùng cho chạy tay. */
+  async runDaily(today = nowVN().date) {
+    // Giữ tên kết quả như trước (classReminders, debtReminders, …) để nơi gọi / kiểm thử cũ không đổi.
+    const NAME: Record<JobKey, string> = { classReminder: 'classReminders', debt: 'debtReminders', installment: 'installmentReminders', expiry: 'expiryScan', theoryApproval: 'theoryApproval', practiceReady: 'practiceReady' };
+    const cfg = await this.scheduleConfig(), out: Record<string, number> = {};
+    for (const key of JOB_KEYS) { try { out[NAME[key]] = await this.runJob(key, cfg, today); } catch (e: any) { this.log.error(`${key}: ${e?.message ?? e}`); out[NAME[key]] = -1; } }
+    this.log.log('Chạy tất cả việc nhắc: ' + JSON.stringify(out));
     return out;
   }
 
-  /** Nhắc lịch học ngày mai: học viên của buổi + giáo viên phụ trách. Trả số thông báo mới. */
-  async classReminders(today: string) {
-    const tomorrow = addDays(today, 1), sessions = await this.prisma.session.findMany({ where: { date: dateToDb(tomorrow) }, include: { class: { select: { name: true } } } });
+  /** Nhắc lịch học (trước `daysBefore` ngày): học viên của buổi + giáo viên phụ trách. Trả số thông báo mới. */
+  async classReminders(today: string, daysBefore = 1) {
+    const tomorrow = addDays(today, daysBefore), when = dayWord(daysBefore), When = when[0].toUpperCase() + when.slice(1), sessions = await this.prisma.session.findMany({ where: { date: dateToDb(tomorrow) }, include: { class: { select: { name: true } } } });
     let n = 0;
     for (const s of sessions) {
       const members = (await this.attendance.membersOf(s.id));
       const ids = members.map((m: any) => m.id as number).sort((a: number, b: number) => a - b);
-      const title = 'Nhắc lịch học ngày mai', body = `Lớp ${s.class?.name ?? ''} có buổi ${s.type || ''} vào ${tomorrow} ${s.startTime}-${s.endTime}.`;
-      const source = 'reminder-' + s.id + '-' + md5(JSON.stringify([tomorrow, s.startTime, s.endTime, s.teacherId ?? 0, s.classId ?? 0, s.type, ids]));
+      const title = `Nhắc lịch học ${when}`, body = s.classId ? `Lớp ${s.class?.name ?? ''} có buổi ${s.type || ''} vào ${tomorrow} ${s.startTime}-${s.endTime}.` : `${When} (${tomorrow}) bạn có buổi ${s.type || 'học'} ${s.startTime}-${s.endTime}${s.location ? ' · ' + s.location : ''}. Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.`;
+      const source = (s.classId ? 'reminder-' : 'theory-reminder-') + s.id + '-' + md5(JSON.stringify([tomorrow, s.startTime, s.endTime, s.teacherId ?? 0, s.classId ?? 0, s.type, ids]));
       const st = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } })).map((x) => [x.id, x.status]));
-      for (const id of ids) if (studentCanBeReminded(st.get(id) ?? '') && await this.fresh(() => this.notify.send('hoc_vien', id, 'reminder', title, body, `${source}-hv-${id}`))) n++;
+      for (const id of ids) {
+        if (!studentCanBeReminded(st.get(id) ?? '')) continue;
+        // Buổi lý thuyết: mỗi học viên một link xác nhận riêng (bấm khi đến giờ học, không cần đăng nhập).
+        const link = s.classId ? '' : await this.theory.confirmUrl(id).catch(() => '');
+        const text = link ? body.replace('Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.', 'Bấm vào link này để xác nhận bạn sẽ tham gia: ' + link) : body;
+        if (await this.fresh(() => this.notify.send('hoc_vien', id, 'reminder', title, text, `${source}-hv-${id}`))) n++;
+      }
       if (s.teacherId) {
         const t = await this.prisma.staff.findUnique({ where: { id: s.teacherId }, select: { workStatus: true } });
         if (t && teacherCanBeReminded(t.workStatus) && await this.fresh(() => this.notify.send('giao_vien', s.teacherId!, 'reminder', title, body, `${source}-gv-${s.teacherId}`))) n++;
@@ -78,9 +140,9 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     return n;
   }
 
-  /** Nhắc học phí còn nợ: mỗi thứ Hai một lần. */
-  async debtReminders(today: string) {
-    if (isoWeekday(today) !== 1) return 0;
+  /** Nhắc học phí còn nợ: mỗi tuần một lần vào thứ đã đặt (mặc định thứ Hai). */
+  async debtReminders(today: string, weekday = 1) {
+    if (isoWeekday(today) !== weekday) return 0;
     let n = 0;
     for (const s of await this.prisma.student.findMany({ where: { status: { notIn: ['Bảo lưu', 'Nghỉ', 'Lưu trữ', 'Đã thi đạt', 'Đã cấp GPLX'] } } })) {
       const paid = await this.paid(s), total = Number(s.tuitionTotal);
@@ -91,8 +153,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     return n;
   }
 
-  /** Nhắc hạn đóng từng đợt: trước 3 ngày, đúng hạn, trễ 1 và 7 ngày. */
-  async installmentReminders(today: string) {
+  /** Nhắc hạn đóng từng đợt theo các mốc ngày đã đặt (mặc định: trước 3 ngày, đúng hạn, trễ 1 và 7 ngày). */
+  async installmentReminders(today: string, marks: number[] = INSTALLMENT_MARKS) {
     let n = 0;
     for (const s of await this.prisma.student.findMany({ where: { status: { notIn: ['Nghỉ', 'Lưu trữ'] } } })) {
       if (!studentCanBeReminded(s.status)) continue;
@@ -101,7 +163,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
         const r = rows[i];
         if (r.remaining <= 0 || !r.date) continue; // đợt chưa định ngày: không nhắc hạn
         const days = daysUntil(today, r.date);
-        if (!INSTALLMENT_MARKS.includes(days)) continue;
+        if (!marks.includes(days)) continue;
         const key = `installment-${s.id}-${sha(JSON.stringify([r.date, r.amount, i, days]))}`.slice(0, 191);
         if (await this.fresh(() => this.notify.send('hoc_vien', s.id, 'installment', 'Nhắc hạn đóng học phí', `Đợt hạn ${r.date} còn ${num(r.remaining)} VNĐ.`, key))) n++;
       }
@@ -110,8 +172,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   }
 
   /** Quét giấy tờ/giấy phép hết hạn trong 30 ngày tới (xe, giáo viên, học viên, tài liệu hồ sơ). */
-  async expiryScan(today: string) {
-    const limit = addDays(today, 30), lim = dateToDb(limit);
+  async expiryScan(today: string, withinDays = 30) {
+    const limit = addDays(today, withinDays), lim = dateToDb(limit);
     let n = 0;
     const emit = async (kind: string, ownerId: number, label: string, date: string, name: string, own: 'hoc_vien' | 'giao_vien' | null, ownerActive: boolean) => {
       if (!ownerActive || !date || date > limit) return;
@@ -143,5 +205,16 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   private fresh(send: () => Promise<boolean>) { return send(); }
 }
 
-@Module({ imports: [SessionsModule], providers: [JobsService], exports: [JobsService] })
+@Controller('notify-schedule')
+export class NotifyScheduleController {
+  constructor(private jobs: JobsService, private audit: AuditService) {}
+  @Get() @StaffOnly() @Access('cai-dat') async get() { return { config: await this.jobs.scheduleConfig(), labels: JOB_LABEL }; }
+  @Put() @StaffOnly() @Access('cai-dat') async save(@CurrentUser() u: AuthUser, @Body() b: any) {
+    const config = await this.jobs.saveSchedule(u, b);
+    await this.audit.log(u, 'config', 'cai-dat-lich-gui', 0, 'Lịch gửi thông báo');
+    return { message: 'Đã lưu lịch gửi thông báo. Có hiệu lực ngay, không cần khởi động lại.', config, labels: JOB_LABEL };
+  }
+}
+
+@Module({ imports: [SessionsModule], controllers: [NotifyScheduleController], providers: [JobsService], exports: [JobsService] })
 export class JobsModule {}

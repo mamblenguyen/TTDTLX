@@ -10,7 +10,7 @@ export interface NavGroup { id?: string; label?: string; desc?: string; items: N
 
 export const STUDENT_NAV: NavGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
-  { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
+  { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] }, { items: [{ slug: 'ly-thuyet', label: 'Lịch lý thuyết' }] },
   { items: [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }] },
   { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
   { items: [{ slug: 'hop-dong', label: 'Hợp đồng của tôi' }] },
@@ -63,6 +63,8 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
   'hoc-vien': [
     { label: 'Danh sách học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách học viên' }] },
     { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
+    { label: 'Duyệt lịch lý thuyết', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lịch lý thuyết', office: true }] },
+    { label: 'Chờ xếp thực hành', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }] },
   ],
   lich: [
     { label: 'Lịch tổng', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }] },
@@ -89,6 +91,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
   'cai-dat': [
     { label: 'Thông báo', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }] },
     { label: 'Giấy tờ theo hạng', pages: [{ slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }] },
+    { label: 'Lịch lý thuyết', pages: [{ slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: true, perm: 'cai-dat' }] },
   ],
   'bao-cao': [
     { label: 'Thống kê', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: true }] },
@@ -106,8 +109,8 @@ export const PAGE_LINKS: Record<string, Record<string, string>> = {
 /** router.php: các trang hợp lệ và giới hạn theo vai trò. */
 export const ALLOWED_PAGES = ['quen-mat-khau', 'dang-nhap', 'dashboard', 'hoc-vien', 'lop-hoc', 'ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'dang-ky-lich', 'lich-tong', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'tep-ho-so', 'chon-ghi-danh',
   'lich-hoc', 'nhan-vien', 'xe-tap-lai', 'tien-do', 'hoc-phi', 'sat-hach', 'bao-cao', 'nhat-ky', 'hop-dong', 'ho-so-so', 'thong-bao', 'yeu-cau', 'thu-chi', 'chi-phi-xe', 'diem-danh-qr', 'cong-cu',
-  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup', 'bao-zalo'];
-export const SCHEDULER_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh', 'bao-zalo'];
-export const STUDENT_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'yeu-cau', 'thong-bao', 'diem-danh-qr', 'hop-dong', 'lich-ca-nhan', 'thanh-toan', 'tep-ho-so', 'chon-ghi-danh'];
+  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'ly-thuyet', 'duyet-ly-thuyet', 'xac-nhan-ly-thuyet', 'xep-thuc-hanh', 'san-tho', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup', 'bao-zalo'];
+export const SCHEDULER_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh', 'bao-zalo'];
+export const STUDENT_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'yeu-cau', 'thong-bao', 'diem-danh-qr', 'hop-dong', 'lich-ca-nhan', 'thanh-toan', 'tep-ho-so', 'chon-ghi-danh', 'ly-thuyet', 'san-tho'];
 /** daotaolaixe_qldt_module_list(): các trang cần quyền module (nhân viên không phải Sắp lịch). */
 export const MODULE_PAGES = ['ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'nhan-vien', 'xe-tap-lai', 'thue-xe', 'thu-chi', 'chi-phi-xe', 'hoc-phi', 'hop-dong', 'ho-so-so', 'sat-hach', 'bao-cao', 'nhat-ky', 'cong-cu', 'noi-dung-website', 'cai-dat', 'nhan-xet', 'bao-duong-xe'];

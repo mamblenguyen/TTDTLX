@@ -74,8 +74,9 @@
         var c = (r.cells && r.cells[t.id]) || { ok: false, reason: '' };
         var td = el('div', 'dtlx-sb-td'); td.setAttribute('role', 'cell');
         if (c.ok) {
-          var b = el('button', 'dtlx-sb-pick', c.night ? 'Trống · tối' : 'Trống'); b.type = 'button';
-          b.setAttribute('aria-label', 'Chọn ' + r.start + ' đến ' + r.end + ', giáo viên ' + t.name);
+          // Sân thô: ô của buổi nhóm đã có, còn chỗ → ghi rõ để học viên biết sẽ học chung
+          var b = el('button', 'dtlx-sb-pick' + (c.group ? ' is-group' : ''), c.group ? 'Ghép nhóm · còn ' + c.seats + ' chỗ' : c.night ? 'Trống · tối' : 'Trống'); b.type = 'button';
+          b.setAttribute('aria-label', 'Chọn ' + r.start + ' đến ' + r.end + ', giáo viên ' + t.name + (c.group ? ', ghép vào buổi nhóm còn ' + c.seats + ' chỗ' : ''));
           var slot = { teacher: t.id, teacher_name: t.name, vehicle: c.vehicle, vehicle_name: c.vehicle_name, date: day, start: r.start, end: r.end, night: !!c.night };
           b.onclick = function () { Array.prototype.forEach.call(box.querySelectorAll('.dtlx-sb-pick'), function (x) { x.classList.remove('is-selected'); }); b.classList.add('is-selected'); onPick(slot); };
           td.appendChild(b);
@@ -210,13 +211,16 @@
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-sb-withdraw]'), function (b) {
     b.addEventListener('click', function () {
-      if (busy || !window.confirm('Rút đề nghị này?')) return;
-      busy = true; b.disabled = true;
-      post({ calendar_action: 'sb_withdraw', request_id: b.getAttribute('data-sb-withdraw'), operation_token: token }).then(function (res) {
-        busy = false;
-        if (res.success) { say('Đã rút đề nghị.', 'ok', true); setTimeout(function () { window.location.reload(); }, 1200); return; }
-        b.disabled = false; say((res.data && res.data.message) || 'Không rút được đề nghị.', 'error', true);
-      }).catch(function () { busy = false; b.disabled = false; say('Không kết nối được máy chủ.', 'error', true); });
+      if (busy) return;
+      window.dtlxDialog.confirm('Rút đề nghị này?', { title: 'Rút đề nghị', confirmText: 'Rút đề nghị' }).then(function (ok) {
+        if (!ok || busy) return;
+        busy = true; b.disabled = true;
+        post({ calendar_action: 'sb_withdraw', request_id: b.getAttribute('data-sb-withdraw'), operation_token: token }).then(function (res) {
+          busy = false;
+          if (res.success) { say('Đã rút đề nghị.', 'ok', true); setTimeout(function () { window.location.reload(); }, 1200); return; }
+          b.disabled = false; say((res.data && res.data.message) || 'Không rút được đề nghị.', 'error', true);
+        }).catch(function () { busy = false; b.disabled = false; say('Không kết nối được máy chủ.', 'error', true); });
+      });
     });
   });
 })();

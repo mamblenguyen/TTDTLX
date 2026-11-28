@@ -1,4 +1,4 @@
-import { attendanceDefaults, rosterRevision, sessionEnded, validateAttendance } from './attendance';
+import { isDatSession,  attendanceDefaults, rosterRevision, sessionEnded, validateAttendance } from './attendance';
 
 const th = { type: 'Thực hành', date: '2026-01-05', start: '08:00', end: '10:00', km: 40 };
 const lt = { type: 'Lý thuyết', date: '2026-01-05', start: '08:00', end: '10:00', km: 0 };
@@ -27,7 +27,36 @@ describe('điểm danh (attendance-ui.php)', () => {
     expect(validateAttendance(th, now, [e(1, 'co_mat', '1', '500')], [], ok)).toEqual({ error: 'Số km quá lớn so với số giờ thực học (tối đa 120 km/giờ). Hãy kiểm tra lại.' });
     expect(validateAttendance(th, now, [e(1, 'co_mat', '1', '40')], [], (id) => (id === 1 ? 'Học viên không thuộc buổi này.' : null))).toEqual({ error: 'Học viên không thuộc buổi này.' });
     const good = validateAttendance(th, now, [e(1, 'co_mat', '1', '40'), e(2, 'vang')], [], ok) as any;
-    expect([good.rows.get(1), good.rows.get(2)]).toEqual([{ status: 'co_mat', hours: 1, km: 40 }, { status: 'vang', hours: 0, km: 0 }]);
+    expect([good.rows.get(1), good.rows.get(2)]).toEqual([{ status: 'co_mat', hours: 1, km: 40, night: null }, { status: 'vang', hours: 0, km: 0, night: null }]);
+  });
+  it('báo cáo DAT: giờ chạy tối hợp lệ, không vượt giờ thực học, chỉ buổi DAT mới nhận', () => {
+    const dat = { type: 'Thực hành', date: '2026-01-05', start: '07:00', end: '09:00', km: 0, category: 'duong_truong' };
+    const now = { date: '2026-01-06', time: '09:00' }, ok = () => null;
+    const e = (night: string | undefined, status = 'co_mat', hours = '2', km = '80') => ({ id: 1, status, hours, km, ...(night === undefined ? {} : { night }) });
+    expect(isDatSession(dat)).toBe(true); expect(isDatSession({ ...dat, category: 'sa_hinh' })).toBe(false);
+    expect((validateAttendance(dat, now, [e('1.5')], [], ok) as any).rows.get(1)).toEqual({ status: 'co_mat', hours: 2, km: 80, night: 1.5 });
+    expect((validateAttendance(dat, now, [e('')], [], ok) as any).rows.get(1).night).toBe(0);        // để trống = báo cáo 0 giờ tối
+    expect((validateAttendance(dat, now, [e(undefined)], [], ok) as any).rows.get(1).night).toBeNull(); // không gửi = tự tính theo giờ buổi
+    expect(validateAttendance(dat, now, [e('2.5')], [], ok)).toEqual({ error: 'Giờ chạy tối không được lớn hơn giờ thực học.' });
+    expect(validateAttendance(dat, now, [e('-1')], [], ok)).toMatchObject({ error: expect.stringContaining('Giờ chạy tối') });
+    expect((validateAttendance(dat, now, [e('1', 'vang', '0', '0')], [], ok) as any).rows.get(1).night).toBe(0);   // vắng: không cộng gì
+    expect((validateAttendance({ ...dat, category: 'sa_hinh' }, now, [e('1')], [], ok) as any).rows.get(1).night).toBeNull(); // buổi khác bỏ qua giờ tối
   });
   it('revision danh sách không phụ thuộc thứ tự', () => { expect(rosterRevision([3, 1, 2])).toBe(rosterRevision([1, 2, 3])); });
+});
+
+import { attendanceDefaults as defaultsG, validateAttendance as validateG } from './attendance';
+describe('điểm danh buổi sân thô (nhóm)', () => {
+  const g = { type: 'Thực hành', category: 'san_tho', date: '2026-12-01', start: '07:00', end: '08:30', km: 0 };
+  const now = { date: '2026-12-02', time: '09:00' };
+  it('mỗi học viên mặc định đủ thời lượng buổi (không để trống như buổi thực hành nhiều người khác)', () => {
+    expect(defaultsG(g, 3, null, false)).toEqual({ hours: 1.5, km: '' });
+    expect(defaultsG({ ...g, category: 'sa_hinh' }, 3, null, false)).toEqual({ hours: '', km: '' });
+  });
+  it('3 học viên mỗi người 1,5 giờ: hợp lệ (không cộng dồn); buổi sa hình nhiều người thì vẫn chặn tổng giờ', () => {
+    const entries = [1, 2, 3].map((id) => ({ id, status: 'co_mat', hours: '1.5', km: '' }));
+    expect('rows' in validateG(g, now, entries, [], () => null)).toBe(true);
+    expect(validateG({ ...g, category: 'sa_hinh' }, now, entries, [], () => null)).toMatchObject({ error: expect.stringContaining('Tổng giờ') });
+    expect(validateG(g, now, [{ id: 1, status: 'co_mat', hours: '2', km: '' }], [], () => null)).toMatchObject({ error: expect.stringContaining('vượt thời lượng') });
+  });
 });

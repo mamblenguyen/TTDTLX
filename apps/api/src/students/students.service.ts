@@ -231,7 +231,7 @@ export class StudentsService {
       const prog: Record<string, any> = {};
       if (i < 400) {
         const p = await this.progress.forStudent(s.id);
-        for (const it of p?.items ?? []) if (['sa_hinh', 'duong_truong', 'thi_thu'].includes(it.row.loai)) prog[it.row.loai] = { have: it.value, need: it.row.so_luong, unit: it.row.don_vi === 'gio' ? 'giờ' : it.row.don_vi === 'km' ? 'km' : 'buổi' };
+        for (const it of p?.items ?? []) if (['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'].includes(it.row.loai)) prog[it.row.loai] = { have: it.value, need: it.row.so_luong, unit: it.row.don_vi === 'gio' ? 'giờ' : it.row.don_vi === 'km' ? 'km' : 'buổi' };
       }
       out.push({ id: s.id, name: s.fullName, classId: s.classId, active: ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi'].includes(s.status), ownerId: s.ownerId, prog });
     }

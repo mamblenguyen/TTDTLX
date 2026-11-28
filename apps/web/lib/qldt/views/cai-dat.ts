@@ -50,11 +50,41 @@ ${contactCard}${pushCard}${zaloCard}
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>MoMo Partner Code</label><input name="momo_partner_code" value="${v('momo_partner_code')}"></div><div class="dtlx-qldt-field"><label>MoMo Access Key</label><input name="momo_access_key" value="${v('momo_access_key')}"></div></div><div class="dtlx-qldt-field"><label>MoMo Secret Key</label><input name="momo_secret_key" value="${v('momo_secret_key')}"></div>
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>ZaloPay App ID</label><input name="zalopay_app_id" value="${v('zalopay_app_id')}"></div><div class="dtlx-qldt-field"><label>ZaloPay Key 1</label><input name="zalopay_key1" value="${v('zalopay_key1')}"></div></div><div class="dtlx-qldt-field"><label>ZaloPay Key 2</label><input name="zalopay_key2" value="${v('zalopay_key2')}"></div></div>
 <div class="dtlx-qldt-form-actions"><button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu cài đặt</button></div></form></div>`;
+    const sch = (await api<any>(c, '/notify-schedule')).data as { config?: any; labels?: Record<string, string> };
+    if (sch?.config) {
+      const g = sch.config, L = sch.labels ?? {}, WD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
+      const wdSel = (name: string, v: number) => `<select name="${name}">${[1, 2, 3, 4, 5, 6, 7].map((d) => `<option value="${d}"${d === v ? ' selected' : ''}>${WD[d]}</option>`).join('')}</select>`;
+      const row = (k: string, param: string) => `<tr><td><label><input type="checkbox" name="${k}_enabled" value="1"${g[k].enabled ? ' checked' : ''}> <strong>${esc(L[k] ?? k)}</strong></label></td><td><input type="time" name="${k}_time" value="${esc(g[k].time)}" required></td><td>${param}</td></tr>`;
+      h += `<div class="dtlx-qldt-card"><h2>Lịch gửi thông báo tự động</h2><p class="description">Chọn giờ gửi và thời gian báo cho từng loại. Có hiệu lực ngay, không cần khởi động lại. Giờ theo giờ Việt Nam. Bỏ tick để tắt hẳn loại đó.</p>
+<form method="post" class="dtlx-qldt-form" action="${esc(url(SLUG, { action: 'lich-gui' }))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">
+<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Loại thông báo</th><th>Giờ gửi</th><th>Thời gian báo</th></tr></thead><tbody>
+${row('classReminder', `Báo trước <input type="number" min="0" max="14" name="classReminder_daysBefore" value="${g.classReminder.daysBefore}" style="width:70px"> ngày <small>(0 = gửi ngay trong ngày học; 1 = hôm trước)</small>`)}
+${row('theoryApproval', `Vào ${wdSel('theoryApproval_weekday', g.theoryApproval.weekday)} hằng tuần <small>(nhắc văn phòng duyệt lịch lý thuyết)</small>`)}
+${g.practiceReady ? row('practiceReady', '<small>Mỗi ngày kiểm tra học viên vừa xong chuỗi lý thuyết: báo học viên phần thực hành còn thiếu và báo người sắp lịch (mỗi học viên một lần)</small>') : ''}
+${row('debt', `Vào ${wdSel('debt_weekday', g.debt.weekday)} hằng tuần`)}
+${row('installment', `Mốc ngày so với hạn: <input name="installment_marks" value="${esc((g.installment.marks as number[]).join(', '))}" style="width:150px"> <small>(dương = trước hạn, 0 = đúng hạn, âm = trễ; vd 3, 0, -1, -7)</small>`)}
+${row('expiry', `Cảnh báo trước <input type="number" min="1" max="365" name="expiry_withinDays" value="${g.expiry.withinDays}" style="width:80px"> ngày`)}
+</tbody></table></div>
+<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu lịch gửi</button></div></form></div>`;
+    }
     h += `<section style="background:#fff;border-radius:10px;padding:16px 20px;margin-top:14px;box-shadow:0 2px 10px rgba(13,43,107,.06)"><h2>Gửi thử</h2><p class="description">Lưu cài đặt trước, rồi gửi thử tới số điện thoại / email của bạn để kiểm tra kênh đã chạy đúng.</p><form method="post" action="${esc(url(SLUG, { action: 'gui-thu' }))}" class="dtlx-qldt-form"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Kênh</label><select name="channel"><option value="zalo">Zalo (nhập số điện thoại)</option><option value="email">Thư điện tử (nhập email)</option><option value="sms">SMS (nhập số điện thoại)</option></select></div><div class="dtlx-qldt-field"><label>Số điện thoại / email nhận</label><input name="to" required></div></div><button class="dtlx-qldt-btn">Gửi thử</button></form></section>`;
     h += `<section style="background:#fff;border-radius:10px;padding:16px 20px;margin-top:14px;box-shadow:0 2px 10px rgba(13,43,107,.06)"><h2>30 lần gửi gần nhất (Zalo / Thư điện tử / SMS)</h2><ul style="list-style:none;margin:0;padding:0">${log.map((r) => `<li style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:7px 0;border-bottom:1px solid #eef1f6;align-items:baseline"><span style="color:#667;min-width:110px">${esc(r.at)}</span><strong style="min-width:92px">${esc({ zalo: 'Zalo', email: 'Thư điện tử', sms: 'SMS' }[r.channel as string] ?? r.channel)}</strong><span class="dtlx-qldt-badge dtlx-qldt-badge-${r.status === 'sent' ? 'green' : 'red'}">${r.status === 'sent' ? 'Đã gửi' : 'Lỗi'}</span><span style="min-width:100px">${esc(r.target)}</span><span style="flex:1;min-width:200px">${esc(r.text)}</span></li>`).join('') || '<li class="dtlx-qldt-table-empty">Chưa có lần gửi nào.</li>'}</ul></section>`;
     return h + layoutEnd();
   },
   async post(c, form) {
+    if (c.q.get('action') === 'lich-gui') {
+      const f = (k: string) => String(form.get(k) ?? ''), on = (k: string) => form.get(k) === '1';
+      const body = {
+        classReminder: { enabled: on('classReminder_enabled'), time: f('classReminder_time'), daysBefore: f('classReminder_daysBefore') },
+        theoryApproval: { enabled: on('theoryApproval_enabled'), time: f('theoryApproval_time'), weekday: f('theoryApproval_weekday') },
+        practiceReady: { enabled: on('practiceReady_enabled'), time: f('practiceReady_time') },
+        debt: { enabled: on('debt_enabled'), time: f('debt_time'), weekday: f('debt_weekday') },
+        installment: { enabled: on('installment_enabled'), time: f('installment_time'), marks: f('installment_marks') },
+        expiry: { enabled: on('expiry_enabled'), time: f('expiry_time'), withinDays: f('expiry_withinDays') },
+      };
+      const r = await api<any>(c, '/notify-schedule', { method: 'PUT', body });
+      return redirect(url(SLUG, r.status < 400 ? { msg: r.data.message } : { msg: r.data?.message || 'Không lưu được lịch gửi.', type: 'error' }));
+    }
     if (c.q.get('action') === 'gui-thu') {
       const r = await api<any>(c, '/notify-test', { body: { channel: String(form.get('channel') ?? ''), to: String(form.get('to') ?? '') } });
       return redirect(url(SLUG, r.status < 400 ? { msg: r.data.message } : { msg: r.data?.message || 'Không gửi thử được.', type: 'error' }));

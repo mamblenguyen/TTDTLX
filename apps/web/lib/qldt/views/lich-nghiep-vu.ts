@@ -1,6 +1,6 @@
 /** Điểm danh buổi học (lich-nghiep-vu?session_id=) – port của attendance-ui.php. Phần duyệt đơn nằm ở duyet-don.ts. */
 import { dmy, esc, url } from '../html';
-import { Ctx, api } from '../session';
+import { Ctx, api, apiForm } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import { bizField } from './biz';
 import type { View } from '../router';
@@ -8,7 +8,19 @@ import { inbox, inboxPost } from './duyet-don';
 
 const SLUG = 'lich-nghiep-vu';
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
-const ATT_CSS = '<link rel="stylesheet" href="/legacy/qldt-att.css?ver=1">';
+const ATT_CSS = '<link rel="stylesheet" href="/legacy/qldt-att.css?ver=2">';
+
+const photoLinks = (m: any) => (m.photos as any[]).map((p, i) => `<a href="${esc(url('tep-ho-so', { id: p.id }))}" target="_blank" rel="noopener"><img src="${esc(url('tep-ho-so', { id: p.id, inline: 1 }))}" alt="Ảnh phiên chạy ${i + 1} của ${esc(m.name)}" loading="lazy"></a>`).join('');
+/** Báo cáo chạy DAT: giờ chạy tối + ảnh phiên chạy (nhiều ảnh) của từng học viên. */
+function datBlock(m: any, vang: boolean, editable: boolean, maxPhotos: number): string {
+  const has = (m.photos as any[]).length > 0;
+  let h = `<div class="at-extra at-dat"><label class="at-f"><span>Giờ chạy tối</span><input type="number" inputmode="decimal" min="0" step="any" name="night[${m.id}]" value="${esc(String(m.night ?? ''))}" placeholder="0"${vang ? ' disabled' : ''} aria-label="Giờ chạy tối của ${esc(m.name)}"></label>`;
+  h += `<div class="at-f at-photos"><span>Ảnh phiên chạy DAT <b aria-hidden="true">*</b></span>`;
+  if (has) h += `<div class="at-thumbs">${photoLinks(m)}</div>`;
+  if (editable) h += `<input type="file" name="photos[${m.id}]" accept="image/jpeg,image/png,image/webp" multiple${vang || has ? '' : ' required'}${vang ? ' disabled' : ''} aria-label="Ảnh phiên chạy DAT của ${esc(m.name)}"><small>Chụp màn hình thiết bị giám sát (thời gian phiên, quãng đường phiên). Chọn được nhiều ảnh, tối đa ${maxPhotos}.</small>`;
+  else if (!has) h += '<small>Chưa có ảnh.</small>';
+  return h + '</div></div>';
+}
 
 async function screen(c: Ctx, sid: number): Promise<string | Response> {
   const r = await api<any>(c, `/attendance/session/${sid}`);
@@ -31,14 +43,18 @@ async function screen(c: Ctx, sid: number): Promise<string | Response> {
       + step('hours', 'Giờ thực học', 'giờ', m.hours, d.duration > 0 ? ` max="${d.duration}"` : '')
       + (practice ? step('kms', 'Km thực hành', 'km', m.km, '') : '')
       + (d.individual ? `<div class="at-extra"><label class="at-f"><span>Kết quả thực hành <b aria-hidden="true">*</b></span><select name="ket_qua[${m.id}]" data-no-search${vang ? ' disabled' : ' required'}><option value="">— Chọn kết quả —</option>${resultOpts.map(([k, l]) => `<option value="${k}"${m.result === k ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label class="at-f">Nhận xét<input name="nhan_xet[${m.id}]" maxlength="300" value="${esc(m.note)}" placeholder="Nhận xét ngắn (không bắt buộc)"${vang ? ' disabled' : ''}></label></div>` : '')
+      + (d.dat ? datBlock(m, vang, !!d.editable, d.maxPhotos) : '')
       + '</div>';
   };
-  h += `<form method="post" action="${esc(url(SLUG, { session_id: sid }))}" class="dtlx-qldt-form at-form" data-duration="${esc(String(d.duration || 0))}" data-practice="${practice ? 1 : 0}" data-individual="${d.individual ? 1 : 0}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="operation_token" value="${esc(d.token)}"><input type="hidden" name="business_action" value="attendance"><input type="hidden" name="session_id" value="${sid}"><input type="hidden" name="roster_revision" value="${esc(d.rosterRevision)}"><input type="hidden" name="revision" value="${esc(d.revision)}"><fieldset ${d.editable ? '' : 'disabled'} style="border:0;padding:0;margin:0;min-width:0">`
+  h += `<form method="post" action="${esc(url(SLUG, { session_id: sid }))}" class="dtlx-qldt-form at-form" data-duration="${esc(String(d.duration || 0))}" data-practice="${practice ? 1 : 0}" data-individual="${d.individual ? 1 : 0}" data-dat="${d.dat ? 1 : 0}"${d.dat ? ' enctype="multipart/form-data"' : ''}>${d.dat ? '<input type="hidden" name="is_dat" value="1">' : ''}<input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="operation_token" value="${esc(d.token)}"><input type="hidden" name="business_action" value="attendance"><input type="hidden" name="session_id" value="${sid}"><input type="hidden" name="roster_revision" value="${esc(d.rosterRevision)}"><input type="hidden" name="revision" value="${esc(d.revision)}"><fieldset ${d.editable ? '' : 'disabled'} style="border:0;padding:0;margin:0;min-width:0">`
     + (d.editable && members.length > 1 ? '<div class="at-tools"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" data-at-all>Đặt tất cả có mặt</button></div>' : '')
     + `<div class="at-list${practice ? ' with-km' : ''}" role="table" aria-label="Danh sách học viên"><div class="at-row at-headrow" role="row"><span>Học viên</span><span>Có mặt / Vắng</span><span>Giờ thực học</span>${practice ? '<span>Km thực hành</span>' : ''}</div>${members.map(rowHtml).join('')}</div>`
     + `<div class="at-reason">${bizField('reason', { label: d.has ? 'Lý do điều chỉnh' : 'Ghi chú (không bắt buộc)', type: 'textarea', required: d.has })}</div>`
     + (d.editable ? `<div class="at-bar"><div class="at-total" data-at-total aria-live="polite"></div><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">${d.has ? 'Lưu điều chỉnh có lý do' : 'Lưu điểm danh'}</button></div>` : '')
     + '</fieldset></form>';
+  if (d.dat && !d.editable && d.canAddPhotos) {   // đã điểm danh: giáo viên vẫn bổ sung được ảnh phiên chạy (không đổi giờ/km)
+    h += '<section class="at-addphotos"><h3>Bổ sung ảnh phiên chạy</h3>' + members.filter((m) => m.status !== 'vang').map((m) => `<form method="post" class="at-addphoto" enctype="multipart/form-data" action="${esc(url(SLUG, { session_id: sid }))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="business_action" value="dat_photos"><input type="hidden" name="session_id" value="${sid}"><input type="hidden" name="student_id" value="${m.id}"><span class="at-name">${esc(m.name)}</span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required aria-label="Thêm ảnh cho ${esc(m.name)}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm">Thêm ảnh</button></form>`).join('') + '</section>';
+  }
   return h + layoutEnd(['qldt-attendance']);
 }
 
@@ -50,8 +66,24 @@ export const view: View = {
   },
   async post(c, form) {
     const act = String(form.get('business_action') ?? '');
+    if (act === 'dat_photos') {   // bổ sung ảnh phiên chạy DAT sau khi đã điểm danh
+      const fd = new FormData(), sid = String(form.get('session_id') ?? '');
+      fd.append('session_id', sid); fd.append('student_id', String(form.get('student_id') ?? ''));
+      for (const [k, v] of form.entries()) if (typeof v !== 'string' && k === 'photos' && v.size > 0) fd.append('photos', v, v.name);
+      const r = await apiForm<any>(c, '/attendance/photos', fd);
+      return redirect(url(SLUG, { session_id: sid, msg: r.status < 400 ? r.data?.message || 'Đã tải ảnh.' : r.data?.message || 'Chưa tải được ảnh. Hãy kiểm tra lại tệp (ảnh JPEG, PNG, WebP, tối đa 15 MB mỗi ảnh).', type: r.status < 400 ? 'success' : 'error' }));
+    }
     if (act !== 'attendance') return inboxPost(c, form);
     const sid = String(form.get('session_id') ?? '');
+    if (form.get('is_dat') === '1') {   // buổi chạy DAT: gửi nguyên biểu mẫu (kèm ảnh) lên API
+      const fd = new FormData();
+      for (const [k, v] of form.entries()) {
+        if (k === 'dtlx_qldt_csrf' || k === 'is_dat') continue;
+        if (typeof v === 'string') fd.append(k, v); else if (v.size > 0) fd.append(k, v, v.name);
+      }
+      const r = await apiForm<any>(c, '/attendance/save', fd);
+      return redirect(url(SLUG, r.status < 400 ? { session_id: sid, msg: 'Đã lưu báo cáo chạy DAT.', type: 'success' } : { session_id: sid, msg: r.data?.message || 'Chưa lưu được. Hãy kiểm tra giờ, km và ảnh rồi thử lại.', type: 'error' }));
+    }
     const body: Record<string, any> = { attendance: {}, hours: {}, kms: {}, ket_qua: {}, nhan_xet: {} };
     for (const [k, v] of form.entries()) {
       if (typeof v !== 'string' || k === 'dtlx_qldt_csrf') continue;

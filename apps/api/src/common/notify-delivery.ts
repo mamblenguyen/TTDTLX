@@ -10,7 +10,7 @@ export interface NotifySettings {
 }
 
 /** Loại thông báo gửi Zalo mặc định: báo nợ/nhắc hạn, lịch học (đặt/đổi/hủy/đề nghị), điểm danh. */
-export const ZALO_DEFAULT_TYPES = 'debt,schedule';
+export const ZALO_DEFAULT_TYPES = 'debt,installment,schedule,reminder';
 /** `csv` rỗng/undefined: dùng mặc định (`dflt`); "*" hoặc "all" = mọi loại. */
 export function typeAllowed(csv: string | undefined, type: string, dflt = ''): boolean {
   const list = String(csv ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean), d = dflt.split(',').filter(Boolean);
