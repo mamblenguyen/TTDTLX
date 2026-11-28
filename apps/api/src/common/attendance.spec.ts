@@ -31,3 +31,19 @@ describe('điểm danh (attendance-ui.php)', () => {
   });
   it('revision danh sách không phụ thuộc thứ tự', () => { expect(rosterRevision([3, 1, 2])).toBe(rosterRevision([1, 2, 3])); });
 });
+
+import { attendanceDefaults as defaultsG, validateAttendance as validateG } from './attendance';
+describe('điểm danh buổi sân thô (nhóm)', () => {
+  const g = { type: 'Thực hành', category: 'san_tho', date: '2026-12-01', start: '07:00', end: '08:30', km: 0 };
+  const now = { date: '2026-12-02', time: '09:00' };
+  it('mỗi học viên mặc định đủ thời lượng buổi (không để trống như buổi thực hành nhiều người khác)', () => {
+    expect(defaultsG(g, 3, null, false)).toEqual({ hours: 1.5, km: '' });
+    expect(defaultsG({ ...g, category: 'sa_hinh' }, 3, null, false)).toEqual({ hours: '', km: '' });
+  });
+  it('3 học viên mỗi người 1,5 giờ: hợp lệ (không cộng dồn); buổi sa hình nhiều người thì vẫn chặn tổng giờ', () => {
+    const entries = [1, 2, 3].map((id) => ({ id, status: 'co_mat', hours: '1.5', km: '' }));
+    expect('rows' in validateG(g, now, entries, [], () => null)).toBe(true);
+    expect(validateG({ ...g, category: 'sa_hinh' }, now, entries, [], () => null)).toMatchObject({ error: expect.stringContaining('Tổng giờ') });
+    expect(validateG(g, now, [{ id: 1, status: 'co_mat', hours: '2', km: '' }], [], () => null)).toMatchObject({ error: expect.stringContaining('vượt thời lượng') });
+  });
+});

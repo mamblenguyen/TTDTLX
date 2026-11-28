@@ -10,7 +10,7 @@ const SLUG = 'lich-ca-nhan';
 const TYPES = ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/'/g, '\\u0027');
-const V = '?v=9';
+const V = '?v=10';
 
 /** Dựng khối lịch (dùng ở trang Lịch và ở Tổng quan của Giáo viên/Học viên). compact: bỏ dòng hướng dẫn, ô số liệu và bộ lọc để gọn trên Tổng quan. */
 export async function buildCalendar(c: Ctx, q: Record<string, string> = {}, compact: boolean | 'light' = false): Promise<{ redirect?: Response; extraHead: string; html: string; scripts: string[]; student: boolean; data: any }> {

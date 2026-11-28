@@ -5,7 +5,7 @@ import type { ProgressItem } from './progress';
 /** Hạng mục thực hành theo dõi trong danh sách chờ. */
 export const PRACTICE_LOAI = ['sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'thi_thu'] as const;
 /** Hạng mục xếp được buổi trực tiếp từ gợi ý. */
-export const SUGGEST_CATEGORIES = ['sa_hinh', 'duong_truong'] as const;
+export const SUGGEST_CATEGORIES = ['san_tho', 'sa_hinh', 'duong_truong'] as const;
 export type SuggestCategory = (typeof SUGGEST_CATEGORIES)[number];
 
 export interface Need { loai: string; label: string; sessions: number; km: number; hours: number; text: string }
@@ -93,6 +93,30 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
   }
   return out;
 }
+
+/* ---------- Sân thô: tự chọn, buổi nhóm ---------- */
+export const SAN_THO = 'san_tho';
+export interface PracticeConfig { sanThoMax: number; sanThoDuration: number }
+export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { sanThoMax: 3, sanThoDuration: 90 };
+export const PRACTICE_CONFIG_KEY = 'practice_config';
+export function normalizePracticeConfig(raw: unknown): PracticeConfig {
+  const r: any = raw && typeof raw === 'object' ? raw : {};
+  const max = Math.trunc(Number(r.sanThoMax)), dur = Math.trunc(Number(r.sanThoDuration));
+  return { sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration };
+}
+export type SanThoWant = 'yes' | 'no' | '';
+export const normWant = (v: unknown): SanThoWant => (v === 'yes' || v === 'no' ? v : '');
+export interface SanThoInfo { label: string; done: number; min: number; max: number; complete: boolean }
+/** Tiến độ sân thô của học viên (null nếu khóa học không có mục sân thô). */
+export function sanThoInfo(items: ProgressItem[]): SanThoInfo | null {
+  const p = items.find((x) => x.row.loai === SAN_THO);
+  if (!p) return null;
+  const min = Number(p.row.so_luong) || 0, max = Math.max(min, Number(p.row.toi_da) || 0);
+  return { label: p.row.ten, done: p.value, min, max, complete: p.value + 1e-4 >= max };
+}
+/** Còn nên xếp sân thô không: khóa có mục sân thô, học viên không từ chối, chưa học đủ số buổi tối đa. */
+export const sanThoOpen = (info: SanThoInfo | null, want: SanThoWant) => !!info && want !== 'no' && !info.complete;
+export const sanThoText = (info: SanThoInfo) => `Sân thô (tự chọn): đã học ${String(Math.round(info.done * 10) / 10).replace('.', ',')}/${info.min}${info.max > info.min ? '–' + info.max : ''} buổi`;
 
 /** Các giờ bắt đầu thử: ban ngày 07:00–17:00 mỗi giờ; cần chạy ban đêm thì thêm 18:00, 19:00 và ưu tiên trước. */
 export function startTimesFor(night: boolean): string[] {

@@ -11,7 +11,8 @@ import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toM
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
 
 export const SETTINGS = { leadMinutes: 120, horizonDays: 30, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
-const PRACTICE = ['sa_hinh', 'duong_truong', 'thi_thu'];
+const PRACTICE = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'];
+const SAN_THO = 'san_tho';
 const ts = (date: string, time: string) => new Date(`${date}T${time}:00+07:00`).getTime();
 
 export interface Slot { teacher: number; vehicle: number; date: string; start: string; end: string }
@@ -30,7 +31,7 @@ export class BookingService {
     const out: Record<string, { sessions: number; hours: number }> = {};
     const add = (cat: string, minutes: number) => { const o = (out[cat] ??= { sessions: 0, hours: 0 }); o.sessions++; o.hours += minutes / 60; };
     const today = dateToDb(nowVN().date);
-    for (const s of await this.prisma.session.findMany({ where: { studentId, date: { gte: today }, type: 'Thực hành', attendance: { none: {} } } })) add(s.category ?? 'thuc_hanh', toMinutes(s.endTime) - toMinutes(s.startTime));
+    for (const s of await this.prisma.session.findMany({ where: { OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }], date: { gte: today }, type: 'Thực hành', attendance: { none: {} } } })) add(s.category ?? 'thuc_hanh', toMinutes(s.endTime) - toMinutes(s.startTime));
     for (const r of await this.prisma.request.findMany({ where: { studentId, requestType: 'booking', status: 'pending' } })) { const p = r.proposedData as any; if (kindOf(p) === 'book') add(p.hang_muc, toMinutes(p.to.gio_ket_thuc) - toMinutes(p.to.gio_bat_dau)); }
     return out;
   }
@@ -44,13 +45,16 @@ export class BookingService {
     if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa cấu hình nội dung học. Hãy liên hệ trung tâm.', items: {} };
     const planned = await this.planned(studentId);
     const items: Record<string, any> = {};
+    const wantSanTho = (st.data as any)?.sanTho?.want;
     for (const cat of PRACTICE) {
+      if (cat === SAN_THO && wantSanTho === 'no') continue;   // học viên đã báo không học sân thô
       let has = false, open: any = null, full = false; const notes: string[] = [];
       for (const p of pr.items.filter((x) => x.row.loai === cat)) {
         has = true; const plan = planned[cat] ?? { sessions: 0, hours: 0 }; const r = p.row;
-        const text = `${p.value}/${r.so_luong} ${{ buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' }[r.don_vi]}${r.gio_kem ? ` · ${p.hours}/${r.gio_kem} giờ` : ''}`;
-        if (p.ok) { notes.push(`${r.ten}: ${text} (đã đủ)`); continue; }
-        const isFull = r.don_vi === 'gio' ? p.value + plan.hours + 1e-4 >= r.so_luong : r.don_vi === 'km' ? !!r.gio_kem && p.hours + plan.hours + 1e-4 >= r.gio_kem : p.value + plan.sessions + 1e-4 >= r.so_luong;
+        const lim = cat === SAN_THO ? Math.max(r.so_luong, r.toi_da || 0) : r.so_luong, ok = cat === SAN_THO ? p.value + 1e-4 >= lim : p.ok;
+        const text = `${p.value}/${r.so_luong}${cat === SAN_THO && lim > r.so_luong ? '–' + lim : ''} ${{ buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' }[r.don_vi]}${r.gio_kem ? ` · ${p.hours}/${r.gio_kem} giờ` : ''}`;
+        if (ok) { notes.push(`${r.ten}: ${text} (đã đủ)`); continue; }
+        const isFull = r.don_vi === 'gio' ? p.value + plan.hours + 1e-4 >= r.so_luong : r.don_vi === 'km' ? !!r.gio_kem && p.hours + plan.hours + 1e-4 >= r.gio_kem : p.value + plan.sessions + 1e-4 >= lim;
         if (isFull) { notes.push(`${r.ten}: ${text} (đã xếp đủ)`); full = true; continue; }
         open = { name: r.ten, note: text + (plan.sessions ? ` · đã xếp thêm ${plan.sessions} buổi chờ học/chờ duyệt` : '') }; break;
       }
@@ -75,7 +79,17 @@ export class BookingService {
   }
 
   /** Kiểm tra 1 khung (giáo viên, xe, ngày, giờ) cho học viên: lỗi nếu không dùng được. */
-  async checkSlot(db: any, studentId: number, s: Slot, lead: number, excludeRequest = 0, excludeSession = 0): Promise<string[]> {
+  /** Buổi sân thô có sẵn đúng khung (thầy, xe, ngày, giờ) và số chỗ còn lại (trừ cả các đề nghị đang chờ cho cùng khung). */
+  async sanThoSlot(db: any, s: Slot, excludeRequest = 0) {
+    const max = (await this.sessions.practiceConfig()).sanThoMax;
+    const group = (await this.sessions.sanThoGroups(db, { from: s.date, to: s.date, teacherId: s.teacher, vehicleId: s.vehicle, start: s.start, end: s.end }))[0] ?? null;
+    const holds = (await db.request.findMany({ where: { requestType: 'booking', status: 'pending', dateFrom: dateToDb(s.date), ...(excludeRequest ? { id: { not: excludeRequest } } : {}) } }))
+      .filter((r: any) => { const p = r.proposedData as any; return p?.hang_muc === SAN_THO && p.to?.giao_vien_id === s.teacher && p.to?.xe_id === s.vehicle && p.to?.gio_bat_dau === s.start && p.to?.gio_ket_thuc === s.end; });
+    const taken = (group?.members.length ?? 0) + holds.length;
+    return { group, holdIds: holds.map((r: any) => r.id as number), holdStudents: holds.map((r: any) => r.studentId as number), seats: Math.max(0, max - taken), max };
+  }
+
+  async checkSlot(db: any, studentId: number, s: Slot, lead: number, excludeRequest = 0, excludeSession = 0, category = ''): Promise<string[]> {
     if (!isDate(s.date)) return ['Ngày không hợp lệ.'];
     if (toMinutes(s.end) <= toMinutes(s.start)) return ['Giờ không hợp lệ.'];
     if (ts(s.date, s.start) <= Date.now() + lead * 60_000) return [lead ? `Cần đặt trước giờ học ít nhất ${Math.floor(lead / 60)} giờ.` : 'Khung giờ đã qua.'];
@@ -89,12 +103,23 @@ export class BookingService {
     const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, s.date);
     const av = availabilityErrors(await this.sessions.slotsOf(db, s.teacher, s.date), s.date, s.start, s.end);
     if (issues.length || ve.length || av.length) return [...new Set([...issues, ...ve, ...av])];
+    if (category === SAN_THO) {
+      // Buổi nhóm: cùng khung với buổi sân thô đã có / đề nghị sân thô đang chờ thì ghép chung, chỉ cần còn chỗ và học viên rảnh.
+      const g = await this.sanThoSlot(db, s, excludeRequest);
+      if (g.group || g.holdIds.length) {
+        if (g.group?.members.includes(studentId) || g.holdStudents.includes(studentId)) return ['Bạn đã có trong buổi sân thô này.'];
+        if (g.seats <= 0) return [`Buổi sân thô này đã đủ ${g.max} học viên.`];
+        const rows = [...(await this.sessions.dayRows(db, s.date, g.group?.id ?? excludeSession)), ...(await this.holdRows(db, s.date, excludeRequest)).filter((h) => !g.holdIds.includes(-h.id))];
+        // có buổi sẵn: thầy/xe là của buổi đó; chỉ có đề nghị đang chờ: thầy/xe vẫn phải rảnh với các buổi khác
+        return sessionConflicts({ classId: cls.id, teacherId: g.group ? null : s.teacher, vehicleId: g.group ? null : s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
+      }
+    }
     const rows = [...(await this.sessions.dayRows(db, s.date, excludeSession)), ...(await this.holdRows(db, s.date, excludeRequest))];
     return sessionConflicts({ classId: cls.id, teacherId: s.teacher, vehicleId: s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
   }
 
   /** Bảng giờ theo giáo viên cho 1 ngày: mỗi ô còn trống hoặc lý do không chọn được. source > 0: đổi giờ buổi đó. */
-  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string }) {
+  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string }) {
     const studentId = u.entityId; const source = Number(q.source ?? 0);
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     if (!isDate(q.date) || q.date < today || q.date > until) return { teachers: [], rows: [], slots: [], message: `Chỉ chọn được trong ${SETTINGS.horizonDays} ngày tới.` };
@@ -117,6 +142,15 @@ export class BookingService {
     const slotsBy = new Map<number, any[]>(); for (const t of teachers) slotsBy.set(t.id, await this.sessions.slotsOf(this.prisma, t.id, q.date));
     const out = { teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), rows: [] as any[], slots: [] as any[], message: '' };
     const now = Date.now() + SETTINGS.leadMinutes * 60_000;
+    // Sân thô: buổi nhóm đã có cùng khung giờ còn chỗ → cho chọn để ghép (giáo viên/xe theo buổi đó).
+    const groups = new Map<string, { vehicle: number; plate: string; seats: number; sessionId: number }>();
+    if (q.hang_muc === SAN_THO && !source) {
+      for (const g of await this.sessions.sanThoGroups(this.prisma, { from: q.date, to: q.date })) {
+        if (g.members.includes(studentId) || !g.teacherId || !g.vehicleId) continue;
+        const info = await this.sanThoSlot(this.prisma, { teacher: g.teacherId, vehicle: g.vehicleId, date: q.date, start: g.startTime, end: g.endTime });
+        if (info.seats > 0) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id });
+      }
+    }
     for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) {
       const start = toClock(m), end = toClock(m + duration);
       if (ts(q.date, start) <= now) continue;
@@ -124,6 +158,15 @@ export class BookingService {
       for (const t of teachers) {
         const cell: any = { ok: false, reason: '' };
         const base = { classId: cls.id, teacherId: t.id, date: q.date, start, end, studentIds: [studentId] };
+        const grp = groups.get(`${t.id}|${start}|${end}`);
+        if (grp) {
+          const rowsNoGroup = rows.filter((x) => x.id !== grp.sessionId);
+          if (!sessionConflicts({ ...base, teacherId: null, vehicleId: null }, rowsNoGroup, ctx).length) {
+            cell.ok = true; cell.vehicle = grp.vehicle; cell.vehicle_name = `${grp.plate} · ghép nhóm, còn ${grp.seats} chỗ`; cell.night = false; cell.group = true; cell.seats = grp.seats;
+            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: grp.vehicle, vehicle_name: cell.vehicle_name, date: q.date, start, end, night: false, group: true });
+            row.cells[t.id] = cell; continue;
+          }
+        }
         if (cur && dbToDate(cur.date) === q.date && cur.startTime === start && cur.teacherId === t.id) cell.reason = 'Giờ hiện tại';
         else if (sessionConflicts({ ...base, vehicleId: null }, rows, ctx).length) cell.reason = 'Có lịch';
         else if (teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', cls.licenseClass, q.date).length || availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).length) cell.reason = 'Nghỉ';
@@ -164,7 +207,7 @@ export class BookingService {
       const pending = await tx.request.count({ where: { studentId: sid, requestType: 'booking', status: 'pending' } });
       if (pending >= SETTINGS.maxPending) throw new BadRequestException(`Bạn đang có ${pending} đề nghị chờ duyệt. Hãy chờ duyệt xong hoặc rút bớt rồi đặt thêm.`);
       if (!SETTINGS.durations.includes(toMinutes(slot.end) - toMinutes(slot.start))) throw new BadRequestException('Thời lượng buổi học không hợp lệ.');
-      const errors = await this.checkSlot(tx, sid, slot, SETTINGS.leadMinutes);
+      const errors = await this.checkSlot(tx, sid, slot, SETTINGS.leadMinutes, 0, 0, body.hangMuc);
       if (errors.length) throw new BadRequestException('Khung giờ không còn phù hợp: ' + errors.join(' '));
       const st = await tx.student.findUnique({ where: { id: sid } });
       const owner = await this.ownerOf(sid);
@@ -268,11 +311,14 @@ export class BookingService {
       const slot: Slot = { teacher: p.to.giao_vien_id, vehicle: p.to.xe_id, date: p.to.ngay, start: p.to.gio_bat_dau, end: p.to.gio_ket_thuc };
       const srcId = p.kind === 'move' ? p.source_session_id : 0;
       const infeasible = async (errors: string[]) => { p.approval_stage = 'infeasible'; p.infeasible = errors; p.history.push({ at: now, event: 'Không thể thực hiện', note: errors.join(' ') }); await save('infeasible'); return { kind: 'infeasible' as const, r, p, errors }; };
-      const errors = await this.checkSlot(tx, r.studentId, slot, 0, id, srcId);
+      const errors = await this.checkSlot(tx, r.studentId, slot, 0, id, srcId, p.kind === 'book' ? p.hang_muc : '');
       if (errors.length) return infeasible(errors);
       const st = await tx.student.findUnique({ where: { id: r.studentId } });
       let sessionId = 0;
-      if (p.kind === 'book') {
+      const joinTo = p.kind === 'book' && p.hang_muc === SAN_THO ? (await this.sanThoSlot(tx, slot, id)).group : null;
+      if (joinTo) {
+        sessionId = await this.sessions.joinGroupTx(tx, u, joinTo.id, r.studentId);   // ghép vào buổi sân thô đã có
+      } else if (p.kind === 'book') {
         const v = await this.sessions.validate(tx, u, { classId: p.lop_id ?? st!.classId, teacherId: slot.teacher, vehicleId: slot.vehicle, date: slot.date, startTime: slot.start, endTime: slot.end, type: 'Thực hành', category: p.hang_muc, content: p.noi_dung, studentId: r.studentId, requestId: id });
         sessionId = (await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } })).id;
       } else {

@@ -2,10 +2,11 @@ export const ROLES = { ADMIN: 'admin', TEACHER: 'giao_vien', SCHEDULER: 'sap_lic
 export type Role = (typeof ROLES)[keyof typeof ROLES];
 export const LICENSE_CLASSES = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 export const SESSION_TYPES = ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] as const;
-export const PRACTICE_CATEGORIES = ['sa_hinh', 'duong_truong', 'thi_thu'] as const;
+export const PRACTICE_CATEGORIES = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'] as const;
 /** Hạng mục buổi học => [nhãn, loại buổi]. */
 export const SESSION_CATEGORIES: Record<string, [string, string]> = {
   ly_thuyet: ['Lý thuyết tại lớp', 'Lý thuyết'],
+  san_tho: ['Thực hành sân thô', 'Thực hành'],   // tự chọn: làm quen xe trên sân, buổi nhóm 2–3 học viên
   sa_hinh: ['Thực hành sa hình', 'Thực hành'],
   duong_truong: ['Thực hành đường trường (DAT)', 'Thực hành'],
   thi_thu: ['Thực hành thi thử', 'Thực hành'],

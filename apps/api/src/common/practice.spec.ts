@@ -1,4 +1,4 @@
-import { isNight, needsMessage, practiceNeeds, startTimesFor, suggestSlots } from './practice';
+import { isNight, needsMessage, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from './practice';
 
 const item = (loai: string, so: number, dv: string, value: number, hours = 0, gio = 0, bb = true) => ({ row: { id: loai, ten: loai, loai, so_luong: so, don_vi: dv as any, gio_kem: gio, bat_buoc: bb }, value, hours, tracked: true, ok: value >= so && (!gio || hours >= gio) });
 
@@ -42,5 +42,27 @@ describe('gợi ý giờ rảnh', () => {
     const s = suggestSlots({ ...base, days: ['2026-12-07'], startTimes: startTimesFor(true), perDay: 1, preferAuto: true, teachers: [teacher(1, 'A')], vehicles: [vehicle(3, 'Sàn'), vehicle(4, 'Tự động', { auto: true })] } as any);
     expect(s[0]).toMatchObject({ start: '18:00', plate: 'Tự động', night: true, auto: true });
     expect(isNight('07:00', '09:00')).toBe(false); expect(isNight('17:00', '19:00')).toBe(true);
+  });
+});
+
+describe('sân thô (tự chọn)', () => {
+  const st = (done: number, max = 6) => [{ row: { id: 'st', ten: 'Sân thô (làm quen)', loai: 'san_tho', so_luong: 4, toi_da: max, don_vi: 'buoi', bat_buoc: false }, value: done, hours: 0, tracked: true, ok: done >= 4 }] as any;
+  it('tiến độ 4–6 buổi; không tính là "còn thiếu" bắt buộc', () => {
+    expect(sanThoInfo(st(2))).toMatchObject({ done: 2, min: 4, max: 6, complete: false });
+    expect(sanThoText(sanThoInfo(st(2))!)).toBe('Sân thô (tự chọn): đã học 2/4–6 buổi');
+    expect(sanThoInfo(st(6))!.complete).toBe(true);
+    expect(practiceNeeds(st(0))).toEqual([]);
+    expect(sanThoInfo([])).toBeNull();
+  });
+  it('còn nên xếp: có mục sân thô, học viên không từ chối, chưa đủ tối đa', () => {
+    expect(sanThoOpen(sanThoInfo(st(4)), '')).toBe(true);    // đủ tối thiểu nhưng vẫn học thêm được tới 6
+    expect(sanThoOpen(sanThoInfo(st(1)), 'no')).toBe(false);
+    expect(sanThoOpen(sanThoInfo(st(6)), 'yes')).toBe(false);
+    expect(sanThoOpen(null, 'yes')).toBe(false);
+  });
+  it('cấu hình: mặc định 3 học viên / 90 phút; giá trị sai quay về mặc định', () => {
+    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
+    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60 })).toEqual({ sanThoMax: 2, sanThoDuration: 60 });
+    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
   });
 });

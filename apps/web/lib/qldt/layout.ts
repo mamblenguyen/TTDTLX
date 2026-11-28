@@ -3,7 +3,7 @@ import { esc, url } from './html';
 import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './session';
 import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
 
-const V = '?ver=45';
+const V = '?ver=46';
 export const CSS_HEAD = ['qldt', 'dialog', 'qldt-buttons', 'qldt-time24', 'qldt-filters'];
 /** wp_enqueue_script(..., true): in ở chân trang theo thứ tự enqueue. */
 export const BASE_SCRIPTS = ['qldt', 'qldt-mobile', 'qldt-select', 'qldt-time24', 'dialog', 'qldt-table', 'qldt-a11y', 'qldt-offline', 'qldt-pwa', 'qldt-onboarding'];

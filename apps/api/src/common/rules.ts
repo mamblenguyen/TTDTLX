@@ -122,6 +122,7 @@ export function categoryOf(type: string, content?: string | null, stored?: strin
       if (c.includes('đường trường') || /\bdat\b/.test(c)) return 'duong_truong';
       if (c.includes('thi thử')) return 'thi_thu';
       if (c.includes('sa hình')) return 'sa_hinh';
+      if (c.includes('sân thô')) return 'san_tho';
       return 'thuc_hanh';
   }
   return 'khac';

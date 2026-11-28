@@ -74,8 +74,9 @@
         var c = (r.cells && r.cells[t.id]) || { ok: false, reason: '' };
         var td = el('div', 'dtlx-sb-td'); td.setAttribute('role', 'cell');
         if (c.ok) {
-          var b = el('button', 'dtlx-sb-pick', c.night ? 'Trống · tối' : 'Trống'); b.type = 'button';
-          b.setAttribute('aria-label', 'Chọn ' + r.start + ' đến ' + r.end + ', giáo viên ' + t.name);
+          // Sân thô: ô của buổi nhóm đã có, còn chỗ → ghi rõ để học viên biết sẽ học chung
+          var b = el('button', 'dtlx-sb-pick' + (c.group ? ' is-group' : ''), c.group ? 'Ghép nhóm · còn ' + c.seats + ' chỗ' : c.night ? 'Trống · tối' : 'Trống'); b.type = 'button';
+          b.setAttribute('aria-label', 'Chọn ' + r.start + ' đến ' + r.end + ', giáo viên ' + t.name + (c.group ? ', ghép vào buổi nhóm còn ' + c.seats + ' chỗ' : ''));
           var slot = { teacher: t.id, teacher_name: t.name, vehicle: c.vehicle, vehicle_name: c.vehicle_name, date: day, start: r.start, end: r.end, night: !!c.night };
           b.onclick = function () { Array.prototype.forEach.call(box.querySelectorAll('.dtlx-sb-pick'), function (x) { x.classList.remove('is-selected'); }); b.classList.add('is-selected'); onPick(slot); };
           td.appendChild(b);
