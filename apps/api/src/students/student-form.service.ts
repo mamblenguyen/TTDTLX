@@ -210,7 +210,7 @@ export class StudentFormService {
         if (!docsOk) fail('Hãy tick "Hồ sơ đã đủ" để xác nhận trước khi duyệt hoặc cho vào học.');
         if (!phone) fail('Cần số điện thoại học viên (dùng để báo lịch học).');
         if (!license) fail('Cần chọn hạng đăng ký học.');
-        if (status === 'Đang học' && !classId) fail('Cần xếp lớp trước khi chuyển sang đang học.');
+        // Không bắt buộc xếp lớp để vào học; xếp lớp sau (cần để xếp lịch thực hành).
       }
       if (status === 'Chờ thi' && status !== from && id) {
         const meta = this.metaOf({ ...before, fullName: name, cccd, phone: phone || '', address: sanitizeText(b.dia_chi), licenseClass: license, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null, cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap), currentLicense: sanitizeText(b.gplx_cu_hang), data: { ...bd, gks_so: sanitizeText(b.gks_so), gks_han: sanitizeText(b.gks_han), ...Object.fromEntries(LEGAL_FIELDS.filter((k) => k in b && k !== 'gplx_cu_hang').map((k) => [k, sanitizeText(b[k])])) } });
@@ -255,7 +255,7 @@ export class StudentFormService {
       };
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
-      if (status === 'Đang học' && from !== status && !(before?.curriculumSnapshot)) {
+      if (status === 'Đang học' && !(before?.curriculumSnapshot)) {   // chốt lộ trình khi bắt đầu học, hoặc ngay khi có lớp/khóa học sau đó
         const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId, currentLicense: row.currentLicense, classId: row.classId });
         if (rows.length) row.curriculumSnapshot = { rows, takenAt: new Date().toISOString(), courseId, by: u.entityId };
       }
