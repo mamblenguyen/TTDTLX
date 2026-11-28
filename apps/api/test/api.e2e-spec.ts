@@ -801,7 +801,8 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     const upd = (over: Record<string, any>) => admin.post(`/api/students/${id}/save`).send({ ho_ten: 'Nguyễn Văn Mới', revision: rev, cccd: '079198000111', cccd_ngay_cap: '2021-05-06', cccd_noi_cap: 'Cục CSQLHC', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', sdt: '0901112233', dia_chi: 'Q1, TP.HCM', hocphi_tong: 9000000, fee_installments: 'existing', trang_thai: 'Đã duyệt hồ sơ', lop_id: ids.class2, change_reason: 'x', ...over });
     expect((await upd({ dia_chi: '' })).status).toBe(201); rev = (await admin.get(`/api/students/${id}/form`)).body.revision;   // không còn chặn xóa thông tin
     expect((await upd({})).status).toBe(201); rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
-    expect((await upd({ trang_thai: 'Đang học', lop_id: 0 })).body.message).toBe('Cần xếp lớp trước khi chuyển sang đang học.');
+    const noClass = await upd({ trang_thai: 'Đang học', lop_id: 0 }); expect(noClass.status).toBe(201);   // vào học không bắt buộc có lớp
+    rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     const ok = await upd({ trang_thai: 'Đang học' }); expect(ok.status).toBe(201);
     const snap = await prisma.student.findUniqueOrThrow({ where: { id } }); expect(snap.curriculumSnapshot).not.toBeNull(); // chốt lộ trình khi bắt đầu học
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
