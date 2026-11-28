@@ -8,7 +8,7 @@ import { LICENSE_CLASSES } from '../common/constants';
 import { Prisma } from '@prisma/client';
 import { cleanDocRequirements } from '../common/documents';
 
-const LOAI = ['ly_thuyet', 'ly_thuyet_online', 'sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'cam_ung_duong_truong', 'thi_thu', 'thi', 'khac'];
+const LOAI = ['ly_thuyet', 'ly_thuyet_online', 'san_tho', 'sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'cam_ung_duong_truong', 'thi_thu', 'thi', 'khac'];
 const DON_VI = ['buoi', 'gio', 'km', 'ngay'];
 /** Chuẩn hóa 1 dòng nội dung học (tên, loại, số lượng, đơn vị…). */
 export function cleanCurriculumRow(r: any, i: number) {

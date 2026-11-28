@@ -12,7 +12,7 @@ function make(rows: any[], done: Record<number, number>, upcoming: Record<number
   };
   const progress: any = { forStudent: async (id: number) => ({ items: items(done[id] ?? 0) }) };
   const theory: any = { config: async () => ({ licenses: ['B'] }) };
-  const svc = new PracticeService(prisma, progress, { send } as any, { log: async () => undefined } as any, {} as any, theory);
+  const svc = new PracticeService(prisma, progress, { send } as any, { log: async () => undefined } as any, {} as any, theory, { get: async () => null, set: async () => undefined } as any);
   return { svc, send };
 }
 const office: any = { role: 'sap_lich', entityId: 7, accountId: 1 };

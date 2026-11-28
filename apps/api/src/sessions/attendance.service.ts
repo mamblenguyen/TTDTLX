@@ -75,7 +75,7 @@ export class AttendanceService {
     const s = await this.prisma.session.findUnique({ where: { id }, include: { ...INC, student: { select: { id: true } } } });
     if (!s || !(await this.canEdit(u, s))) throw new ForbiddenException('Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.');
     const members = await this.members(this.prisma, s);
-    const now = nowHM(), lite = { type: s.type, date: dbToDate(s.date), start: s.startTime, end: s.endTime, km: Number(s.km) };
+    const now = nowHM(), lite = { type: s.type, date: dbToDate(s.date), start: s.startTime, end: s.endTime, km: Number(s.km), category: s.category };
     const validTime = hoursBetween(lite.start, lite.end) > 0 && isDate(lite.date);
     const ended = sessionEnded(lite, now), has = s.attendance.length > 0;
     const parts = s.participants.filter((p) => p.kind === 'participant');
@@ -115,7 +115,7 @@ export class AttendanceService {
       const entries = Object.keys(att).map((k) => ({ id: Number(k), status: String(att[k]), hours: String(hrs[k] ?? ''), km: String(kms[k] ?? '') }));
       const row = this.rowOf(ses), allowed = new Set(members.map((m: any) => m.id));
       const old = ses.attendance.map((a: any) => a.studentId);
-      const lite = { type: ses.type, date: dbToDate(ses.date), start: ses.startTime, end: ses.endTime, km: Number(ses.km) };
+      const lite = { type: ses.type, date: dbToDate(ses.date), start: ses.startTime, end: ses.endTime, km: Number(ses.km), category: ses.category };
       const v = validateAttendance(lite, nowHM(), entries, old, (id) => {
         if (!id) return 'Mã đối tượng không hợp lệ.';
         if (row.excluded.includes(id)) return 'Học viên đã đổi sang buổi khác.';

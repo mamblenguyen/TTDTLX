@@ -65,11 +65,11 @@
             if (practice) { form.elements.grp_mode.value = 'pick'; form.elements.phong.value = ''; } else { form.elements.hang_muc.value = ''; }
             renderPick();
         }
-        var progLabels = { duong_truong: 'DAT', ban_dem: 'đêm', xe_tu_dong: 'xe tự động', xe_tai: 'xe tải', sa_hinh: 'sa hình', thi_thu: 'thi thử' };
+        var progLabels = { san_tho: 'sân thô', duong_truong: 'DAT', ban_dem: 'đêm', xe_tu_dong: 'xe tự động', xe_tai: 'xe tải', sa_hinh: 'sa hình', thi_thu: 'thi thử' };
         function fmt(n) { return String(Math.round(Number(n) * 100) / 100).replace('.', ','); }
         function progressText(s, type) {
             if (type !== 'Thực hành') return 'đã học ' + ((s.done && s.done[type]) || 0) + ' buổi';
-            var cat = form.elements.hang_muc.value, keys = { duong_truong: ['duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai'], sa_hinh: ['sa_hinh'], thi_thu: ['thi_thu'] }[cat] || ['duong_truong', 'sa_hinh'];
+            var cat = form.elements.hang_muc.value, keys = { duong_truong: ['duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai'], san_tho: ['san_tho'], sa_hinh: ['sa_hinh'], thi_thu: ['thi_thu'] }[cat] || ['duong_truong', 'sa_hinh'];
             var parts = keys.filter(function (k) { return s.prog && s.prog[k]; }).map(function (k) { var p = s.prog[k]; return progLabels[k] + ' ' + fmt(p.have) + '/' + fmt(p.need) + ' ' + p.unit + (p.have >= p.need ? ' ✓' : ''); });
             return parts.length ? parts.join(' · ') : 'chưa có yêu cầu thực hành';
         }

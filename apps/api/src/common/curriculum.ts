@@ -2,7 +2,7 @@
 import { HANG_OPTIONS } from './legal-student';
 
 export const CURRICULUM_TYPES: [string, string, string][] = [
-  ['ly_thuyet', 'Lý thuyết tại lớp', 'Lý thuyết'], ['ly_thuyet_online', 'Lý thuyết online (tự học)', ''], ['sa_hinh', 'Thực hành sa hình', 'Thực hành'], ['duong_truong', 'Thực hành đường trường (DAT)', 'Thực hành'],
+  ['ly_thuyet', 'Lý thuyết tại lớp', 'Lý thuyết'], ['ly_thuyet_online', 'Lý thuyết online (tự học)', ''], ['san_tho', 'Thực hành sân thô (tự chọn)', 'Thực hành'], ['sa_hinh', 'Thực hành sa hình', 'Thực hành'], ['duong_truong', 'Thực hành đường trường (DAT)', 'Thực hành'],
   ['ban_dem', 'Chạy ban đêm', 'Thực hành'], ['xe_tu_dong', 'Xe số tự động', 'Thực hành'], ['xe_tai', 'Chạy xe tải', 'Thực hành'], ['cam_ung', 'Cảm ứng sa hình', 'Mô phỏng'],
   ['cam_ung_duong_truong', 'Cảm ứng đường trường', 'Mô phỏng'], ['thi_thu', 'Thực hành thi thử', 'Thực hành'], ['thi', 'Ngày thi', 'Thi'], ['khac', 'Khác', ''],
 ];
@@ -38,7 +38,7 @@ export function presetRows(licenseIn: string, titleIn: string): Row[] {
     rows.push(r('Lý thuyết tại lớp', 'ly_thuyet', 1, 'buoi'), r('Thực hành thi thử', 'thi_thu', 1, 'buoi'), r('Ngày thi (lý thuyết + thực hành)', 'thi', 1, 'ngay'));
   } else if (['B', 'B1', 'C1'].includes(license)) {
     const auto = title.includes('tự động') || title.includes('std') || license === 'B1';
-    rows.push(r('Lý thuyết tại lớp', 'ly_thuyet', 6, 'buoi'), r('Lý thuyết online', 'ly_thuyet_online', 120, 'gio', true, 'Học trên hệ thống online.'), r('Thực hành sa hình', 'sa_hinh', 4, 'buoi', true, 'Từ 4 đến 6 buổi.', 6));
+    rows.push(r('Lý thuyết tại lớp', 'ly_thuyet', 6, 'buoi'), r('Lý thuyết online', 'ly_thuyet_online', 120, 'gio', true, 'Học trên hệ thống online.'), r('Sân thô (làm quen)', 'san_tho', 4, 'buoi', false, 'Tự chọn: làm quen xe trên sân trước khi học sa hình/đường trường. 4–6 buổi, mỗi buổi 1–1,5 giờ, 2–3 học viên.', 6), r('Thực hành sa hình', 'sa_hinh', 4, 'buoi', true, 'Từ 4 đến 6 buổi.', 6));
     if (license === 'C1') rows.push(r('Thực hành đường trường (DAT)', 'duong_truong', 825, 'km', true, 'Tổng 24 giờ, gồm 1,5 giờ ban đêm và 1 giờ xe số tự động.', 0, 24), r('Chạy ban đêm', 'ban_dem', 1.5, 'gio'), r('Xe số tự động', 'xe_tu_dong', 1, 'gio'));
     else if (auto) rows.push(r('Thực hành đường trường (DAT)', 'duong_truong', 710, 'km', true, 'B số tự động: tổng 12 giờ, gồm 2 giờ ban đêm.', 0, 12), r('Chạy ban đêm', 'ban_dem', 2, 'gio'));
     else rows.push(r('Thực hành đường trường (DAT)', 'duong_truong', 810, 'km', true, 'B số sàn (cơ khí): tổng 20 giờ, gồm 2 giờ ban đêm và 1 giờ xe số tự động.', 0, 20), r('Chạy ban đêm', 'ban_dem', 2, 'gio'), r('Xe số tự động', 'xe_tu_dong', 1, 'gio'));

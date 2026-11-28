@@ -65,7 +65,7 @@ export async function loadPanel(c: Ctx, endpoint: string) {
 export async function selfbookAction(c: Ctx, body: Record<string, string>): Promise<{ ok: boolean; data: any; status: number }> {
   const a = body.calendar_action;
   let r;
-  if (a === 'sb_slots') r = await api<any>(c, '/booking/slots', { query: { date: body.ngay, duration: body.duration } });
+  if (a === 'sb_slots') r = await api<any>(c, '/booking/slots', { query: { date: body.ngay, duration: body.duration, hang_muc: body.hang_muc } });
   else if (a === 'sb_move_slots') r = await api<any>(c, '/booking/slots', { query: { date: body.ngay, source: body.source_session_id } });
   else if (a === 'sb_book') r = await api<any>(c, '/booking/book', { body: { hangMuc: body.hang_muc, slot: body.slot, reason: body.reason } });
   else if (a === 'sb_move') r = await api<any>(c, '/booking/move', { body: { sourceSessionId: Number(body.source_session_id), slot: body.slot, reason: body.reason } });
