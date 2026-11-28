@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurriculumRow, applyTheory, metricsOf, overallPercent, progressOf, rowsForStudent } from './progress';
-import { dbToDate, nowVN } from './time';
+import { dateToDb, dbToDate, nowVN, toMinutes } from './time';
 import { theoryFinished } from './theory';
 
 @Injectable()
@@ -32,12 +32,29 @@ export class ProgressService {
     // chỉ tính khi xong chuỗi buổi theo lịch. Các hạng mục khác (sa hình, DAT…) vẫn theo điểm danh.
     const hasPlan = !!(st.data as any)?.theory;
     const counted = hasPlan ? att.filter((a) => a.session.type !== 'Lý thuyết') : att;
-    const metrics = metricsOf(counted.map((a) => ({
+    const attended = counted.map((a) => ({
       type: a.session.type, category: a.session.category, content: a.session.content, date: dbToDate(a.session.date), start: a.session.startTime, end: a.session.endTime,
-      hours: Number(a.hours), km: Number(a.distanceKm), vehicleKind: a.session.vehicle?.vehicleType, vehicleClass: a.session.vehicle?.licenseClass,
-    })));
+      hours: Number(a.hours), km: Number(a.distanceKm), nightHours: a.nightHours == null ? null : Number(a.nightHours), vehicleKind: a.session.vehicle?.vehicleType, vehicleClass: a.session.vehicle?.licenseClass,
+    }));
+    const metrics = metricsOf([...attended, ...(await this.sanThoDone(studentId))]);
     applyTheory(metrics, rows, theoryFinished((st.data as any)?.theory, nowVN())); // xong chuỗi 6 buổi theo lịch → mặc định đủ lý thuyết
     const items = progressOf(rows, metrics, Number(st.onlineHours));
     return { rows, metrics, items, percent: overallPercent(items) };
+  }
+
+  /**
+   * Sân thô KHÔNG cần giáo viên điểm danh: buổi đã xếp cho học viên và đã kết thúc thì tự tính là đã học (đủ thời lượng buổi).
+   * Buổi đã có điểm danh của học viên này thì bỏ qua ở đây (điểm danh có mặt đã được tính, vắng thì không tính).
+   */
+  private async sanThoDone(studentId: number) {
+    const now = nowVN();
+    const rows = await this.prisma.session.findMany({
+      where: { type: 'Thực hành', category: 'san_tho', date: { lte: dateToDb(now.date) }, attendance: { none: { studentId } }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] },
+      select: { type: true, category: true, content: true, date: true, startTime: true, endTime: true },
+    });
+    return rows.filter((s) => dbToDate(s.date) < now.date || toMinutes(s.endTime) <= now.minutes).map((s) => ({
+      type: s.type, category: s.category, content: s.content, date: dbToDate(s.date), start: s.startTime, end: s.endTime,
+      hours: Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60), km: 0,
+    }));
   }
 }

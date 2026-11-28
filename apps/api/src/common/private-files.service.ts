@@ -71,6 +71,13 @@ export class PrivateFilesService {
   /** private_can_read: quyền đọc theo loại chủ tệp. */
   async canRead(u: AuthUser, file: { ownerType: string; ownerId: number }): Promise<boolean> {
     const t = file.ownerType, id = file.ownerId;
+    if (t === 'dat_photo') {   // ảnh phiên chạy DAT: ownerId = mã điểm danh; học viên xem ảnh của mình, giáo viên của buổi, văn phòng theo phạm vi lớp
+      const a = await this.prisma.attendance.findUnique({ where: { id }, select: { studentId: true, session: { select: { classId: true, teacherId: true } } } });
+      if (!a) return false;
+      if (isStudent(u)) return a.studentId === u.entityId;
+      if (a.session.teacherId !== null && a.session.teacherId === u.entityId) return true;
+      return isOffice(u) || isAdmin(u) ? await this.scope.canSeeClass(u, a.session.classId) : false;
+    }
     if (isStudent(u)) return ['student', 'student_photo'].includes(t) && id === u.entityId;
     const studentVisible = async () => { const s = await this.prisma.student.findUnique({ where: { id }, select: { classId: true } }); return !!s && (await this.scope.canSeeClass(u, s.classId)); };
     if (t === 'student_photo') return studentVisible();

@@ -3205,3 +3205,173 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
   });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+
+describe('Báo cáo chạy DAT: giờ chạy tối, nhiều ảnh phiên chạy; sân thô tự tính tiến độ', () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const PDF = Buffer.from('%PDF-1.4 không phải ảnh');
+  const rows = [
+    { id: 'bd', ten: 'Chạy ban đêm', loai: 'ban_dem', so_luong: 4, don_vi: 'gio', bat_buoc: true },
+    { id: 'dat', ten: 'DAT', loai: 'duong_truong', so_luong: 100, don_vi: 'km', gio_kem: 10, bat_buoc: true },
+    { id: 'st', ten: 'Sân thô', loai: 'san_tho', so_luong: 4, toi_da: 6, don_vi: 'buoi', bat_buoc: false },
+  ];
+  let sid = 0, A = 0, attId = 0, prev: any; const made: number[] = [];
+  beforeAll(async () => {
+    A = ids.studentA; prev = await prisma.student.findUniqueOrThrow({ where: { id: A }, select: { classId: true, curriculumSnapshot: true, status: true, data: true } });
+    await prisma.student.update({ where: { id: A }, data: { classId: ids.class, status: 'Đang học', curriculumSnapshot: { rows } } });
+    const s = await prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: new Date(d(-2) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', type: 'Thực hành', category: 'duong_truong', content: 'DAT', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } } });
+    sid = s.id; made.push(sid);
+  });
+  afterAll(async () => {
+    const att = await prisma.attendance.findMany({ where: { sessionId: { in: made } }, select: { id: true } });
+    await prisma.privateFile.deleteMany({ where: { ownerType: 'dat_photo', ownerId: { in: att.map((a) => a.id) } } });
+    await prisma.session.deleteMany({ where: { id: { in: made } } });
+    await prisma.student.update({ where: { id: A }, data: { classId: prev.classId, status: prev.status, curriculumSnapshot: prev.curriculumSnapshot ?? undefined, data: prev.data ?? {} } });
+  });
+  const form = async (extra: { night?: string; hours?: string; km?: string; status?: string; id?: number } = {}, photos: { buf: Buffer; name: string }[] = [], agent: Agent = admin) => {
+    const id = extra.id ?? sid, s = (await agent.get(`/api/attendance/session/${id}`)).body;
+    let r = agent.post('/api/attendance/save').field('session_id', String(id)).field('operation_token', s.token).field('revision', s.revision).field('roster_revision', s.rosterRevision)
+      .field(`attendance[${A}]`, extra.status ?? 'co_mat').field(`hours[${A}]`, extra.hours ?? '2').field(`kms[${A}]`, extra.km ?? '60').field(`ket_qua[${A}]`, 'dat');
+    if (extra.night !== undefined) r = r.field(`night[${A}]`, extra.night);
+    for (const p of photos) r = r.attach(`photos[${A}]`, p.buf, p.name);
+    return r;
+  };
+
+  it('màn điểm danh DAT: có khối giờ chạy tối + ảnh', async () => {
+    const s = (await admin.get(`/api/attendance/session/${sid}`)).body;
+    expect([s.dat, s.maxPhotos, s.editable]).toEqual([true, 10, true]);
+    expect(s.members.find((m: any) => m.id === A)).toMatchObject({ night: '', photos: [] });
+  });
+  it('bắt buộc có ảnh; ảnh phải là ảnh thật; giờ tối không vượt giờ thực học', async () => {
+    expect((await form({ night: '1' })).body.message).toContain('Cần tải ít nhất một ảnh phiên chạy DAT');
+    expect((await form({ night: '1' }, [{ buf: PDF, name: 'ds.pdf' }])).body.message).toContain('phải là ảnh');
+    expect((await form({ night: '3' }, [{ buf: PNG, name: 'a.png' }])).body.message).toBe('Giờ chạy tối không được lớn hơn giờ thực học.');
+    expect(await prisma.attendance.count({ where: { sessionId: sid } })).toBe(0);                                  // lỗi thì không ghi gì
+    expect(await prisma.privateFile.count({ where: { ownerType: 'dat_photo' } })).toBe(0);                         // và không để lại tệp
+  });
+  it('lưu báo cáo DAT: giờ, km, giờ tối và nhiều ảnh; học viên vắng không cần ảnh', async () => {
+    const r = await form({ night: '1.5', hours: '2', km: '60' }, [{ buf: PNG, name: 'phien-1.png' }, { buf: JPG, name: 'phien-2.jpg' }]);
+    expect(r.status).toBe(201);
+    const a = await prisma.attendance.findFirstOrThrow({ where: { sessionId: sid, studentId: A } }); attId = a.id;
+    expect([Number(a.hours), Number(a.distanceKm), Number(a.nightHours), a.result]).toEqual([2, 60, 1.5, 'dat']);
+    expect(await prisma.privateFile.count({ where: { ownerType: 'dat_photo', ownerId: attId } })).toBe(2);
+    const s = (await admin.get(`/api/attendance/session/${sid}`)).body, m = s.members.find((x: any) => x.id === A);
+    expect(m.photos).toHaveLength(2); expect(m.night).toBe(1.5); expect(s.canAddPhotos).toBe(true);
+  });
+  it('tiến độ: giờ chạy ban đêm lấy theo số giáo viên báo cáo, km cộng đủ', async () => {
+    const { ProgressService } = await import('../src/common/progress.service');
+    const p: any = await app.get(ProgressService).forStudent(A);
+    const by = (loai: string) => p.items.find((x: any) => x.row.loai === loai);
+    expect(by('ban_dem').value).toBe(1.5); expect(by('duong_truong').value).toBe(60); expect(by('duong_truong').hours).toBe(2);
+  });
+  it('xem ảnh: học viên của buổi và giáo viên của buổi được xem; giáo viên khác thì không', async () => {
+    const photo = await prisma.privateFile.findFirstOrThrow({ where: { ownerType: 'dat_photo', ownerId: attId } });
+    const stu = await login('hv_a'), r = await stu.get(`/api/private-files/${photo.id}`).query({ inline: 1 }); expect(r.status).toBe(200); expect(r.headers['content-type']).toContain('image/');
+    expect((await teacher.get(`/api/private-files/${photo.id}`)).status).toBe(200);
+    expect((await teacher2.get(`/api/private-files/${photo.id}`)).status).toBe(403);
+    expect((await sched.get(`/api/private-files/${photo.id}`)).status).toBe(200);
+  });
+  it('bổ sung ảnh sau khi đã điểm danh (giáo viên của buổi), tối đa 10 ảnh, chỉ buổi DAT', async () => {
+    const add = (files: Buffer[], agent: Agent = teacher) => { let r = agent.post('/api/attendance/photos').field('session_id', String(sid)).field('student_id', String(A)); for (const f of files) r = r.attach('photos', f, 'x.png'); return r; };
+    expect((await add([PNG])).status).toBe(201); expect(await prisma.privateFile.count({ where: { ownerType: 'dat_photo', ownerId: attId } })).toBe(3);
+    expect((await add(Array(8).fill(PNG))).body.message).toContain('tối đa 10');
+    expect(await prisma.privateFile.count({ where: { ownerType: 'dat_photo', ownerId: attId } })).toBe(3);
+    expect((await add([PNG], teacher2)).status).toBe(403);
+    const other = await prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, date: new Date(d(-2) + 'T00:00:00Z'), startTime: '13:00', endTime: '15:00', type: 'Thực hành', category: 'sa_hinh', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } } });
+    made.push(other.id);
+    expect((await admin.post('/api/attendance/photos').field('session_id', String(other.id)).field('student_id', String(A)).attach('photos', PNG, 'x.png')).status).toBe(400);
+  });
+  it('đường tắt điểm danh cũ không được ghi "có mặt" cho buổi DAT (phải qua báo cáo có ảnh)', async () => {
+    const r = await admin.post(`/api/sessions/${sid}/attendance`).send({ entries: [{ studentId: A, status: 'co_mat' }] });
+    expect(r.status).toBe(400); expect(r.body.message).toContain('ảnh phiên chạy');
+  });
+  it('sân thô không cần điểm danh: buổi đã kết thúc tự tính đã học; buổi chưa diễn ra thì chưa', async () => {
+    const mk = (date: string) => prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, date: new Date(date + 'T00:00:00Z'), startTime: '15:00', endTime: '16:30', type: 'Thực hành', category: 'san_tho', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } } });
+    made.push((await mk(d(-3))).id, (await mk(d(-1))).id, (await mk(d(3))).id);
+    const { ProgressService } = await import('../src/common/progress.service');
+    const p: any = await app.get(ProgressService).forStudent(A);
+    expect(p.items.find((x: any) => x.row.loai === 'san_tho').value).toBe(2);
+  });
+});
+
+describe('Xếp trọn gói + báo một lượt', () => {
+  const rows = [
+    { id: 'st', ten: 'Sân thô (làm quen)', loai: 'san_tho', so_luong: 2, toi_da: 6, don_vi: 'buoi', bat_buoc: false },
+    { id: 'sh', ten: 'Thực hành sa hình', loai: 'sa_hinh', so_luong: 2, don_vi: 'buoi', bat_buoc: true },
+    { id: 'dat', ten: 'DAT', loai: 'duong_truong', so_luong: 30, don_vi: 'km', gio_kem: 2, bat_buoc: true },
+  ];
+  const people: number[] = []; let P: number, Q: number, R: number; let preview: any;
+  const mk = async (name: string, want: string, extra: any = {}) => {
+    const s = await prisma.student.create({ data: { fullName: name, licenseClass: 'B', classId: ids.class, status: 'Đang học', phone: '0900000' + String(people.length + 700), curriculumSnapshot: { rows },
+      data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-05T01:00:00.000Z' }, ...(want ? { sanTho: { want, by: 'staff' } } : {}) }, ...extra } });
+    people.push(s.id); return s.id;
+  };
+  beforeAll(async () => { P = await mk('Gói P', 'yes'); Q = await mk('Gói Q', 'yes', { contactChannel: 'zalo' }); R = await mk('Gói R', ''); });
+  afterAll(async () => {
+    const ses = await prisma.session.findMany({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] }, select: { id: true } });
+    await prisma.session.deleteMany({ where: { id: { in: ses.map((s) => s.id) } } });
+    await prisma.zaloTask.deleteMany({ where: { studentId: { in: people } } });
+    await prisma.notification.deleteMany({ where: { recipientRole: 'hoc_vien', recipientId: { in: people } } });
+    await prisma.student.deleteMany({ where: { id: { in: people } } });
+  });
+  const count = (items: any[], id: number, cat: string) => items.filter((x) => x.studentId === id && x.category === cat).length;
+
+  it('chỉ văn phòng được xem và lưu gói', async () => {
+    await teacher.post('/api/practice/plan').send({ studentIds: [P] }).expect(403);
+    await (await login('hv_a')).post('/api/practice/plan').send({ studentIds: [P] }).expect(403);
+    await teacher.post('/api/practice/plan/confirm').send({ items: [] }).expect(403);
+    await sched.post('/api/practice/plan').send({ studentIds: [] }).expect(400);
+  });
+
+  it('xem trước: đủ sa hình + DAT cho mọi người, sân thô chỉ cho người chọn học, ghép chung buổi nhóm', async () => {
+    preview = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14 }).expect(201)).body;
+    const it = preview.items; expect(preview.shortfalls).toEqual([]);
+    for (const id of [P, Q, R]) { expect(count(it, id, 'sa_hinh')).toBe(2); expect(count(it, id, 'duong_truong')).toBe(1); }
+    expect(count(it, P, 'san_tho')).toBe(2); expect(count(it, Q, 'san_tho')).toBe(2); expect(count(it, R, 'san_tho')).toBe(0);   // R chưa chọn học sân thô
+    const sP = it.filter((x: any) => x.studentId === P && x.category === 'san_tho')[0], sQ = it.filter((x: any) => x.studentId === Q && x.category === 'san_tho')[0];
+    expect([sP.date, sP.start, sP.teacherId, sP.vehicleId]).toEqual([sQ.date, sQ.start, sQ.teacherId, sQ.vehicleId]);   // cùng một buổi nhóm
+    expect(it.every((x: any) => x.date > today)).toBe(true);
+    for (const id of [P, Q, R]) { const days = it.filter((x: any) => x.studentId === id).map((x: any) => x.date); expect(new Set(days).size).toBe(days.length); } // mỗi ngày tối đa một buổi
+    expect(await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } })).toBe(0); // xem trước không lưu gì
+  });
+
+  it('lưu gói: tạo đủ buổi (buổi nhóm gộp đúng người), báo MỘT tin cho mỗi học viên và mỗi giáo viên; học viên chọn nhận Zalo vào hàng đợi báo tay', async () => {
+    const r = (await sched.post('/api/practice/plan/confirm').send({ items: preview.items }).expect(201)).body;
+    expect(r.results.filter((x: any) => !x.ok)).toEqual([]);
+    expect([r.okCount, r.failCount]).toEqual([preview.items.length, 0]);
+    const groupSessions = await prisma.session.findMany({ where: { category: 'san_tho', participants: { some: { studentId: { in: [P, Q] } } } }, include: { participants: true } });
+    expect(groupSessions).toHaveLength(2);
+    for (const g of groupSessions) expect(g.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId).sort()).toEqual([P, Q].sort());
+    for (const id of [P, Q, R]) {
+      const mine = await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: id, notificationType: 'schedule' } });
+      const n = preview.items.filter((x: any) => x.studentId === id).length;
+      expect(mine).toHaveLength(1); expect(mine[0].title).toBe(`Lịch thực hành mới (${n} buổi)`);
+      expect((mine[0].message ?? '').split(String.fromCharCode(10)).filter((l: string) => l.startsWith(String.fromCharCode(0x2022)))).toHaveLength(n);
+    }
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: { in: people }, title: 'Lịch học thực hành mới' } })).toBe(0);   // không báo lắt nhắt từng buổi
+    const teachers = await prisma.notification.findMany({ where: { recipientRole: 'giao_vien', title: { startsWith: 'Lịch dạy mới (' }, createdAt: { gte: new Date(Date.now() - 120000) } } });
+    expect(teachers.length).toBeGreaterThan(0);
+    expect(r.manualStudents.map((x: any) => x.id).sort()).toEqual([P, Q, R].sort());                                 // môi trường thử chưa có ai cài app / bật Zalo tự động → cả ba cần báo tay
+    expect(r.manual).toBe(3); expect(r.message).toContain('3 học viên cần báo tay qua Zalo');
+    for (const id of [P, Q, R]) { const task = await prisma.zaloTask.findFirstOrThrow({ where: { studentId: id, status: 'pending' } }); expect((task.items as any[]).filter((x) => String(x.key).startsWith('practice-plan-'))).toHaveLength(1); }   // mỗi học viên đúng MỘT tin gộp trong hàng đợi
+    expect((await prisma.zaloTask.findFirstOrThrow({ where: { studentId: Q, status: 'pending' } })).reason).toBe('channel');
+  });
+
+  it('xem trước lại: phần đã có buổi sắp tới được trừ ra, không xếp trùng', async () => {
+    const r = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14 }).expect(201)).body;
+    expect(r.items).toEqual([]); expect(r.skipped.map((x: any) => x.id).sort()).toEqual([P, Q, R].sort());
+  });
+
+  it('lưu lại đúng gói cũ: giờ đã bị chiếm nên hệ thống từ chối từng buổi (không tạo trùng)', async () => {
+    const before = await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } });
+    const r = (await sched.post('/api/practice/plan/confirm').send({ items: preview.items.filter((x: any) => x.category !== 'san_tho') }).expect(201)).body;
+    expect(r.okCount).toBe(0); expect(r.failCount).toBeGreaterThan(0);
+    expect(await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } })).toBe(before);
+  });
+
+  it('dữ liệu gói sai bị từ chối', async () => {
+    await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'sa_hinh', date: 'khong-phai-ngay', start: '07:00', end: '09:00' }] }).expect(400);
+    await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'thi_thu', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);
+    await sched.post('/api/practice/plan/confirm').send({}).expect(400);
+  });
+});
