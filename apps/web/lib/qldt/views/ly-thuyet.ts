@@ -20,7 +20,7 @@ const where = (s: any) => s.mode === 'online'
 function table(c: Ctx, p: any, student: boolean): string {
   const state = (s: any) => s.confirmed ? '<span class="dtlx-qldt-badge dtlx-qldt-badge-green">Đã xác nhận</span>' : s.absent ? '<span class="dtlx-qldt-badge dtlx-qldt-badge-gray">Không xác nhận</span>' : '<span class="dtlx-qldt-badge dtlx-qldt-badge-blue">Chờ xác nhận</span>';
   const act = (s: any) => !student ? '' : s.canConfirm
-    ? `<form method="post" class="dtlx-qldt-inline-filter">${csrf(c)}<input type="hidden" name="do" value="confirm"><input type="hidden" name="session_id" value="${s.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-qldt-btn-sm">Xác nhận tham gia</button></form>`
+    ? `<form method="post" style="margin:0">${csrf(c)}<input type="hidden" name="do" value="confirm"><input type="hidden" name="session_id" value="${s.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-qldt-btn-sm">Xác nhận tham gia</button></form>`
     : '—';
   return `<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Buổi</th><th>Ngày</th><th>Giờ</th><th>Hình thức</th><th>Link / Địa điểm</th><th>Giáo viên</th><th>Trạng thái</th>${student ? '<th>Thao tác</th>' : ''}</tr></thead><tbody>${
     (p.sessions as any[]).map((s) => `<tr><td>${s.no}/${p.total}</td><td>${esc(wd(s.date))} ${esc(dmy(s.date))}</td><td>${esc(s.start + ' - ' + s.end)}</td><td>${esc(s.modeLabel)}</td><td>${where(s)}</td><td>${esc(s.teacher || '—')}</td><td>${state(s)}</td>${student ? `<td>${act(s)}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${student ? 8 : 7}" class="dtlx-qldt-table-empty">Chưa có buổi nào.</td></tr>`}</tbody></table></div>`;
