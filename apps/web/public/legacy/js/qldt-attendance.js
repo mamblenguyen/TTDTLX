@@ -4,7 +4,7 @@
   'use strict';
   var form = document.querySelector('form.at-form');
   if (!form) return;
-  var duration = parseFloat(form.dataset.duration) || 0, practice = form.dataset.practice === '1', individual = form.dataset.individual === '1';
+  var duration = parseFloat(form.dataset.duration) || 0, planned = parseFloat(form.dataset.planned) || duration, practice = form.dataset.practice === '1', individual = form.dataset.individual === '1';
   var rows = Array.prototype.slice.call(form.querySelectorAll('.at-row[data-id]'));
   var totalEl = form.querySelector('[data-at-total]'), countEl = document.querySelector('[data-at-count]');
   var round = function (v) { return Math.round(v * 100) / 100; };
@@ -28,7 +28,7 @@
     if (countEl) countEl.innerHTML = '<span>Có mặt ' + present + '</span>' + (absent ? '<span class="out">Vắng ' + absent + '</span>' : '');
     if (totalEl) {
       var t = 'Có mặt <b>' + present + '/' + rows.length + '</b>';
-      if (practice) t += ' · Tổng giờ <b>' + fmt(sumH) + (duration > 0 ? ' / ' + fmt(duration) : '') + '</b> giờ · Tổng km <b>' + fmt(sumKm) + '</b>';
+      if (practice) t += ' · Tổng giờ <b>' + fmt(sumH) + (planned > 0 ? (form.dataset.dat === '1' ? ' (đã xếp ' + fmt(planned) + ')' : ' / ' + fmt(planned)) : '') + '</b> giờ · Tổng km <b>' + fmt(sumKm) + '</b>';
       if (bad) t += ' · <b>Giờ vượt thời lượng buổi</b>';
       totalEl.innerHTML = t; totalEl.classList.toggle('is-bad', bad);
     }
@@ -40,7 +40,7 @@
     row.classList.toggle('is-absent', vang);
     row.querySelectorAll('.at-step input').forEach(function (inp) {
       if (vang) { if (!inp.readOnly) inp.dataset.keep = inp.value; inp.value = ''; inp.readOnly = true; }
-      else if (inp.readOnly) { inp.value = inp.dataset.keep || (inp.dataset.kind === 'hours' && duration > 0 && rows.length === 1 ? String(duration) : ''); inp.readOnly = false; }
+      else if (inp.readOnly) { inp.value = inp.dataset.keep || (inp.dataset.kind === 'hours' && planned > 0 && rows.length === 1 ? String(planned) : ''); inp.readOnly = false; }
     });
     row.querySelectorAll('.at-step button').forEach(function (b) { b.disabled = vang; });
     var ni = row.querySelector('input[name^="night["]'), ph = row.querySelector('input[type="file"][name^="photos["]');

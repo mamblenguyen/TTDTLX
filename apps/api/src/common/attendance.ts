@@ -10,6 +10,8 @@ export const isGroupPractice = (s: { type: string; category?: string | null }) =
 /** Buổi chạy đường trường (DAT): giáo viên báo cáo giờ, km, giờ chạy tối và đính kèm ảnh phiên chạy. */
 export const isDatSession = (s: { type: string; category?: string | null }) => s.type === 'Thực hành' && s.category === 'duong_truong';
 export const DAT_MAX_PHOTOS = 10;
+/** Buổi DAT chạy theo phiên thực tế (3, 4, 5 giờ… tùy sức khỏe học viên): giờ thực học không bị giới hạn bởi giờ đã xếp, chỉ chặn ở mức này. */
+export const DAT_MAX_HOURS = 8;
 export const hoursBetween = (s?: string | null, e?: string | null) => { const a = toMinutes(s), b = toMinutes(e); return a >= 0 && b > a ? (b - a) / 60 : 0; };
 export const rosterRevision = (ids: number[]) => createHash('sha256').update(JSON.stringify([...ids].sort((a, b) => a - b))).digest('hex');
 /** Buổi đã kết thúc (ngày + giờ kết thúc không sau thời điểm hiện tại) và có giờ hợp lệ. */
@@ -43,7 +45,8 @@ export function validateAttendance(s: SessionLite, now: { date: string; time: st
     const conv = (v: string) => { if (e.status === 'vang') return 0; const c = toCents(v === '' ? '0' : v) as any; return c.ok ? c.value / 100 : NaN; };
     const h = conv(e.hours), km = conv(e.km);
     if (Number.isNaN(h) || Number.isNaN(km)) return { error: 'Số tiền không hợp lệ.' };
-    if (!(h <= duration && (e.status === 'co_mat' || (h === 0 && km === 0)))) return { error: 'Giờ vượt thời lượng hoặc học viên vắng còn được cộng giờ/km.' };
+    const hourCap = isDatSession(s) ? DAT_MAX_HOURS : duration;   // DAT: tối đa 8 giờ, giáo viên tự chốt theo phiên chạy
+    if (!(h <= hourCap + 0.001 && (e.status === 'co_mat' || (h === 0 && km === 0)))) return { error: isDatSession(s) ? `Giờ thực học buổi DAT tối đa ${DAT_MAX_HOURS} giờ, hoặc học viên vắng còn được cộng giờ/km.` : 'Giờ vượt thời lượng hoặc học viên vắng còn được cộng giờ/km.' };
     if (s.type !== 'Thực hành' && km !== 0) return { error: 'Chỉ thực hành mới ghi quãng đường.' };
     let night: number | null = null;
     if (isDatSession(s) && e.night !== undefined) {
@@ -55,7 +58,7 @@ export function validateAttendance(s: SessionLite, now: { date: string; time: st
   }
   for (const id of old) if (!rows.has(id)) return { error: 'Không được bỏ mất điểm danh cũ; cần ghi trạng thái mới.' };
   if (s.type === 'Thực hành' && !isGroupPractice(s)) {
-    if (sumh > duration + 0.001) return { error: `Tổng giờ của các học viên vượt thời lượng buổi (${duration} giờ).` };
+    if (!isDatSession(s) && sumh > duration + 0.001) return { error: `Tổng giờ của các học viên vượt thời lượng buổi (${duration} giờ).` };
     if (sumkm > Math.max(s.km, sumh * 120) + 0.001) return { error: 'Số km quá lớn so với số giờ thực học (tối đa 120 km/giờ). Hãy kiểm tra lại.' };
   }
   return { rows };

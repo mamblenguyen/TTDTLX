@@ -3280,6 +3280,24 @@ describe('Báo cáo chạy DAT: giờ chạy tối, nhiều ảnh phiên chạy;
     const r = await admin.post(`/api/sessions/${sid}/attendance`).send({ entries: [{ studentId: A, status: 'co_mat' }] });
     expect(r.status).toBe(400); expect(r.body.message).toContain('ảnh phiên chạy');
   });
+  it('buổi DAT dạy lố giờ đã xếp: lưu theo giờ thực tế (tối đa 8 giờ); lố đè buổi khác thì báo văn phòng', async () => {
+    const mk = (o: any) => prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: new Date(d(-4) + 'T00:00:00Z'), type: 'Thực hành', category: 'duong_truong', content: 'DAT', ...o } });
+    const long = await mk({ startTime: '13:00', endTime: '15:00', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } });
+    const next = await mk({ startTime: '15:00', endTime: '17:00', studentId: ids.studentB, participants: { create: [{ studentId: ids.studentB, kind: 'participant' }] } });
+    made.push(long.id, next.id);
+    const bad = await form({ id: long.id, hours: '9', night: '0', km: '200' }, [{ buf: PNG, name: 'a.png' }]); expect(bad.body.message).toContain('tối đa 8 giờ');
+    expect((await form({ id: long.id, hours: '4', night: '0', km: '500' }, [{ buf: PNG, name: 'a.png' }])).body.message).toContain('Số km quá lớn');   // km vẫn bị chặn theo 120 km mỗi giờ
+    const ok = await form({ id: long.id, hours: '4', night: '1', km: '160' }, [{ buf: PNG, name: 'a.png' }]); expect(ok.status).toBe(201);
+    const a = await prisma.attendance.findFirstOrThrow({ where: { sessionId: long.id, studentId: A } }); expect([Number(a.hours), Number(a.distanceKm), Number(a.nightHours)]).toEqual([4, 160, 1]);   // buổi xếp 2 giờ nhưng ghi 4 giờ
+    const warn = await prisma.notification.findMany({ where: { recipientRole: 'admin', title: 'Buổi DAT dạy lố giờ, đè lịch khác', sourceKey: { contains: `dat-over-${long.id}-` } } });
+    expect(warn).toHaveLength(1); expect(warn[0].message).toContain('dạy 4 giờ'); expect(warn[0].message).toContain('15:00–17:00');
+  });
+  it('buổi DAT lố giờ nhưng không đè buổi nào: lưu bình thường, không làm phiền', async () => {
+    const solo = await prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: new Date(d(-5) + 'T00:00:00Z'), startTime: '08:00', endTime: '09:00', type: 'Thực hành', category: 'duong_truong', content: 'DAT', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } } });
+    made.push(solo.id);
+    expect((await form({ id: solo.id, hours: '3', night: '0', km: '90' }, [{ buf: PNG, name: 'a.png' }])).status).toBe(201);
+    expect(await prisma.notification.count({ where: { sourceKey: { contains: `dat-over-${solo.id}-` } } })).toBe(0);
+  });
   it('sân thô không cần điểm danh: buổi đã kết thúc tự tính đã học; buổi chưa diễn ra thì chưa', async () => {
     const mk = (date: string) => prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, date: new Date(date + 'T00:00:00Z'), startTime: '15:00', endTime: '16:30', type: 'Thực hành', category: 'san_tho', studentId: A, participants: { create: [{ studentId: A, kind: 'participant' }] } } });
     made.push((await mk(d(-3))).id, (await mk(d(-1))).id, (await mk(d(3))).id);

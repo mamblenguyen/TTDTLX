@@ -9,9 +9,9 @@ import { NotifyService } from '../common/notify.service';
 import { PushService } from '../common/push.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/access';
-import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
+import { dateToDb, dbToDate, isDate, nowVN, toMinutes } from '../common/time';
 import { sanitizeTextarea, sanitizeText } from '../common/fee-schedule';
-import { DAT_MAX_PHOTOS, RESULT_OPTIONS, attendanceDefaults, hoursBetween, isDatSession, rosterRevision, sessionEnded, validateAttendance } from '../common/attendance';
+import { DAT_MAX_HOURS, DAT_MAX_PHOTOS, RESULT_OPTIONS, attendanceDefaults, hoursBetween, isDatSession, rosterRevision, sessionEnded, validateAttendance } from '../common/attendance';
 import { PrivateFilesService, sniffMime } from '../common/private-files.service';
 import { eligible, RowSession } from '../common/rules';
 import { withNamedLock } from '../common/lock';
@@ -146,7 +146,7 @@ export class AttendanceService {
       token: await this.token(u), revision: sessionRevision(s, parts2), rosterRevision: rosterRevision(members.map((m: any) => m.id)),
       type: s.type, date: lite.date, start: s.startTime, end: s.endTime, duration: Math.round(hoursBetween(lite.start, lite.end) * 100) / 100, teacher: s.teacher?.fullName ?? '',
       title: s.class?.name ?? '', info: `${lite.date} · ${s.startTime}–${s.endTime} · ${s.type} · Giáo viên: ${s.teacher?.fullName ?? ''}`,
-      memberCount: members.length, has, validTime, ended, editable: ended && (!has || isAdmin(u)), individual, resultOptions: RESULT_OPTIONS, dat, maxPhotos: DAT_MAX_PHOTOS, canAddPhotos: dat && ended && has,
+      memberCount: members.length, has, validTime, ended, editable: ended && (!has || isAdmin(u)), individual, resultOptions: RESULT_OPTIONS, dat, maxPhotos: DAT_MAX_PHOTOS, maxHours: dat ? DAT_MAX_HOURS : 0, canAddPhotos: dat && ended && has,
       sessionKm: Number(s.km) || 0,
       members: members.map((m: any) => {
         const a = att.get(m.id);
@@ -212,9 +212,28 @@ export class AttendanceService {
       }
       await tx.session.update({ where: { id: sid }, data: { completed: true, allocationMode: 'individual', data: { ...((ses.data as any) ?? {}), attendance_reason: reason } } });
       await this.audit.log(u, 'update', 'diem-danh', sid, 'Điểm danh', { before: Object.fromEntries(ses.attendance.map((a: any) => [a.studentId, a.attendanceStatus])), after: Object.fromEntries([...rows].map(([k, r]) => [k, r.status])), reason });
-      return { sid, changed: [...rows].filter(([id, r]) => ses.attendance.find((a: any) => a.studentId === id)?.attendanceStatus !== r.status), date: lite.date, name: ses.class?.name ?? '' };
+      // Dạy lố giờ đã xếp (chỉ DAT): vẫn lưu theo giờ thực tế; nếu phần lố đè lên buổi khác của thầy, xe hoặc học viên thì báo người sắp lịch.
+      const over: { studentId: number; hours: number; planned: number; from: string; to: string; clash: string[] }[] = [];
+      if (isDatSession(lite)) {
+        const planned = hoursBetween(lite.start, lite.end);
+        for (const [id, r] of rows) {
+          if (r.status !== 'co_mat' || r.hours <= planned + 0.001) continue;
+          const endMin = Math.min(23 * 60 + 59, toMinutes(lite.start) + Math.round(r.hours * 60)), to = `${pad(Math.floor(endMin / 60))}:${pad(endMin % 60)}`;
+          const others = await tx.session.findMany({ where: { id: { not: sid }, date: ses.date, startTime: { lt: to }, endTime: { gt: lite.end }, OR: [{ teacherId: ses.teacherId ?? -1 }, { vehicleId: ses.vehicleId ?? -1 }, { studentId: id }, { participants: { some: { studentId: id, kind: 'participant' } } }] }, select: { startTime: true, endTime: true, class: { select: { name: true } } } });
+          over.push({ studentId: id, hours: r.hours, planned, from: lite.end, to, clash: others.map((o: any) => `${o.class?.name ?? 'buổi khác'} ${o.startTime}–${o.endTime}`) });
+        }
+      }
+      return { over, teacherName: ses.teacher?.fullName ?? '', sid, changed: [...rows].filter(([id, r]) => ses.attendance.find((a: any) => a.studentId === id)?.attendanceStatus !== r.status), date: lite.date, name: ses.class?.name ?? '' };
     });
     for (const [id, r] of result.changed) await this.notify.send('hoc_vien', id, 'attendance', r.status === 'vang' ? 'Thông báo vắng học' : 'Đã ghi nhận có mặt', `${result.name} — ${result.date} · ${result.date} · ${r.status === 'vang' ? 'Vắng. Liên hệ trung tâm nếu cần học bù.' : 'Có mặt.'}`, `attendance-${result.sid}-${id}-${randomBytes(4).toString('hex')}`);
+    for (const o of result.over) {
+      if (!o.clash.length) continue;   // lố giờ nhưng không đè buổi nào: chỉ ghi nhận, không làm phiền
+      const st = await this.prisma.student.findUnique({ where: { id: o.studentId }, select: { fullName: true, ownerId: true } });
+      const msg = `Buổi DAT ${result.date} của ${st?.fullName ?? 'học viên'} dạy ${o.hours} giờ (đã xếp ${o.planned} giờ), lố tới ${o.to} và đè lên: ${o.clash.join('; ')}. Hãy kiểm tra và đổi lịch các buổi bị ảnh hưởng.`;
+      const key = `dat-over-${result.sid}-${o.studentId}`;
+      await this.notify.send('admin', 0, 'schedule', 'Buổi DAT dạy lố giờ, đè lịch khác', msg, key + '-admin').catch(() => false);
+      if (st?.ownerId) await this.notify.send('sap_lich', st.ownerId, 'schedule', 'Buổi DAT dạy lố giờ, đè lịch khác', msg, key + '-owner').catch(() => false);
+    }
     return { message: 'Đã lưu nghiệp vụ.', session_id: result.sid };
   }
 
