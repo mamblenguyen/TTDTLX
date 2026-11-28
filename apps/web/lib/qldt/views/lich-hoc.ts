@@ -20,7 +20,7 @@ async function table(c: Ctx): Promise<string | Response> {
   h += '<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Ngày</th><th>Giờ</th><th>Lớp</th><th>Loại</th><th>Nội dung</th><th></th></tr></thead><tbody>';
   for (const s of d.rows as any[]) {
     const badge = s.type === 'Thi' ? 'red' : s.type === 'Thực hành' ? 'green' : 'blue';
-    h += `<tr><td>${esc(s.date ? dmy(s.date) : '—')}</td><td>${esc(s.start)}–${esc(s.end)}</td><td>${s.className ? esc(s.className) : '—'}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badge}">${esc(s.type)}</span></td><td>${esc(s.content)}</td><td class="dtlx-qldt-row-actions"><a href="${esc(url('lich-nghiep-vu', { session_id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Điểm danh</a><a href="${esc(url(SLUG, { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a><a href="${esc(url(SLUG, { action: 'xoa', id: s.id, confirm: c.me!.csrf }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-danger" data-dtlx-confirm="Xoá buổi học này?" data-dtlx-confirm-title="Xác nhận xóa buổi học" data-dtlx-confirm-button="Xóa buổi học">Xoá</a></td></tr>`;
+    h += `<tr><td>${esc(s.date ? dmy(s.date) : '—')}</td><td>${esc(s.start)}–${esc(s.end)}</td><td>${s.className ? esc(s.className) : '—'}</td><td><span class="dtlx-qldt-badge dtlx-qldt-badge-${badge}">${esc(s.type)}</span></td><td>${esc(s.content)}</td><td class="dtlx-qldt-row-actions">${d.canSendZalo && s.noPush ? `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'zalo-oa', id: s.id }))}"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm" title="${s.noPush} người chưa bật thông báo đẩy" data-dtlx-confirm="Gửi lịch buổi này qua Zalo OA cho ${s.noPush} người chưa bật thông báo đẩy?" data-dtlx-confirm-title="Gửi Zalo OA" data-dtlx-confirm-button="Gửi Zalo" data-dtlx-confirm-danger="0">Gửi Zalo (${s.noPush})</button></form>` : ''}<a href="${esc(url('lich-nghiep-vu', { session_id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Điểm danh</a><a href="${esc(url(SLUG, { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a><a href="${esc(url(SLUG, { action: 'xoa', id: s.id, confirm: c.me!.csrf }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-danger" data-dtlx-confirm="Xoá buổi học này?" data-dtlx-confirm-title="Xác nhận xóa buổi học" data-dtlx-confirm-button="Xóa buổi học">Xoá</a></td></tr>`;
   }
   if (!d.rows.length) h += '<tr><td colspan="6" class="dtlx-qldt-table-empty">Chưa có buổi học nào.</td></tr>';
   h += '</tbody></table></div>';
@@ -60,6 +60,10 @@ export const view: View = {
   },
   async post(c, form) {
     const action = c.q.get('action') ?? '', id = parseInt(c.q.get('id') ?? '0', 10) || 0;
+    if (action === 'zalo-oa') {   // gửi lịch buổi học qua Zalo OA cho người chưa bật thông báo đẩy
+      const z = await api<any>(c, `/attendance/session/${id}/zalo-oa`, { body: {} });
+      return redirect(url(SLUG, { bang: 1, msg: z.data?.message || 'Không gửi được Zalo OA.', ...(z.status >= 400 || z.data?.failed ? { type: 'error' } : {}) }));
+    }
     if (action !== 'them' && action !== 'sua') return redirect(url(SLUG));
     const body: Record<string, string> = { calendar_action: 'save' };
     for (const [k, v] of form.entries()) if (k !== 'dtlx_qldt_csrf' && typeof v === 'string') body[k] = v;

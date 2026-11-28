@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
+import { PushService } from '../common/push.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler } from '../auth/access';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
@@ -24,7 +25,7 @@ const INC = { participants: true, attendance: true, class: { select: { name: tru
 
 @Injectable()
 export class AttendanceService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private files: PrivateFilesService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private push: PushService, private files: PrivateFilesService) {}
 
   /** Ảnh phiên chạy DAT: chỉ nhận ảnh (JPEG/PNG/WebP), gom theo học viên từ các trường `photos[<id học viên>]`. */
   private photosOf(files: Express.Multer.File[] | undefined): Map<number, Express.Multer.File[]> {
@@ -75,10 +76,48 @@ export class AttendanceService {
     const where = and.length ? { AND: and } : {};
     const [total, rows, classes] = await Promise.all([
       this.prisma.session.count({ where }),
-      this.prisma.session.findMany({ where, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], skip: (page - 1) * LIMIT, take: LIMIT, include: { class: { select: { name: true } } } }),
+      this.prisma.session.findMany({ where, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], skip: (page - 1) * LIMIT, take: LIMIT, include: INC }),
       this.prisma.class.findMany({ where: vis === null ? {} : { id: { in: vis.length ? vis : [0] } }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     ]);
-    return { total, page, limit: LIMIT, lop, hide, classes, rows: rows.map((r) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, className: r.class?.name ?? '', type: r.type || 'Lý thuyết', content: r.content ?? '' })) };
+    const canSendZalo = (isAdmin(u) && u.superAdmin) || isScheduler(u);
+    const out = [];
+    for (const r of rows) {
+      let noPush = 0;
+      if (canSendZalo) {
+        const members = await this.members(this.prisma, r);
+        const targets: { role: 'hoc_vien' | 'giao_vien'; id: number }[] = [
+          ...(r.teacherId ? [{ role: 'giao_vien' as const, id: r.teacherId }] : []),
+          ...members.map((m: any) => ({ role: 'hoc_vien' as const, id: m.id })),
+        ];
+        const states = await Promise.all(targets.map((t) => this.push.hasSubscription(t.role, t.id)));
+        noPush = states.filter((x) => !x).length;
+      }
+      out.push({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, className: r.class?.name ?? '', type: r.type || 'Lý thuyết', content: r.content ?? '', noPush });
+    }
+    return { total, page, limit: LIMIT, lop, hide, classes, canSendZalo, rows: out };
+  }
+
+  /** Super admin/Sắp lịch chủ động gửi lịch qua Zalo OA cho người chưa đăng ký Web Push. */
+  async sendSessionZalo(u: AuthUser, id: number) {
+    if (!((isAdmin(u) && u.superAdmin) || isScheduler(u))) throw new ForbiddenException('Chỉ Quản trị viên cấp cao hoặc Sắp lịch được gửi Zalo OA.');
+    const s = await this.prisma.session.findUnique({ where: { id }, include: INC });
+    if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Buổi học không tồn tại hoặc ngoài phạm vi phụ trách.');
+    const members = await this.members(this.prisma, s);
+    const targets: { role: 'hoc_vien' | 'giao_vien'; id: number; name: string }[] = [
+      ...(s.teacherId ? [{ role: 'giao_vien' as const, id: s.teacherId, name: s.teacher?.fullName ?? 'Giáo viên' }] : []),
+      ...members.map((m: any) => ({ role: 'hoc_vien' as const, id: m.id, name: m.fullName })),
+    ];
+    const missing: typeof targets = [];
+    for (const t of targets) if (!(await this.push.hasSubscription(t.role, t.id))) missing.push(t);
+    if (!missing.length) return { sent: 0, failed: 0, message: 'Tất cả học viên và giáo viên của buổi này đã bật thông báo đẩy.' };
+    const date = dbToDate(s.date), title = 'Thông báo lịch học', message = `${s.class?.name ?? 'Buổi học'} · ${date} ${s.startTime}–${s.endTime} · ${s.type}`;
+    let sent = 0; const errors: string[] = [];
+    for (const t of missing) {
+      const r = await this.notify.sendZaloOa(t.role, t.id, 'schedule', title, message, `manual-session-${id}-${t.role}-${t.id}-${Date.now()}`);
+      if (r.sent) sent++; else errors.push(`${t.name}: ${r.reason ?? 'không gửi được'}`);
+    }
+    await this.audit.log(u, 'update', 'lich-hoc', id, `Gửi Zalo OA lịch học: thành công ${sent}, lỗi ${errors.length}`);
+    return { sent, failed: errors.length, errors, message: `Đã gửi Zalo OA cho ${sent}/${missing.length} người chưa bật thông báo đẩy.${errors.length ? ' Có ' + errors.length + ' người gửi lỗi.' : ''}` };
   }
 
   /** Danh sách buổi cho ô chọn (khi chưa chọn session_id). */
@@ -209,6 +248,7 @@ export class AttendanceController {
   @Get('table') table(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.table(u, q); }
   @Get('picker') picker(@CurrentUser() u: AuthUser) { return this.s.picker(u); }
   @Get('session/:id') screen(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.screen(u, id); }
+  @Post('session/:id/zalo-oa') sendZalo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.sendSessionZalo(u, id); }
   @Post('save') @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024, files: 60 } })) save(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() files: Express.Multer.File[]) { return this.s.save(u, b, files); }
   @Post('photos') @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024, files: 10 } })) photos(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() files: Express.Multer.File[]) { return this.s.addPhotos(u, b, files); }
 }

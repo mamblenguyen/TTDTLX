@@ -12,7 +12,8 @@
     "prisma:deploy": "prisma migrate deploy",
     "seed": "ts-node prisma/seed.ts",
     "test:e2e": "jest --config test/jest-e2e.json --runInBand",
-    "seed:demo": "ts-node prisma/seed-demo.ts"
+    "seed:demo": "ts-node prisma/seed-demo.ts",
+    "seed:notify": "ts-node prisma/seed-notification-scenarios.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

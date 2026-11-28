@@ -470,6 +470,30 @@ model Notification {
   @@map("notifications")
 }
 
+/// Theo dõi từng lần chuyển thông báo ra Push/Zalo để văn phòng biết tin nào chưa tới hoặc chưa được mở.
+model NotificationDelivery {
+  id               Int       @id @default(autoincrement())
+  notificationId   Int       @default(0) @map("notification_id")
+  recipientRole    String    @map("recipient_role") @db.VarChar(30)
+  recipientId      Int       @map("recipient_id")
+  notificationType String    @map("notification_type") @db.VarChar(50)
+  channel          String    @db.VarChar(20)
+  status           String    @db.VarChar(30) // sent | failed | no_subscription | queued
+  title            String    @db.VarChar(255)
+  message          String?   @db.Text
+  sourceKey        String?   @map("source_key") @db.VarChar(191)
+  error            String?   @db.VarChar(500)
+  deviceCount      Int       @default(0) @map("device_count")
+  readAt           DateTime? @map("read_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([recipientRole, recipientId, createdAt], map: "notif_delivery_recipient_idx")
+  @@index([status, createdAt], map: "notif_delivery_status_idx")
+  @@index([notificationId], map: "notif_delivery_notification_idx")
+  @@map("notification_deliveries")
+}
+
 /// Hàng đợi "Cần báo Zalo": tin cần người sắp lịch báo tay cho học viên không dùng app. Mỗi học viên một dòng đang chờ; tin mới được gộp vào `items`.
 model ZaloTask {
   id        Int       @id @default(autoincrement())
