@@ -40,10 +40,10 @@ export const view: View = {
     const r = await api<any[]>(c, '/notices');
     const rows = Array.isArray(r.data) ? r.data : [];
     let h = layoutStart(c, SLUG, 'Thông báo và cảnh báo') + flash(c);
-    h += '<div class="dtlx-qldt-card dtlx-qldt-note">Hệ thống quét giấy tờ hết hạn mỗi ngày. Thông báo chưa đọc được ưu tiên ở đầu danh sách.</div><div class="dtlx-qldt-notice-list">';
+    h += '<div class="dtlx-qldt-card dtlx-qldt-note">Hệ thống quét giấy tờ hết hạn mỗi ngày. Thông báo chưa đọc được ưu tiên ở đầu danh sách.</div><div class="grid gap-[12px]">';
     for (const n of rows) {
       const badge = ['expiry', 'debt', 'absence'].includes(n.type) ? 'dtlx-qldt-badge-red' : 'dtlx-qldt-badge-blue';
-      h += `<article class="dtlx-qldt-notice ${n.read ? '' : 'is-unread'}"><div class="dtlx-qldt-notice-content"><span class="dtlx-qldt-badge ${badge}">${esc(TYPES[n.type] ?? 'Thông báo hệ thống')}</span><h3>${esc(translate(n.title))}</h3><p>${esc(translate(n.message))}</p><small>${esc(dmyHm(n.at))}</small></div><div class="dtlx-qldt-notice-actions">`;
+      h += `<article class="dtlx-qldt-notice ${n.read ? '' : 'is-unread'}"><div class="[min-width:0]"><span class="dtlx-qldt-badge ${badge}">${esc(TYPES[n.type] ?? 'Thông báo hệ thống')}</span><h3>${esc(translate(n.title))}</h3><p>${esc(translate(n.message))}</p><small>${esc(dmyHm(n.at))}</small></div><div class="flex items-center justify-end gap-[8px] flex-wrap [flex:0_0_auto] max-[560px]:w-full max-[560px]:justify-start">`;
       if (!n.read) h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { read: n.id, _wpnonce: c.me!.csrf }))}">Đã đọc</a>`;
       h += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-danger" data-dtlx-confirm="Xóa thông báo này? Thao tác không thể hoàn tác." href="${esc(url(SLUG, { delete: n.id, _wpnonce: c.me!.csrf }))}">Xóa</a></div></article>`;
     }

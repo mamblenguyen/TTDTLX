@@ -8,19 +8,15 @@
 .dtlx-bd { border: 1px solid #cbd5e1; border-radius: 8px; overflow: auto; max-height: 72vh; background: #fff; }
 .dtlx-bd-head, .dtlx-bd-body { display: grid; grid-template-columns: 56px repeat(var(--bd-cols, 1), minmax(132px, 1fr)); min-width: min-content; }
 .dtlx-bd-head { position: sticky; top: 0; z-index: 4; background: #f1f5f9; border-bottom: 1px solid #cbd5e1; }
-.dtlx-bd-corner { position: sticky; left: 0; z-index: 5; background: #f1f5f9; padding: 8px 6px; font-weight: 700; font-size: 13px; }
-.dtlx-bd-th { padding: 8px 6px; font-weight: 700; font-size: 13px; text-align: center; color: #0d2b6b; border-left: 1px solid #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dtlx-bd-body { position: relative; }
 .dtlx-bd-hours { position: sticky; left: 0; z-index: 3; background: #fff; }
 .dtlx-bd-hours div { font-size: 11px; color: #64748b; padding: 1px 4px; box-sizing: border-box; border-top: 1px solid #eef2f6; }
-.dtlx-bd-col { position: relative; border-left: 1px solid #e2e8f0; }
 .dtlx-bd-cell { display: block; width: 100%; box-sizing: border-box; border: 0; border-top: 1px solid #eef2f6; padding: 0; margin: 0; }
 .dtlx-bd .dtlx-bd-cell.is-free { background: #f3fbf6; cursor: pointer; border-radius: 0; min-height: 0; }
 .dtlx-bd .dtlx-bd-cell.is-free:hover, .dtlx-bd .dtlx-bd-cell.is-free:focus { background: #bfe8cf; outline: 0; }
 .dtlx-bd-cell.is-busy { background: transparent; }
 .dtlx-bd-cell.is-off { background: repeating-linear-gradient(135deg, #f1f5f9, #f1f5f9 5px, #e3e8ee 5px, #e3e8ee 10px); cursor: not-allowed; }
 .dtlx-bd-cell.is-past { background: #f8fafc; }
-.dtlx-bd-leave { position: absolute; left: 0; right: 0; z-index: 1; box-sizing: border-box; background: repeating-linear-gradient(135deg, #e8edf3, #e8edf3 5px, #d5dce5 5px, #d5dce5 10px); border: 1px dashed #94a3b8; color: #475569; font-size: 11px; padding: 1px 4px; pointer-events: none; }
 .dtlx-bd-session { position: absolute; left: 2px; right: 2px; z-index: 2; box-sizing: border-box; overflow: hidden; padding: 2px 5px; border-radius: 5px; border: 1px solid #2f6bd9; border-left-width: 4px; background: #dbe8ff; color: #1e293b; font-size: 12px; line-height: 1.25; text-decoration: none; }
 .dtlx-bd-session.is-lt { background: #fff1cc; border-color: #e0a100; }
 .dtlx-bd-session.is-other { background: #efe3ff; border-color: #8a4fd6; }

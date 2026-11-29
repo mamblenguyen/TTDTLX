@@ -150,9 +150,9 @@ export function roleTabBar(c: Ctx, current: string, pending: Pending): string {
   const known = items.some((t) => t.slug === current);
   const links = items.map((t) => {
     const on = t.slug === current, n = t.badge ? pending.total : 0;
-    return `<a href="${esc(url(t.slug, t.args))}" class="dtlx-tabbar-item${on ? ' is-active' : ''}"${on ? ' aria-current="page"' : ''}><i class="dtlx-tabbar-ico">${tabIcon(t.icon)}${n > 0 ? `<b class="dtlx-tabbar-badge" aria-label="${n} đơn cần xử lý">${n > 99 ? '99+' : n}</b>` : ''}</i><span>${esc(t.label)}</span></a>`;
+    return `<a href="${esc(url(t.slug, t.args))}" class="dtlx-tabbar-item${on ? ' is-active' : ''}"${on ? ' aria-current="page"' : ''}><i class="max-[900px]:relative max-[900px]:inline-flex max-[900px]:[font-style:normal]">${tabIcon(t.icon)}${n > 0 ? `<b class="max-[900px]:absolute max-[900px]:top-[-5px] max-[900px]:left-[13px] max-[900px]:min-w-[17px] max-[900px]:h-[17px] max-[900px]:[padding:0_4px] max-[900px]:rounded-[9px] max-[900px]:bg-[#c62828] max-[900px]:text-[#fff] max-[900px]:text-[10px] max-[900px]:font-bold max-[900px]:[line-height:17px] max-[900px]:text-center" aria-label="${n} đơn cần xử lý">${n > 99 ? '99+' : n}</b>` : ''}</i><span>${esc(t.label)}</span></a>`;
   }).join('');
-  return `<nav class="dtlx-tabbar dtlx-no-print" aria-label="Điều hướng chính" data-n="${items.length + 1}">${links}<button type="button" class="dtlx-tabbar-item dtlx-tabbar-more${known ? '' : ' is-active'}" aria-controls="dtlx-qldt-sidebar"><i class="dtlx-tabbar-ico">${tabIcon('more')}</i><span>Thêm</span></button></nav>
+  return `<nav class="dtlx-tabbar dtlx-no-print" aria-label="Điều hướng chính" data-n="${items.length + 1}">${links}<button type="button" class="dtlx-tabbar-item dtlx-tabbar-more${known ? '' : ' is-active'}" aria-controls="dtlx-qldt-sidebar"><i class="max-[900px]:relative max-[900px]:inline-flex max-[900px]:[font-style:normal]">${tabIcon('more')}</i><span>Thêm</span></button></nav>
 `;
 }
 
@@ -203,11 +203,11 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
 <script>try{var v=parseInt(localStorage.getItem('dtlx-fs'),10);if(v>=0&&v<=3)document.documentElement.setAttribute('data-fs',v)}catch(e){}</script>
 ${o.extraHead ?? ''}</head>
 <body class="dtlx-qldt-body${tabBar ? ' dtlx-has-tabbar' : ''}" data-role="${esc(c.me?.role ?? '')}" data-uid="${esc(String(c.me?.id ?? ''))}">
-<div class="dtlx-qldt-shell">
+<div class="flex min-h-[100vh] w-full max-[900px]:block max-[900px]:pt-[58px] min-[901px]:block">
 <button type="button" class="dtlx-qldt-menu-toggle" aria-expanded="false" aria-controls="dtlx-qldt-sidebar"><span></span><span></span><span></span><b>Danh mục</b></button>
 <div class="dtlx-qldt-sidebar-backdrop" hidden></div>
 <aside class="dtlx-qldt-sidebar dtlx-qldt-mega" id="dtlx-qldt-sidebar" aria-label="Danh mục quản lý">
-<a class="dtlx-qldt-brand" href="${esc(url('dashboard'))}"><img class="dtlx-qldt-brand-logo" src="/legacy/icons/icon-192.png" alt="" width="40" height="40"><div class="dtlx-qldt-brand-text">${esc(c.siteName)}<span>Quản lý đào tạo</span></div></a>
+<a class="dtlx-qldt-brand" href="${esc(url('dashboard'))}"><img class="[flex:0_0_auto] w-[38px] h-[38px] rounded-[9px] bg-[#fff] [object-fit:contain] block" src="/legacy/icons/icon-192.png" alt="" width="40" height="40"><div class="[min-width:0] overflow-hidden [text-overflow:ellipsis] [line-height:1.3]">${esc(c.siteName)}<span>Quản lý đào tạo</span></div></a>
 <nav class="dtlx-qldt-nav">${nav(c, current, pending)}</nav>
 ${branchFilterHtml(c)}
 <div class="dtlx-qldt-user"><span class="dtlx-qldt-user-avatar dtlx-qldt-user-avatar--empty">${esc([...name][0] ?? '')}</span>

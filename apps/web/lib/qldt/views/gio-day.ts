@@ -19,19 +19,19 @@ const hh = (n: number) => String(n).padStart(2, '0') + ':00';
 
 /** load_agenda_html: danh sách cho điện thoại. */
 function agenda(d: any, ids: number[], from: string, to: string, all: boolean): string {
-  let h = '<div class="dtlx-mobile-only dtlx-ag-wrap">';
+  let h = '<div class="hidden max-[768px]:block dtlx-ag-wrap">';
   for (const tid of ids) {
     let count = 0, m = 0, days = '';
     for (let x = from; x <= to; x = addDay(x, 1)) {
       const list: any[] = d.range[tid]?.[x] ?? [], isOff = (d.off[tid] ?? []).includes(x);
       if (!list.length && !isOff && !all) continue;
       let items = '';
-      if (isOff) items += '<span class="dtlx-load-cell is-off dtlx-ag-chip">Nghỉ</span>';
-      for (const s of list) { count++; m += Math.max(0, mins(s.end) - mins(s.start)); items += `<a class="dtlx-load-cell is-busy type-${TC[s.type] ?? 'lt'} dtlx-ag-chip" href="${esc(url('lich-ca-nhan', { ngay: x, event: s.id, che_do: 'week' }))}"><strong>${esc(s.start + '–' + s.end)}</strong> ${esc(s.class + ' · ' + s.type)}</a>`; }
-      if (!items) items = '<span class="dtlx-ag-free">Trống</span>';
-      days += `<div class="dtlx-ag-day"><span class="dtlx-ag-date">${esc(DOW[dowOf(x)] + ' ' + dm(x))}</span><div class="dtlx-ag-list">${items}</div></div>`;
+      if (isOff) items += '<span class="dtlx-load-cell is-off max-[768px]:block max-[768px]:[padding:4px_8px] max-[768px]:rounded-[6px] max-[768px]:text-[13px] max-[768px]:[text-decoration:none] max-[768px]:text-[#0d2b6b]">Nghỉ</span>';
+      for (const s of list) { count++; m += Math.max(0, mins(s.end) - mins(s.start)); items += `<a class="dtlx-load-cell is-busy type-${TC[s.type] ?? 'lt'} max-[768px]:block max-[768px]:[padding:4px_8px] max-[768px]:rounded-[6px] max-[768px]:text-[13px] max-[768px]:[text-decoration:none] max-[768px]:text-[#0d2b6b]" href="${esc(url('lich-ca-nhan', { ngay: x, event: s.id, che_do: 'week' }))}"><strong>${esc(s.start + '–' + s.end)}</strong> ${esc(s.class + ' · ' + s.type)}</a>`; }
+      if (!items) items = '<span class="max-[768px]:text-[#8a93a5] max-[768px]:text-[13px]">Trống</span>';
+      days += `<div class="max-[768px]:flex max-[768px]:gap-[10px] max-[768px]:[padding:6px_0] max-[768px]:[border-top:1px_dashed_#e8ecf4]"><span class="max-[768px]:[flex:0_0_62px] max-[768px]:font-bold max-[768px]:text-[13px] max-[768px]:text-[#344054]">${esc(DOW[dowOf(x)] + ' ' + dm(x))}</span><div class="max-[768px]:[flex:1] max-[768px]:[min-width:0] max-[768px]:flex max-[768px]:flex-col max-[768px]:gap-[4px]">${items}</div></div>`;
     }
-    h += `<section class="dtlx-ag-teacher"><h4>${esc(d.teachers.find((t: any) => t.id === tid)?.name ?? '')} <small>${count} buổi · ${esc(num(m / 60))} giờ</small></h4>${days || '<p class="dtlx-ag-free">Chưa có lịch trong kỳ.</p>'}</section>`;
+    h += `<section class="dtlx-ag-teacher"><h4>${esc(d.teachers.find((t: any) => t.id === tid)?.name ?? '')} <small>${count} buổi · ${esc(num(m / 60))} giờ</small></h4>${days || '<p class="max-[768px]:text-[#8a93a5] max-[768px]:text-[13px]">Chưa có lịch trong kỳ.</p>'}</section>`;
   }
   return h + '</div>';
 }
@@ -56,7 +56,7 @@ export const view: View = {
     if (!ids.length) h += '<p>Chưa có giáo viên.</p>';
     else if (d.mode === 'ngay') {
       h += agenda(d, ids, d.from, d.to, true);
-      h += `<div class="dtlx-qldt-table-wrap dtlx-desktop-only"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-hour-grid"><thead><tr><th>Giờ</th>${d.teachers.map((t: any) => `<th><a href="${gvLink(t.id)}">${esc(t.name)}</a></th>`).join('')}</tr></thead><tbody>`;
+      h += `<div class="dtlx-qldt-table-wrap max-[768px]:!hidden"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-hour-grid"><thead><tr><th>Giờ</th>${d.teachers.map((t: any) => `<th><a href="${gvLink(t.id)}">${esc(t.name)}</a></th>`).join('')}</tr></thead><tbody>`;
       for (let hr = d.hourStart; hr < d.hourEnd; hr++) {
         h += `<tr><th scope="row" class="dtlx-load-hour"><span>${hh(hr)}</span></th>`;
         for (const t of d.teachers) { const e = (d.dayCols[t.id] as any[]).find((x) => x.h === hr); if (e) h += cellHtml(e.cell, d.date, e.span); }
@@ -66,7 +66,7 @@ export const view: View = {
     } else {
       h += agenda(d, ids, d.from, d.to, false);
       const days: string[] = []; for (let x = d.from; x <= d.to; x = addDay(x, 1)) days.push(x);
-      h += `<div class="dtlx-qldt-table-wrap dtlx-desktop-only"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-range"><thead><tr><th>Giáo viên</th>${days.map((x) => `<th><a href="${link({ che_do: 'ngay', ngay: x })}#tat-ca">${esc(DOW[dowOf(x)] + ' ' + dm(x))}</a></th>`).join('')}${d.mode === 'thang' ? '<th>Tổng giờ</th>' : ''}</tr></thead><tbody>`;
+      h += `<div class="dtlx-qldt-table-wrap max-[768px]:!hidden"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-range"><thead><tr><th>Giáo viên</th>${days.map((x) => `<th><a href="${link({ che_do: 'ngay', ngay: x })}#tat-ca">${esc(DOW[dowOf(x)] + ' ' + dm(x))}</a></th>`).join('')}${d.mode === 'thang' ? '<th>Tổng giờ</th>' : ''}</tr></thead><tbody>`;
       for (const t of d.teachers) {
         let total = 0;
         h += `<tr><th><a href="${gvLink(t.id)}">${esc(t.name)}</a></th>`;
@@ -92,7 +92,7 @@ export const view: View = {
       h += `<div class="dtlx-qldt-field"><label for="dtlx-tuan">Chọn ngày trong tuần</label><input type="date" id="dtlx-tuan" name="tuan" value="${esc(d.monday)}" onchange="this.form.submit()"></div></form>`;
       h += `<p><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ tuan: addDay(d.monday, -7) })}#luoi-tuan">← Tuần trước</a> <strong>${esc(gname + ' · ' + dm(d.monday) + ' – ' + dmy(w.days[6]))}</strong> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ tuan: addDay(d.monday, 7) })}#luoi-tuan">Tuần sau →</a> <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${link({ tuan: addDay(d.today, -dowOf(d.today)) })}#luoi-tuan">Tuần này</a></p>${LEGEND}`;
       h += agenda({ ...d, range: { [d.gv]: w.range }, off: { [d.gv]: w.off } }, [d.gv], w.days[0], w.days[6], true);
-      h += `<div class="dtlx-qldt-table-wrap dtlx-desktop-only"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-hour-grid"><thead><tr><th>Giờ</th>${(w.days as string[]).map((x, i) => `<th>${esc(DOW[i] + ' ' + dm(x))}</th>`).join('')}</tr></thead><tbody>`;
+      h += `<div class="dtlx-qldt-table-wrap max-[768px]:!hidden"><table class="dtlx-qldt-table dtlx-load-grid dtlx-load-hour-grid"><thead><tr><th>Giờ</th>${(w.days as string[]).map((x, i) => `<th>${esc(DOW[i] + ' ' + dm(x))}</th>`).join('')}</tr></thead><tbody>`;
       for (let hr = d.hourStart; hr < d.hourEnd; hr++) {
         h += `<tr><th scope="row" class="dtlx-load-hour"><span>${hh(hr)}</span></th>`;
         for (const x of w.days as string[]) { const e = (w.cols[x] as any[]).find((y) => y.h === hr); if (e) h += cellHtml(e.cell, x, e.span); }
