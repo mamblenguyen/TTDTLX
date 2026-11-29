@@ -89,7 +89,7 @@ data-values="${jsonAttr(o.revenue.values)}">
 </div>
 `;
   b += financeSummary(ex.finance);
-  b += `<details class="dtlx-qldt-card"><summary style="cursor:pointer;font-weight:700">Căn cứ cấu hình nghiệp vụ</summary>
+  b += `<details class="dtlx-qldt-card"><summary class="!cursor-pointer !font-bold">Căn cứ cấu hình nghiệp vụ</summary>
 <p>Luật Trật tự, an toàn giao thông đường bộ 2024; Nghị định 94/2026/NĐ-CP; Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD); Thông tư 108/2026/TT-BCA về sát hạch. Chỉ tiêu giờ, km và mô phỏng được lưu riêng theo từng lớp để quản trị viên cập nhật đúng hạng và thời điểm áp dụng; hệ thống không tự coi giá trị mặc định là căn cứ pháp lý.</p></details>`;
   return h + page(b) + layoutEnd();
 }
@@ -124,7 +124,7 @@ function pendingCard(c: Ctx, p: any): string {
   if (p['xin-nghi']) acts.push(btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên nghỉ (${p['xin-nghi']})`));
   if (p['giao-vien-nghiep-vu']) acts.push(btn(url('giao-vien-nghiep-vu'), `Xử lý xin nghỉ (${p['giao-vien-nghiep-vu']})`));
   const body = p.total
-    ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đơn khác.</p>` : '') + (acts.length ? `<div class="dd-act" style="margin-top:10px;flex-wrap:wrap">${acts.join('')}</div>` : '')
+    ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đơn khác.</p>` : '') + (acts.length ? `<div class="dd-act !mt-[10px] !flex-wrap">${acts.join('')}</div>` : '')
     : empty('Hiện không có đơn nào đang chờ bạn.');
   return card('Đơn cần xử lý', body, { count: p.total || '', tone: 'bad' });
 }
@@ -137,7 +137,7 @@ function todoCard(t: any): string {
   const body = (count ? '' : empty('Không có việc nào cần xử lý. Học viên của bạn đã được xếp đủ lịch theo tiến độ.'))
     + (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((s) => row({ title: s.name, meta: [s.need.join(' · ')], act: btn(link(s.id), 'Hồ sơ') })))}${t.schedule.length > 12 ? `<p class="dd-sub">Và ${t.schedule.length - 12} học viên khác.</p>` : ''}` : '')
     + (files.length ? `<h3>Hồ sơ chờ hoàn thiện hoặc duyệt (${t.files.length})</h3>${list(files.map((f) => row({ title: f.name, meta: [f.status], act: btn(link(f.id), 'Mở') })))}` : '')
-    + `<div class="dd-act" style="margin-top:12px;flex-wrap:wrap">${btn(url('lich-tong'), 'Mở lịch tổng để xếp lịch', true)}${btn(url('hoc-vien', { owner: 'me' }), 'Học viên của tôi')}</div>`;
+    + `<div class="dd-act !mt-[12px] !flex-wrap">${btn(url('lich-tong'), 'Mở lịch tổng để xếp lịch', true)}${btn(url('hoc-vien', { owner: 'me' }), 'Học viên của tôi')}</div>`;
   return card('Việc cần làm của tôi', body, { count: count || '', tone: 'bad', sub: `Bạn đang phụ trách ${t.mine} học viên.` });
 }
 
