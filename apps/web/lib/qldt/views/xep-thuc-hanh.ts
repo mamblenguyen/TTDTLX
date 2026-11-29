@@ -1,5 +1,6 @@
 /** Chờ xếp thực hành: học viên đã xong lý thuyết, còn thiếu thực hành; gợi ý giờ rảnh (thầy + xe) và xếp buổi một chạm. */
 import { dmy, esc, url } from '../html';
+import { assetUrl } from '../assets';
 import { api, isAdmin, isOffice } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { Ctx } from '../session';
@@ -15,9 +16,9 @@ const when = (s: string) => (s ? `${wd(s.slice(0, 10))} ${dmy(s.slice(0, 10))} $
 const CATS: [string, string][] = [['sa_hinh', 'Sa hình'], ['duong_truong', 'Đường trường (DAT)']];
 const ALL_CATS: [string, string][] = [['san_tho', 'Sân thô (tự chọn)'], ...CATS];
 /** Nút thao tác xếp chồng / xuống dòng thay vì tràn khỏi ô (cả bảng desktop lẫn dạng thẻ trên mobile). */
-const ACT_CSS = '<style>.dtlx-xth-acts{display:flex;flex-wrap:wrap;gap:6px;max-width:220px}.dtlx-xth-acts form{margin:0}.dtlx-xth-acts .dtlx-qldt-btn{white-space:nowrap}@media (max-width:782px){.dtlx-xth-acts{max-width:none;justify-content:flex-end}}</style>';
+const ACT_CSS = '<link rel="stylesheet" href="' + assetUrl('/legacy/inline/xep-thuc-hanh.css') + '">';
 const WANT: [string, string][] = [['', 'Chưa hỏi'], ['yes', 'Có học'], ['no', 'Không học']];
-const PLAN_CSS = '<style>.dtlx-xth-stu{margin:14px 0 0;border:1px solid #e4e7ec;border-radius:12px;padding:6px 14px 8px}.dtlx-xth-stu h3{margin:8px 0 4px;font-size:16px}.dtlx-xth-stu h3 small{font-weight:400;color:#667085}.dtlx-xth-item{display:grid;grid-template-columns:22px 130px minmax(190px,1.2fr) minmax(170px,1fr) minmax(0,1.3fr);gap:6px 12px;align-items:center;padding:9px 0;border-top:1px solid #eef0f4;cursor:pointer}.dtlx-xth-stu h3+.dtlx-xth-item{border-top:0}.dtlx-xth-cat{font-weight:700}.dtlx-xth-note{color:#667085;font-size:13px}.dtlx-xth-all{display:flex;gap:8px;align-items:center;margin:6px 0;cursor:pointer;font-weight:600}.dtlx-qldt-card.dtlx-xth-wide{max-width:none!important;width:auto}@media (max-width:782px){.dtlx-xth-item{grid-template-columns:22px 1fr;gap:2px 10px}.dtlx-xth-item>*:not(input){grid-column:2}.dtlx-xth-item input{grid-row:1 / span 4;align-self:start;margin-top:3px}}.dtlx-xth-plan{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px}.dtlx-xth-plan .dtlx-qldt-btn{white-space:normal}.dtlx-xth-sel{width:18px;height:18px;margin:0}@media (max-width:782px){.dtlx-xth-plan .dtlx-qldt-btn{width:100%}}</style>';
+const PLAN_CSS = '<link rel="stylesheet" href="' + assetUrl('/legacy/inline/xep-thuc-hanh-2.css') + '">';
 const chips = (needs: any[]) => needs.map((n) => `<span class="dtlx-qldt-badge dtlx-qldt-badge-red" style="margin:2px 4px 2px 0;display:inline-block">${esc(n.text)}</span>`).join('');
 
 /** Ô "Sân thô (tự chọn)" trên danh sách: tiến độ, lựa chọn của học viên (đổi ngay), nút gợi ý. */

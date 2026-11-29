@@ -1,5 +1,6 @@
 /** Trang chi tiết học viên (views/student-detail.php + legal_render_student) và in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
 import { dmy, esc, numberFormat, url } from '../html';
+import { assetUrl } from '../assets';
 import { isHiddenPage } from '../menu-data';
 import { Ctx, api, coQuyenModule, isOffice, isScheduler } from '../session';
 import { bizTable } from './biz';
@@ -24,20 +25,7 @@ export function fold(html: string, chip = '', open = false): string {
 }
 export const chip = (text: string, tone: 'green' | 'red' | 'gray' | 'blue' = 'gray') => `<span class="dtlx-qldt-badge dtlx-qldt-badge-${tone}">${esc(text)}</span>`;
 
-export const DETAIL_CSS = `<style>
-.dtlx-hd{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#fff;border-radius:10px;padding:12px 16px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:10px}
-.dtlx-hd-av{width:46px;height:46px;border-radius:50%;background:#0d2b6b;color:#fff;display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
-.dtlx-hd-main{flex:1;min-width:200px}.dtlx-hd-main h2{margin:0;font-size:18px;line-height:1.2}.dtlx-hd-sub{color:#667;font-size:13px;margin-top:2px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.dtlx-kpis{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.dtlx-kpi{flex:1;min-width:130px;background:#fff;border-radius:8px;padding:7px 12px;box-shadow:0 1px 6px rgba(13,43,107,.06);font-size:12px;color:#667}.dtlx-kpi b{display:block;font-size:15px;color:#111}.dtlx-kpi.bad b{color:#b32d2e}.dtlx-kpi.ok b{color:#1d6b3a}
-.dtlx-info{background:#fff;border-radius:10px;padding:10px 16px 12px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 18px}
-.dtlx-info div{min-width:0}.dtlx-info small{display:block;color:#889;font-size:11px;text-transform:uppercase;letter-spacing:.02em}.dtlx-info span{font-size:13px;word-break:break-word}.dtlx-info .wide{grid-column:1/-1}
-details.dtlx-sec{background:#fff;border-radius:10px;box-shadow:0 2px 10px rgba(13,43,107,.06);margin-bottom:8px}
-details.dtlx-sec>summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 16px;font-weight:700;font-size:14px}
-details.dtlx-sec>summary::-webkit-details-marker{display:none}details.dtlx-sec>summary::before{content:'▸';color:#0d2b6b;transition:transform .15s}details.dtlx-sec[open]>summary::before{transform:rotate(90deg)}
-details.dtlx-sec>summary .dtlx-qldt-badge{font-weight:400}.dtlx-sec-body{padding:0 16px 14px}.dtlx-sec-body>p{margin:6px 0;font-size:13px}.dtlx-sec-body h3{font-size:14px;margin:12px 0 6px}
-.dtlx-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
-@media print{details.dtlx-sec:not([open])>.dtlx-sec-body{display:block}}
-</style>`;
+export const DETAIL_CSS = `<link rel="stylesheet" href="${assetUrl('/legacy/inline/hoc-vien-detail.css')}">`;
 
 export async function detail(c: Ctx, id: number): Promise<string | null> {
   const r = await api<Detail>(c, `/students/${id}/detail`);

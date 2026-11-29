@@ -1,5 +1,6 @@
 /** views/hoc-vien.php – điều hướng theo ?action=danh-sach|them|sua|xem|xoa|in-don. (Bước 1a: danh sách + gán phụ trách + lưu trữ.) */
 import { esc, numberFormat, url } from '../html';
+import { assetUrl } from '../assets';
 import { Ctx, api, apiForm, isAdmin, isOffice, isScheduler } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import { STUDENT_STATUS as STUDENT_STATUSES } from '../../constants';
@@ -80,7 +81,7 @@ ${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'them' }))}" class=
 </div>
 `;
   if (showBulk) h += `<form method="post" id="dtlx-bulk-owner" class="dtlx-qldt-inline-filter" hidden>${csrf(c)}<input type="hidden" name="bulk_action" value="gan-phu-trach">
-<style>#dtlx-bulk-owner[hidden]{display:none!important}</style><strong id="dtlx-bulk-count">Đã chọn 0 học viên</strong>
+<link rel="stylesheet" href="${assetUrl('/legacy/inline/hoc-vien.css')}"><strong id="dtlx-bulk-count">Đã chọn 0 học viên</strong>
 <label>Gán học viên đã tick cho <select name="bulk_owner"><option value="0">— Bỏ người phụ trách —</option>${schedAccounts.map((s) => `<option value="${s.id}">${esc(s.fullName)}</option>`).join('')}</select></label>
 <button class="dtlx-qldt-btn" type="submit">Gán người phụ trách</button>
 </form>
@@ -104,7 +105,7 @@ ${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'them' }))}" class=
     const more = rows.length < total;
     const base = url('hoc-vien', { s: search, status, class_id: classId, license, owner: ownerMe ? 'me' : '', partial: 1 });
     h += `<div class="dtlx-loadmore dtlx-no-print" id="dtlx-loadmore" data-url="${esc(base)}">
-<style>.dtlx-loadmore{display:flex;flex-direction:column;align-items:center;gap:8px;margin:16px 0}.dtlx-loadmore button{min-width:240px;justify-content:center}.dtlx-loadmore button[hidden]{display:none!important}.dtlx-loadmore-info{color:#667085;font-size:13px}@media(max-width:640px){.dtlx-loadmore button{width:100%}}</style>
+<link rel="stylesheet" href="${assetUrl('/legacy/inline/hoc-vien-2.css')}">
 <button type="button" class="dtlx-qldt-btn"${more ? '' : ' hidden'}>Tải thêm ${PER} học viên</button><span class="dtlx-loadmore-info">Đang hiện ${rows.length} / ${numberFormat(total)} học viên</span></div>
 <script>(function(){var box=document.getElementById('dtlx-loadmore');if(!box)return;var btn=box.querySelector('button'),info=box.querySelector('.dtlx-loadmore-info'),table=document.querySelector('table.dtlx-qldt-table'),tb=table&&table.tBodies[0],next=2,busy=false,label=btn.textContent;if(!tb)return;
 btn.addEventListener('click',function(){if(busy)return;busy=true;btn.disabled=true;btn.textContent='Đang tải…';
