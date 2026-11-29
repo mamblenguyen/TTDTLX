@@ -31,9 +31,14 @@ function sanThoCell(c: Ctx, s: any): string {
 
 /** Xếp trọn gói: xem trước cả gói buổi thực hành cho nhiều học viên, bỏ chọn buổi không muốn, rồi lưu và báo một lượt. */
 async function planView(c: Ctx): Promise<string | Response> {
-  const ids = [...new Set(c.q.getAll('ids').flatMap((x) => x.split(',')).map(Number).filter((n) => n > 0))];
+  let ids = [...new Set(c.q.getAll('ids').flatMap((x) => x.split(',')).map(Number).filter((n) => n > 0))];
   const days = [7, 14, 21, 30].includes(Number(c.q.get('days'))) ? Number(c.q.get('days')) : 14;
-  if (!ids.length) return redirect(url(SLUG, { msg: 'Hãy chọn ít nhất một học viên để xếp trọn gói.', type: 'error' }));
+  const all = c.q.get('all') === '1';
+  if (all && !ids.length) {   // "Xếp tự động tất cả": mọi học viên đã có lớp và chưa có buổi thực hành sắp tới
+    const qr = await api<any>(c, '/practice/queue', { query: {} });
+    ids = ((qr.data?.items ?? []) as any[]).filter((x) => x.classId && !x.upcoming).map((x) => Number(x.id)).slice(0, 60);
+  }
+  if (!ids.length) return redirect(url(SLUG, { msg: all ? 'Hiện chưa có học viên nào cần xếp tự động (cần có lớp và chưa có buổi thực hành sắp tới).' : 'Hãy chọn ít nhất một học viên để xếp trọn gói.', type: 'error' }));
   const r = await api<any>(c, '/practice/plan', { body: { studentIds: ids, days } });
   if (r.status >= 400) return redirect(url(SLUG, { msg: fail(r), type: 'error' }));
   const d = r.data, items = d.items as any[], max = d.maxPerSession as number;
@@ -104,6 +109,8 @@ export const view: View = {
 <form class="![margin:0_0_12px]" method="get" action="${esc(url(SLUG))}"><label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" name="mine" value="1"${mine ? ' checked' : ''} onchange="this.form.submit()" style="width:18px;height:18px;margin:0"> Chỉ học viên tôi phụ trách</label></form>`;
     const zt = await api<any>(c, '/zalo-tasks/count'), zPending = Number(zt.data?.pending) || 0;
     if (zPending > 0) h += `<div class="dtlx-qldt-card dtlx-qldt-note"><strong>${zPending}</strong> học viên đang chờ báo tay qua Zalo (không dùng app hoặc chọn nhận Zalo). <a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>`;
+    const ready = items.filter((s) => s.classId && !s.upcoming).length;
+    if (ready) h += `<div class="dtlx-qldt-card dtlx-qldt-note"><strong>${ready}</strong> học viên đã có lớp và chưa có buổi thực hành sắp tới. <a class="dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-qldt-btn-sm" href="${esc(url(SLUG, { plan: 1, all: 1, days: 14 }))}">Xếp tự động cho tất cả (${ready})</a> <small>Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></div>`;
     h += `<form id="xth-plan" method="get" action="${esc(url(SLUG))}" class="dtlx-xth-plan"><input type="hidden" name="plan" value="1"><label>Xếp trong <select name="days" data-no-search>${[7, 14, 21, 30].map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} ngày tới</option>`).join('')}</select></label><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Xếp trọn gói cho học viên đã chọn</button><small>Tích chọn ở cột đầu tiên của bảng. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small></form>`;
     h += `<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th><input type="checkbox" class="dtlx-xth-sel" data-xth-all aria-label="Chọn tất cả học viên"></th><th>Học viên</th><th>Lớp</th><th>Còn thiếu (bắt buộc)</th><th>Sân thô (tự chọn)</th><th>Đã xếp sắp tới</th><th>Thao tác</th></tr></thead><tbody>${
       items.map((s) => `<tr><td><input type="checkbox" class="dtlx-xth-sel" name="ids" value="${s.id}" form="xth-plan"${s.classId ? '' : ' disabled'} aria-label="Chọn ${esc(s.name)}"></td><td><a href="${esc(url('hoc-vien', { action: 'xem', id: s.id }))}">${esc(s.name)}</a><br><small>${esc([s.code, 'Hạng ' + s.license, s.owner].filter(Boolean).join(' · '))}</small><br><small>Xong lý thuyết ${s.theoryEnd ? esc(dmy(s.theoryEnd)) : ''}</small></td>`

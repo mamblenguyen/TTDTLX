@@ -1,5 +1,6 @@
 /** Trang xác nhận tham gia buổi lý thuyết bằng link riêng (gửi qua Zalo): không cần đăng nhập. Mã trong link quyết định học viên nào. */
 import { L } from './login-ui';
+import { assetUrl } from '../assets';
 import { dmy, esc, url } from '../html';
 import { Ctx, api } from '../session';
 
@@ -13,7 +14,7 @@ const page = (c: Ctx, body: string) => new Response(`<!DOCTYPE html>
 <link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
 <meta name="theme-color" content="#0d2b6b">
 <title>Xác nhận tham gia buổi học — ${esc(c.siteName)}</title>
-<link rel="stylesheet" href="/legacy/tw-lite.css?ver=49">
+<link rel="stylesheet" href="${assetUrl('/legacy/tw-lite.css')}">
 </head>
 <body class="dtlx-qldt-body">
 <div class="${L.wrap}"><div class="${L.card}">

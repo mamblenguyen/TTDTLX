@@ -2,6 +2,7 @@ import { DashboardExtrasController, DashboardExtrasService } from './dashboard-e
 import { PagesController, PagesService } from './pages.service';
 import { ToolsController, ToolsService } from './tools.service';
 import { DraftsController, DraftsService } from './drafts.service';
+import { InboxController, InboxService } from './inbox.service';
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Injectable, Module, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProgressService } from '../common/progress.service';
@@ -97,5 +98,5 @@ export class MiscController {
   @Delete('notifications/:id') del(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.deleteNotice(u, id); }
   @Get('audit-logs') @StaffOnly() @Access('nhat-ky') audits(@Query() q: any) { return this.s.audits(q); }
 }
-@Module({ imports: [SessionsModule], controllers: [MiscController, DashboardExtrasController, PagesController, ToolsController, DraftsController], providers: [MiscService, BookingService, DashboardExtrasService, PagesService, ToolsService, DraftsService] })
+@Module({ imports: [SessionsModule], controllers: [MiscController, DashboardExtrasController, PagesController, ToolsController, DraftsController, InboxController], providers: [MiscService, BookingService, DashboardExtrasService, PagesService, ToolsService, DraftsService, InboxService] })
 export class MiscModule {}

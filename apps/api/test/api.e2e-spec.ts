@@ -3499,3 +3499,109 @@ describe('Zalo OA tin tư vấn: nhận sự kiện, gắn hồ sơ, gửi tự 
     expect(await prisma.zaloContact.count({ where: { userId: 'zu_t_d' } })).toBe(1);
   });
 });
+
+describe('Việc hôm nay, nhập nhiều học viên, đăng ký trực tuyến, bảng kiểm Zalo', () => {
+  const made: number[] = [], phones = ['0966001001', '0966001002', '0966001003', '0966001004', '0966001005', '0966009001', '0966009002'];
+  afterAll(async () => {
+    await prisma.attendance.deleteMany({ where: { sessionId: { in: made } } });
+    await prisma.session.deleteMany({ where: { id: { in: made } } });
+    const st = await prisma.student.findMany({ where: { phone: { in: phones } }, select: { id: true } });
+    await prisma.notification.deleteMany({ where: { OR: [{ recipientRole: 'hoc_vien', recipientId: { in: st.map((x) => x.id) } }, { notificationType: { in: ['new_student'] } }, { sourceKey: { startsWith: 'inbox-remind-' } }] } });
+    await prisma.student.deleteMany({ where: { id: { in: st.map((x) => x.id) } } });
+    await prisma.auditLog.deleteMany({ where: { moduleName: 'dang-ky-online' } });
+  });
+  const mk = (o: any) => prisma.session.create({ data: { classId: ids.class, teacherId: ids.teacher, vehicleId: ids.vehicle, date: new Date(d(-1) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', type: 'Thực hành', category: 'duong_truong', content: 'DAT', ...o } });
+
+  it('chỉ quản trị và Sắp lịch xem Việc hôm nay; giáo viên, học viên bị từ chối', async () => {
+    await teacher.get('/api/inbox').expect(403);
+    await (await login('hv_a')).get('/api/inbox').expect(403);
+    for (const a of [sched, admin]) { const r = await a.get('/api/inbox').expect(200); expect(Array.isArray(r.body.sections)).toBe(true); expect(r.body.total).toBe(r.body.sections.reduce((n: number, s: any) => n + s.count, 0)); }
+  });
+
+  it('buổi DAT đã dạy mà giáo viên chưa báo cáo hiện ở mục báo cáo; nhắc giáo viên chỉ một lần mỗi ngày', async () => {
+    const dat = await mk({ studentId: ids.studentA, participants: { create: [{ studentId: ids.studentA, kind: 'participant' }] } }); made.push(dat.id);
+    const r = await sched.get('/api/inbox').expect(200), sec = r.body.sections.find((s: any) => s.key === 'report');
+    expect(sec).toBeTruthy();
+    expect(sec.count).toBeGreaterThanOrEqual(1);
+    await teacher.post(`/api/inbox/remind-teacher/${dat.id}`).expect(403);
+    const a = await sched.post(`/api/inbox/remind-teacher/${dat.id}`).expect(201); expect(a.body.message).toContain('Đã nhắc');
+    const b = await sched.post(`/api/inbox/remind-teacher/${dat.id}`).expect(201); expect(b.body.message).toContain('rồi');
+    const n = await prisma.notification.findFirst({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, sourceKey: { startsWith: `inbox-remind-${dat.id}-` } } });
+    expect(n?.title).toContain('DAT'); expect(n?.message).toContain('ảnh');
+  });
+
+  it('buổi sân thô chưa điểm danh không bị tính là thiếu báo cáo; buổi đã điểm danh cũng không', async () => {
+    const before = (await sched.get('/api/inbox').expect(200)).body.sections.find((s: any) => s.key === 'report')?.count ?? 0;
+    const san = await mk({ category: 'san_tho', startTime: '10:30', endTime: '12:00', studentId: ids.studentB, participants: { create: [{ studentId: ids.studentB, kind: 'participant' }] } }); made.push(san.id);
+    const done = await mk({ category: 'sa_hinh', startTime: '13:00', endTime: '14:00', studentId: ids.studentB }); made.push(done.id);
+    await prisma.attendance.create({ data: { sessionId: done.id, studentId: ids.studentB, attendanceStatus: 'co_mat', hours: 1, distanceKm: 5 } });
+    const after = (await sched.get('/api/inbox').expect(200)).body.sections.find((s: any) => s.key === 'report')?.count ?? 0;
+    expect(after).toBe(before);
+  });
+
+  it('nhập nhiều học viên: xem trước báo lỗi và trùng; chỉ văn phòng', async () => {
+    const text = 'Họ tên\tSố điện thoại\tHạng\nNhập Một\t0966001001\tB\nNhập Hai\t0966001002\tb\nNhập Ba\t0966001001\tB\nNhập Bốn\t09abc\tB\nNhập Năm\t0966001003\tZ\n\t0966001004\tB';
+    await teacher.post('/api/students-import/preview').send({ text }).expect(403);
+    await sched.post('/api/students-import/preview').send({ text: '' }).expect(400);
+    const r = await sched.post('/api/students-import/preview').send({ text }).expect(200);
+    expect(r.body.header).toBe(true); expect(r.body.rows).toHaveLength(6);
+    const by = (n: string) => r.body.rows.find((x: any) => x.name === n);
+    expect(by('Nhập Một').errors).toEqual([]); expect(by('Nhập Hai').license).toBe('B');
+    expect(by('Nhập Ba').dup).toContain('Trùng số điện thoại'); expect(by('Nhập Bốn').errors.join()).toContain('Số điện thoại');
+    expect(by('Nhập Năm').errors.join()).toContain('Hạng'); expect(r.body.rows.find((x: any) => !x.name).errors.join()).toContain('họ tên');
+    expect([r.body.ok, r.body.dup, r.body.bad]).toEqual([2, 1, 3]);
+  });
+
+  it('nhập nhiều học viên: tạo dòng hợp lệ, bỏ dòng lỗi/trùng; chọn vào học ngay thì Đang học', async () => {
+    const text = 'Nhập Một,0966001001,B\nNhập Hai,0966001002,B\nNhập Lỗi,12,B';
+    const r = await sched.post('/api/students-import/commit').send({ text, start: true }).expect(200);
+    expect([r.body.created, r.body.started, r.body.failed]).toEqual([2, 2, 1]);
+    const a = await prisma.student.findFirst({ where: { phone: '0966001001' } });
+    expect([a?.status, a?.licenseClass, (a?.data as any)?.source, (a?.data as any)?.ho_so_du]).toEqual(['Đang học', 'B', 'nhap-hang-loat', true]);
+    expect(a?.ownerId).toBe(ids.sched); expect(a?.profileCode).toMatch(/^HV-\d{6}$/);
+    const again = await sched.post('/api/students-import/commit').send({ text: 'Nhập Một,0966001001,B', start: true }).expect(200);
+    expect([again.body.created, again.body.failed]).toEqual([0, 1]);   // chạy lại không tạo trùng
+    const c = await admin.post('/api/students-import/commit').send({ text: 'Nhập Ba,0966001003,B' }).expect(200);
+    expect([c.body.created, c.body.started]).toEqual([1, 0]);
+    expect((await prisma.student.findFirst({ where: { phone: '0966001003' } }))?.status).toBe('Mới tiếp nhận');
+  });
+
+  it('đăng ký trực tuyến: không cần đăng nhập, tạo hồ sơ Mới tiếp nhận, báo văn phòng', async () => {
+    const http = () => request(app.getHttpServer());
+    await http().post('/api/public/register').send({ name: 'A', phone: '0966009001' }).expect(400);
+    await http().post('/api/public/register').send({ name: 'Khách Đăng Ký', phone: 'abc' }).expect(400);
+    await http().post('/api/public/register').send({ name: 'Khách Đăng Ký', phone: '0966009001', license: 'Z' }).expect(400);
+    const ok = await http().post('/api/public/register').send({ name: 'Khách Đăng Ký', phone: '0966 009 001', license: 'b', note: 'Cần học gấp' }).expect(200);
+    expect(ok.body.ok).toBe(true);
+    const s = await prisma.student.findFirst({ where: { phone: '0966009001' } });
+    expect([s?.status, s?.licenseClass, s?.note, (s?.data as any)?.source]).toEqual(['Mới tiếp nhận', 'B', 'Cần học gấp', 'dang-ky-online']);
+    expect(s?.profileCode).toMatch(/^HV-\d{6}$/);
+    expect(await prisma.notification.count({ where: { sourceKey: `public-reg-${s!.id}-admin` } })).toBe(1);
+    expect(await prisma.notification.count({ where: { recipientRole: 'sap_lich', recipientId: ids.sched, sourceKey: `public-reg-${s!.id}-${ids.sched}` } })).toBe(1);
+    const inbox = await sched.get('/api/inbox').expect(200); const intake = inbox.body.sections.find((x: any) => x.key === 'intake');
+    expect(JSON.stringify(intake)).toContain('Khách Đăng Ký');
+  });
+
+  it('đăng ký trực tuyến: số đã có hồ sơ không tạo trùng, ô bẫy robot không tạo gì, vượt giới hạn mỗi giờ thì từ chối', async () => {
+    const http = () => request(app.getHttpServer());
+    const before = await prisma.student.count();
+    expect((await http().post('/api/public/register').send({ name: 'Khách Lặp', phone: '+84966009001' }).expect(200)).body.ok).toBe(true);
+    expect((await http().post('/api/public/register').send({ name: 'Robot', phone: '0966009002', hp: 'x' }).expect(200)).body.ok).toBe(true);
+    expect(await prisma.student.count()).toBe(before);
+    await prisma.auditLog.createMany({ data: Array.from({ length: 60 }, () => ({ accountId: 0, actorName: 'Đăng ký trực tuyến', actionName: 'create', moduleName: 'dang-ky-online', entityId: 0, entityTitle: 'x' })) });
+    const r = await http().post('/api/public/register').send({ name: 'Khách Mới', phone: '0966009002' }).expect(400);
+    expect(r.body.message).toContain('nhiều đăng ký');
+    await prisma.auditLog.deleteMany({ where: { moduleName: 'dang-ky-online' } });
+  });
+
+  it('bảng kiểm Zalo: chỉ văn phòng; phản ánh cấu hình và số người đã nhắn OA', async () => {
+    const settingsSvc = app.get(SettingsService), prev = await settingsSvc.get('dtlx_qldt_notify_settings');
+    await teacher.get('/api/zalo-oa/status').expect(403);
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { zalo_cs_enabled: 0, zalo_oa_token: '' });
+    const off = (await admin.get('/api/zalo-oa/status').expect(200)).body; expect([off.token, off.enabled, off.ready]).toEqual([false, false, false]);
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { zalo_cs_enabled: 1, zalo_oa_token: 'tok', zalo_oa_secret: 's' });
+    const on = (await sched.get('/api/zalo-oa/status').expect(200)).body; expect([on.token, on.enabled, on.secret]).toEqual([true, true, true]);
+    expect(on.ready).toBe(on.total > 0);
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prev ?? {});
+  });
+});
