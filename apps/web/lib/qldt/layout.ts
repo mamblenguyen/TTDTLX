@@ -3,8 +3,8 @@ import { esc, url } from './html';
 import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './session';
 import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
 
-const V = '?ver=47';
-export const CSS_HEAD = ['qldt', 'dialog', 'qldt-buttons', 'qldt-time24', 'qldt-filters'];
+const V = '?ver=48';
+/** Toàn bộ CSS đã gộp trong tw.css (Tailwind): xem apps/web/styles/tailwind.css. */
 /** wp_enqueue_script(..., true): in ở chân trang theo thứ tự enqueue. */
 export const BASE_SCRIPTS = ['qldt', 'qldt-mobile', 'qldt-select', 'qldt-time24', 'dialog', 'qldt-table', 'qldt-a11y', 'qldt-offline', 'qldt-pwa', 'qldt-onboarding'];
 
@@ -182,7 +182,6 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
   const current = currentTabSlug(c, active);
   const name = c.me?.name ?? '';
   const tabBar = roleTabBar(c, current, pending);
-  const css = CSS_HEAD.map((f) => `<link rel="stylesheet" href="/legacy/${f}.css${V}">`).join('\n');
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -200,9 +199,7 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap">
-${css}
-<link rel="stylesheet" href="/legacy/theme-bridge.css${V}">
-<link rel="stylesheet" href="/legacy/qldt-a11y.css${V}">
+<link rel="stylesheet" href="/legacy/tw.css${V}">
 <script>try{var v=parseInt(localStorage.getItem('dtlx-fs'),10);if(v>=0&&v<=3)document.documentElement.setAttribute('data-fs',v)}catch(e){}</script>
 ${o.extraHead ?? ''}</head>
 <body class="dtlx-qldt-body${tabBar ? ' dtlx-has-tabbar' : ''}" data-role="${esc(c.me?.role ?? '')}" data-uid="${esc(String(c.me?.id ?? ''))}">

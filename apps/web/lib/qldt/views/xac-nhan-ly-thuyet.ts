@@ -1,7 +1,6 @@
 /** Trang xác nhận tham gia buổi lý thuyết bằng link riêng (gửi qua Zalo): không cần đăng nhập. Mã trong link quyết định học viên nào. */
 import { dmy, esc, url } from '../html';
 import { Ctx, api } from '../session';
-import { CSS_HEAD } from '../layout';
 
 const page = (c: Ctx, body: string) => new Response(`<!DOCTYPE html>
 <html lang="vi">
@@ -13,7 +12,7 @@ const page = (c: Ctx, body: string) => new Response(`<!DOCTYPE html>
 <link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
 <meta name="theme-color" content="#0d2b6b">
 <title>Xác nhận tham gia buổi học — ${esc(c.siteName)}</title>
-${CSS_HEAD.map((f) => `<link rel="stylesheet" href="/legacy/${f}.css?ver=43">`).join('\n')}
+<link rel="stylesheet" href="/legacy/tw-lite.css?ver=48">
 </head>
 <body class="dtlx-qldt-body">
 <div class="dtlx-qldt-login-wrap"><div class="dtlx-qldt-login-card">
