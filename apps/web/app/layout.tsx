@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 export const metadata = { title: 'Quản lý đào tạo', description: 'Hệ thống quản lý trung tâm dạy lái xe' };
-const CSS = ['qldt', 'qldt-buttons', 'qldt-calendar', 'qldt-board', 'qldt-selfbook', 'qldt-time24', 'dialog'];
+const CSS = ['tw'];   // toàn bộ CSS gộp trong tw.css (Tailwind)
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

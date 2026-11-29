@@ -1,0 +1,20 @@
+/*
+ * Nguồn của public/legacy/tw.css (tạo bằng `npm run build:css`, chạy tự động khi dev/build).
+ * Toàn bộ CSS của giao diện nằm trong styles/legacy/ và được Tailwind gộp thành MỘT tệp, theo đúng thứ tự nạp trước đây.
+ * Tailwind chạy với preflight TẮT nên giao diện giữ nguyên; class tiện ích (utility) dùng được trong mọi trang.
+ */
+@import "./legacy/qldt.css";
+@import "./legacy/dialog.css";
+@import "./legacy/qldt-buttons.css";
+@import "./legacy/qldt-time24.css";
+@import "./legacy/qldt-filters.css";
+@import "./legacy/theme-bridge.css";
+@import "./legacy/qldt-a11y.css";
+@import "./legacy/qldt-selfbook.css";
+@import "./legacy/qldt-calendar.css";
+@import "./legacy/qldt-board.css";
+@import "./legacy/qldt-dash.css";
+@import "./legacy/qldt-att.css";
+
+@tailwind base;
+@tailwind utilities;

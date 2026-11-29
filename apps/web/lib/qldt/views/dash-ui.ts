@@ -1,7 +1,7 @@
 /** Thành phần giao diện dùng chung của các trang Tổng quan (mọi vai trò). Kiểu dáng ở public/legacy/qldt-dash.css, mọi luật nằm trong .dd-page. */
 import { esc } from '../html';
 
-export const DASH_CSS = '<link rel="stylesheet" href="/legacy/qldt-dash.css?ver=1">';
+export const DASH_CSS = '';   // CSS đã nằm trong tw.css
 /** Bọc toàn bộ nội dung Tổng quan để các luật kiểu dáng chỉ áp dụng trong trang này. */
 export const page = (inner: string) => `<div class="dd-page">${DASH_CSS}${inner}</div>`;
 

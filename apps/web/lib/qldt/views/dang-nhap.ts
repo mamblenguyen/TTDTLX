@@ -1,7 +1,6 @@
 /** views/dang-nhap.php – đăng nhập, hoặc tạo quản trị viên đầu tiên khi hệ thống chưa có ai. */
 import { esc, url } from '../html';
 import { Ctx, api, callApi, clientIp, newToken } from '../session';
-import { CSS_HEAD } from '../layout';
 
 export const LOGIN_CSRF_COOKIE = 'dtlx_login_csrf';
 
@@ -26,7 +25,7 @@ function page(c: Ctx, hasStaff: boolean, error: string, csrf: string, ok = ''): 
 <meta name="apple-mobile-web-app-title" content="QL đào tạo">
 <link rel="apple-touch-icon" href="/legacy/icons/apple-touch-icon.png">
 <title>${title} — Quản lý đào tạo</title>
-<link rel="stylesheet" href="/legacy/${CSS_HEAD[0]}.css?ver=21">
+<link rel="stylesheet" href="/legacy/tw-lite.css?ver=48">
 <style>.dtlx-login-remember{display:flex;gap:8px;align-items:flex-start;margin:4px 0 14px;font-size:14px;color:#334155;line-height:1.4}.dtlx-login-remember input{margin-top:3px;width:18px;height:18px}.dtlx-login-help{margin:16px 0 0;text-align:center;font-size:14px;color:#475569;line-height:1.6}.dtlx-login-help a{color:#0d2b6b;font-weight:700}.dtlx-login-ok{background:#e6f5ec;color:#116a39;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px}</style>
 </head>
 <body class="dtlx-qldt-body">
@@ -102,7 +101,7 @@ function forgotPage(c: Ctx, step: 1 | 2, username: string, csrf: string, error =
 <meta name="theme-color" content="#0d2b6b">
 <title>Quên mật khẩu — Quản lý đào tạo</title>
 <link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
-<link rel="stylesheet" href="/legacy/${CSS_HEAD[0]}.css?ver=21">
+<link rel="stylesheet" href="/legacy/tw-lite.css?ver=48">
 <style>.dtlx-login-help{margin:16px 0 0;text-align:center;font-size:14px;color:#475569;line-height:1.6}.dtlx-login-help a{color:#0d2b6b;font-weight:700}.dtlx-login-ok{background:#e6f5ec;color:#116a39;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px}</style>
 </head>
 <body class="dtlx-qldt-body">

@@ -23,6 +23,11 @@ export const view: View = {
     for (const [k, label] of STATUS) h += `<a href="${esc(url(SLUG, { status: k, mine: mine ? 1 : undefined }))}" class="${k === status ? 'is-active' : ''}">${esc(label)}</a>`;
     if (c.me!.role === 'sap_lich') h += `<a href="${esc(url(SLUG, { status, mine: mine ? undefined : 1 }))}" class="${mine ? 'is-active' : ''}">${mine ? '✓ ' : ''}Chỉ việc của tôi</a>`;
     h += '</nav>';
+    const oa = await api<any>(c, '/zalo-oa/contacts'), un: any[] = oa.data?.unlinked ?? [];
+    if (un.length) {
+      h += `<div class="dtlx-qldt-card"><h3>Người đã nhắn OA, chưa gắn hồ sơ (${un.length})</h3><p class="description">Nhập mã hồ sơ (HV-…) hoặc số điện thoại học viên để gắn. Gắn xong, tin gửi cho học viên đó sẽ đi thẳng qua OA khi còn trong khung ${esc(String(oa.data.windowHours))} giờ.</p>`
+        + un.map((u) => `<form method="post" class="dtlx-qldt-inline-filter" style="margin:6px 0;align-items:center">${csrf(c)}<input type="hidden" name="act" value="link"><input type="hidden" name="contact" value="${u.id}"><span style="min-width:160px"><strong>Zalo ${esc(u.userId.slice(-6))}</strong><br><small>${esc(u.lastAt)}${u.inWindow ? '' : ' · hết khung'}</small></span><span style="flex:1 1 200px;min-width:0">${esc(u.lastText || '(chưa có nội dung)')}</span><input name="ref" placeholder="Mã hồ sơ hoặc số điện thoại" required><button class="dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-primary">Gắn</button></form>`).join('') + '</div>';
+    }
     if (!items.length) h += `<p class="dtlx-qldt-notice-empty">${status === 'pending' ? 'Không có học viên nào cần báo Zalo.' : 'Chưa có mục nào.'}</p>`;
     for (const t of items) {
       h += `<section class="dtlx-qldt-card${t.overdue ? ' is-overdue' : ''}" id="zalo-${t.id}"><h3>${esc(t.name)}${t.code ? ` <small>${esc(t.code)}</small>` : ''} ${t.overdue ? '<span class="dtlx-qldt-badge dtlx-qldt-badge-red">Quá hạn báo</span>' : ''}</h3>`;
@@ -41,6 +46,11 @@ export const view: View = {
   },
   async post(c, form) {
     const act = String(form.get('act') ?? ''), id = parseInt(String(form.get('id') ?? '0'), 10) || 0;
+    if (act === 'link' || act === 'unlink') {
+      const cid = parseInt(String(form.get('contact') ?? '0'), 10) || 0;
+      const r = await api<any>(c, `/zalo-oa/contacts/${cid}/${act}`, { method: 'POST', body: { ref: String(form.get('ref') ?? '') } });
+      return redirect(url(SLUG, r.status < 400 ? { msg: r.data?.message ?? 'Đã lưu.' } : { msg: r.data?.message ?? 'Không gắn được.', type: 'error' }));
+    }
     if (!id || !['done', 'skip'].includes(act)) return redirect(url(SLUG, { msg: 'Yêu cầu không hợp lệ.', type: 'error' }));
     const r = await api<any>(c, `/zalo-tasks/${id}/${act}`, { method: 'POST', body: { note: String(form.get('note') ?? '') } });
     if (r.status >= 400) return redirect(url(SLUG, { msg: r.data?.message ?? 'Không cập nhật được.', type: 'error' }));

@@ -36,7 +36,7 @@ export const view: View = {
     const rows = Math.floor((hi - lo) / step);
     const prev = addDay(date, -1), next = addDay(date, 1), dow = new Date(Date.parse(date + 'T12:00:00Z')).getUTCDay();
     const board = (d: string) => esc(url(SLUG, { ngay: d }));
-    let h = layoutStart(c, SLUG, 'Lịch tổng', { extraHead: `<link rel="stylesheet" href="/legacy/qldt-selfbook.css?v=1">\n<link rel="stylesheet" href="/legacy/qldt-board.css?v=1">` }) + flash(c);
+    let h = layoutStart(c, SLUG, 'Lịch tổng', ) + flash(c);
     h += `<div class="dtlx-qldt-card"><h2>Lịch tổng ngày ${esc(DAYS[dow] + ' ' + dmy(date))}</h2>`;
     h += '<p>Mỗi giáo viên một cột. Ô <strong>trống</strong> bấm được để xếp buổi thực hành cho học viên; ô xám là giáo viên nghỉ hoặc ngoài giờ nhận dạy; bấm vào buổi đã có để xem hoặc sửa.</p>';
     h += `<div class="dtlx-bd-toolbar"><a class="dtlx-qldt-btn" href="${board(prev)}" aria-label="Hôm trước">‹</a><a class="dtlx-qldt-btn" href="${board(data.today)}">Hôm nay</a><a class="dtlx-qldt-btn" href="${board(next)}" aria-label="Hôm sau">›</a>`;
