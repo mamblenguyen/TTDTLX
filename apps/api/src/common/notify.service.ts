@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from './settings.service';
 import { PushService } from './push.service';
 import { ZaloQueueService } from './zalo-queue.service';
+import { ZaloContactService } from './zalo-contact.service';
+import { CsRequest, csRequest, csText } from './zalo-cs';
 import { REASON_LABEL, normChannel, queueReason } from './zalo-queue';
 import { NotifySettings, ZALO_DEFAULT_TYPES, ZaloRequest, canEmail, maskTarget, smsRequest, studentCanBeReminded, teacherCanBeReminded, typeAllowed, zaloReady, zaloRequest, zaloTokenExpired } from './notify-delivery';
 
@@ -14,8 +16,8 @@ type Role = 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien';
 export class NotifyService {
   private log = new Logger('Notify');
   /** Cho test thay đường gửi thật; mặc định gọi SMTP / eSMS. */
-  sender: { email: (to: string, subject: string, text: string) => Promise<void>; sms: (body: object) => Promise<void>; zalo?: (req: ZaloRequest) => Promise<void> } = { email: (to, subject, text) => this.smtp(to, subject, text), sms: (body) => this.esms(body), zalo: (req) => this.zns(req) };
-  constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService, private zaloQueue: ZaloQueueService) {}
+  sender: { email: (to: string, subject: string, text: string) => Promise<void>; sms: (body: object) => Promise<void>; zalo?: (req: ZaloRequest) => Promise<void>; zaloCs?: (req: CsRequest) => Promise<void> } = { email: (to, subject, text) => this.smtp(to, subject, text), sms: (body) => this.esms(body), zalo: (req) => this.zns(req), zaloCs: (req) => this.zns(req) };
+  constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService, private zaloQueue: ZaloQueueService, private zaloContacts: ZaloContactService) {}
 
   async send(role: Role, id: number, type: string, title: string, message: string, sourceKey: string): Promise<boolean> {
     let notificationId = 0;
@@ -65,9 +67,24 @@ export class NotifyService {
     const hadPush = channel !== 'zalo' && id > 0 && await this.push.hasSubscription(role, id);
     const pushed = channel === 'zalo' ? 0 : await this.push.notify(role, id, type, title, message, s as any, sourceKey, notificationId);   // thông báo đẩy PWA
     if (channel !== 'zalo' && id) await this.track(notificationId, role, id, type, 'push', pushed > 0 ? 'sent' : hadPush ? 'failed' : 'no_subscription', title, message, sourceKey, pushed, pushed > 0 ? '' : hadPush ? 'Thiết bị từ chối hoặc subscription hết hạn.' : 'Chưa đăng ký thông báo đẩy.');
-    const zns = await this.deliverExternal(s, role, id, title, message, type, sourceKey, channel === 'zalo' || (channel === 'auto' && pushed === 0), notificationId);
+    const wantZalo = channel === 'zalo' || (channel === 'auto' && pushed === 0);
+    // Học viên đã nhắn OA và còn trong khung: gửi tin tư vấn tự soạn (một tin gộp), không cần mẫu ZNS và không phải báo tay.
+    const cs = role === 'hoc_vien' && id > 0 && wantZalo ? await this.sendCs(s, id, type, title, message, sourceKey, notificationId) : false;
+    const zns = cs ? { tried: true, sent: true } : await this.deliverExternal(s, role, id, title, message, type, sourceKey, wantZalo, notificationId);
     // Học viên không nhận được qua app/Zalo tự động → để người sắp lịch báo tay (hàng đợi "Cần báo Zalo").
     if (role === 'hoc_vien' && id) await this.queueManualZalo(id, type, title, message, sourceKey, pushed, zns, notificationId).catch((e) => this.log.warn('Hàng đợi báo Zalo lỗi: ' + (e?.message ?? e)));
+  }
+
+  /** Tin tư vấn qua OA theo user_id. Trả về true nếu đã gửi; mọi lý do không gửi được đều rơi về ZNS / báo tay. */
+  private async sendCs(s: NotifySettings, studentId: number, type: string, title: string, message: string, sourceKey: string, notificationId: number): Promise<boolean> {
+    if (!s.zalo_cs_enabled || !s.zalo_oa_token || !this.sender.zaloCs || !typeAllowed(s.zalo_types, type, ZALO_DEFAULT_TYPES)) return false;
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { status: true } });
+    if (!st || !studentCanBeReminded(st.status)) return false;
+    const c = await this.zaloContacts.usable(studentId);
+    if (!c) return false;
+    const ok = await this.attempt('zalo', 'hoc_vien', studentId, c.userId, type, title, () => this.sender.zaloCs!(csRequest(c.userId, csText(title, message))));
+    await this.track(notificationId, 'hoc_vien', studentId, type, 'zalo', ok ? 'sent' : 'failed', title, message, sourceKey, 0, ok ? 'Tin tư vấn qua OA.' : 'Zalo từ chối tin tư vấn (hết khung hoặc người dùng đã bỏ quan tâm OA).');
+    return ok;
   }
 
   private async queueManualZalo(id: number, type: string, title: string, message: string, sourceKey: string, pushSent: number, zns: { tried: boolean; sent: boolean }, notificationId = 0) {
@@ -153,7 +170,7 @@ export class NotifyService {
   }
 
   /** Gọi ZNS; token hết hạn thì làm mới bằng refresh token (OAuth v4) rồi gửi lại một lần. Lỗi của Zalo được ném kèm mã để dễ tra. */
-  private async zns(req: ZaloRequest, retried = false): Promise<void> {
+  private async zns(req: { url: string; body: object }, retried = false): Promise<void> {
     const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
     const res = await fetch(req.url, { method: 'POST', headers: { 'content-type': 'application/json', access_token: String(s.zalo_oa_token ?? '') }, body: JSON.stringify(req.body), signal: AbortSignal.timeout(10000) });
     const j: any = await res.json().catch(() => ({}));
@@ -165,6 +182,6 @@ export class NotifyService {
       if (t.access_token) { await this.settings.set(null, 'dtlx_qldt_notify_settings', { ...s, zalo_oa_token: t.access_token, zalo_refresh_token: t.refresh_token || s.zalo_refresh_token }); return this.zns(req, true); }
       throw new Error(`Zalo: không làm mới được token (${t.error_name || t.error || r.status}).`);
     }
-    throw new Error(`Zalo ZNS lỗi ${Number.isFinite(code) ? code : res.status}: ${j.message || res.statusText || 'không rõ'}`);
+    throw new Error(`Zalo ${req.url.includes('/oa/message/cs') ? 'tin tư vấn' : 'ZNS'} lỗi ${Number.isFinite(code) ? code : res.status}: ${j.message || res.statusText || 'không rõ'}`);
   }
 }

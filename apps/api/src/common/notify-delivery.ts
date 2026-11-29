@@ -6,6 +6,8 @@ export interface NotifySettings {
   email_types?: string; zalo_types?: string; push_enabled?: any; push_types?: string;
   /** Zalo Notification Service (ZNS) của Zalo Official Account: gửi theo SỐ ĐIỆN THOẠI bằng mẫu tin (template) đã được Zalo duyệt. */
   zalo_oa_enabled?: any; zalo_oa_token?: string; zalo_refresh_token?: string; zalo_app_id?: string; zalo_app_secret?: string; zalo_template_id?: string;
+  /** Tin tư vấn (tự soạn) qua OA cho học viên đã nhắn OA: bật/tắt, khóa bí mật OA để xác thực webhook, khung giờ cho phép gửi sau lần tương tác gần nhất. */
+  zalo_cs_enabled?: any; zalo_oa_secret?: string; zalo_cs_hours?: any;
   zalo_templates?: string; zalo_param_name?: string; zalo_param_title?: string; zalo_param_content?: string; zalo_dev_mode?: any;
 }
 

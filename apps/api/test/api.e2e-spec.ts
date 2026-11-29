@@ -3420,3 +3420,82 @@ describe('Duyệt nghỉ nhanh: Duyệt / Từ chối một chạm cho Sắp l�
     await prisma.session.delete({ where: { id: block.id } });
   });
 });
+
+describe('Zalo OA tin tư vấn: nhận sự kiện, gắn hồ sơ, gửi tự soạn trong khung', () => {
+  let notifySvc: NotifyService, settingsSvc: SettingsService, prevCfg: any, origSender: any, sid = 0, sid2 = 0; const sent: any[] = [];
+  const ev = (userId: string, text: string, extra: any = {}) => ({ app_id: 'app-test', event_name: 'user_send_text', sender: { id: userId }, message: { text }, timestamp: String(Date.now()), ...extra });
+  beforeAll(async () => {
+    notifySvc = app.get(NotifyService); settingsSvc = app.get(SettingsService); prevCfg = await settingsSvc.get('dtlx_qldt_notify_settings'); origSender = notifySvc.sender;
+    notifySvc.sender = { email: async () => undefined, sms: async () => undefined, zalo: async () => undefined, zaloCs: async (r: any) => { sent.push(r); } };
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { email_enabled: 0, zalo_oa_enabled: 0, zalo_cs_enabled: 1, zalo_oa_token: 'tok', zalo_cs_hours: 24 });
+    sid = (await prisma.student.create({ data: { fullName: 'HV Zalo CS', licenseClass: 'B', status: 'Đang học', phone: '0911222333', profileCode: 'HV-990001' } })).id;
+    sid2 = (await prisma.student.create({ data: { fullName: 'HV Zalo CS Hai', licenseClass: 'B', status: 'Đang học', phone: '0911222444' } })).id;
+    await prisma.zaloTask.deleteMany({ where: { studentId: { in: [sid, sid2] } } });
+  });
+  afterAll(async () => {
+    notifySvc.sender = origSender; await settingsSvc.set(null, 'dtlx_qldt_notify_settings', prevCfg ?? {});
+    await prisma.zaloContact.deleteMany({ where: { userId: { startsWith: 'zu_t' } } });
+    await prisma.zaloTask.deleteMany({ where: { studentId: { in: [sid, sid2] } } });
+    await prisma.notification.deleteMany({ where: { recipientRole: 'hoc_vien', recipientId: { in: [sid, sid2] } } });
+    await prisma.student.deleteMany({ where: { id: { in: [sid, sid2] } } });
+  });
+  const post = (b: any, headers: Record<string, string> = {}) => { let r = request(app.getHttpServer()).post('/api/zalo-oa/webhook'); for (const [k, v] of Object.entries(headers)) r = r.set(k, v); return r.send(b); };
+
+  it('địa chỉ webhook công khai (không cần đăng nhập); sự kiện lạ được bỏ qua', async () => {
+    expect((await request(app.getHttpServer()).get('/api/zalo-oa/webhook')).status).toBe(200);
+    const r = await post({ event_name: 'oa_send_text', sender: { id: 'zu_tx' } }); expect([r.status, r.body.ignored]).toEqual([201, true]);
+  });
+  it('học viên nhắn kèm số điện thoại hoặc mã hồ sơ → tự gắn hồ sơ; nhắn không có gì → chờ gắn tay', async () => {
+    expect((await post(ev('zu_t_a', 'Em chào, sđt em 0911 222 333'))).status).toBe(201);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: 'zu_t_a' } })).studentId).toBe(sid);
+    await post(ev('zu_t_b', 'mình là HV-990001 nhé'));      // mã hồ sơ cũng khớp, nhưng học viên đã có liên kết khác → người mới vẫn gắn được theo mã
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: 'zu_t_b' } })).studentId).toBe(sid);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: 'zu_t_a' } })).studentId).toBe(0);    // mỗi học viên một liên kết: liên kết cũ được gỡ
+    await post(ev('zu_t_c', 'xin chào trung tâm'));
+    const list = (await sched.get('/api/zalo-oa/contacts').expect(200)).body;
+    expect(list.unlinked.map((x: any) => x.userId)).toEqual(expect.arrayContaining(['zu_t_a', 'zu_t_c']));
+    expect(list.linked.find((x: any) => x.userId === 'zu_t_b')).toMatchObject({ student: 'HV Zalo CS', inWindow: true });
+  });
+  it('gắn tay bằng số điện thoại / mã hồ sơ: chỉ văn phòng; sai hoặc không duy nhất thì báo lỗi', async () => {
+    const c = await prisma.zaloContact.findUniqueOrThrow({ where: { userId: 'zu_t_c' } });
+    await teacher.post(`/api/zalo-oa/contacts/${c.id}/link`).send({ ref: '0911222444' }).expect(403);
+    expect((await sched.post(`/api/zalo-oa/contacts/${c.id}/link`).send({ ref: '0999000111' })).status).toBe(400);
+    expect((await sched.post(`/api/zalo-oa/contacts/${c.id}/link`).send({ ref: '' })).status).toBe(400);
+    await sched.post(`/api/zalo-oa/contacts/${c.id}/link`).send({ ref: '0911222444' }).expect(201);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { id: c.id } })).studentId).toBe(sid2);
+    await sched.post(`/api/zalo-oa/contacts/${c.id}/unlink`).expect(201);
+    await sched.post(`/api/zalo-oa/contacts/${c.id}/link`).send({ ref: '0911222444' }).expect(201);
+  });
+  it('thông báo cho học viên đã gắn và còn trong khung → gửi tin tư vấn tự soạn, không vào hàng đợi báo tay', async () => {
+    sent.length = 0;
+    await notifySvc.send('hoc_vien', sid, 'schedule', 'Lịch thực hành mới (2 buổi)', 'Trung tâm vừa xếp 2 buổi', 'zcs-' + Date.now());
+    expect(sent).toHaveLength(1); expect(sent[0].body.recipient.user_id).toBe('zu_t_b'); expect(sent[0].body.message.text).toContain('Lịch thực hành mới (2 buổi)');
+    expect(sent[0].url).toContain('/oa/message/cs');
+    expect(await prisma.zaloTask.count({ where: { studentId: sid, status: 'pending' } })).toBe(0);
+    expect(await prisma.notificationDelivery.count({ where: { recipientId: sid, channel: 'zalo', status: 'sent' } })).toBeGreaterThan(0);
+  });
+  it('hết khung hoặc Zalo từ chối → rơi về hàng đợi báo tay; loại thông báo không thuộc Zalo thì không gửi', async () => {
+    await prisma.zaloContact.update({ where: { userId: 'zu_t_b' }, data: { lastInteractAt: new Date(Date.now() - 3 * 86400000) } });
+    sent.length = 0;
+    await notifySvc.send('hoc_vien', sid, 'schedule', 'Đổi giờ', 'Thứ 3 đổi 8h', 'zcs2-' + Date.now());
+    expect(sent).toHaveLength(0); expect(await prisma.zaloTask.count({ where: { studentId: sid, status: 'pending' } })).toBe(1);
+    await prisma.zaloContact.update({ where: { userId: 'zu_t_b' }, data: { lastInteractAt: new Date() } });
+    notifySvc.sender.zaloCs = async () => { throw new Error('Zalo tin tư vấn lỗi -233'); };
+    await prisma.zaloTask.deleteMany({ where: { studentId: sid } });
+    await notifySvc.send('hoc_vien', sid, 'schedule', 'Từ chối', 'x', 'zcs3-' + Date.now());
+    expect(await prisma.zaloTask.count({ where: { studentId: sid, status: 'pending' } })).toBe(1);
+    notifySvc.sender.zaloCs = async (r: any) => { sent.push(r); }; sent.length = 0;
+    await notifySvc.send('hoc_vien', sid, 'feedback', 'Nhận xét', 'Tốt', 'zcs4-' + Date.now());
+    expect(sent).toHaveLength(0);
+  });
+  it('bật khóa bí mật: thiếu hoặc sai chữ ký bị từ chối, đúng chữ ký được nhận', async () => {
+    await settingsSvc.set(null, 'dtlx_qldt_notify_settings', { zalo_cs_enabled: 1, zalo_oa_token: 'tok', zalo_oa_secret: 'bi-mat', zalo_app_id: 'app-test' });
+    const body = ev('zu_t_d', 'xin chào');
+    expect((await post(body)).status).toBe(401);
+    expect((await post(body, { 'X-ZEvent-Signature': 'mac=sai' })).status).toBe(401);
+    const raw = JSON.stringify(body), { zaloSignature } = await import('../src/common/zalo-cs');
+    const good = await request(app.getHttpServer()).post('/api/zalo-oa/webhook').set('Content-Type', 'application/json').set('X-ZEvent-Signature', 'mac=' + zaloSignature('app-test', raw, body.timestamp, 'bi-mat')).send(raw);
+    expect(good.status).toBe(201);
+    expect(await prisma.zaloContact.count({ where: { userId: 'zu_t_d' } })).toBe(1);
+  });
+});

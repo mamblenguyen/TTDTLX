@@ -896,3 +896,19 @@ model AppLock {
 
   @@map("app_locks")
 }
+
+/// Người dùng Zalo đã tương tác với OA (follow / nhắn tin): user_id của OA, lần tương tác gần nhất và học viên được gắn. Dùng để gửi "tin tư vấn" tự soạn.
+model ZaloContact {
+  id             Int       @id @default(autoincrement())
+  userId         String    @unique @map("user_id") @db.VarChar(64)
+  studentId      Int       @default(0) @map("student_id") // 0 = chưa gắn hồ sơ
+  lastInteractAt DateTime? @map("last_interact_at")
+  lastText       String?   @map("last_text") @db.VarChar(500)
+  following      Boolean   @default(true)
+  linkedBy       Int       @default(0) @map("linked_by") // 0 = tự khớp theo số điện thoại / mã hồ sơ
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([studentId])
+  @@map("zalo_contacts")
+}
