@@ -79,8 +79,7 @@ ${panel ? panel.html : ''}
   if (compact === 'light') h = h.replace('<div class="dtlx-schedule-stats" id="dtlx-calendar-stats">', '<div class="dtlx-schedule-stats" id="dtlx-calendar-stats" style="display:none">');
   else if (compact) h = h.replace('<div class="dtlx-schedule-heading">', '<div class="dtlx-schedule-heading" style="display:none">').replace('<div class="dtlx-schedule-stats" id="dtlx-calendar-stats">', '<div class="dtlx-schedule-stats" id="dtlx-calendar-stats" style="display:none">').replace('<div class="dtlx-calendar-filters">', '<div class="dtlx-calendar-filters" style="display:none">');
   if (!student && waitingRows.length) h += reviewDialogs(c, waitingRows.filter((e) => e.canReview && e.to?.ngay), new URL(c.req.url).pathname + new URL(c.req.url).search);
-  return { extraHead: `<link rel="stylesheet" href="/legacy/qldt-selfbook.css${V}">
-<link rel="stylesheet" href="/legacy/qldt-calendar.css${V}">`, html: h, scripts: panel ? ['qldt-calendar', 'qldt-selfbook'] : ['qldt-calendar'], student, data: d };
+  return { extraHead: '', html: h, scripts: panel ? ['qldt-calendar', 'qldt-selfbook'] : ['qldt-calendar'], student, data: d };
 }
 
 export const view: View = {

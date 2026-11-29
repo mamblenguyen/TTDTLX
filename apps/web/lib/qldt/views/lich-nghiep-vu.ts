@@ -8,7 +8,7 @@ import { inbox, inboxPost } from './duyet-don';
 
 const SLUG = 'lich-nghiep-vu';
 const redirect = (to: string) => new Response(null, { status: 303, headers: { location: to, 'cache-control': 'no-store' } });
-const ATT_CSS = '<link rel="stylesheet" href="/legacy/qldt-att.css?ver=2">';
+const ATT_CSS = '';   // CSS đã nằm trong tw.css
 
 const photoLinks = (m: any) => (m.photos as any[]).map((p, i) => `<a href="${esc(url('tep-ho-so', { id: p.id }))}" target="_blank" rel="noopener"><img src="${esc(url('tep-ho-so', { id: p.id, inline: 1 }))}" alt="Ảnh phiên chạy ${i + 1} của ${esc(m.name)}" loading="lazy"></a>`).join('');
 /** Báo cáo chạy DAT: giờ chạy tối + ảnh phiên chạy (nhiều ảnh) của từng học viên. */

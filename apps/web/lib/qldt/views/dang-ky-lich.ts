@@ -72,7 +72,7 @@ export const view: View = {
     const er = await api<any[]>(c, '/booking/staff', { query: { from: days[0], to: days[6], teacherId: teacher ? String(teacher) : undefined } });
     const entries: any[] = Array.isArray(er.data) ? er.data : [];
     const link = (w: string) => esc(url(SLUG, { tuan: w, ...(teacher ? { giao_vien: teacher } : {}) }));
-    let h = layoutStart(c, SLUG, 'Đăng ký lịch học', { extraHead: '<link rel="stylesheet" href="/legacy/qldt-selfbook.css?v=1">' }) + flash(c);
+    let h = layoutStart(c, SLUG, 'Đăng ký lịch học', ) + flash(c);
     if (waiting.length) {
       const kind = c.q.get('loai') === 'book' || c.q.get('loai') === 'move' ? c.q.get('loai')! : '', all = [...waiting].sort((x, y) => x.id - y.id), shown = kind ? all.filter((e) => e.kind === kind) : all;
       const nBook = all.filter((e) => e.kind === 'book').length, nMove = all.length - nBook, chip = (k: string, label: string, n: number) => `<a class="dtlx-qchip${kind === k ? ' on' : ''}" href="${esc(url(SLUG, { ...(k ? { loai: k } : {}), ...(wq ? { tuan: wq } : {}), ...(teacher ? { giao_vien: teacher } : {}) }))}">${label} <b>${n}</b></a>`;
