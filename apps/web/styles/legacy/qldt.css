@@ -59,21 +59,6 @@
     @apply flex items-center gap-[8px]; }
 .dtlx-qldt-inline-filter select {
     @apply min-w-[180px] [padding:9px_12px] [border:1px_solid_#ddd] [border-radius:8px] [background:#fff]; }
-.dtlx-qldt-btn {
-    @apply inline-flex items-center gap-[6px] [padding:9px_18px] [border-radius:8px] [border:1px_solid_#ddd] [background:#fff] [color:#333] font-semibold [font-size:13px] [text-decoration:none] cursor-pointer;
-}
-.dtlx-qldt-btn:hover {
-    @apply [border-color:#0d2b6b] [color:#0d2b6b]; }
-.dtlx-qldt-btn-primary {
-    @apply [background:#0d2b6b] [border-color:#0d2b6b] [color:#fff]; }
-.dtlx-qldt-btn-primary:hover {
-    @apply [background:#0d2b6b] [filter:brightness(1.18)] [color:#fff]; }
-.dtlx-qldt-btn-danger {
-    @apply [background:#fff] [border-color:#f5c6c3] [color:#b32d2e]; }
-.dtlx-qldt-btn-danger:hover {
-    @apply [background:#b32d2e] [color:#fff]; }
-.dtlx-qldt-btn-sm {
-    @apply [padding:5px_12px] [font-size:12px]; }
 
 /* Cards / stats */
 .dtlx-qldt-stats {
@@ -486,14 +471,9 @@ div.dtlx-qldt-row-actions {
     @apply [outline:3px_solid_#dbeafe] [outline-offset:1px] [border-color:#2563eb]; }
 .dtlx-qldt-body :is(input, select, textarea):disabled {
     @apply [background-color:#f1f5f9] [color:#64748b]; }
-.dtlx-qldt-body .dtlx-qldt-btn,
 .dtlx-qldt-body .dtlx-schedule-add {
     @apply [box-sizing:border-box] min-h-[42px] [height:auto] [margin-top:0] [margin-bottom:0] [padding:10px_16px] inline-flex items-center justify-center [font-family:inherit] [font-size:13px] [line-height:20px] font-semibold [text-transform:none] [letter-spacing:normal] [white-space:normal] text-center [border-radius:7px] [box-shadow:none] [vertical-align:middle];
 }
-.dtlx-qldt-body .dtlx-qldt-btn-sm {
-    @apply min-h-[34px] [padding:6px_12px] [font-size:12px]; }
-.dtlx-qldt-body .dtlx-qldt-btn:focus-visible {
-    @apply [outline:3px_solid_#93c5fd] [outline-offset:2px]; }
 .dtlx-qldt-body .dtlx-qldt-inline-filter {
     @apply flex flex-wrap items-center gap-[10px] [min-width:0] [margin:0_auto_0_0] [flex:1_1_auto]; }
 .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select) {

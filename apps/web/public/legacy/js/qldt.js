@@ -1,3 +1,10 @@
+/* Lớp Tailwind của nút (sinh từ bộ kiểm chứng kiểu hiển thị) dùng cho nút do script tạo ra. */
+window.DTLX_BTN = {
+  "base": "inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#94a3b8] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#fff] text-[#1e293b] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#0d2b6b] hover:bg-[#eaf0ff] hover:text-[#0d2b6b] active:border-[#0d2b6b] active:bg-[#d6e2ff] active:text-[#0d2b6b] focus-visible:border-[#0d2b6b] focus-visible:[border-radius:4px] focus-visible:bg-[#eaf0ff] focus-visible:text-[#0d2b6b] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]",
+  "primary": "inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]",
+  "sm": "inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#94a3b8] [border-radius:7px] [padding:6px_12px] [gap:6px] bg-[#fff] text-[#1e293b] [min-height:34px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#0d2b6b] hover:bg-[#eaf0ff] hover:text-[#0d2b6b] active:border-[#0d2b6b] active:bg-[#d6e2ff] active:text-[#0d2b6b] focus-visible:border-[#0d2b6b] focus-visible:[border-radius:4px] focus-visible:bg-[#eaf0ff] focus-visible:text-[#0d2b6b] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]",
+  "primarySm": "inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:6px_12px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:34px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]"
+};
 (function () {
     'use strict';
     function ready(fn) {
@@ -123,7 +130,7 @@
                 listing.appendChild(actions);
                 var back = document.createElement('button');
                 back.type = 'button';
-                back.className = 'dtlx-qldt-btn dtlx-qldt-back-list';
+                back.className = 'dtlx-qldt-btn dtlx-qldt-back-list ' + window.DTLX_BTN.base;
                 back.textContent = '← Quay lại danh sách';
                 parent.insertBefore(wrapper, cards[0]);
                 wrapper.appendChild(listing);
@@ -153,7 +160,7 @@
                     var heading = card.querySelector('h2, h3');
                     var button = document.createElement('button');
                     button.type = 'button';
-                    button.className = 'dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-qldt-open-form';
+                    button.className = 'dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-qldt-open-form ' + window.DTLX_BTN.primary;
                     button.textContent = heading.textContent.trim();
                     if (!card.id) card.id = 'dtlx-form-view-' + groupIndex + '-' + index;
                     button.setAttribute('aria-controls', card.id);

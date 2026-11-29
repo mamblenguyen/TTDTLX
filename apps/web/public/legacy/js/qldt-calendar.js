@@ -34,7 +34,7 @@
             if (sg && ((sg.slots && sg.slots.length) || (sg.teachers && sg.teachers.length && ctx.req.action === 'save'))) {
                 var box = document.createElement('div'); box.className = 'dtlx-suggest';
                 function offer(label, patch) {
-                    var b = document.createElement('button'); b.type = 'button'; b.className = 'dtlx-qldt-btn dtlx-suggest-btn'; b.textContent = label;
+                    var b = document.createElement('button'); b.type = 'button'; b.className = 'dtlx-qldt-btn dtlx-suggest-btn ' + window.DTLX_BTN.base; b.textContent = label;
                     b.addEventListener('click', function () { dlg.close(); request(ctx.req.action, Object.assign({}, ctx.req.data, patch)).then(function () { try { close(); } catch (_) { /* hộp thoại đã đóng */ } }).catch(function () { /* lỗi đã hiện popup */ }); });
                     box.appendChild(b);
                 }
@@ -42,7 +42,7 @@
                 if (sg.teachers && sg.teachers.length && ctx.req.action === 'save') { var h2 = document.createElement('h3'); h2.textContent = 'Giáo viên rảnh đúng giờ này:'; box.appendChild(h2); sg.teachers.forEach(function (t) { offer('Đổi sang ' + t.name, { giao_vien_id: String(t.id) }); }); }
                 dlg.appendChild(h); dlg.appendChild(p); dlg.appendChild(box);
             }
-            var row = document.createElement('div'); row.className = 'dtlx-qldt-form-actions'; var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'dtlx-qldt-btn dtlx-qldt-btn-primary'; ok.textContent = 'Đã hiểu';
+            var row = document.createElement('div'); row.className = 'dtlx-qldt-form-actions'; var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'dtlx-qldt-btn dtlx-qldt-btn-primary ' + window.DTLX_BTN.primary; ok.textContent = 'Đã hiểu';
             ok.addEventListener('click', function () { dlg.close(); }); dlg.addEventListener('close', function () { dlg.remove(); if (ctx && ctx.onClose) ctx.onClose(); });
             row.appendChild(ok); if (!dlg.contains(h)) { dlg.appendChild(h); dlg.appendChild(p); } dlg.appendChild(row); document.body.appendChild(dlg); dlg.showModal(); ok.focus();
         }
@@ -203,7 +203,7 @@
             d.students.forEach(function (s) {
                 var li = el('li', 'dtlx-th-row'), name = el('span', 'dtlx-th-name', s.name);
                 li.appendChild(name); li.appendChild(el('span', 'dtlx-th-flag' + (s.confirmed ? ' is-ok' : ''), s.confirmed ? 'Đã xác nhận' : 'Chưa xác nhận'));
-                if (th.can) { var cb = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm', s.confirmed ? 'Bỏ xác nhận' : 'Xác nhận hộ'); cb.type = 'button'; cb.setAttribute('data-th-confirm', s.id); cb.setAttribute('data-on', s.confirmed ? '0' : '1'); li.appendChild(cb); var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm', 'Bỏ'); b.type = 'button'; b.setAttribute('data-th-remove', s.id); li.appendChild(b); }
+                if (th.can) { var cb = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm ' + window.DTLX_BTN.sm, s.confirmed ? 'Bỏ xác nhận' : 'Xác nhận hộ'); cb.type = 'button'; cb.setAttribute('data-th-confirm', s.id); cb.setAttribute('data-on', s.confirmed ? '0' : '1'); li.appendChild(cb); var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm', 'Bỏ'); b.type = 'button'; b.setAttribute('data-th-remove', s.id); li.appendChild(b); }
                 list.appendChild(li);
             });
             if (!d.students.length) list.appendChild(el('li', 'dtlx-th-empty', 'Chưa có học viên nào trong buổi này.'));
@@ -218,7 +218,7 @@
                 if (!r.success) { thMsg(r.data && r.data.message, true); return; }
                 r.data.forEach(function (s) {
                     var li = el('li', 'dtlx-th-row'); li.appendChild(el('span', 'dtlx-th-name', s.name + ' · ' + s.license + (s.phone ? ' · ' + s.phone : '') + (s.hasPlan ? ' · đã có lịch lý thuyết' : '')));
-                    var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-primary', 'Thêm'); b.type = 'button'; b.setAttribute('data-th-pick', s.id); li.appendChild(b); box.appendChild(li);
+                    var b = el('button', 'dtlx-qldt-btn dtlx-qldt-btn-sm dtlx-qldt-btn-primary ' + window.DTLX_BTN.primarySm, 'Thêm'); b.type = 'button'; b.setAttribute('data-th-pick', s.id); li.appendChild(b); box.appendChild(li);
                 });
                 if (!r.data.length) box.appendChild(el('li', 'dtlx-th-empty', 'Không có học viên phù hợp (đúng hạng, đang học, chưa có trong buổi).'));
             });
