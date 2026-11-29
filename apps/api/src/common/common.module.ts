@@ -8,7 +8,8 @@ import { PrivateFilesService } from './private-files.service';
 import { BranchController, BranchService } from './branch.service';
 import { PushController, PushService } from './push.service';
 import { ZaloQueueController, ZaloQueueService } from './zalo-queue.service';
+import { ZaloContactController, ZaloContactService } from './zalo-contact.service';
 
 @Global()
-@Module({ controllers: [BranchController, PushController, ZaloQueueController], providers: [BranchService, PushService, ZaloQueueService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService], exports: [BranchService, PushService, ZaloQueueService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
+@Module({ controllers: [BranchController, PushController, ZaloQueueController, ZaloContactController], providers: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService], exports: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
 export class CommonModule {}
