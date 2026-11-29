@@ -1,9 +1,9 @@
 /** Khung giao diện dùng chung – port của inc/qldt/layout.php (layout_start / layout_end / render_tabs / render_flash). */
 import { esc, url } from './html';
 import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './session';
+import { assetUrl } from './assets';
 import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
 
-const V = '?ver=49';
 /** Toàn bộ CSS đã gộp trong tw.css (Tailwind): xem apps/web/styles/tailwind.css. */
 /** wp_enqueue_script(..., true): in ở chân trang theo thứ tự enqueue. */
 export const BASE_SCRIPTS = ['qldt', 'qldt-mobile', 'qldt-select', 'qldt-time24', 'dialog', 'qldt-table', 'qldt-a11y', 'qldt-offline', 'qldt-pwa', 'qldt-onboarding'];
@@ -96,6 +96,7 @@ function nav(c: Ctx, current: string, pending: Pending): string {
         if (isHiddenPage(slug)) continue;
         if (isScheduler(c.me) && !SCHEDULER_PAGES.includes(slug)) continue;
         if (it.superOnly && !isSuperAdmin(c.me)) continue;
+        if (it.office && !isOffice(c.me)) continue;
         if (it.module && !coQuyenModule(c.me, slug)) continue;
         items.push({ ...it, slug, active: slug === current });
       }
@@ -199,7 +200,7 @@ export function layoutStart(c: Ctx, active: string, title: string, o: LayoutOpts
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="/legacy/tw.css${V}">
+<link rel="stylesheet" href="${assetUrl('/legacy/tw.css')}">
 <script>try{var v=parseInt(localStorage.getItem('dtlx-fs'),10);if(v>=0&&v<=3)document.documentElement.setAttribute('data-fs',v)}catch(e){}</script>
 ${o.extraHead ?? ''}</head>
 <body class="dtlx-qldt-body${tabBar ? ' dtlx-has-tabbar' : ''}" data-role="${esc(c.me?.role ?? '')}" data-uid="${esc(String(c.me?.id ?? ''))}">
@@ -234,7 +235,7 @@ function zaloReminder(c: Ctx, active: string, pending: Pending): string {
 
 /** Kết thúc trang: đóng thẻ và nạp script gốc (theo thứ tự enqueue). */
 export function layoutEnd(extraScripts: string[] = []): string {
-  const scripts = [...BASE_SCRIPTS, ...extraScripts].map((f) => `<script src="/legacy/js/${f}.js${V}"></script>`).join('\n');
+  const scripts = [...BASE_SCRIPTS, ...extraScripts].map((f) => `<script src="${assetUrl(`/legacy/js/${f}.js`)}"></script>`).join('\n');
   return `</main>
 </div>
 ${scripts}

@@ -1,6 +1,6 @@
 import { canAccess, AuthUser, isScheduler, isStudent, canOpenPage } from './access';
 
-export interface MenuItem { slug: string; label: string; desc?: string; hub?: string }
+export interface MenuItem { slug: string; label: string; desc?: string; hub?: string; office?: boolean }
 export interface MenuGroup { id?: string; label?: string; desc?: string; items: MenuItem[] }
 
 /** Các nhóm tab trong từng mục (hub) – mỗi tab là một trang. */
@@ -10,6 +10,7 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
     { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
     { label: 'Duyệt lịch lý thuyết', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lịch lý thuyết', office: true }] },
     { label: 'Chờ xếp thực hành', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }] },
+    { label: 'Nhập nhiều học viên', pages: [{ slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }] },
   ],
   lich: [
     { label: 'Lịch tổng', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }] },
@@ -49,6 +50,7 @@ const hub = (h: string, label: string, desc: string): MenuItem => ({ slug: h, hu
 
 const STAFF_GROUPS: MenuGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
+  { items: [{ slug: 'viec-hom-nay', label: 'Việc hôm nay', office: true }] },
   { id: 'dao-tao', label: 'Đào tạo', desc: 'Học viên, lớp học, giáo viên, hồ sơ số, tiến độ và kết quả sát hạch.', items: [
     hub('hoc-vien', 'Học viên', 'Hồ sơ học viên · Ghi danh / chuyển lớp'), mod('lop-hoc', 'Lớp học', 'Khóa, lớp và sĩ số'),
     mod('dieu-chinh-dao-tao', 'Phụ lục / điều chỉnh', 'Điều chỉnh đào tạo, hoàn tiền'), mod('tien-do', 'Tiến độ học', 'Theo dõi giờ học, km DAT'),
@@ -98,7 +100,7 @@ export function buildMenu(u: AuthUser): MenuGroup[] {
       if (it.hub) {
         const first = tabsFor(u, it.hub).flatMap((t) => t.pages)[0];
         if (first) items.push({ ...it, slug: first.slug });
-      } else if (canOpenPage(u, it.slug)) items.push(it);
+      } else if (canOpenPage(u, it.slug) && !(it.office && !(u.role === 'admin' || isScheduler(u)))) items.push(it);
     }
     if (items.length) groups.push({ ...g, items });
   }

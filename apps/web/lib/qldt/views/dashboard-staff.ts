@@ -35,6 +35,10 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   const cal = await buildCalendar(c, {}, teacher ? true : 'light');
   let h = layoutStart(c, 'dashboard', 'Tổng quan', cal ? { extraHead: cal.extraHead } : {}) + flash(c) + BANNER_CSS;
   let b = hello(c.me!.name, `${dayLabel(d.today)} · ${teacher ? 'Giáo viên' : 'Sắp lịch'}`);
+  if (!teacher) {   // lối tắt tới "Việc hôm nay": mọi việc đang chờ ở một nơi
+    const ib = await api<any>(c, '/inbox').catch(() => null), ibd = ib && ib.status === 200 ? ib.data : null;
+    if (ibd) b += `<section class="dd-card dd-full !mb-[14px]"><div class="dd-head"><h2>Việc hôm nay</h2><span class="dd-count${ibd.total ? ' bad' : ''}">${ibd.total}</span></div>${ibd.total ? `<p class="dd-sub">${(ibd.sections as any[]).slice(0, 4).map((x) => `${esc(x.title)} (${x.count})`).join(' · ')}</p>` : empty('Không còn việc nào đang chờ.')}<div class="dd-act !mt-[8px]">${btn(url('viec-hom-nay'), ibd.total ? 'Xử lý ngay' : 'Mở Việc hôm nay', !!ibd.total)}</div></section>`;
+  }
 
   // ---- hôm nay ----
   b += todayBanner({ role: teacher ? 'teacher' : 'scheduler', today: d.today, weekday: WEEKDAY[new Date(d.today + 'T12:00:00Z').getUTCDay()], items: (d.todayList as any[]).map((s) => ({ start: s.start, end: s.end, title: s.className || s.type, detail: [s.type, !teacher && s.teacher ? 'GV ' + s.teacher : '', s.vehicle ? 'Xe ' + s.vehicle : '', s.place].filter(Boolean).join(' · ') })), next: d.next && d.next.date > d.today ? { date: d.next.date, weekday: WEEKDAY[new Date(d.next.date + 'T12:00:00Z').getUTCDay()], start: d.next.start, end: d.next.end, title: d.next.className || d.next.type } : null });

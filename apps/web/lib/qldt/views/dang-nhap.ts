@@ -1,5 +1,6 @@
 /** views/dang-nhap.php – đăng nhập, hoặc tạo quản trị viên đầu tiên khi hệ thống chưa có ai. */
 import { esc, url } from '../html';
+import { assetUrl } from '../assets';
 import { L } from './login-ui';
 import { Ctx, api, callApi, clientIp, newToken } from '../session';
 
@@ -26,7 +27,7 @@ function page(c: Ctx, hasStaff: boolean, error: string, csrf: string, ok = ''): 
 <meta name="apple-mobile-web-app-title" content="QL đào tạo">
 <link rel="apple-touch-icon" href="/legacy/icons/apple-touch-icon.png">
 <title>${title} — Quản lý đào tạo</title>
-<link rel="stylesheet" href="/legacy/tw-lite.css?ver=49">
+<link rel="stylesheet" href="${assetUrl('/legacy/tw-lite.css')}">
 </head>
 <body class="dtlx-qldt-body">
 <div class="${L.wrap}">
@@ -38,7 +39,7 @@ ${error ? `<div class="${L.error}" role="alert">${esc(error)}</div>` : ''}${ok ?
 ${form}
 </div>
 </div>
-<script src="/legacy/js/qldt-pwa.js?ver=21"></script>
+<script src="${assetUrl('/legacy/js/qldt-pwa.js')}"></script>
 </body>
 </html>
 `;
@@ -101,7 +102,7 @@ function forgotPage(c: Ctx, step: 1 | 2, username: string, csrf: string, error =
 <meta name="theme-color" content="#0d2b6b">
 <title>Quên mật khẩu — Quản lý đào tạo</title>
 <link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
-<link rel="stylesheet" href="/legacy/tw-lite.css?ver=49">
+<link rel="stylesheet" href="${assetUrl('/legacy/tw-lite.css')}">
 </head>
 <body class="dtlx-qldt-body">
 <div class="${L.wrap}">
