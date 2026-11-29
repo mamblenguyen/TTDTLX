@@ -6,8 +6,6 @@
     color: #1a1a1a;
 }
 
-.dtlx-qldt-shell { display: flex; min-height: 100vh; width: 100%; }
-
 .dtlx-qldt-sidebar {
     width: 240px;
     flex-shrink: 0;
@@ -92,12 +90,10 @@
 .dtlx-qldt-card h2 { font-size: 15px; color: #0d2b6b; margin: 0 0 14px; }
 
 /* Lịch dạy & lịch học: lịch tháng trực quan cho giáo viên và học viên. */
-.dtlx-schedule-page { max-width: none; width: 100%; }
 .dtlx-schedule-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin:-8px 0 18px; }
 .dtlx-schedule-heading p { margin:0; color:#7b8495; font-size:13px; }
 .dtlx-schedule-add { display:inline-flex; align-items:center; gap:7px; padding:10px 15px; border-radius:6px; background:#1269e8; color:#fff; font-weight:700; font-size:12px; text-decoration:none; box-shadow:0 4px 10px rgba(18,105,232,.2); }
 .dtlx-schedule-add:hover { color:#fff; filter:brightness(1.08); }
-.dtlx-schedule-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:14px; }
 .dtlx-schedule-stat { min-height:70px; padding:13px; display:flex; align-items:center; gap:12px; border:1px solid #e6eaf1; border-radius:7px; background:#fff; box-shadow:0 2px 7px rgba(24,45,85,.025); }
 .dtlx-schedule-stat-icon { width:40px; height:40px; display:grid; place-items:center; border-radius:10px; font-size:19px; }
 .dtlx-schedule-stat-icon.is-blue { background:#ebf4ff; color:#1671e7; }.dtlx-schedule-stat-icon.is-green { background:#edfae9; color:#36a853; }.dtlx-schedule-stat-icon.is-orange { background:#fff2e5; color:#ff7a12; }.dtlx-schedule-stat-icon.is-purple { background:#f3ebff; color:#7c3aed; }
@@ -113,7 +109,7 @@
 .dtlx-schedule-filter,.dtlx-schedule-legend { padding:12px 10px; }.dtlx-schedule-filter h3,.dtlx-schedule-legend h3 { margin:0 0 10px; color:#3e4960; font-size:12px; }.dtlx-schedule-filter label { display:block; margin:0 0 8px; color:#7c8799; font-size:10px; font-weight:600; }.dtlx-schedule-filter select { width:100%; margin-top:4px; padding:7px 26px 7px 8px; border:1px solid #e1e6ef; border-radius:4px; background-color:#fff; color:#647085; font:inherit; font-size:10px; }.dtlx-schedule-filter button,.dtlx-schedule-filter a { display:flex; justify-content:center; align-items:center; gap:4px; width:100%; min-height:28px; border:1px solid #bcd9ff; border-radius:4px; background:#edf5ff; color:#1769e7; font:600 10px inherit; text-decoration:none; cursor:pointer; }.dtlx-schedule-filter button .dashicons { width:12px; height:12px; font-size:12px; }.dtlx-schedule-filter a { margin-top:7px; border:0; background:transparent; color:#4d7ec4; }
 .dtlx-schedule-legend { display:grid; grid-template-columns:1fr 1fr; gap:8px 6px; }.dtlx-schedule-legend h3 { grid-column:1/-1; margin-bottom:1px; }.dtlx-schedule-legend span { display:flex; align-items:center; gap:5px; color:#647085; font-size:10px; }.dtlx-schedule-legend i { width:8px; height:8px; border-radius:50%; }.dtlx-schedule-legend .is-learning { background:#32a852; }.dtlx-schedule-legend .is-teaching { background:#ff7a12; }.dtlx-schedule-legend .is-exam { background:#1671e7; }.dtlx-schedule-legend .is-other { background:#7c3aed; }
 @media (max-width: 1050px) { .dtlx-schedule-layout { grid-template-columns:1fr; }.dtlx-schedule-side { grid-template-columns:repeat(3,minmax(0,1fr)); }.dtlx-schedule-filter { grid-row:span 1; } }
-@media (max-width: 780px) { .dtlx-schedule-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }.dtlx-schedule-side { grid-template-columns:1fr; }.dtlx-schedule-toolbar { grid-template-columns:1fr auto; }.dtlx-schedule-toolbar h2 { grid-column:1/-1; grid-row:1; text-align:right; }.dtlx-schedule-view-switch { display:none; }.dtlx-schedule-main-card { overflow-x:auto; }.dtlx-schedule-grid { min-width:700px; }.dtlx-schedule-heading { align-items:center; }.dtlx-schedule-heading p { display:none; } }
+@media (max-width: 780px) {.dtlx-schedule-side { grid-template-columns:1fr; }.dtlx-schedule-toolbar { grid-template-columns:1fr auto; }.dtlx-schedule-toolbar h2 { grid-column:1/-1; grid-row:1; text-align:right; }.dtlx-schedule-view-switch { display:none; }.dtlx-schedule-main-card { overflow-x:auto; }.dtlx-schedule-grid { min-width:700px; }.dtlx-schedule-heading { align-items:center; }.dtlx-schedule-heading p { display:none; } }
 
 /* The rieng cho cac khu vuc nhay cam/chi Super Admin thay (VD Phan quyen) -
    vach mau vang o canh trai + nen am nhe de phan biet ro voi cac the thuong. */
@@ -228,30 +224,19 @@ div.dtlx-qldt-row-actions { display: flex; gap: 8px; }
 .dtlx-qldt-pagination a.is-active { background: #0d2b6b; color: #fff; }
 .dtlx-qldt-inline-action { display: grid; gap: 6px; min-width: 210px; }
 .dtlx-qldt-inline-action select, .dtlx-qldt-inline-action input { width: 100%; padding: 7px 8px; border: 1px solid #ddd; border-radius: 6px; }
-.dtlx-qldt-notice-list { display: grid; gap: 12px; }
 .dtlx-qldt-notice { display: flex; justify-content: space-between; align-items: center; gap: 18px; background: #fff; border-radius: 10px; padding: 17px 20px; box-shadow: 0 2px 10px rgba(13,43,107,.06); border-left: 4px solid transparent; }
 .dtlx-qldt-notice.is-unread { border-left-color: #0d2b6b; }
 .dtlx-qldt-notice h3 { margin: 7px 0 4px; font-size: 14px; }
 .dtlx-qldt-notice p { margin: 0 0 4px; color: #555; }
 .dtlx-qldt-notice small { color: #8a8f9b; }
-.dtlx-qldt-notice-content { min-width: 0; }
-.dtlx-qldt-notice-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-wrap:wrap; flex:0 0 auto; }
 .dtlx-qldt-notice-empty { margin:0; padding:28px; text-align:center; border:1px dashed #dce3ef; border-radius:10px; color:#7e8999; background:#fff; }
 .dtlx-qldt-qr-card { text-align: center; }
 .dtlx-qldt-qr-card img { width: min(320px,100%); height: auto; padding: 10px; background: #fff; border: 1px solid #eee; }
 .dtlx-qldt-qr-card p { word-break: break-all; }
-.dtlx-qldt-action-grid { display: flex; gap: 10px; flex-wrap: wrap; }
 .dtlx-signature-pad { display: block; width: 100%; max-width: 700px; height: 220px; margin-top: 8px; border: 1px dashed #8792a8; border-radius: 8px; background: #fff; touch-action: none; }
-.dtlx-qldt-signature-image { display: block; width: min(360px,100%); max-height: 160px; object-fit: contain; object-position: left center; border-bottom: 1px solid #333; }
-.dtlx-qldt-contract-terms { margin-top: 18px; padding: 16px; background: #f8f9fc; border-radius: 8px; line-height: 1.65; }
 
 .dtlx-qldt-contract-print { max-width: 780px; margin: 0 auto; line-height: 1.7; font-size: 15px; }
 .dtlx-qldt-contract-print p { margin: 0 0 10px; }
-.dtlx-qldt-print-center { text-align: center; }
-.dtlx-qldt-print-strong { font-weight: 700; }
-.dtlx-qldt-print-title { font-weight: 700; font-size: 18px; text-transform: uppercase; margin-top: 14px; }
-.dtlx-qldt-print-italic { font-style: italic; color: #444; }
-.dtlx-qldt-print-signrow { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: center; margin-top: 30px; }
 
 
 @media (max-width: 1100px) {
@@ -260,7 +245,6 @@ div.dtlx-qldt-row-actions { display: flex; gap: 8px; }
 }
 
 @media (max-width: 900px) {
-    .dtlx-qldt-shell { display: block; padding-top: 58px; }
     .dtlx-qldt-main { width: 100%; padding: 20px; }
     .dtlx-qldt-menu-toggle { position: fixed; z-index: 1002; top: 0; left: 0; right: 0; height: 58px; display: flex; align-items: center; gap: 5px; padding: 0 18px; border: 0; background: #0d2b6b; color: #fff; }
     .dtlx-qldt-menu-toggle span { display: block; width: 20px; height: 2px; background: #fff; position: absolute; left: 18px; }
@@ -290,7 +274,6 @@ div.dtlx-qldt-row-actions { display: flex; gap: 8px; }
     .dtlx-qldt-inline-filter { width: 100%; }
     .dtlx-qldt-inline-filter select { flex: 1; min-width: 0; }
     .dtlx-qldt-notice { align-items: flex-start; flex-direction: column; }
-    .dtlx-qldt-notice-actions { width:100%; justify-content:flex-start; }
 }
 
 @media print {
@@ -373,17 +356,14 @@ div.dtlx-qldt-row-actions { display: flex; gap: 8px; }
 .dtlx-qldt-form input[type=file]{display:block;width:100%;max-width:100%;box-sizing:border-box;font-size:13px;white-space:nowrap;overflow:hidden}
 .dtlx-qldt-form select{width:100%;max-width:100%;min-width:0;text-overflow:ellipsis}
 .dtlx-qldt-form .dtlx-qldt-field-row{align-items:flex-start}
-.dtlx-qldt-fee-alert{padding:14px 18px;margin:16px 0;border:1px solid #fecaca;border-radius:10px;background:#fff1f2;color:#991b1b}
 .dtlx-qldt-table-wrap{overflow-x:auto}
 .dtlx-qldt-business-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;max-width:1100px}
 .dtlx-qldt-business-form>.dtlx-qldt-field:has(textarea),.dtlx-qldt-business-form>button{grid-column:1/-1}
 .dtlx-qldt-business-form>button{justify-self:start}
-.dtlx-qldt-slot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
 .dtlx-qldt-slot-card{padding:18px;border:1px solid #dbe5f0;border-left:4px solid #15803d;border-radius:12px;background:#f8fafc}
 .dtlx-qldt-slot-card.is-unavailable{border-left-color:#b45309;background:#fffbeb}
-.dtlx-qldt-slot-card h3{margin:0 0 10px}.dtlx-qldt-slot-card p{margin:8px 0}.dtlx-qldt-slot-time{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-@media(max-width:640px){.dtlx-qldt-business-form{grid-template-columns:minmax(0,1fr)}.dtlx-qldt-slot-grid{grid-template-columns:minmax(0,1fr)}}
-.dtlx-qldt-voucher-link{display:inline-flex;white-space:nowrap;align-items:center;padding:6px 10px;border-radius:6px;background:#eff6ff;color:#1d4ed8;font-weight:600}
+.dtlx-qldt-slot-card h3{margin:0 0 10px}.dtlx-qldt-slot-card p{margin:8px 0}
+@media(max-width:640px){.dtlx-qldt-business-form{grid-template-columns:minmax(0,1fr)}}
 
 /* ===== Mega menu khu Quản lý đào tạo (2026-10-17) =====
    Desktop (>900px): sidebar cũ chuyển thành thanh ngang trên cùng, mỗi nhóm
@@ -402,7 +382,6 @@ a.dtlx-qldt-brand { display: block; color: #fff; text-decoration: none; }
 .dtlx-qldt-mega-label, .dtlx-qldt-mega-desc { display: block; }
 
 @media (min-width: 901px) {
-    .dtlx-qldt-shell { display: block; }
     .dtlx-qldt-main { width: 100%; }
 
     .dtlx-qldt-sidebar.dtlx-qldt-mega {
@@ -692,12 +671,10 @@ dialog .dtlx-ss-panel { position: absolute; }
 .dtlx-weekday-pick input { width: auto; }
 
 /* Chon nhieu giao vien cho lop */
-.dtlx-teacher-list { border: 1px solid #dfe5ef; border-radius: 8px; max-height: 190px; overflow: auto; padding: 4px 8px; margin: 6px 0; }
 .dtlx-teacher-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid #f1f3f8; }
 .dtlx-teacher-row:last-child { border-bottom: 0; }
 .dtlx-teacher-row label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .dtlx-teacher-row input { width: auto; }
-.dtlx-teacher-default { color: #5b6577; font-size: 12px; font-weight: 400 !important; }
 .dtlx-teacher-search { width: 100%; }
 .dtlx-load-range th a, .dtlx-load-range th { white-space: nowrap; }
 .dtlx-load-range td { vertical-align: top; text-align: left; min-width: 74px; }
@@ -725,10 +702,7 @@ dialog .dtlx-ss-panel { position: absolute; }
 .dtlx-leave-move input { width: auto; }
 
 /* ===== Dien thoai (<= 768px): bang -> the, khong cuon ngang. May tinh giu nguyen. ===== */
-.dtlx-mobile-only { display: none; }
 @media (max-width: 768px) {
-    .dtlx-desktop-only { display: none !important; }
-    .dtlx-mobile-only { display: block; }
     .dtlx-qldt-table-wrap { overflow: visible; background: transparent; box-shadow: none; border-radius: 0; }
     table.dtlx-qldt-table.dtlx-cards, table.dtlx-qldt-table.dtlx-cards tbody { display: block; width: 100%; }
     table.dtlx-qldt-table.dtlx-cards thead { display: none; }
@@ -756,11 +730,6 @@ dialog .dtlx-ss-panel { position: absolute; }
     .dtlx-ag-teacher { background: #fff; border: 1px solid #e3e9f4; border-radius: 12px; margin: 0 0 12px; padding: 10px 12px; }
     .dtlx-ag-teacher h4 { margin: 0 0 8px; font-size: 15px; color: #0d2b6b; }
     .dtlx-ag-teacher h4 small { font-weight: 400; color: #5b6577; margin-left: 6px; }
-    .dtlx-ag-day { display: flex; gap: 10px; padding: 6px 0; border-top: 1px dashed #e8ecf4; }
-    .dtlx-ag-date { flex: 0 0 62px; font-weight: 700; font-size: 13px; color: #344054; }
-    .dtlx-ag-list { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-    .dtlx-ag-chip { display: block; padding: 4px 8px; border-radius: 6px; font-size: 13px; text-decoration: none; color: #0d2b6b; }
-    .dtlx-ag-free { color: #8a93a5; font-size: 13px; }
 }
 @media (max-width: 768px) {
     table.dtlx-qldt-table.dtlx-cards td.has-input .dtlx-qldt-field > label { display: none; }
@@ -868,12 +837,10 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
     .dtlx-qldt-doc-details[open] { grid-template-columns: minmax(0, 1fr); }
 }
 .dtlx-qldt-doc-details[open] { display: block; }
-.dtlx-qldt-doc-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
 .dtlx-qldt-doc-details input,
 .dtlx-qldt-doc-received-date input { border: 1px solid #cdd8e8; background: #fff; color: #173155; font-family: inherit; }
 .dtlx-qldt-doc-details input:focus,
 .dtlx-qldt-doc-received-date input:focus { outline: 0; border-color: #5587e6; box-shadow: 0 0 0 3px #eaf0fc; }
-@media (max-width: 640px) { .dtlx-qldt-doc-fields { grid-template-columns: minmax(0, 1fr); } }
 
 /* Bảng dữ liệu: kẻ sọc (zebra striped) + phân trang phía trình duyệt (js/qldt-table.js) */
 .dtlx-qldt-table tbody tr.dtlx-alt > td, .dtlx-qldt-table tbody tr.dtlx-alt > th { background: #f4f7fc; }
@@ -893,32 +860,25 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
 .dtlx-qldt-table tbody tr.dtlx-row-wait > td:first-child { box-shadow: inset 4px 0 0 #e0a100; }
 
 /* ===== Responsive: không cuộn ngang trên điện thoại ===== */
-.dtlx-sbc-list { display: none; }
 @media (max-width: 768px) {
     .dtlx-sbc { display: none !important; }
-    .dtlx-sbc-list { display: block; }
     .dtlx-sbc-day { background: #fff; border: 1px solid #e3e9f4; border-radius: 12px; margin: 0 0 10px; padding: 8px 12px; }
     .dtlx-sbc-day.is-today { border-color: #1f4fd8; box-shadow: 0 0 0 2px rgba(31,79,216,.12); }
     .dtlx-sbc-day h3 { margin: 0 0 6px; font-size: 14px; color: #0d2b6b; }
     .dtlx-sbc-item { display: grid; grid-template-columns: 92px 1fr; gap: 0 10px; width: 100%; text-align: left; border: 0; border-left: 4px solid var(--b, #8aa0d6); background: var(--c, #f5f8ff); border-radius: 8px; padding: 8px 10px; margin: 0 0 6px; font: inherit; cursor: pointer; }
     .dtlx-sbc-item .dtlx-sbc-time { font-weight: 700; color: #0d2b6b; grid-row: span 3; }
     .dtlx-sbc-item small, .dtlx-sbc-item em { grid-column: 2; font-size: 12px; color: #5b6577; font-style: normal; }
-    .dtlx-sbc-none { margin: 4px 0; color: #8a93a5; font-size: 13px; }
     /* Lịch tổng (lưới giáo viên × giờ): điện thoại dùng danh sách từng giáo viên bên dưới */
     #dtlx-bd, .dtlx-bd-legend { display: none !important; }
-    .dtlx-bd-phone-note { display: block !important; }
     /* Mọi khối nội dung không được rộng hơn khung nhìn */
     .dtlx-qldt-main img, .dtlx-qldt-main video, .dtlx-qldt-main canvas, .dtlx-qldt-main iframe, .dtlx-qldt-main svg { max-width: 100%; height: auto; }
     .dtlx-qldt-main pre, .dtlx-qldt-main code { white-space: pre-wrap; word-break: break-word; }
     .dtlx-qldt-main input, .dtlx-qldt-main select, .dtlx-qldt-main textarea { max-width: 100%; box-sizing: border-box; }
 }
-.dtlx-bd-phone-note { display: none; margin: 8px 0; padding: 8px 12px; background: #eef3ff; border-radius: 8px; color: #1c3d8f; font-size: 13px; }
 
 /* Logo trung tâm: thanh bên/thanh trên, trang đăng nhập */
 a.dtlx-qldt-brand { display: flex; align-items: center; gap: 10px; }
 .dtlx-qldt-mega .dtlx-qldt-brand { flex-direction: row; align-items: center; gap: 9px; }
-.dtlx-qldt-brand-logo { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 9px; background: #fff; object-fit: contain; display: block; }
-.dtlx-qldt-brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
 
 /* ===== Dạng ứng dụng trên điện thoại: thanh tab dưới (học viên) + vùng an toàn (tai thỏ, thanh home) ===== */
 .dtlx-tabbar { display: none; }
@@ -943,8 +903,6 @@ a.dtlx-qldt-brand { display: flex; align-items: center; gap: 10px; }
     .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; font-weight: inherit; line-height: 1.2; }
     .dtlx-tabbar-item.is-active { color: #0d2b6b; border-top-color: #ffc72c; }
     .dtlx-qldt-body .dtlx-tabbar .dtlx-tabbar-item { flex: 1 1 0; min-width: 0; }
-    .dtlx-tabbar-ico { position: relative; display: inline-flex; font-style: normal; }
-    .dtlx-tabbar-badge { position: absolute; top: -5px; left: 13px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #c62828; color: #fff; font-size: 10px; font-weight: 700; line-height: 17px; text-align: center; }
     .dtlx-tabbar-item:focus-visible { outline: 2px solid #0d2b6b; outline-offset: -3px; }
     body.dtlx-has-tabbar .dtlx-qldt-main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
     body.dtlx-has-tabbar .dtlx-sticky-save { bottom: calc(58px + env(safe-area-inset-bottom)); }

@@ -126,7 +126,7 @@ export function feesCard(c: Ctx, f: any, isStudent = false): string {
   const vnd = (n: number) => numberFormat(n) + ' đ';
   const overdue = (f.schedule as any[]).reduce((a, r) => a + (r.overdue ? r.remaining : 0), 0);
   let h = `<div class="dtlx-qldt-card"><h2>Học phí và các lần thanh toán</h2><p>Tổng học phí: <strong>${vnd(f.total)}</strong> · Đã đóng ròng: <strong>${vnd(f.paid)}</strong> · Còn phải đóng: <strong>${vnd(Math.max(0, f.total - f.paid))}</strong></p>`;
-  if (overdue > 0) h += `<div class="dtlx-qldt-fee-alert" role="alert">Học phí đã quá hạn: <strong>${vnd(overdue)}</strong>. Vui lòng thanh toán hoặc liên hệ trung tâm để đối soát.</div>`;
+  if (overdue > 0) h += `<div class="[padding:14px_18px] [margin:16px_0] [border:1px_solid_#fecaca] rounded-[10px] bg-[#fff1f2] text-[#991b1b]" role="alert">Học phí đã quá hạn: <strong>${vnd(overdue)}</strong>. Vui lòng thanh toán hoặc liên hệ trung tâm để đối soát.</div>`;
   if ((f.schedule as any[]).length) h += '<h3>Lịch đóng học phí</h3>' + bizTable(['Đợt', 'Hạn đóng', 'Phải đóng', 'Đã phân bổ', 'Còn lại', 'Trạng thái'], (f.schedule as any[]).map((r, i) => ['Đợt ' + (i + 1), r.date || 'Chưa định ngày', vnd(r.amount), vnd(r.paid), vnd(r.remaining), r.overdue ? 'Quá hạn' : r.remaining > 0 ? (r.date ? 'Chưa đến hạn' : 'Chưa định ngày') : 'Đã đóng đủ']));
   else h += '<p>Chưa thiết lập các đợt đóng học phí.</p>';
   const ex = f.extra as any[];

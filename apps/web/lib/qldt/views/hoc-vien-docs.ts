@@ -26,7 +26,7 @@ export function docRow(i: number, type: string, label: string, note: string, bad
   const online = st.online ? { document_no: st.online.documentNo, issue_date: st.online.issueDate, expiry_date: st.online.expiryDate, issuer: st.online.issuer } : {};
   const info: Record<string, any> = direct ?? online;
   if (admin) {
-    h += `<details class="dtlx-qldt-doc-details"${direct ? ' open' : ''}><summary>Thông tin cơ bản để tra cứu</summary><div class="dtlx-qldt-doc-fields">`;
+    h += `<details class="dtlx-qldt-doc-details"${direct ? ' open' : ''}><summary>Thông tin cơ bản để tra cứu</summary><div class="grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] [gap:4px_12px] max-[640px]:[grid-template-columns:minmax(0,_1fr)]">`;
     for (const [key, caption] of [['document_no', 'Số giấy tờ'], ['issue_date', 'Ngày cấp'], ['expiry_date', 'Ngày hết hạn'], ['issuer', 'Nơi cấp / cơ sở cấp']] as const)
       h += `<label>${esc(caption)}<input type="${key === 'issue_date' || key === 'expiry_date' ? 'date' : 'text'}" name="docs[${i}][${key}]" value="${esc(info[key] ?? '')}" aria-label="${esc(caption + ' ' + label)}"></label>`;
     h += '</div></details>';

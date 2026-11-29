@@ -1,16 +1,12 @@
 /* Điểm danh buổi học: mỗi học viên một hàng (máy tính) hoặc một thẻ (điện thoại). Không dùng bảng nên không cuộn ngang. */
 .at-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; margin: 0 0 12px; }
 .at-head h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; color: #1c2840; }
-.at-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.at-chip { background: #eef1f7; color: #3d4a63; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; }
 .at-count { display: flex; gap: 8px; flex-wrap: wrap; }
 .at-count span { border-radius: 999px; padding: 3px 12px; font-size: 13px; font-weight: 700; background: #e4f4ea; color: #1d6b3a; }
 .at-count span.out { background: #fdeaea; color: #b32d2e; }
 .at-note { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #f5f7fb; border: 1px solid #e6eaf2; color: #3d4a63; font-size: 14px; }
 .at-note.warn { background: #fff6e0; border-color: #f2dfae; color: #7a4a00; }
 .at-note.bad { background: #fdeaea; border-color: #f3c6c6; color: #b32d2e; }
-
-.at-tools { margin: 0 0 10px; }
 .at-list { background: #fff; border: 1px solid #e6eaf2; border-radius: 12px; }
 .at-row { display: grid; grid-template-columns: minmax(180px, 1.3fr) minmax(190px, 220px) minmax(150px, 190px); align-items: center; gap: 10px 18px; padding: 12px 16px; border-top: 1px solid #eef1f6; }
 .at-list.with-km .at-row { grid-template-columns: minmax(180px, 1.3fr) minmax(190px, 220px) minmax(150px, 190px) minmax(150px, 190px); }
@@ -18,15 +14,12 @@
 .at-row.is-absent { background: #fdf7f7; }
 .at-list > .at-headrow { border-radius: 11px 11px 0 0; }
 .at-list > .at-row:last-child { border-radius: 0 0 11px 11px; }
-
-.at-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .at-ava { flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #e8eefb; color: #0d2b6b; font-weight: 700; font-size: 14px; }
 .is-absent .at-ava { background: #f6dcdc; color: #b32d2e; }
 .at-name { font-size: 15px; font-weight: 600; color: #1c2840; line-height: 1.3; overflow-wrap: anywhere; }
 .at-cell { min-width: 0; }
 
 /* Nút chọn Có mặt / Vắng (radio thật, bàn phím và đọc màn hình dùng được) */
-.at-seg { display: inline-flex; width: 100%; max-width: 220px; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; background: #fff; }
 .at-opt { flex: 1; position: relative; margin: 0; cursor: pointer; }
 .at-opt input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .at-opt span { display: flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 12px; font-size: 14px; font-weight: 600; color: #475467; transition: background .12s; }
@@ -43,26 +36,20 @@
 .at-step input { flex: 1; min-width: 0; width: 64px; max-width: 84px; height: 38px; min-height: 38px; margin: 0; padding: 0 6px; text-align: center; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 15px; font-variant-numeric: tabular-nums; background: #fff; }
 .at-step input:read-only { background: #f1f3f7; color: #98a2b3; }
 .at-step input.is-bad { border-color: #c62828; background: #fff5f5; }
-.at-unit { color: #667085; font-size: 13px; }
 
 /* Kết quả + nhận xét (thực hành 1 kèm 1) nằm dòng dưới của hàng */
-.at-extra { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 10px 14px; padding-left: 44px; }
 .at-f { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 12.5px; font-weight: 700; color: #475467; }
 .at-f b { color: #c62828; }
-.at-dat { margin-top: 4px; }
 .at-thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
 .at-thumbs a { display: block; width: 72px; height: 54px; border-radius: 8px; overflow: hidden; border: 1px solid #cbd5e1; }
 .at-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .at-f input[type="file"] { height: auto; min-height: 40px; padding: 7px 10px; width: 100%; }
 .at-f small { font-weight: 400; color: #667085; }
-.at-addphotos { margin-top: 18px; }
 .at-addphoto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid #e4e7ec; }
 .at-addphoto .at-name { flex: 1 1 160px; font-weight: 600; }
 .at-addphoto input[type="file"] { flex: 2 1 220px; min-width: 0; }
 .at-f select, .at-f input { height: 40px; min-height: 40px; margin: 0; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 400; color: #1c2840; background: #fff; width: 100%; box-sizing: border-box; }
 .at-f select:disabled, .at-f input:disabled { background: #f1f3f7; color: #98a2b3; }
-
-.at-reason { margin: 14px 0 0; }
 
 /* Thanh lưu cố định ở đáy */
 .at-bar { position: sticky; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px -4px 0; padding: 10px 4px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to bottom, rgba(242,244,248,0), #f2f4f8 30%); }
@@ -77,18 +64,14 @@
   .at-row, .at-list.with-km .at-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); background: #fff; border: 1px solid #e6eaf2; border-radius: 12px; padding: 14px; gap: 12px; }
   .at-row.is-absent { background: #fdf7f7; }
   .at-list > .at-row:last-child { border-radius: 12px; }
-  .at-who { grid-column: 1 / -1; }
   .at-cell[data-label="Có mặt / Vắng"] { grid-column: 1 / -1; }
-  .at-seg { max-width: none; }
   .at-opt span { min-height: 48px; font-size: 15px; }
   .at-cell[data-label]:not([data-label="Có mặt / Vắng"])::before { content: attr(data-label); display: block; margin: 0 0 4px; font-size: 12.5px; font-weight: 700; color: #475467; }
   .at-step input { max-width: none; }
-  .at-extra { padding-left: 0; grid-template-columns: minmax(0, 1fr); }
   body.dtlx-has-tabbar .at-bar { bottom: calc(58px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 560px) { .at-bar { flex-wrap: wrap; } .at-total { flex: 1 1 100%; } .at-bar .dtlx-qldt-btn { flex: 1; } }
 @media (max-width: 400px) {
   .at-step { flex-wrap: wrap; }
-  .at-unit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .at-opt span { transition: none; } }
