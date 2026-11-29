@@ -2,84 +2,142 @@
    Nguyên tắc: một việc một hàng, nhãn nằm trên ô nhập, nút bấm đủ lớn, hai ô cùng loại đứng cạnh nhau. */
 @media (max-width: 640px) {
   /* ---- Ô tìm + các ô chọn + nút (Học viên, Lớp học, Nhân viên, Học phí, Nhật ký, Lịch học…) ---- */
-  .dtlx-qldt-body form.dtlx-qldt-inline-filter:not([hidden]) { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; margin: 0 0 12px; align-items: stretch; flex: none; }
-  .dtlx-qldt-body .dtlx-qldt-inline-filter > :is(input[type="search"], input[type="text"], input[name="s"]) { grid-column: 1 / -1; }
-  .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select, .dtlx-ss) { width: 100%; min-width: 0; max-width: none; flex: none; margin: 0; }
-  .dtlx-qldt-body .dtlx-qldt-inline-filter > :is(button, .dtlx-qldt-btn) { grid-column: 1 / -1; justify-content: center; text-align: center; margin: 0; }
-  .dtlx-qldt-body .dtlx-qldt-toolbar { gap: 10px; }
-  .dtlx-qldt-body .dtlx-qldt-toolbar > span { flex: 1 1 auto; }
+  .dtlx-qldt-body form.dtlx-qldt-inline-filter:not([hidden]) {
+    @apply !grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] w-[100%] [margin:0_0_12px] items-stretch [flex:none]; }
+  .dtlx-qldt-body .dtlx-qldt-inline-filter > :is(input[type="search"], input[type="text"], input[name="s"]) {
+    @apply [grid-column:1_/_-1]; }
+  .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select, .dtlx-ss) {
+    @apply w-[100%] [min-width:0] [max-width:none] [flex:none] [margin:0]; }
+  .dtlx-qldt-body .dtlx-qldt-inline-filter > :is(button, .dtlx-qldt-btn) {
+    @apply [grid-column:1_/_-1] justify-center text-center [margin:0]; }
+  .dtlx-qldt-body .dtlx-qldt-toolbar {
+    @apply gap-[10px]; }
+  .dtlx-qldt-body .dtlx-qldt-toolbar > span {
+    @apply [flex:1_1_auto]; }
 
   /* ---- Lịch tổng: hàng điều hướng ngày, ô chọn ngày, phần xuất Excel ---- */
-  body.dtlx-qldt-body .dtlx-bd-toolbar { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 10px; margin: 12px 0; }
-  body.dtlx-qldt-body .dtlx-bd-toolbar > a.dtlx-qldt-btn { justify-content: center; margin: 0; }
-  body.dtlx-qldt-body .dtlx-bd-toolbar > button[onclick*="print"] { display: none; }           /* in lịch từ điện thoại ít dùng; máy tính vẫn có */
-  body.dtlx-qldt-body .dtlx-bd-toolbar > :is(.dtlx-bd-date, body.dtlx-qldt-body .dtlx-bd-export, body.dtlx-qldt-body .dtlx-bd-legend) { grid-column: 1 / -1; margin: 0; }
-  body.dtlx-qldt-body .dtlx-bd-date label, body.dtlx-qldt-body .dtlx-bd-export label { text-align: left; display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 12.5px; font-weight: 600; color: #475467; margin: 0; }
-  body.dtlx-qldt-body .dtlx-bd-date input, body.dtlx-qldt-body .dtlx-bd-export input { width: 100%; min-width: 0; margin: 0; }
-  body.dtlx-qldt-body .dtlx-bd-export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border: 1px solid #e6eaf2; border-radius: 10px; background: #f8fafc; }
-  body.dtlx-qldt-body .dtlx-bd-export::before { content: "Xuất Excel theo khoảng ngày"; grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: #1c2840; }
-  body.dtlx-qldt-body .dtlx-bd-export > button { grid-column: 1 / -1; justify-content: center; margin: 0; }
-  body.dtlx-qldt-body .dtlx-cap { font-size: 0; }                                                 /* thay "Xuất Excel từ" / "đến" bằng nhãn ngắn, rõ nghĩa hơn khi ô nằm riêng */
-  body.dtlx-qldt-body .dtlx-cap::before { content: attr(data-short); font-size: 12.5px; }
-  body.dtlx-qldt-body .dtlx-bd-legend { margin-left: 0; flex-wrap: wrap; gap: 8px 14px; }
+  body.dtlx-qldt-body .dtlx-bd-toolbar {
+    @apply grid [grid-template-columns:52px_minmax(0,_1fr)_52px] gap-[10px] [margin:12px_0]; }
+  body.dtlx-qldt-body .dtlx-bd-toolbar > a.dtlx-qldt-btn {
+    @apply justify-center [margin:0]; }
+  body.dtlx-qldt-body .dtlx-bd-toolbar > button[onclick*="print"] {
+    @apply hidden; }           /* in lịch từ điện thoại ít dùng; máy tính vẫn có */
+  body.dtlx-qldt-body .dtlx-bd-toolbar > :is(.dtlx-bd-date, body.dtlx-qldt-body .dtlx-bd-export, body.dtlx-qldt-body .dtlx-bd-legend) {
+    @apply [grid-column:1_/_-1] [margin:0]; }
+  body.dtlx-qldt-body .dtlx-bd-date label, body.dtlx-qldt-body .dtlx-bd-export label {
+    @apply text-left flex flex-col items-stretch gap-[4px] [font-size:12.5px] font-semibold [color:#475467] [margin:0]; }
+  body.dtlx-qldt-body .dtlx-bd-date input, body.dtlx-qldt-body .dtlx-bd-export input {
+    @apply w-[100%] [min-width:0] [margin:0]; }
+  body.dtlx-qldt-body .dtlx-bd-export {
+    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [padding:12px] [border:1px_solid_#e6eaf2] [border-radius:10px] [background:#f8fafc]; }
+  body.dtlx-qldt-body .dtlx-bd-export::before { @apply [grid-column:1_/_-1] [font-size:13px] font-bold [color:#1c2840]; content: "Xuất Excel theo khoảng ngày"; }
+  body.dtlx-qldt-body .dtlx-bd-export > button {
+    @apply [grid-column:1_/_-1] justify-center [margin:0]; }
+  body.dtlx-qldt-body .dtlx-cap {
+    @apply [font-size:0]; }                                                 /* thay "Xuất Excel từ" / "đến" bằng nhãn ngắn, rõ nghĩa hơn khi ô nằm riêng */
+  body.dtlx-qldt-body .dtlx-cap::before {
+    @apply [content:attr(data-short)] [font-size:12.5px]; }
+  body.dtlx-qldt-body .dtlx-bd-legend {
+    @apply [margin-left:0] flex-wrap [gap:8px_14px]; }
 
   /* ---- Giờ dạy giáo viên: dòng "← Trước | ngày | Sau → | Hôm nay" ---- */
-  .dtlx-gd-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: center; margin: 4px 0 12px; }
-  .dtlx-gd-nav > strong { grid-column: 1 / -1; order: -1; text-align: center; font-size: 17px; color: #1c2840; }
-  .dtlx-gd-nav > a { justify-content: center; text-align: center; margin: 0; }
-  .dtlx-gd-nav > a:nth-of-type(3) { order: 2; }                              /* Hôm nay ở giữa */
-  .dtlx-gd-nav > a:nth-of-type(2) { order: 3; }
+  .dtlx-gd-nav {
+    @apply grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] gap-[10px] items-center [margin:4px_0_12px]; }
+  .dtlx-gd-nav > strong {
+    @apply [grid-column:1_/_-1] [order:-1] text-center [font-size:17px] [color:#1c2840]; }
+  .dtlx-gd-nav > a {
+    @apply justify-center text-center [margin:0]; }
+  .dtlx-gd-nav > a:nth-of-type(3) {
+    @apply [order:2]; }                              /* Hôm nay ở giữa */
+  .dtlx-gd-nav > a:nth-of-type(2) {
+    @apply [order:3]; }
 
   /* ---- Lọc giáo viên ở Đăng ký lịch học ---- */
-  body.dtlx-qldt-body .dtlx-sbc-filter { margin: 0 0 10px; width: 100%; }
-  body.dtlx-qldt-body .dtlx-sbc-filter label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 12.5px; font-weight: 600; color: #475467; }
-  body.dtlx-qldt-body .dtlx-sbc-filter select { width: 100%; }
+  body.dtlx-qldt-body .dtlx-sbc-filter {
+    @apply [margin:0_0_10px] w-[100%]; }
+  body.dtlx-qldt-body .dtlx-sbc-filter label {
+    @apply flex flex-col items-stretch gap-[4px] [font-size:12.5px] font-semibold [color:#475467]; }
+  body.dtlx-qldt-body .dtlx-sbc-filter select {
+    @apply w-[100%]; }
 }
 
 /* ---- Lịch tháng/tuần/ngày: tiêu đề, hàng ‹ Hôm nay ›, nút chọn chế độ xem chiếm đủ ngang ---- */
 @media (max-width: 600px) {
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav { margin: 0; padding: 0; width: 100%; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > p { grid-column: 1 / -1; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > :is(a, button) { display: flex; align-items: center; justify-content: center; text-align: center; margin: 0; min-height: 52px; height: auto; align-self: stretch; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; justify-content: stretch; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar h2 { order: -1; width: auto; grid-column: 1; text-align: left; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav { grid-column: 1; grid-row: auto; display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="-1"] { order: 1; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-today] { order: 2; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="1"] { order: 3; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch { grid-column: 1; grid-row: auto; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch > button { justify-content: center; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters label { max-width: none; min-width: 0; flex: none; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters [data-calendar-reset] { grid-column: 1 / -1; margin: 0; width: 100%; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav {
+    @apply [margin:0] [padding:0] w-[100%]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading {
+    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [margin:0_0_14px]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > p {
+    @apply [grid-column:1_/_-1]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > :is(a, button) {
+    @apply flex items-center justify-center text-center [margin:0] min-h-[52px] [height:auto] [align-self:stretch]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar {
+    @apply grid [grid-template-columns:minmax(0,_1fr)] gap-[10px] [padding:12px] [justify-content:stretch]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar h2 {
+    @apply [order:-1] [width:auto] [grid-column:1] text-left; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav {
+    @apply [grid-column:1] [grid-row:auto] grid [grid-template-columns:52px_minmax(0,_1fr)_52px] gap-[8px]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="-1"] {
+    @apply [order:1]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-today] {
+    @apply [order:2]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="1"] {
+    @apply [order:3]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch {
+    @apply [grid-column:1] [grid-row:auto] [margin:0] grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] w-[100%]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch > button {
+    @apply justify-center; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters {
+    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [align-items:end]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters label {
+    @apply [max-width:none] [min-width:0] [flex:none]; }
+  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters [data-calendar-reset] {
+    @apply [grid-column:1_/_-1] [margin:0] w-[100%]; }
 }
 
 /* ---- Nút "Bộ lọc" (thu gọn bộ lọc trên điện thoại) ---- */
-.dtlx-fc-btn { display: none; }
+.dtlx-fc-btn {
+  @apply hidden; }
 @media (max-width: 640px) {
-  .dtlx-qldt-body .dtlx-fc-btn { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 46px; margin: 0 0 10px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #1c2840; font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; grid-column: 1 / -1; box-shadow: none; text-transform: none; letter-spacing: 0; }
-  .dtlx-qldt-body .dtlx-fc-btn.is-active { border-color: #0d2b6b; }
-  .dtlx-qldt-body .dtlx-fc-btn[aria-expanded="true"] { background: #f4f7fc; border-color: #0d2b6b; }
-  .dtlx-fc-btn .dtlx-fc-label::before { content: ""; display: inline-block; width: 16px; height: 16px; margin: 0 8px -3px 0; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d2b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18l-7 8v6l-4 2v-8z'/%3E%3C/svg%3E"); }
+  .dtlx-qldt-body .dtlx-fc-btn { @apply flex items-center justify-between gap-[10px] w-[100%] min-h-[46px] [margin:0_0_10px] [padding:0_14px] [border:1px_solid_#cbd5e1] [border-radius:10px] [background:#fff] [color:#1c2840] text-left cursor-pointer [grid-column:1_/_-1] [box-shadow:none] [text-transform:none] [letter-spacing:0]; font: inherit; font-size: 15px; font-weight: 600; }
+  .dtlx-qldt-body .dtlx-fc-btn.is-active {
+    @apply [border-color:#0d2b6b]; }
+  .dtlx-qldt-body .dtlx-fc-btn[aria-expanded="true"] {
+    @apply [background:#f4f7fc] [border-color:#0d2b6b]; }
+  .dtlx-fc-btn .dtlx-fc-label::before { @apply inline-block w-[16px] h-[16px] [margin:0_8px_-3px_0]; content: ""; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d2b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5h18l-7 8v6l-4 2v-8z'/%3E%3C/svg%3E"); }
   .dtlx-fc-btn[data-kind="export"] .dtlx-fc-label::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d2b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m0 0l-4-4m4 4l4-4M4 21h16'/%3E%3C/svg%3E"); }
-  .dtlx-fc-btn .dtlx-fc-end { display: inline-flex; align-items: center; gap: 10px; }
-  .dtlx-fc-btn .dtlx-fc-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: #0d2b6b; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
-  .dtlx-fc-btn .dtlx-fc-count[hidden] { display: none; }
-  .dtlx-fc-btn .dtlx-fc-caret { width: 8px; height: 8px; border-right: 2px solid #475467; border-bottom: 2px solid #475467; transform: rotate(45deg); margin-top: -3px; transition: transform .15s; }
-  .dtlx-fc-btn[aria-expanded="true"] .dtlx-fc-caret { transform: rotate(-135deg); margin-top: 3px; }
-  body.dtlx-qldt-body .dtlx-fc:not(.dtlx-fc-open) { display: none !important; }
-  body.dtlx-qldt-body .dtlx-fc.dtlx-fc-open { margin-bottom: 12px; }
+  .dtlx-fc-btn .dtlx-fc-end {
+    @apply inline-flex items-center gap-[10px]; }
+  .dtlx-fc-btn .dtlx-fc-count {
+    @apply min-w-[22px] h-[22px] [padding:0_7px] [border-radius:11px] [background:#0d2b6b] [color:#fff] [font-size:12px] font-bold [line-height:22px] text-center; }
+  .dtlx-fc-btn .dtlx-fc-count[hidden] {
+    @apply hidden; }
+  .dtlx-fc-btn .dtlx-fc-caret {
+    @apply w-[8px] h-[8px] [border-right:2px_solid_#475467] [border-bottom:2px_solid_#475467] [transform:rotate(45deg)] mt-[-3px] [transition:transform_.15s]; }
+  .dtlx-fc-btn[aria-expanded="true"] .dtlx-fc-caret {
+    @apply [transform:rotate(-135deg)] mt-[3px]; }
+  body.dtlx-qldt-body .dtlx-fc:not(.dtlx-fc-open) {
+    @apply !hidden; }
+  body.dtlx-qldt-body .dtlx-fc.dtlx-fc-open {
+    @apply mb-[12px]; }
 }
 
 /* ---- Thẻ trên điện thoại: ô nhiều phần căn lề đều (tên + mã, thanh tiến độ + chú thích…) ---- */
 @media (max-width: 768px) {
-  table.dtlx-cards td > .dtlx-cell-body { flex: 1 1 auto; min-width: 0; text-align: right; line-height: 1.45; }
-  table.dtlx-cards td > .dtlx-cell-body > small, table.dtlx-cards td > .dtlx-cell-body > br + small { display: block; color: #667085; }
-  table.dtlx-cards td > .dtlx-cell-body > br { display: none; }
-  table.dtlx-cards td:has(.dtlx-progress-wrap) { display: block !important; text-align: left; }
-  table.dtlx-cards td:has(.dtlx-progress-wrap)::before { display: block !important; max-width: none !important; margin-bottom: 6px; }
-  table.dtlx-cards td:has(.dtlx-progress-wrap) > .dtlx-cell-body { display: block; text-align: left; }
-  table.dtlx-cards td .dtlx-progress-wrap { min-width: 0; width: 100%; }
-  table.dtlx-cards td .dtlx-progress-wrap > small { text-align: left; }
+  table.dtlx-cards td > .dtlx-cell-body {
+    @apply [flex:1_1_auto] [min-width:0] text-right [line-height:1.45]; }
+  table.dtlx-cards td > .dtlx-cell-body > small, table.dtlx-cards td > .dtlx-cell-body > br + small {
+    @apply block [color:#667085]; }
+  table.dtlx-cards td > .dtlx-cell-body > br {
+    @apply hidden; }
+  table.dtlx-cards td:has(.dtlx-progress-wrap) {
+    @apply !block text-left; }
+  table.dtlx-cards td:has(.dtlx-progress-wrap)::before {
+    @apply !block ![max-width:none] mb-[6px]; }
+  table.dtlx-cards td:has(.dtlx-progress-wrap) > .dtlx-cell-body {
+    @apply block text-left; }
+  table.dtlx-cards td .dtlx-progress-wrap {
+    @apply [min-width:0] w-[100%]; }
+  table.dtlx-cards td .dtlx-progress-wrap > small {
+    @apply text-left; }
 }

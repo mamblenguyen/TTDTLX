@@ -1,0 +1,19 @@
+/* nguồn: lib/qldt/views/hoc-vien.ts (khối 2) */
+.dtlx-loadmore {
+  @apply flex flex-col items-center gap-[8px] [margin:16px_0];
+}
+.dtlx-loadmore button {
+  @apply min-w-[240px] justify-center;
+}
+.dtlx-loadmore button[hidden] {
+  @apply !hidden;
+}
+.dtlx-loadmore-info {
+  @apply [color:#667085] [font-size:13px];
+}
+@media(max-width:640px) {
+  .dtlx-loadmore button {
+    @apply w-[100%];
+  }
+}
+

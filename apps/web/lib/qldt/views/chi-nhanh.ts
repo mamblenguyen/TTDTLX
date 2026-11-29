@@ -1,5 +1,6 @@
 /** Trang Chi nhánh (chỉ Quản trị viên cấp cao) + nhận bộ lọc chi nhánh trên thanh menu (mọi nhân viên có từ 2 chi nhánh). */
 import { esc, url } from '../html';
+import { assetUrl } from '../assets';
 import { Ctx, api, isSuperAdmin } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
@@ -17,7 +18,7 @@ function listHtml(c: Ctx, d: any): string {
   const active = (d.rows as any[]).filter((r) => r.status === 'hoat_dong').length;
   let h = layoutStart(c, SLUG, 'Chi nhánh') + flash(c);
   for (const w of d.warnings as string[]) h += `<div class="dtlx-qldt-flash dtlx-qldt-flash--error">${esc(w)}</div>`;
-  h += `<style>.dtlx-code{display:inline-block;background:#e4ecff;color:#1c3d8f;border-radius:6px;padding:1px 8px;font-weight:700}.dtlx-def{background:#e0f3e7;color:#1d6b3a;font-size:11px;padding:0 6px;border-radius:8px;margin-left:6px}.dtlx-off{opacity:.55}.dtlx-bdg{display:inline-block;padding:1px 10px;border-radius:10px;font-size:12px}.dtlx-bdg.on{background:#e0f3e7;color:#1d6b3a}.dtlx-bdg.off{background:#e6e6e6;color:#555}@media(max-width:760px){.dtlx-branch-table thead{display:none}.dtlx-branch-table td{display:block;padding:3px 0}.dtlx-branch-table td::before{content:attr(data-l) ': ';font-weight:600;color:#666}.dtlx-branch-table tr{display:block;border:1px solid #dfe3ee;border-radius:8px;padding:8px;margin-bottom:8px}}</style>`;
+  h += `<link rel="stylesheet" href="${assetUrl('/legacy/inline/chi-nhanh.css')}">`;
   h += `<div class="dtlx-qldt-toolbar"><span>${d.rows.length} chi nhánh, ${active} đang hoạt động</span><a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url(SLUG, { action: 'them' }))}">+ Thêm chi nhánh</a></div>`;
   h += '<div class="dtlx-qldt-card"><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table dtlx-branch-table"><thead><tr><th>Mã</th><th>Chi nhánh</th><th>Liên hệ</th><th>Người phụ trách</th><th>Trạng thái</th><th></th></tr></thead><tbody>';
   for (const r of d.rows as any[]) {

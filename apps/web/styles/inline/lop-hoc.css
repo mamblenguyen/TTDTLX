@@ -1,0 +1,28 @@
+/* nguồn: lib/qldt/views/lop-hoc.ts (khối 1) */
+#dtlx-class-form {
+  @apply [max-width:none];
+}
+.cls-grid {
+  @apply grid [grid-template-columns:minmax(0,1fr)_minmax(0,1fr)] gap-[28px] [align-items:start];
+}
+.cls-grid.one {
+  @apply [grid-template-columns:minmax(0,760px)];
+}
+.cls-col {
+  @apply [min-width:0];
+}
+.cls-col+.cls-col {
+  @apply [border-left:1px_solid_#e6eaf2] pl-[28px];
+}
+.cls-students #dtlx-stu-list {
+  @apply !max-h-[520px];
+}
+@media(max-width:1000px) {
+  .cls-grid {
+    @apply [grid-template-columns:minmax(0,1fr)];
+  }
+  .cls-col+.cls-col {
+    @apply [border-left:0] [padding-left:0] [border-top:1px_solid_#e6eaf2] pt-[18px];
+  }
+}
+

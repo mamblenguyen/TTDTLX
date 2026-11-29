@@ -1,0 +1,11 @@
+/* nguồn: lib/qldt/views/today-banner.ts (khối 3) */
+.dtlx-tbar {
+  @apply flex flex-wrap gap-[8px] [margin:0_0_14px];
+}
+.dtlx-tbar a {
+  @apply [flex:1_1_180px] flex items-center justify-center min-h-[46px] [border-radius:12px] [border:1px_solid_#cbd5e1] [background:#fff] [color:#0d2b6b] font-bold [text-decoration:none] [padding:0_12px] text-center;
+}
+.dtlx-tbar a[aria-current] {
+  @apply [background:#0d2b6b] [color:#fff] [border-color:#0d2b6b];
+}
+

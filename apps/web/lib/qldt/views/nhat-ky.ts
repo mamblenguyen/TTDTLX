@@ -1,5 +1,6 @@
 /** Nhật ký hệ thống – port của views/nhat-ky.php. */
 import { esc, numberFormat, url } from '../html';
+import { assetUrl } from '../assets';
 import { api } from '../session';
 import { layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
@@ -27,7 +28,7 @@ export const view: View = {
     if (d.rows.length) {
       const base = url(SLUG, { module: d.module, partial: 1 });
       h += `<div class="dtlx-loadmore dtlx-no-print" id="dtlx-loadmore" data-url="${esc(base)}" data-last="${lastId}" data-shown="${d.rows.length}">
-<style>.dtlx-loadmore{display:flex;flex-direction:column;align-items:center;gap:8px;margin:16px 0}.dtlx-loadmore button{min-width:240px;justify-content:center}.dtlx-loadmore button[hidden]{display:none!important}.dtlx-loadmore-info{color:#667085;font-size:13px}@media(max-width:640px){.dtlx-loadmore button{width:100%}}</style>
+<link rel="stylesheet" href="${assetUrl('/legacy/inline/nhat-ky.css')}">
 <button type="button" class="dtlx-qldt-btn"${d.remaining > 0 ? '' : ' hidden'}>Tải thêm ${MORE} bản ghi</button><span class="dtlx-loadmore-info">Đang hiện ${d.rows.length} / ${numberFormat(d.total)} hoạt động</span></div>
 <script>(function(){var box=document.getElementById('dtlx-loadmore');if(!box)return;var btn=box.querySelector('button'),info=box.querySelector('.dtlx-loadmore-info'),table=document.querySelector('table.dtlx-qldt-table'),tb=table&&table.tBodies[0],last=box.dataset.last,shown=Number(box.dataset.shown),busy=false,label=btn.textContent;if(!tb)return;
 btn.addEventListener('click',function(){if(busy)return;busy=true;btn.disabled=true;btn.textContent='Đang tải…';
