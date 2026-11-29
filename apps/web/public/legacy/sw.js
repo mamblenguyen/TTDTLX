@@ -2,7 +2,7 @@
  * NGUYÊN TẮC BẢO MẬT: chỉ lưu đệm tệp tĩnh công khai (/legacy/*, phông chữ). KHÔNG BAO GIỜ lưu trang /admin, /api,
  * tệp giấy tờ hay bất kỳ phản hồi nào có dữ liệu theo người dùng; mọi yêu cầu đó luôn đi thẳng ra mạng.
  * Khi mất mạng, trang điều hướng chỉ hiện trang "mất kết nối" tĩnh (không có dữ liệu cá nhân). */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const STATIC = 'dtlx-static-' + VERSION;
 const OFFLINE_URL = '/legacy/offline.html';
 
