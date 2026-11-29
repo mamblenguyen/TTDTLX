@@ -6,7 +6,7 @@ export const bizLabel = (v: unknown): string => (Object.prototype.hasOwnProperty
 
 export type Cell = string | number | { url: string; text: string };
 export function bizTable(head: string[], rows: Cell[][]): string {
-  return `<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr>${head.map((v) => `<th>${esc(bizLabel(v))}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td>${typeof v === 'object' ? `<a class="dtlx-qldt-voucher-link" href="${esc(v.url)}">${esc(v.text)}</a>` : esc(bizLabel(v))}</td>`).join('')}</tr>`).join('')}${rows.length ? '' : `<tr><td colspan="${head.length}">Chưa có dữ liệu.</td></tr>`}</tbody></table></div>`;
+  return `<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr>${head.map((v) => `<th>${esc(bizLabel(v))}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((v) => `<td>${typeof v === 'object' ? `<a class="inline-flex whitespace-nowrap items-center [padding:6px_10px] rounded-[6px] bg-[#eff6ff] text-[#1d4ed8] font-semibold" href="${esc(v.url)}">${esc(v.text)}</a>` : esc(bizLabel(v))}</td>`).join('')}</tr>`).join('')}${rows.length ? '' : `<tr><td colspan="${head.length}">Chưa có dữ liệu.</td></tr>`}</tbody></table></div>`;
 }
 
 /* ---- biz_field / biz_form (business-ui.php) ---- */

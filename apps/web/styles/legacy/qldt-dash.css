@@ -68,7 +68,6 @@
 .dd-diff b { color: var(--dd-ink); font-weight: 600; }
 
 /* Thẻ cảnh báo sớm: các cột con */
-.dd-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 4px 28px; }
 
 /* Nút nhỏ trong hàng giữ gọn */
 .dd-page .dd-act .dtlx-qldt-btn { margin: 0; white-space: nowrap; }

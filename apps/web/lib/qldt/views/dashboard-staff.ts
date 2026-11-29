@@ -91,7 +91,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
     const a = d.alerts, total = a.counts.vehicles + a.counts.teachers + a.counts.students + a.counts.unattended;
     const li = (x: any) => row({ when: [dmy(x.date)], title: x.name, tags: x.over ? [tag('Đã quá hạn', 'bad')] : [], meta: [x.what] });
     const col = (title: string, n: number, rows: string[]) => (rows.length ? `<div><h3>${esc(title)} (${n})</h3>${list(rows)}</div>` : '');
-    watch.push(card('Cảnh báo sớm', (total ? '' : empty('Không có giấy tờ sắp hết hạn hay buổi chưa điểm danh.')) + `<div class="dd-cols">`
+    watch.push(card('Cảnh báo sớm', (total ? '' : empty('Không có giấy tờ sắp hết hạn hay buổi chưa điểm danh.')) + `<div class="grid [grid-template-columns:repeat(auto-fit,_minmax(min(100%,_280px),_1fr))] [gap:4px_28px]">`
       + col('Buổi đã qua chưa điểm danh', a.counts.unattended, (a.unattended as any[]).map((s) => row({ when: [dmy(s.date), s.start], title: s.className, meta: ['GV ' + (s.teacher || '—')] })))
       + col('Xe sắp hết hạn giấy tờ', a.counts.vehicles, (a.vehicles as any[]).map(li))
       + col('Giáo viên sắp hết hạn giấy phép', a.counts.teachers, (a.teachers as any[]).map(li))

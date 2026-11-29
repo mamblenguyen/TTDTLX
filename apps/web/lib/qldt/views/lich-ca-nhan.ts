@@ -35,10 +35,10 @@ export async function buildCalendar(c: Ctx, q: Record<string, string> = {}, comp
   const opt = (rows: { id: number; name: string }[]) => rows.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
   const typeOpts = TYPES.map((t) => `<option>${esc(t)}</option>`).join('');
   let h = '';
-  h += `<section id="dtlx-calendar" class="dtlx-schedule-page">
+  h += `<section id="dtlx-calendar" class="[max-width:none] w-full">
  <div class="dtlx-schedule-heading"><p>${student ? 'Bấm buổi học để xem giờ, giáo viên và địa điểm.' : 'Bấm ngày hoặc khung giờ để xếp lịch; bấm buổi để xem chi tiết và bấm Điểm danh. Kéo buổi sang ngày/giờ khác để đổi lịch.'}</p>${student ? '' : `<a class="dtlx-qldt-btn" href="${esc(url('lich-hoc', { bang: 1 }))}">Danh sách / Sửa lịch</a><button type="button" class="dtlx-schedule-add" data-calendar-new>+ Xếp lịch</button>`}</div>
  <div id="dtlx-calendar-status" class="dtlx-calendar-status" role="status" aria-live="polite"></div>
- <div class="dtlx-schedule-stats" id="dtlx-calendar-stats"></div>
+ <div class="grid [grid-template-columns:repeat(4,minmax(0,1fr))] gap-[12px] mb-[14px] max-[780px]:[grid-template-columns:repeat(2,minmax(0,1fr))]" id="dtlx-calendar-stats"></div>
  <div class="dtlx-schedule-main-card">
   <div class="dtlx-schedule-toolbar"><div class="dtlx-schedule-nav"><button type="button" data-calendar-nav="-1" aria-label="Kỳ trước">‹</button><button type="button" data-calendar-nav="1" aria-label="Kỳ sau">›</button><button type="button" data-calendar-today>Hôm nay</button></div><h2 id="dtlx-calendar-title"></h2><div class="dtlx-schedule-view-switch" aria-label="Chế độ xem">${[['month', 'Tháng'], ['week', 'Tuần'], ['day', 'Ngày']].map(([k, l]) => `<button type="button" data-calendar-view="${k}">${l}</button>`).join('')}</div></div>
   <div class="dtlx-calendar-filters"><label>Đến ngày<input type="date" data-calendar-date value="${esc(d.date)}"></label>
@@ -76,8 +76,8 @@ ${panel ? panel.html : ''}
 <script id="dtlx-calendar-data" type="application/json">${safeJson(config)}</script>`;
 
   if (!student) h = h.replace('<div id="dtlx-calendar-grid"', '<p class="dtlx-schedule-hint" style="margin:6px 12px"><span style="display:inline-block;width:26px;height:12px;vertical-align:middle;border:2px solid #eaa800;background:repeating-linear-gradient(135deg,#fff3c4,#fff3c4 4px,#fff 4px,#fff 7px)"></span> <strong>Sọc vàng</strong>: đề nghị đang chờ bạn duyệt (bấm để duyệt) &nbsp;·&nbsp; <span style="display:inline-block;width:26px;height:12px;vertical-align:middle;outline:2px solid #f08c00"></span> <strong>Viền cam ✱</strong>: lịch vừa đổi</p><div id="dtlx-calendar-grid"');
-  if (compact === 'light') h = h.replace('<div class="dtlx-schedule-stats" id="dtlx-calendar-stats">', '<div class="dtlx-schedule-stats" id="dtlx-calendar-stats" style="display:none">');
-  else if (compact) h = h.replace('<div class="dtlx-schedule-heading">', '<div class="dtlx-schedule-heading" style="display:none">').replace('<div class="dtlx-schedule-stats" id="dtlx-calendar-stats">', '<div class="dtlx-schedule-stats" id="dtlx-calendar-stats" style="display:none">').replace('<div class="dtlx-calendar-filters">', '<div class="dtlx-calendar-filters" style="display:none">');
+  if (compact === 'light') h = h.replace('<div class="grid [grid-template-columns:repeat(4,minmax(0,1fr))] gap-[12px] mb-[14px] max-[780px]:[grid-template-columns:repeat(2,minmax(0,1fr))]" id="dtlx-calendar-stats">', '<div class="grid [grid-template-columns:repeat(4,minmax(0,1fr))] gap-[12px] mb-[14px] max-[780px]:[grid-template-columns:repeat(2,minmax(0,1fr))]" id="dtlx-calendar-stats" style="display:none">');
+  else if (compact) h = h.replace('<div class="dtlx-schedule-heading">', '<div class="dtlx-schedule-heading" style="display:none">').replace('<div class="grid [grid-template-columns:repeat(4,minmax(0,1fr))] gap-[12px] mb-[14px] max-[780px]:[grid-template-columns:repeat(2,minmax(0,1fr))]" id="dtlx-calendar-stats">', '<div class="grid [grid-template-columns:repeat(4,minmax(0,1fr))] gap-[12px] mb-[14px] max-[780px]:[grid-template-columns:repeat(2,minmax(0,1fr))]" id="dtlx-calendar-stats" style="display:none">').replace('<div class="dtlx-calendar-filters">', '<div class="dtlx-calendar-filters" style="display:none">');
   if (!student && waitingRows.length) h += reviewDialogs(c, waitingRows.filter((e) => e.canReview && e.to?.ngay), new URL(c.req.url).pathname + new URL(c.req.url).search);
   return { extraHead: '', html: h, scripts: panel ? ['qldt-calendar', 'qldt-selfbook'] : ['qldt-calendar'], student, data: d };
 }

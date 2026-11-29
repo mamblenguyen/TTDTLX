@@ -46,11 +46,11 @@ export const view: View = {
     h += '<span class="dtlx-bd-legend"><i class="is-free"></i>Trống <i class="is-busy"></i>Có buổi <i class="is-off"></i>Nghỉ / ngoài giờ</span></div>';
     if (!data.teachers.length) h += '<p class="dtlx-sb-note">Chưa có giáo viên đang làm việc.</p></div>';
     else {
-      h += `<div class="dtlx-bd" id="dtlx-bd" style="--bd-cols:${data.teachers.length};--bd-row:${px}px"><div class="dtlx-bd-head"><div class="dtlx-bd-corner">Giờ</div>${data.teachers.map((t: any) => `<div class="dtlx-bd-th" title="${esc(t.name)}">${esc(t.name)}</div>`).join('')}</div><div class="dtlx-bd-body" style="height:${rows * px}px"><div class="dtlx-bd-hours">`;
+      h += `<div class="dtlx-bd" id="dtlx-bd" style="--bd-cols:${data.teachers.length};--bd-row:${px}px"><div class="dtlx-bd-head"><div class="sticky [left:0] [z-index:5] bg-[#f1f5f9] [padding:8px_6px] font-bold text-[13px]">Giờ</div>${data.teachers.map((t: any) => `<div class="[padding:8px_6px] font-bold text-[13px] text-center text-[#0d2b6b] [border-left:1px_solid_#e2e8f0] whitespace-nowrap overflow-hidden [text-overflow:ellipsis]" title="${esc(t.name)}">${esc(t.name)}</div>`).join('')}</div><div class="dtlx-bd-body" style="height:${rows * px}px"><div class="dtlx-bd-hours">`;
       for (let m = lo; m < hi; m += step) h += `<div style="height:${px}px">${m % 60 === 0 ? esc(clock(m)) : ''}</div>`;
       h += '</div>';
       for (const tc of data.teachers as any[]) {
-        h += `<div class="dtlx-bd-col" data-teacher="${tc.id}">`;
+        h += `<div class="relative [border-left:1px_solid_#e2e8f0]" data-teacher="${tc.id}">`;
         for (let m = lo; m < hi; m += step) {
           if (data.sessions.some((s: any) => s.teacher === tc.id && m < s.b && m + step > s.a)) { h += `<div class="dtlx-bd-cell is-busy" style="height:${px}px"></div>`; continue; }
           const st = cellState(data, tc.id, m, m + step, date, data.today, data.nowMinutes);
@@ -63,14 +63,14 @@ export const view: View = {
         }
         for (const blk of (data.blocks as any[]).filter((x) => x.teacher === tc.id)) {
           const a = Math.max(lo, blk.a), b = Math.min(hi, blk.b); if (b <= a) continue;
-          h += `<div class="dtlx-bd-leave" style="top:${Math.round((a - lo) / step * px * 10) / 10}px;height:${Math.round((b - a) / step * px * 10) / 10}px" title="${esc('Nghỉ: ' + blk.reason)}"><small>Nghỉ</small></div>`;
+          h += `<div class="absolute [left:0] [right:0] [z-index:1] [box-sizing:border-box] [background:repeating-linear-gradient(135deg,_#e8edf3,_#e8edf3_5px,_#d5dce5_5px,_#d5dce5_10px)] [border:1px_dashed_#94a3b8] text-[#475569] text-[11px] [padding:1px_4px] [pointer-events:none]" style="top:${Math.round((a - lo) / step * px * 10) / 10}px;height:${Math.round((b - a) / step * px * 10) / 10}px" title="${esc('Nghỉ: ' + blk.reason)}"><small>Nghỉ</small></div>`;
         }
         h += '</div>';
       }
       h += '</div></div></div>';
     }
     // Danh sách buổi dạy từng giáo viên trong ngày
-    h += '<p class="dtlx-bd-phone-note">Trên điện thoại, lưới giáo viên × giờ được thay bằng danh sách lịch dạy từng giáo viên bên dưới. Để xếp lịch, bấm Xếp lịch hoặc mở Lịch.</p>';
+    h += '<p class="max-[768px]:!block hidden [margin:8px_0] [padding:8px_12px] bg-[#eef3ff] rounded-[8px] text-[#1c3d8f] text-[13px]">Trên điện thoại, lưới giáo viên × giờ được thay bằng danh sách lịch dạy từng giáo viên bên dưới. Để xếp lịch, bấm Xếp lịch hoặc mở Lịch.</p>';
     h += `<div class="dtlx-qldt-card dtlx-bd-list"><h2>Lịch dạy từng giáo viên ngày ${esc(dmy(date))}</h2>`;
     let any = false;
     for (const tc of data.teachers as any[]) {
