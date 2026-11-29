@@ -20,7 +20,7 @@ async function list(c: Ctx): Promise<string | Response> {
   if (r.status >= 400) return redirect(url('dashboard', { msg: r.data?.message || 'Bạn không có quyền.', type: 'error' }));
   let h = layoutStart(c, SLUG, 'Theo dõi tiến độ học') + flash(c);
   h += '<div class="dtlx-qldt-card dtlx-qldt-note"><strong>Điều kiện dự thi:</strong> hệ thống cộng giờ từ các buổi đã điểm danh “Có mặt”, rồi so sánh với chỉ tiêu cấu hình của lớp. Hồ sơ và giấy khám sức khỏe còn hạn cũng phải đầy đủ.</div>';
-  h += '<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Học viên</th><th>Hạng · Lớp</th><th style="min-width:190px">Tiến độ tổng</th><th style="min-width:150px">Lý thuyết tại lớp</th><th style="min-width:170px">Đường trường (DAT)</th><th>Hồ sơ</th><th>Kết luận</th><th></th></tr></thead><tbody>';
+  h += '<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Học viên</th><th>Hạng · Lớp</th><th class="!min-w-[190px]">Tiến độ tổng</th><th class="!min-w-[150px]">Lý thuyết tại lớp</th><th class="!min-w-[170px]">Đường trường (DAT)</th><th>Hồ sơ</th><th>Kết luận</th><th></th></tr></thead><tbody>';
   for (const s of r.data.rows as any[]) {
     const dl = esc(url(SLUG, { action: 'xem', id: s.id }));
     const prog = s.badge ? `<a href="${esc(url('hoc-vien', { action: 'xem', id: s.id }))}#noi-dung-hoc">${badge(s.badge.need && s.badge.done >= s.badge.need ? 'green' : 'gray', `${s.badge.done}/${s.badge.need} mục`)}</a>` : badge('gray', 'Chưa cấu hình');
@@ -41,7 +41,7 @@ async function detail(c: Ctx, id: number): Promise<string | Response> {
   if (!d.ready) h += `<details class="dtlx-qldt-reasons"><summary>Xem ${d.reasons.length} điều kiện còn thiếu</summary><ul class="dtlx-qldt-pending-list">${(d.reasons as string[]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`;
   h += '</div>';
   if (d.items.length) {
-    h += '<div class="dtlx-qldt-card"><h2>Tiến độ theo nội dung</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Nội dung</th><th>Đã học / yêu cầu</th><th style="min-width:220px">Tiến độ</th><th>Tình trạng</th></tr></thead><tbody>';
+    h += '<div class="dtlx-qldt-card"><h2>Tiến độ theo nội dung</h2><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table"><thead><tr><th>Nội dung</th><th>Đã học / yêu cầu</th><th class="!min-w-[220px]">Tiến độ</th><th>Tình trạng</th></tr></thead><tbody>';
     for (const p of d.items as any[]) h += `<tr><td><strong>${esc(p.name)}</strong>${p.required ? '' : ' <small>(không bắt buộc)</small>'}${p.note ? `<br><small>${esc(p.note)}</small>` : ''}</td><td>${esc(p.text)}</td><td>${bar(p.pct, '', true)}</td><td>${badge(p.status[0], p.status[1])}</td></tr>`;
     h += '</tbody></table></div></div>';
   }

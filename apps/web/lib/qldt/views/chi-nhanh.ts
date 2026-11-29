@@ -22,11 +22,11 @@ function listHtml(c: Ctx, d: any): string {
   h += '<div class="dtlx-qldt-card"><div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table dtlx-branch-table"><thead><tr><th>Mã</th><th>Chi nhánh</th><th>Liên hệ</th><th>Người phụ trách</th><th>Trạng thái</th><th></th></tr></thead><tbody>';
   for (const r of d.rows as any[]) {
     const off = r.status !== 'hoat_dong';
-    h += `<tr class="${off ? 'dtlx-off' : ''}"><td data-l="Mã"><span class="dtlx-code">${esc(r.code)}</span></td><td data-l="Chi nhánh"><strong style="color:#1c3d8f">${esc(r.name)}</strong>${r.isDefault ? '<span class="dtlx-def">Mặc định</span>' : ''}${r.address ? `<br><small>${esc(r.address)}</small>` : ''}</td>`
+    h += `<tr class="${off ? 'dtlx-off' : ''}"><td data-l="Mã"><span class="dtlx-code">${esc(r.code)}</span></td><td data-l="Chi nhánh"><strong class="!text-[#1c3d8f]">${esc(r.name)}</strong>${r.isDefault ? '<span class="dtlx-def">Mặc định</span>' : ''}${r.address ? `<br><small>${esc(r.address)}</small>` : ''}</td>`
       + `<td data-l="Liên hệ">${esc(r.phone || '—')}${r.email ? `<br><small>${esc(r.email)}</small>` : ''}</td><td data-l="Người phụ trách">${esc(r.manager || '—')}</td><td data-l="Trạng thái"><span class="dtlx-bdg ${off ? 'off' : 'on'}">${off ? 'Ngừng' : 'Hoạt động'}</span></td>`
       + `<td class="dtlx-qldt-row-actions"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'sua', id: r.id }))}">Sửa</a>`
       + (r.isDefault ? '' : `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'doi-trang-thai' }))}">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm">${off ? 'Mở lại' : 'Ngừng'}</button></form>`
-        + `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'xoa' }))}" data-dtlx-confirm="Xóa chi nhánh ${esc(r.name)}? Chỉ xóa được chi nhánh chưa có dữ liệu." data-dtlx-confirm-title="Xóa chi nhánh" data-dtlx-confirm-button="Xóa chi nhánh">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e">Xóa</button></form>`)
+        + `<form method="post" style="display:inline" action="${esc(url(SLUG, { action: 'xoa' }))}" data-dtlx-confirm="Xóa chi nhánh ${esc(r.name)}? Chỉ xóa được chi nhánh chưa có dữ liệu." data-dtlx-confirm-title="Xóa chi nhánh" data-dtlx-confirm-button="Xóa chi nhánh">${csrf(c)}<input type="hidden" name="id" value="${r.id}"><button class="dtlx-qldt-btn dtlx-qldt-btn-sm !text-[#b32d2e]">Xóa</button></form>`)
       + '</td></tr>';
   }
   return h + '</tbody></table></div></div>' + layoutEnd();
@@ -36,7 +36,7 @@ function formHtml(c: Ctx, d: any, id: number): string {
   const r = (d.rows as any[]).find((x) => x.id === id) ?? { id: 0, code: '', name: '', address: '', phone: '', email: '', managerId: 0, foundedDate: '', licenseNo: '', taxCode: '', note: '', status: 'hoat_dong', isDefault: false };
   let h = layoutStart(c, SLUG, id ? 'Sửa chi nhánh' : 'Thêm chi nhánh') + flash(c);
   h += `<div class="dtlx-qldt-card"><form method="post" class="dtlx-qldt-form" action="${esc(url(SLUG, { action: 'luu' }))}">${csrf(c)}<input type="hidden" name="id" value="${id}">`;
-  h += `<div class="dtlx-qldt-field-row">${f('Mã chi nhánh *', `<input name="ma" required maxlength="30" value="${esc(r.code)}" style="text-transform:uppercase">`, 'Duy nhất, in hoa, không dấu (ví dụ CT, HN).')}${f('Tên chi nhánh *', `<input name="ten" required maxlength="190" value="${esc(r.name)}">`)}</div>`;
+  h += `<div class="dtlx-qldt-field-row">${f('Mã chi nhánh *', `<input class="![text-transform:uppercase]" name="ma" required maxlength="30" value="${esc(r.code)}">`, 'Duy nhất, in hoa, không dấu (ví dụ CT, HN).')}${f('Tên chi nhánh *', `<input name="ten" required maxlength="190" value="${esc(r.name)}">`)}</div>`;
   h += f('Địa chỉ', `<input name="dia_chi" value="${esc(r.address)}">`);
   h += `<div class="dtlx-qldt-field-row">${f('Số điện thoại', `<input name="sdt" value="${esc(r.phone)}">`)}${f('Email', `<input type="email" name="email" value="${esc(r.email)}">`)}</div>`;
   h += `<div class="dtlx-qldt-field-row">${f('Người phụ trách', `<select name="nguoi_phu_trach"><option value="">— Chưa chọn —</option>${(d.staff as any[]).map((s) => `<option value="${s.id}"${s.id === r.managerId ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`)}${f('Ngày thành lập', `<input type="date" name="ngay_thanh_lap" value="${esc(r.foundedDate)}">`)}</div>`;

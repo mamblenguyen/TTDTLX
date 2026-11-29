@@ -64,8 +64,8 @@ export const view: View = {
       ct.address ? `<p>📍 <strong>Địa chỉ:</strong> ${esc(ct.address)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(ct.address)}" target="_blank" rel="noopener">Xem bản đồ</a></p>` : '',
     ].filter(Boolean).join('');
     h += `<div class="dtlx-qldt-card"><h2>Liên hệ trung tâm</h2>${rows || '<p>Trung tâm chưa nhập thông tin liên hệ. Hãy hỏi trực tiếp giáo viên hoặc quản lý.</p>'}</div>`;
-    h += `<div class="dtlx-qldt-card"><h2>Hướng dẫn nhanh</h2><ol style="margin:0;padding-left:22px;line-height:1.7">${(GUIDE[role] ?? GUIDE.admin).map(([t, d]) => `<li><strong>${esc(t)}.</strong> ${esc(d)}</li>`).join('')}</ol></div>`;
-    h += `<div class="dtlx-qldt-card"><h2>Câu hỏi thường gặp</h2>${FAQ.map(([q, a]) => `<details style="padding:8px 0;border-bottom:1px solid #eef1f6"><summary style="cursor:pointer;font-weight:700;min-height:32px">${esc(q)}</summary><p style="margin:8px 0 0">${esc(a)}</p></details>`).join('')}</div>`;
+    h += `<div class="dtlx-qldt-card"><h2>Hướng dẫn nhanh</h2><ol class="!m-0 ![padding-left:22px] ![line-height:1.7]">${(GUIDE[role] ?? GUIDE.admin).map(([t, d]) => `<li><strong>${esc(t)}.</strong> ${esc(d)}</li>`).join('')}</ol></div>`;
+    h += `<div class="dtlx-qldt-card"><h2>Câu hỏi thường gặp</h2>${FAQ.map(([q, a]) => `<details class="![padding:8px_0] ![border-bottom:1px_solid_#eef1f6]"><summary class="!cursor-pointer !font-bold ![min-height:32px]">${esc(q)}</summary><p class="![margin:8px_0_0]">${esc(a)}</p></details>`).join('')}</div>`;
     return h + layoutEnd();
   },
 

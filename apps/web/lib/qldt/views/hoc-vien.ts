@@ -53,7 +53,7 @@ ${showBulk ? `<td><input type="checkbox" name="bulk_ids[]" value="${s.id}" form=
 ${!isScheduler(c.me) ? `<td>${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}</td>` : ''}
 <td class="dtlx-qldt-row-actions">
 <a href="${esc(url('hoc-vien', { action: 'xem', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Chi tiết</a>
-${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a>${isAdmin(c.me) && tt !== 'Lưu trữ' ? `<a href="${esc(url('hoc-vien', { action: 'xoa', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Lưu trữ</a><a href="${esc(url('hoc-vien', { action: 'xoa-han', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e;border-color:#b32d2e">Xóa</a>` : ''}` : ''}
+${isOffice(c.me) ? `<a href="${esc(url('hoc-vien', { action: 'sua', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Sửa</a>${isAdmin(c.me) && tt !== 'Lưu trữ' ? `<a href="${esc(url('hoc-vien', { action: 'xoa', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm">Lưu trữ</a><a href="${esc(url('hoc-vien', { action: 'xoa-han', id: s.id }))}" class="dtlx-qldt-btn dtlx-qldt-btn-sm !text-[#b32d2e] ![border-color:#b32d2e]">Xóa</a>` : ''}` : ''}
 </td>
 </tr>
 `;

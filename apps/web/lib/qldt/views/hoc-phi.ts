@@ -93,7 +93,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
     const extra = p.kind === 'extra';
     const actions = `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: extra ? 'in-phu-phi' : 'in-phieu', id: p.id }))}">In phiếu thu</a>`
       + (!extra ? `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'bien-lai', id: p.id }))}">Biên lai</a>` : '')
-      + (!extra && admin && p.amount > 0 ? `${isHiddenPage('dieu-chinh-dao-tao') ? '' : `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'dieu-chinh', id: p.id }))}">Điều chỉnh</a>`}<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" style="color:#b32d2e" href="${esc(url(SLUG, { action: 'xoa-phieu', id: p.id }))}">Xóa</a>` : '');
+      + (!extra && admin && p.amount > 0 ? `${isHiddenPage('dieu-chinh-dao-tao') ? '' : `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(SLUG, { action: 'dieu-chinh', id: p.id }))}">Điều chỉnh</a>`}<a class="dtlx-qldt-btn dtlx-qldt-btn-sm !text-[#b32d2e]" href="${esc(url(SLUG, { action: 'xoa-phieu', id: p.id }))}">Xóa</a>` : '');
     h += `<tr><td>${esc(p.code)}${extra ? '<span class="dtlx-tag">Phụ phí</span>' : ''}</td><td>${esc(p.date ? dmy(p.date) : '—')}</td><td>${esc(p.student)}<br><small>${esc([p.studentCode, p.phone].filter(Boolean).join(' · '))}</small></td><td>${esc([p.license, p.className].filter(Boolean).join(' / ') || '—')}</td><td>${numberFormat(p.amount)}</td><td>${esc(p.method)}</td><td><span class="dtlx-clip" title="${esc(p.content)}">${esc(p.content || '—')}</span></td><td>${esc(p.collector)}</td><td class="dtlx-qldt-row-actions">${actions}</td></tr>`;
   }
   if (!d.receipts.length) h += '<tr><td colspan="9" class="dtlx-qldt-table-empty">Chưa có phiếu thu nào.</td></tr>';
