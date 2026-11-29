@@ -41,7 +41,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   if (teacher) b += todayCards(d.todayList as any[], (id) => url('lich-nghiep-vu', { session_id: id }));
 
   // ---- lịch (giữ ở đầu trang như bản cũ) ----
-  if (!cal.redirect) b += cal.html + `<p style="margin:10px 0 14px"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
+  if (!cal.redirect) b += cal.html + `<p class="![margin:10px_0_14px]"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
 
   // ---- số liệu ----
   b += kpis(teacher
@@ -70,7 +70,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
     const p = d.pending, t = d.todo;
     const items = p.items as any[];
     todo.push(card('Đề nghị chờ bạn duyệt', (items.length ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đề nghị khác.</p>` : '') : empty('Không có đề nghị nào đang chờ bạn.'))
-      + `<div class="dd-act" style="margin-top:10px;flex-wrap:wrap">${p['dang-ky-lich'] ? btn(url('dang-ky-lich'), `Duyệt đăng ký / đổi giờ (${p['dang-ky-lich']})`) : ''}${p['xin-nghi'] ? btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên xin nghỉ (${p['xin-nghi']})`) : ''}</div>`, { count: p.total || '', tone: 'bad' }));
+      + `<div class="dd-act !mt-[10px] !flex-wrap">${p['dang-ky-lich'] ? btn(url('dang-ky-lich'), `Duyệt đăng ký / đổi giờ (${p['dang-ky-lich']})`) : ''}${p['xin-nghi'] ? btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên xin nghỉ (${p['xin-nghi']})`) : ''}</div>`, { count: p.total || '', tone: 'bad' }));
     todo.push(card('Lịch hôm nay còn thiếu giáo viên / xe', d.gaps.length ? list((d.gaps as any[]).map((s) => row({
       when: [s.start], title: s.className || s.type,
       tags: [!s.teacher ? tag('Chưa có giáo viên', 'bad') : '', !s.vehicle ? tag('Chưa có xe', 'bad') : ''].filter(Boolean),
@@ -81,7 +81,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
     watch.push(card('Học viên tôi phụ trách', (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((x) => row({ title: x.name, meta: [x.need.join(' · ')], act: btn(url('hoc-vien', { action: 'xem', id: x.id }), 'Hồ sơ') })))}` : '')
       + (files.length ? `<h3>Hồ sơ chờ hoàn thiện (${t.files.length})</h3>${list(files.map((x) => row({ title: x.name, meta: [x.status], act: btn(url('hoc-vien', { action: 'sua', id: x.id }), 'Cập nhật') })))}` : '')
       + (!sched.length && !files.length ? empty('Học viên của bạn đã được xếp đủ lịch và hồ sơ đầy đủ.') : '')
-      + `<div class="dd-act" style="margin-top:12px">${btn(url('hoc-vien', { owner: 'me' }), 'Danh sách học viên của tôi')}</div>`, { count: t.mine }));
+      + `<div class="dd-act !mt-[12px]">${btn(url('hoc-vien', { owner: 'me' }), 'Danh sách học viên của tôi')}</div>`, { count: t.mine }));
     watch.unshift(card('Giáo viên chưa có lịch tuần này', d.resources.idleWeek.length ? list((d.resources.idleWeek as any[]).map((x) => row({ title: x.fullName, act: btn(url('gio-day', { gv: x.id }), 'Giờ dạy') }))) : empty('Tất cả giáo viên đều đã có lịch trong tuần.'), { count: d.resources.idleWeek.length || '', tone: 'warn' }));
   }
   b += group('Cần xử lý') + grid(todo);

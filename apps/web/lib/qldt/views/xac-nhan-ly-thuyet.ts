@@ -37,7 +37,7 @@ export async function get(c: Ctx): Promise<Response> {
   const s = d.session;
   let h = `<p class="${L.subtitle}">Xin chào <strong>${esc(d.name)}</strong></p>${ok ? `<div class="${L.ok}" role="status">${esc(ok)}</div>` : ''}${bad ? `<div class="${L.error}" role="alert">${esc(bad)}</div>` : ''}`;
   if (!s) return page(c, h + '<p>Hiện bạn không có buổi lý thuyết nào sắp diễn ra.</p>');
-  h += `<div class="dtlx-qldt-card" style="text-align:left;margin:14px 0"><p><strong>${esc(wd(s.date))} ${esc(dmy(s.date))}</strong><br>${esc(s.start)} – ${esc(s.end)} · ${esc(s.modeLabel)}</p>`
+  h += `<div class="dtlx-qldt-card !text-left ![margin:14px_0]"><p><strong>${esc(wd(s.date))} ${esc(dmy(s.date))}</strong><br>${esc(s.start)} – ${esc(s.end)} · ${esc(s.modeLabel)}</p>`
     + (s.joinUrl ? `<p><a target="_blank" rel="noopener" href="${esc(s.joinUrl)}">Vào lớp học online</a>${s.passcode ? `<br><small>Mật khẩu: ${esc(s.passcode)}</small>` : ''}</p>` : '')
     + (s.place ? `<p>Địa điểm: ${esc(s.place)}</p>` : '') + '</div>';
   if (d.state === 'confirmed') h += `<div class="${L.ok}" role="status">Bạn đã xác nhận tham gia buổi học này. Chúc bạn học tốt!</div>`;

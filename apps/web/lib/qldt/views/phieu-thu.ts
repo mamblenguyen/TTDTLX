@@ -75,11 +75,11 @@ ${o.flash ? `<div class="ok">${esc(o.flash)}</div>` : ''}
 <div class="sign">
  <div><div class="t">Thủ trưởng đơn vị</div><div class="s">(Ký, họ tên, đóng dấu)</div><div class="space"></div></div>
  <div><div class="t">Kế toán trưởng</div><div class="s">(Ký, họ tên)</div><div class="space"></div></div>
- <div><div class="t">Người lập</div><div class="s">(Ký, họ tên)</div><div class="space"><span class="name v" style="flex:0 1 auto;border:0" contenteditable="true" spellcheck="false">${esc(r.collector)}</span></div></div>
+ <div><div class="t">Người lập</div><div class="s">(Ký, họ tên)</div><div class="space"><span class="name v ![flex:0_1_auto] ![border:0]" contenteditable="true" spellcheck="false">${esc(r.collector)}</span></div></div>
  <div class="stamp${thuHo ? ' on' : ''}" id="stamp">THU HỘ</div>
 </div>
 <div class="rec">Đã nhận đủ số tiền:&nbsp; - bằng số: ${dots('recnum', money + ' VNĐ')}</div>
-<div class="row" style="margin-top:0"><span class="lb">&nbsp;&nbsp;- Bằng chữ:</span>${dots('recwords', o.words)}</div>
+<div class="row ![margin-top:0]"><span class="lb">&nbsp;&nbsp;- Bằng chữ:</span>${dots('recwords', o.words)}</div>
 <div class="sign2"><div><div class="b blue">NGƯỜI NỘP</div><div class="it blue">(Ký, họ tên)</div></div><div><div class="rt">Ngày…….tháng …….năm …….</div><div class="b blue">THỦ QUỸ</div><div class="it blue">(Ký, họ tên)</div></div></div>
 <div class="foot">+ Tỷ giá ngoại tệ (vàng bạc, đá quý): ${dots('fx', '')}<br>+ Số tiền quy đổi: ${dots('conv', '')}</div>
 </div>

@@ -80,7 +80,7 @@ ${f('Địa chỉ', `<input name="dia_chi" value="${esc(m('dia_chi'))}">`)}
 <div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Hạng đăng ký học</label><select id="dtlx-qldt-hang-dang-ky" name="hang_dang_ky"><option value="">— Chọn hạng —</option>${licenseOptions}</select><input type="hidden" name="course_id" id="dtlx-hv-course-id" value="${selId}"></div><div class="dtlx-qldt-field"><label>Lớp học</label><select name="lop_id">${classOptions}</select></div></div>
 ${statusSelect}
 ${isAdmin(c.me) ? `<div class="dtlx-qldt-field-row"><div class="dtlx-qldt-field"><label>Người phụ trách lịch học (Sắp lịch)</label><select name="nguoi_phu_trach"><option value="0">— Chưa gán —</option>\n${(Array.isArray(sched.data) ? sched.data : []).map((s) => `<option value="${s.id}" ${sel(Number(m('nguoi_phu_trach')) || 0, s.id)}>${esc(s.fullName)}</option>`).join('\n')}\n</select></div></div>` : ''}
-<details class="dtlx-qldt-more dtlx-qldt-fold" style="margin-top:10px"><summary>Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
+<details class="dtlx-qldt-more dtlx-qldt-fold !mt-[10px]"><summary>Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
 <div class="dtlx-qldt-field-row">
 ${f('Giới tính', `<select name="gioi_tinh"><option value="">— Chọn —</option>${['Nam', 'Nữ', 'Khác'].map((g) => `<option ${sel(m('gioi_tinh'), g)}>${g}</option>`).join('')}</select>`)}
 ${f('Ngày cấp CCCD', `<input type="date" name="cccd_ngay_cap" value="${esc(m('cccd_ngay_cap'))}">`)}
