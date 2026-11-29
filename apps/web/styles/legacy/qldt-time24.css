@@ -1,3 +1,6 @@
-.dtlx-dt24 { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.dtlx-dt24 input { flex: 1 1 130px; min-width: 0; }
-input[data-t24="1"] { font-variant-numeric: tabular-nums; }
+.dtlx-dt24 {
+    @apply flex flex-wrap gap-[6px] items-center; }
+.dtlx-dt24 input {
+    @apply [flex:1_1_130px] [min-width:0]; }
+input[data-t24="1"] {
+    @apply [font-variant-numeric:tabular-nums]; }

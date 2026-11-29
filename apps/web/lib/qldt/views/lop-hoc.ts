@@ -1,5 +1,6 @@
 /** Lớp học – port của views/lop-hoc.php (+ class_teacher_picker, flow_course_summary_html). */
 import { dmy, esc, numberFormat, url } from '../html';
+import { assetUrl } from '../assets';
 import { Ctx, api, isAdmin, isOffice } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
@@ -46,7 +47,7 @@ async function formPage(c: Ctx, action: 'them' | 'sua', id: number): Promise<str
   h += `
     <div class="dtlx-qldt-card">
         <h2>${action === 'them' ? 'Thêm lớp học' : 'Sửa lớp học'}</h2>
-        <style>#dtlx-class-form{max-width:none}.cls-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}.cls-grid.one{grid-template-columns:minmax(0,760px)}.cls-col{min-width:0}.cls-col+.cls-col{border-left:1px solid #e6eaf2;padding-left:28px}.cls-students #dtlx-stu-list{max-height:520px!important}@media(max-width:1000px){.cls-grid{grid-template-columns:minmax(0,1fr)}.cls-col+.cls-col{border-left:0;padding-left:0;border-top:1px solid #e6eaf2;padding-top:18px}}</style>
+        <link rel="stylesheet" href="${assetUrl('/legacy/inline/lop-hoc.css')}">
         <form method="post" class="dtlx-qldt-form" id="dtlx-class-form">
             <input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}">
             ${f.studentsOnly ? '<p class="description ![margin:0_0_10px]">Bạn chỉ xếp hoặc gỡ học viên của lớp này. Thông tin lớp (khóa học, giáo viên, ngày…) do quản trị viên sửa.</p>' : ''}
@@ -94,7 +95,7 @@ date.addEventListener('change',suggest);suggest();})();</script>` : ''}
             ${f.canAssign ? '<div class="cls-col cls-students">' : ''}
             ${f.canAssign ? `<div class="dtlx-qldt-field" id="dtlx-class-students"><label>Xếp học viên vào lớp (không bắt buộc)</label>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px"><select id="dtlx-stu-branch" data-no-search aria-label="Lọc theo chi nhánh" style="width:auto;min-width:150px;max-width:200px;margin:0"><option value="all">Tất cả chi nhánh</option>${branchOpts.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select><select id="dtlx-stu-owner" data-no-search aria-label="Lọc theo người sắp lịch phụ trách" style="width:auto;min-width:170px;max-width:240px;margin:0"><option value="all">Tất cả người sắp lịch</option>${ownerOpts.map((o) => `<option value="${o.id}"${o.id === defaultOwner ? ' selected' : ''}>${esc(o.name)}${o.id === Number(c.me!.id) ? ' (tôi)' : ''}</option>`).join('')}<option value="none">Chưa phân công</option></select><input class="!max-w-[260px]" type="search" id="dtlx-stu-search" placeholder="Tìm theo tên, SĐT hoặc CCCD…" aria-label="Tìm học viên"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-stu-all">Chọn tất cả</button><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-stu-none">Bỏ chọn</button><strong id="dtlx-stu-count">Đã chọn 0</strong></div>
-                <style>#dtlx-stu-list label{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:5px 2px}#dtlx-stu-list input[type=checkbox]{margin:0}.dtlx-sb{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;line-height:1.6;white-space:nowrap}.dtlx-sb-phone{background:#e6f0ff;color:#1c4f9c}.dtlx-sb-cccd{background:#f0e9ff;color:#5b34a8}.dtlx-sb-branch{background:#fff1dc;color:#9a5b00}#dtlx-stu-more[hidden]{display:none!important}</style>
+                <link rel="stylesheet" href="${assetUrl('/legacy/inline/lop-hoc-2.css')}">
                 <div id="dtlx-stu-list" style="max-height:260px;overflow:auto;border:1px solid #dfe3ee;border-radius:6px;padding:6px"></div>
                 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px"><button type="button" class="dtlx-qldt-btn dtlx-qldt-btn-sm" id="dtlx-stu-more" hidden>Tải thêm 10 học viên</button><span class="!text-[#667085] !text-[13px]" id="dtlx-stu-shown"></span></div>
                 <small>Chỉ hiện học viên cùng hạng, cùng khóa (hoặc chưa chọn khóa) và chưa có lớp. Chi nhánh và người sắp lịch chỉ để lọc cho dễ tìm; mặc định lọc theo người sắp lịch đang đăng nhập nếu là Sắp lịch. Học viên đang trong lớp hiện sẵn dấu tick: bỏ tick rồi bấm Lưu để gỡ khỏi lớp (không cần nhập lý do). Học viên đã có điểm danh trong lớp thì không gỡ được. Chuyển sang lớp khác thực hiện ở hồ sơ học viên.</small></div>` : ''}

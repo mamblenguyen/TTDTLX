@@ -1,76 +1,47 @@
-body.dtlx-dialog-open { overflow: hidden; }
-.dtlx-dialog-overlay[hidden] { display: none !important; }
+body.dtlx-dialog-open {
+    @apply overflow-hidden; }
+.dtlx-dialog-overlay[hidden] {
+    @apply !hidden; }
 .dtlx-dialog-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 1000000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    background: rgba(8, 20, 48, .58);
-    backdrop-filter: blur(3px);
+    @apply fixed [inset:0] [z-index:1000000] flex items-center justify-center [padding:20px] [background:rgba(8,_20,_48,_.58)] [backdrop-filter:blur(3px)];
 }
 .dtlx-dialog {
-    position: relative;
-    width: min(440px, 100%);
-    padding: 30px 28px 24px;
-    border-radius: 16px;
-    background: #fff;
-    box-shadow: 0 24px 70px rgba(5, 18, 48, .28);
-    color: #172033;
-    text-align: center;
-    animation: dtlx-dialog-in .18s ease-out;
+    @apply relative [width:min(440px,_100%)] [padding:30px_28px_24px] [border-radius:16px] [background:#fff] [box-shadow:0_24px_70px_rgba(5,_18,_48,_.28)] [color:#172033] text-center [animation:dtlx-dialog-in_.18s_ease-out];
 }
 .dtlx-dialog-close {
-    position: absolute;
-    top: 10px;
-    right: 12px;
-    width: 34px;
-    height: 34px;
-    border: 0;
-    background: transparent;
-    color: #8490a5;
-    font-size: 25px;
-    cursor: pointer;
+    @apply absolute top-[10px] right-[12px] w-[34px] h-[34px] [border:0] [background:transparent] [color:#8490a5] [font-size:25px] cursor-pointer;
 }
 .dtlx-dialog-icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 54px;
-    height: 54px;
-    margin: 0 auto 15px;
-    border-radius: 50%;
-    background: #eaf0ff;
-    color: #0d2b6b;
-    font-size: 27px;
-    font-weight: 600;
+    @apply flex items-center justify-center w-[54px] h-[54px] [margin:0_auto_15px] [border-radius:50%] [background:#eaf0ff] [color:#0d2b6b] [font-size:27px] font-semibold;
 }
-.dtlx-dialog-overlay.is-danger .dtlx-dialog-icon { background: #fff0f0; color: #c62d35; }
-.dtlx-dialog h2 { margin: 0 0 10px; color: #0d2b6b; font-size: 21px; }
-.dtlx-dialog p { margin: 0; color: #59657a; font-size: 14px; line-height: 1.65; white-space: pre-line; }
-.dtlx-dialog-actions { display: flex; justify-content: center; gap: 10px; margin-top: 24px; }
+.dtlx-dialog-overlay.is-danger .dtlx-dialog-icon {
+    @apply [background:#fff0f0] [color:#c62d35]; }
+.dtlx-dialog h2 {
+    @apply [margin:0_0_10px] [color:#0d2b6b] [font-size:21px]; }
+.dtlx-dialog p {
+    @apply [margin:0] [color:#59657a] [font-size:14px] [line-height:1.65] [white-space:pre-line]; }
+.dtlx-dialog-actions {
+    @apply flex justify-center gap-[10px] mt-[24px]; }
 .dtlx-dialog-btn {
-    min-width: 105px;
-    padding: 10px 18px;
-    border: 1px solid #d9dfeb;
-    border-radius: 8px;
-    background: #fff;
-    color: #344055;
+    @apply min-w-[105px] [padding:10px_18px] [border:1px_solid_#d9dfeb] [border-radius:8px] [background:#fff] [color:#344055] cursor-pointer;
     font: inherit;
     font-weight: 700;
-    cursor: pointer;
 }
-.dtlx-dialog-confirm { border-color: #0d2b6b; background: #0d2b6b; color: #fff; }
-.dtlx-dialog-overlay.is-danger .dtlx-dialog-confirm { border-color: #c62d35; background: #c62d35; }
-.dtlx-dialog-btn:hover { filter: brightness(.96); }
+.dtlx-dialog-confirm {
+    @apply [border-color:#0d2b6b] [background:#0d2b6b] [color:#fff]; }
+.dtlx-dialog-overlay.is-danger .dtlx-dialog-confirm {
+    @apply [border-color:#c62d35] [background:#c62d35]; }
+.dtlx-dialog-btn:hover {
+    @apply [filter:brightness(.96)]; }
 @keyframes dtlx-dialog-in {
     from { opacity: 0; transform: translateY(10px) scale(.97); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (max-width: 480px) {
-    .dtlx-dialog { padding: 28px 18px 20px; }
-    .dtlx-dialog-actions { flex-direction: column-reverse; }
-    .dtlx-dialog-btn { width: 100%; }
+    .dtlx-dialog {
+        @apply [padding:28px_18px_20px]; }
+    .dtlx-dialog-actions {
+        @apply [flex-direction:column-reverse]; }
+    .dtlx-dialog-btn {
+        @apply w-[100%]; }
 }

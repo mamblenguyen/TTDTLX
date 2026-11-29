@@ -1,5 +1,6 @@
 /** Học phí / Công nợ – port của views/hoc-phi.php + payment_fields (payment-options.php). */
 import { esc, numberFormat, url, dmy } from '../html';
+import { assetUrl } from '../assets';
 import { isHiddenPage } from '../menu-data';
 import { Ctx, api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
@@ -61,7 +62,7 @@ async function listPage(c: Ctx): Promise<string | Response> {
   const cell = (label: string, value: string, danger = false) => `<div class="dtlx-qldt-stat"><div class="dtlx-qldt-stat-label">${esc(label)}</div><div class="dtlx-qldt-stat-value${danger ? ' dtlx-qldt-text-danger' : ''}">${esc(value)}</div></div>`;
   let h = layoutStart(c, SLUG, 'Học phí / Công nợ') + flash(c);
   h += `<div class="dtlx-qldt-toolbar"><span></span><a class="dtlx-qldt-btn dtlx-qldt-btn-primary" href="${esc(url(SLUG, { action: 'thu-tien' }))}">+ Thu tiền</a></div>`;
-  h += `<style>.dtlx-debt-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}.dtlx-debt-stats .dtlx-qldt-stat{background:#fff;border:1px solid #dfe3ee;border-radius:8px;padding:10px 12px}.dtlx-qldt-stat-label{font-size:12px;color:#666}.dtlx-qldt-stat-value{font-size:19px;font-weight:700}.dtlx-bar{height:6px;background:#e5e8f0;border-radius:3px;margin-top:3px;overflow:hidden}.dtlx-bar>i{display:block;height:100%;background:#2d7a46}.dtlx-clip{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}.dtlx-badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#e9edf7}.dtlx-badge.overdue{background:#fde3e3;color:#b32d2e}.dtlx-badge.soon{background:#fff1d6;color:#8a5a00}.dtlx-badge.later,.dtlx-badge.undated{background:#e7f1ff;color:#1c4f9c}.dtlx-badge.extra{background:#eee}.dtlx-tag{background:#e0f3e7;color:#1d6b3a;font-size:11px;padding:0 6px;border-radius:8px;margin-left:4px}@media(max-width:900px){.dtlx-debt-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}</style>`;
+  h += `<link rel="stylesheet" href="${assetUrl('/legacy/inline/hoc-phi.css')}">`;
   h += `<div class="dtlx-debt-stats">${cell('Hồ sơ còn nợ', numberFormat(S.count))}${cell('Tổng còn nợ học phí', numberFormat(S.debt) + ' đ', S.debt > 0)}${cell('Quá hạn (số hồ sơ)', numberFormat(S.overdueCount), S.overdueCount > 0)}${cell('Còn nợ phí khác', numberFormat(S.extraDebt) + ' đ')}${cell('Đã thu trong tháng', numberFormat(S.monthPaid) + ' đ')}</div>`;
   // ----- danh sách còn nợ -----
   h += `<div class="dtlx-qldt-card"><h2>Danh sách còn nợ</h2><form method="get" class="dtlx-qldt-inline-filter" style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;"><input type="text" name="q" value="${esc(val('q'))}" placeholder="Tên, mã hồ sơ, SĐT, CCCD">`

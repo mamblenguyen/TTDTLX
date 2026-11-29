@@ -1,5 +1,6 @@
 /** Xin nghỉ dạy – port của views/xin-nghi.php + leave_resolve_card (leave-resolve.php). */
 import { esc, url } from '../html';
+import { assetUrl } from '../assets';
 import { api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';
@@ -41,7 +42,7 @@ async function approvalCards(c: any, rows: any[], today: string): Promise<string
   }
   return h + SCRIPT_LEAVE + LEAVE_CSS + '</div>';
 }
-const LEAVE_CSS = '<style>.dtlx-leave-head{display:flex;flex-wrap:wrap;gap:12px 16px;justify-content:space-between;align-items:flex-start}.dtlx-leave-head>div:first-child{flex:1 1 280px;min-width:0}.dtlx-leave-btns{display:flex;gap:8px;flex-wrap:wrap}.dtlx-leave-btns form{margin:0}.dtlx-leave-card details{margin-top:10px}.dtlx-leave-card summary{cursor:pointer;font-weight:600;padding:6px 0}@media (max-width:782px){.dtlx-leave-btns{width:100%}.dtlx-leave-btns form{flex:1}.dtlx-leave-btns .dtlx-qldt-btn{width:100%;min-height:44px}}</style>';
+const LEAVE_CSS = '<link rel="stylesheet" href="' + assetUrl('/legacy/inline/xin-nghi.css') + '">';
 
 export const view: View = {
   async get(c) {

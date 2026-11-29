@@ -1,0 +1,16 @@
+/* nguồn: lib/qldt/views/xep-thuc-hanh.ts (khối 1) */
+.dtlx-xth-acts {
+  @apply flex flex-wrap gap-[6px] max-w-[220px];
+}
+.dtlx-xth-acts form {
+  @apply [margin:0];
+}
+.dtlx-xth-acts .dtlx-qldt-btn {
+  @apply whitespace-nowrap;
+}
+@media (max-width:782px) {
+  .dtlx-xth-acts {
+    @apply [max-width:none] justify-end;
+  }
+}
+
