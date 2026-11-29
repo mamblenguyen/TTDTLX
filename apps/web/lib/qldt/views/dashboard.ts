@@ -124,7 +124,7 @@ function pendingCard(c: Ctx, p: any): string {
   if (p['xin-nghi']) acts.push(btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên nghỉ (${p['xin-nghi']})`));
   if (p['giao-vien-nghiep-vu']) acts.push(btn(url('giao-vien-nghiep-vu'), `Xử lý xin nghỉ (${p['giao-vien-nghiep-vu']})`));
   const body = p.total
-    ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đơn khác.</p>` : '') + (acts.length ? `<div class="dd-act !mt-[10px] !flex-wrap">${acts.join('')}</div>` : '')
+    ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Và ${p.total - items.length} đơn khác.</p>` : '') + (acts.length ? `<div class="dd-act !mt-[10px] !flex-wrap [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${acts.join('')}</div>` : '')
     : empty('Hiện không có đơn nào đang chờ bạn.');
   return card('Đơn cần xử lý', body, { count: p.total || '', tone: 'bad' });
 }
@@ -135,9 +135,9 @@ function todoCard(t: any): string {
   const link = (id: number) => url('hoc-vien', { action: 'xem', id });
   const sched = (t.schedule as any[]).slice(0, 12), files = (t.files as any[]).slice(0, 12), count = t.schedule.length + t.files.length;
   const body = (count ? '' : empty('Không có việc nào cần xử lý. Học viên của bạn đã được xếp đủ lịch theo tiến độ.'))
-    + (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((s) => row({ title: s.name, meta: [s.need.join(' · ')], act: btn(link(s.id), 'Hồ sơ') })))}${t.schedule.length > 12 ? `<p class="dd-sub">Và ${t.schedule.length - 12} học viên khác.</p>` : ''}` : '')
+    + (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((s) => row({ title: s.name, meta: [s.need.join(' · ')], act: btn(link(s.id), 'Hồ sơ') })))}${t.schedule.length > 12 ? `<p class="dd-sub [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Và ${t.schedule.length - 12} học viên khác.</p>` : ''}` : '')
     + (files.length ? `<h3>Hồ sơ chờ hoàn thiện hoặc duyệt (${t.files.length})</h3>${list(files.map((f) => row({ title: f.name, meta: [f.status], act: btn(link(f.id), 'Mở') })))}` : '')
-    + `<div class="dd-act !mt-[12px] !flex-wrap">${btn(url('lich-tong'), 'Mở lịch tổng để xếp lịch', true)}${btn(url('hoc-vien', { owner: 'me' }), 'Học viên của tôi')}</div>`;
+    + `<div class="dd-act !mt-[12px] !flex-wrap [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(url('lich-tong'), 'Mở lịch tổng để xếp lịch', true)}${btn(url('hoc-vien', { owner: 'me' }), 'Học viên của tôi')}</div>`;
   return card('Việc cần làm của tôi', body, { count: count || '', tone: 'bad', sub: `Bạn đang phụ trách ${t.mine} học viên.` });
 }
 
@@ -167,7 +167,7 @@ function watchCard(w: any): string {
   for (const [label, items] of [['Buổi sắp tới trong 7 ngày', w.upcoming], ['Buổi đã kết thúc, chưa điểm danh trong 30 ngày', w.missing]] as [string, any[]][]) {
     if (!items.length) continue;
     body += `<h3>${esc(label)} (${items.length})</h3>${list(items.slice(0, 10).map((i) => row({ title: i.text, act: btn(url('lich-nghiep-vu', { session_id: i.id }), 'Mở') })))}`;
-    if (items.length > 10) body += '<p class="dd-sub">Hiển thị 10 buổi đầu. Mở Lịch học / Điểm danh để xem thêm.</p>';
+    if (items.length > 10) body += '<p class="dd-sub [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Hiển thị 10 buổi đầu. Mở Lịch học / Điểm danh để xem thêm.</p>';
   }
   return card('Lịch và điểm danh cần theo dõi', body || empty('Không có buổi nào cần theo dõi.'), { more: [url('lich-hoc', { bang: 1 }), 'Mở điểm danh'] });
 }
