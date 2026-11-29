@@ -68,7 +68,7 @@ export function renderDocuments(c: Ctx, docs: Doc[], operationToken: string): st
   h += docTableHead();
   docs.forEach((d, i) => { h += docRow(i, d.type, d.label, d.note, d.required ? (d.group === 'thi' ? 'Bắt buộc khi dự thi' : 'Bắt buộc') : '', d.status, admin); });
   h += '</tbody></table></div>';
-  if (admin) h += '<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu giấy tờ</button></div></form>';
+  if (admin) h += '<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]">Lưu giấy tờ</button></div></form>';
   return h + '</div>\n';
 }
 

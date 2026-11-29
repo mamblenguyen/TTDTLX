@@ -1,5 +1,6 @@
 /** Thành phần giao diện dùng chung của các trang Tổng quan (mọi vai trò). Kiểu dáng ở public/legacy/qldt-dash.css, mọi luật nằm trong .dd-page. */
 import { esc } from '../html';
+import { BTN_A_PRIMARY_SM, BTN_A_SM } from '../btn-classes';
 
 export const DASH_CSS = '';   // CSS đã nằm trong tw.css
 /** Bọc toàn bộ nội dung Tổng quan để các luật kiểu dáng chỉ áp dụng trong trang này. */
@@ -33,7 +34,7 @@ export function row(o: RowOpts): string {
 }
 export const list = (rows: string[]) => `<ul class="dd-list">${rows.join('')}</ul>`;
 export const empty = (text: string) => `<p class="dd-empty">${esc(text)}</p>`;
-export const btn = (href: string, label: string, primary = false) => `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm${primary ? ' dtlx-qldt-btn-primary' : ''}" href="${esc(href)}">${esc(label)}</a>`;
+export const btn = (href: string, label: string, primary = false) => `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm ${primary ? 'dtlx-qldt-btn-primary ' + BTN_A_PRIMARY_SM : BTN_A_SM}" href="${esc(href)}">${esc(label)}</a>`;
 
 /** "Giờ: A  →  B" (chuỗi từ API) thành các dòng Trước/Sau; chuỗi không đúng dạng thì hiện nguyên văn. */
 export function diffLines(parts: string[]): string {

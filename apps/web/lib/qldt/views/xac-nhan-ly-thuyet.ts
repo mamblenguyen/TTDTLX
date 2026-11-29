@@ -42,7 +42,7 @@ export async function get(c: Ctx): Promise<Response> {
     + (s.joinUrl ? `<p><a target="_blank" rel="noopener" href="${esc(s.joinUrl)}">Vào lớp học online</a>${s.passcode ? `<br><small>Mật khẩu: ${esc(s.passcode)}</small>` : ''}</p>` : '')
     + (s.place ? `<p>Địa điểm: ${esc(s.place)}</p>` : '') + '</div>';
   if (d.state === 'confirmed') h += `<div class="${L.ok}" role="status">Bạn đã xác nhận tham gia buổi học này. Chúc bạn học tốt!</div>`;
-  else if (d.state === 'open') h += `<form method="post" action="${esc(url('xac-nhan-ly-thuyet', { t }))}"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary" style="width:100%;padding:14px;font-size:17px">Xác nhận tham gia</button></form>`;
+  else if (d.state === 'open') h += `<form method="post" action="${esc(url('xac-nhan-ly-thuyet', { t }))}"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]" style="width:100%;padding:14px;font-size:17px">Xác nhận tham gia</button></form>`;
   return page(c, h);
 }
 

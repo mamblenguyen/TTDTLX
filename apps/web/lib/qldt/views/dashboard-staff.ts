@@ -45,7 +45,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   if (teacher) b += todayCards(d.todayList as any[], (id) => url('lich-nghiep-vu', { session_id: id }));
 
   // ---- lịch (giữ ở đầu trang như bản cũ) ----
-  if (!cal.redirect) b += cal.html + `<p class="![margin:10px_0_14px]"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
+  if (!cal.redirect) b += cal.html + `<p class="![margin:10px_0_14px]"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm inline-flex items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#94a3b8] [border-radius:7px] [padding:6px_12px] [gap:6px] bg-[#fff] text-[#1e293b] [min-height:34px] [text-align:center] [letter-spacing:normal] [line-height:20px] [text-transform:none] [vertical-align:middle] hover:border-[#0d2b6b] hover:bg-[#eaf0ff] hover:text-[#0d2b6b] active:border-[#0d2b6b] active:bg-[#d6e2ff] active:text-[#0d2b6b] focus-visible:border-[#0d2b6b] focus-visible:[border-radius:4px] focus-visible:bg-[#eaf0ff] focus-visible:text-[#0d2b6b] focus-visible:[outline-color:#1269e8] aria-disabled:cursor-not-allowed aria-disabled:border-[#cbd5e1] aria-disabled:bg-[#f1f5f9] aria-disabled:text-[#526077]" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
 
   // ---- số liệu ----
   b += kpis(teacher

@@ -82,7 +82,7 @@
   function pushInit() {
     if (!swReg || !('PushManager' in window) || !('Notification' in window) || !swReg.pushManager) { pushUnsupported(); return; }
     var host = document.querySelector('[data-dtlx-push-host]');
-    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dtlx-qldt-btn dtlx-push-btn';
+    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'dtlx-qldt-btn dtlx-push-btn ' + window.DTLX_BTN.base;
     if (host) host.appendChild(btn);   // không có chỗ trong trang: nút chỉ dùng làm bộ điều khiển ẩn (lời nhắc, tự đăng ký lại)
     swReg.pushManager.getSubscription().then(function (sub) {
       paint(sub);

@@ -43,7 +43,7 @@ export async function get(c: Ctx): Promise<string> {
 <div class="dtlx-qldt-field"><label for="dtlx-dt">Khoảng thời gian</label><select name="dt" id="dtlx-dt">${Object.entries(o.revenue.presets).map(([k, label]) => `<option value="${esc(k)}"${o.revenue.preset === k ? " selected='selected'" : ''}>${esc(label)}</option>`).join('')}</select></div>
 <div class="dtlx-qldt-field dtlx-revenue-custom"${custom ? '' : ' hidden'}><label for="dtlx-dt-from">Từ ngày</label><input type="date" id="dtlx-dt-from" name="dt_from" value="${esc(o.revenue.from)}"></div>
 <div class="dtlx-qldt-field dtlx-revenue-custom"${custom ? '' : ' hidden'}><label for="dtlx-dt-to">Đến ngày</label><input type="date" id="dtlx-dt-to" name="dt_to" value="${esc(o.revenue.to)}"></div>
-<button class="dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-revenue-custom"${custom ? '' : ' hidden'}>Xem</button>
+<button class="dtlx-qldt-btn dtlx-qldt-btn-primary dtlx-revenue-custom inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]"${custom ? '' : ' hidden'}>Xem</button>
 </form>
 <script>(function(){var f=document.getElementById('dtlx-revenue-filter');if(!f)return;var s=f.elements.dt;s.addEventListener('change',function(){if(s.value==='tuychon'){f.querySelectorAll('.dtlx-revenue-custom').forEach(function(n){n.hidden=false;});}else{f.submit();}});})();</script>
 <div class="dtlx-qldt-chart-wrap">
@@ -105,7 +105,7 @@ function financeSummary(f: any): string {
     <form method="get" class="dtlx-qldt-form"><div class="dtlx-qldt-field-row">
     <div class="dtlx-qldt-field"><label>Từ ngày</label><input type="date" name="from" required value="${esc(f.from)}"></div>
     <div class="dtlx-qldt-field"><label>Đến ngày</label><input type="date" name="to" required value="${esc(f.to)}"></div>
-    </div><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Xem báo cáo</button></form>
+    </div><button class="dtlx-qldt-btn dtlx-qldt-btn-primary inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]">Xem báo cáo</button></form>
     <div class="dtlx-qldt-stats">${stat('income', 'Tổng thu')}${stat('expense', 'Tổng chi')}${stat('net', 'Chênh lệch thu chi')}
     </div>
     <p>Thu học phí: ${esc(numberFormat(f.tuition))}; thu khác: ${esc(numberFormat(f.other_income))}; chi xe: ${esc(numberFormat(f.vehicle))}; chi khác: ${esc(numberFormat(f.other_expense))} VNĐ.</p>
