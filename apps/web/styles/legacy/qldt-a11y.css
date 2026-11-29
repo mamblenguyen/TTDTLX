@@ -21,7 +21,6 @@ html[data-fs="3"] { --fs-text: 19px; --fs-small: 16px; --fs-table: 18px; --fs-ct
 .dtlx-qldt-body .dtlx-schedule-event { font-size: max(12px, var(--fs-small) - 1px); line-height: 1.35; }
 .dtlx-qldt-body .dtlx-schedule-hint { font-size: var(--fs-small); color: #4b5565; }
 .dtlx-qldt-body .dtlx-schedule-stat small { font-size: var(--fs-small); color: #4b5565; }
-.dtlx-qldt-body .dtlx-qldt-login-subtitle { color: #4b5565; }
 
 /* ---- Tương phản: chữ phụ xám nhạt → xám đậm hơn ---- */
 .dtlx-qldt-body .dtlx-qldt-stat-label, .dtlx-qldt-body [class*="muted"], .dtlx-qldt-body .dtlx-qldt-table-empty { color: #4b5565; }

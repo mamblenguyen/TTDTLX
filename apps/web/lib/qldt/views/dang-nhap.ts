@@ -1,5 +1,6 @@
 /** views/dang-nhap.php – đăng nhập, hoặc tạo quản trị viên đầu tiên khi hệ thống chưa có ai. */
 import { esc, url } from '../html';
+import { L } from './login-ui';
 import { Ctx, api, callApi, clientIp, newToken } from '../session';
 
 export const LOGIN_CSRF_COOKIE = 'dtlx_login_csrf';
@@ -9,8 +10,8 @@ function page(c: Ctx, hasStaff: boolean, error: string, csrf: string, ok = ''): 
   const field = (id: string, label: string, type = 'text', extra = '') => `<div class="dtlx-qldt-field"><label for="${id}">${label}</label><input type="${type}" id="${id}" name="${id}" required${extra}></div>`;
   const csrfField = `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(csrf)}">`;
   const form = hasStaff
-    ? `<form method="post">${field('username', 'Tên đăng nhập', 'text', ' autofocus')}${field('password', 'Mật khẩu', 'password')}<label class="dtlx-login-remember"><input type="checkbox" name="remember" value="1"> Ghi nhớ đăng nhập trên máy này (30 ngày) — chỉ chọn trên máy của bạn</label>${csrfField}<button type="submit" class="dtlx-qldt-login-submit">Đăng nhập</button></form><p class="dtlx-login-help"><a href="${esc(url('quen-mat-khau'))}">Quên mật khẩu? (dành cho học viên)</a><br>Giáo viên, nhân viên quên mật khẩu: liên hệ quản trị viên.</p>`
-    : `<form method="post">${field('ho_ten', 'Họ tên', 'text', ' autofocus')}${field('username', 'Tên đăng nhập')}${field('password', 'Mật khẩu (tối thiểu 6 ký tự)', 'password', ' minlength="6"')}${csrfField}<button type="submit" class="dtlx-qldt-login-submit">Tạo tài khoản Quản trị viên</button></form>`;
+    ? `<form method="post">${field('username', 'Tên đăng nhập', 'text', ' autofocus')}${field('password', 'Mật khẩu', 'password')}<label class="${L.remember}"><input type="checkbox" name="remember" value="1"> Ghi nhớ đăng nhập trên máy này (30 ngày) — chỉ chọn trên máy của bạn</label>${csrfField}<button type="submit" class="${L.submit}">Đăng nhập</button></form><p class="${L.help}"><a href="${esc(url('quen-mat-khau'))}">Quên mật khẩu? (dành cho học viên)</a><br>Giáo viên, nhân viên quên mật khẩu: liên hệ quản trị viên.</p>`
+    : `<form method="post">${field('ho_ten', 'Họ tên', 'text', ' autofocus')}${field('username', 'Tên đăng nhập')}${field('password', 'Mật khẩu (tối thiểu 6 ký tự)', 'password', ' minlength="6"')}${csrfField}<button type="submit" class="${L.submit}">Tạo tài khoản Quản trị viên</button></form>`;
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -26,15 +27,14 @@ function page(c: Ctx, hasStaff: boolean, error: string, csrf: string, ok = ''): 
 <link rel="apple-touch-icon" href="/legacy/icons/apple-touch-icon.png">
 <title>${title} — Quản lý đào tạo</title>
 <link rel="stylesheet" href="/legacy/tw-lite.css?ver=48">
-<style>.dtlx-login-remember{display:flex;gap:8px;align-items:flex-start;margin:4px 0 14px;font-size:14px;color:#334155;line-height:1.4}.dtlx-login-remember input{margin-top:3px;width:18px;height:18px}.dtlx-login-help{margin:16px 0 0;text-align:center;font-size:14px;color:#475569;line-height:1.6}.dtlx-login-help a{color:#0d2b6b;font-weight:700}.dtlx-login-ok{background:#e6f5ec;color:#116a39;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px}</style>
 </head>
 <body class="dtlx-qldt-body">
-<div class="dtlx-qldt-login-wrap">
-<div class="dtlx-qldt-login-card">
-<img class="dtlx-qldt-login-logo" src="/legacy/icons/logo-source.png" alt="" width="84" height="84">
-<h1 class="dtlx-qldt-login-title">${esc(c.siteName)}</h1>
-<p class="dtlx-qldt-login-subtitle">${hasStaff ? 'Đăng nhập dành cho Quản trị viên, Giáo viên và Học viên' : 'Chưa có tài khoản nào — tạo tài khoản Quản trị viên đầu tiên'}</p>
-${error ? `<div class="dtlx-qldt-login-error" role="alert">${esc(error)}</div>` : ''}${ok ? `<div class="dtlx-login-ok" role="status">${esc(ok)}</div>` : ''}
+<div class="${L.wrap}">
+<div class="${L.card}">
+<img class="${L.logo}" src="/legacy/icons/logo-source.png" alt="" width="84" height="84">
+<h1 class="${L.title}">${esc(c.siteName)}</h1>
+<p class="${L.subtitle}">${hasStaff ? 'Đăng nhập dành cho Quản trị viên, Giáo viên và Học viên' : 'Chưa có tài khoản nào — tạo tài khoản Quản trị viên đầu tiên'}</p>
+${error ? `<div class="${L.error}" role="alert">${esc(error)}</div>` : ''}${ok ? `<div class="${L.ok}" role="status">${esc(ok)}</div>` : ''}
 ${form}
 </div>
 </div>
@@ -90,8 +90,8 @@ function forgotPage(c: Ctx, step: 1 | 2, username: string, csrf: string, error =
   const csrfField = `<input type="hidden" name="dtlx_qldt_csrf" value="${esc(csrf)}">`;
   const f = (id: string, label: string, type = 'text', extra = '') => `<div class="dtlx-qldt-field"><label for="${id}">${label}</label><input type="${type}" id="${id}" name="${id}" required${extra}></div>`;
   const form = step === 1
-    ? `<form method="post"><input type="hidden" name="buoc" value="gui">${f('username', 'Tên đăng nhập', 'text', ' autofocus autocomplete="username"')}${f('phone', 'Số điện thoại đã đăng ký với trung tâm', 'tel', ' inputmode="tel" autocomplete="tel"')}${csrfField}<button type="submit" class="dtlx-qldt-login-submit">Gửi mã xác nhận</button></form>`
-    : `<form method="post"><input type="hidden" name="buoc" value="doi"><input type="hidden" name="username" value="${esc(username)}">${f('code', 'Mã xác nhận 6 chữ số', 'text', ' inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autofocus autocomplete="one-time-code"')}${f('password', 'Mật khẩu mới (tối thiểu 6 ký tự)', 'password', ' minlength="6" autocomplete="new-password"')}${f('password2', 'Nhập lại mật khẩu mới', 'password', ' minlength="6" autocomplete="new-password"')}${csrfField}<button type="submit" class="dtlx-qldt-login-submit">Đặt lại mật khẩu</button></form><p class="dtlx-login-help"><a href="${esc(url('quen-mat-khau'))}">Chưa nhận được mã? Gửi lại</a></p>`;
+    ? `<form method="post"><input type="hidden" name="buoc" value="gui">${f('username', 'Tên đăng nhập', 'text', ' autofocus autocomplete="username"')}${f('phone', 'Số điện thoại đã đăng ký với trung tâm', 'tel', ' inputmode="tel" autocomplete="tel"')}${csrfField}<button type="submit" class="${L.submit}">Gửi mã xác nhận</button></form>`
+    : `<form method="post"><input type="hidden" name="buoc" value="doi"><input type="hidden" name="username" value="${esc(username)}">${f('code', 'Mã xác nhận 6 chữ số', 'text', ' inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autofocus autocomplete="one-time-code"')}${f('password', 'Mật khẩu mới (tối thiểu 6 ký tự)', 'password', ' minlength="6" autocomplete="new-password"')}${f('password2', 'Nhập lại mật khẩu mới', 'password', ' minlength="6" autocomplete="new-password"')}${csrfField}<button type="submit" class="${L.submit}">Đặt lại mật khẩu</button></form><p class="${L.help}"><a href="${esc(url('quen-mat-khau'))}">Chưa nhận được mã? Gửi lại</a></p>`;
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -102,17 +102,16 @@ function forgotPage(c: Ctx, step: 1 | 2, username: string, csrf: string, error =
 <title>Quên mật khẩu — Quản lý đào tạo</title>
 <link rel="icon" type="image/png" sizes="192x192" href="/legacy/icons/icon-192.png">
 <link rel="stylesheet" href="/legacy/tw-lite.css?ver=48">
-<style>.dtlx-login-help{margin:16px 0 0;text-align:center;font-size:14px;color:#475569;line-height:1.6}.dtlx-login-help a{color:#0d2b6b;font-weight:700}.dtlx-login-ok{background:#e6f5ec;color:#116a39;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:16px}</style>
 </head>
 <body class="dtlx-qldt-body">
-<div class="dtlx-qldt-login-wrap">
-<div class="dtlx-qldt-login-card">
-<img class="dtlx-qldt-login-logo" src="/legacy/icons/logo-source.png" alt="" width="72" height="72">
-<h1 class="dtlx-qldt-login-title">Quên mật khẩu</h1>
-<p class="dtlx-qldt-login-subtitle">${step === 1 ? 'Nhập tên đăng nhập và số điện thoại của học viên, chúng tôi gửi mã xác nhận.' : 'Nhập mã vừa nhận và đặt mật khẩu mới.'}</p>
-${error ? `<div class="dtlx-qldt-login-error" role="alert">${esc(error)}</div>` : ''}${ok ? `<div class="dtlx-login-ok" role="status">${esc(ok)}</div>` : ''}
+<div class="${L.wrap}">
+<div class="${L.card}">
+<img class="${L.logo}" src="/legacy/icons/logo-source.png" alt="" width="72" height="72">
+<h1 class="${L.title}">Quên mật khẩu</h1>
+<p class="${L.subtitle}">${step === 1 ? 'Nhập tên đăng nhập và số điện thoại của học viên, chúng tôi gửi mã xác nhận.' : 'Nhập mã vừa nhận và đặt mật khẩu mới.'}</p>
+${error ? `<div class="${L.error}" role="alert">${esc(error)}</div>` : ''}${ok ? `<div class="${L.ok}" role="status">${esc(ok)}</div>` : ''}
 ${form}
-<p class="dtlx-login-help"><a href="${esc(url('dang-nhap'))}">← Quay lại đăng nhập</a></p>
+<p class="${L.help}"><a href="${esc(url('dang-nhap'))}">← Quay lại đăng nhập</a></p>
 </div>
 </div>
 </body>
