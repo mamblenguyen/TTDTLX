@@ -1,0 +1,95 @@
+import { Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { CurrentUser, OfficeOnly } from '../auth/decorators';
+import { AuthUser, isOffice } from '../auth/access';
+import { dateToDb, dbToDate, nowVN } from '../common/time';
+import { BookingService } from '../booking/booking.service';
+import { PracticeService } from '../sessions/practice.service';
+import { TheoryService } from '../sessions/theory.service';
+import { ZaloQueueService } from '../common/zalo-queue.service';
+import { NotifyService } from '../common/notify.service';
+import { AuditService } from '../common/audit.service';
+import { InboxSection, inboxTotal, needsTeacherReport, orderSections, remindText } from '../common/inbox';
+
+const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const dmy = (d: string) => d.split('-').reverse().join('/');
+const TOP = 5;
+
+@Injectable()
+export class InboxService {
+  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
+
+  async get(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const { date: today, minutes: nowMin } = nowVN(), tomorrow = addDays(today, 1);
+    const sections: InboxSection[] = [];
+
+    // 1) Giáo viên xin nghỉ chờ xử lý (Sắp lịch và Super admin duyệt một chạm ở trang Xin nghỉ)
+    const leave = await this.prisma.teacherSlot.findMany({ where: { slotType: 'unavailable', status: 'pending', dateTo: { gte: dateToDb(today) } }, orderBy: { dateFrom: 'asc' }, take: 100, include: { teacher: { select: { fullName: true } } } });
+    sections.push({ key: 'leave', title: 'Giáo viên xin nghỉ chờ duyệt', tone: 'bad', count: leave.length, hint: 'Duyệt hoặc từ chối một chạm; hệ thống tự báo giáo viên và các học viên bị ảnh hưởng.',
+      items: leave.slice(0, TOP).map((s) => ({ title: s.teacher.fullName, meta: `Nghỉ ${dmy(dbToDate(s.dateFrom))}${s.dateTo.getTime() !== s.dateFrom.getTime() ? ' – ' + dmy(dbToDate(s.dateTo)) : ''} · ${s.timeFrom}–${s.timeTo}` })),
+      cta: { label: 'Duyệt xin nghỉ', link: { page: 'xin-nghi' } } });
+
+    // 2) Đề nghị đăng ký / đổi giờ đang chờ chính bạn duyệt
+    const waiting = (await this.booking.waiting(u)) as any[];
+    sections.push({ key: 'booking', title: 'Đề nghị đăng ký / đổi giờ thực hành', tone: 'bad', count: waiting.length, hint: 'Học viên tự đề nghị giờ học; bạn duyệt là lịch được xếp và báo ngay.',
+      items: waiting.slice(0, TOP).map((w) => ({ title: String(w.studentName ?? ''), meta: w.kind === 'move' ? 'Đề nghị đổi giờ' : 'Đề nghị đăng ký giờ' })), cta: { label: 'Duyệt đề nghị', link: { page: 'dang-ky-lich' } } });
+
+    // 3) Buổi thực hành đã kết thúc nhưng giáo viên chưa báo cáo (DAT có ảnh và giờ chạy tối; sân thô không cần)
+    const past = await this.prisma.session.findMany({ where: { type: 'Thực hành', date: { gte: dateToDb(addDays(today, -14)), lte: dateToDb(today) }, attendance: { none: {} } }, orderBy: [{ date: 'desc' }, { startTime: 'desc' }], take: 120, include: { teacher: { select: { fullName: true } }, student: { select: { fullName: true } }, participants: { where: { kind: 'participant' }, select: { student: { select: { fullName: true } } } } } });
+    const ended = past.filter((s) => needsTeacherReport(s) && (dbToDate(s.date) < today || (/^\d{2}:\d{2}$/.test(s.endTime ?? '') && +s.endTime.slice(0, 2) * 60 + +s.endTime.slice(3) <= nowMin)));
+    sections.push({ key: 'report', title: 'Buổi thực hành đã dạy, giáo viên chưa báo cáo', tone: 'bad', count: ended.length, hint: 'Báo cáo của giáo viên quyết định tiến độ học viên. Bấm "Nhắc giáo viên" để gửi một tin nhắc.',
+      items: ended.slice(0, TOP).map((s) => ({ title: `${s.category === 'duong_truong' ? 'DAT' : 'Thực hành'} ${dmy(dbToDate(s.date))} ${s.startTime}–${s.endTime}`, meta: `${s.teacher?.fullName ? 'GV ' + s.teacher.fullName : 'Chưa có giáo viên'} · ${[s.student?.fullName, ...s.participants.map((p) => p.student?.fullName)].filter(Boolean).slice(0, 3).join(', ') || '—'}`, open: { page: 'lich-nghiep-vu', args: { session_id: s.id } }, remindSessionId: s.teacherId ? s.id : undefined })) });
+
+    // 4) Buổi thực hành hôm nay / ngày mai còn thiếu giáo viên hoặc xe
+    const soon = await this.prisma.session.findMany({ where: { type: 'Thực hành', date: { in: [dateToDb(today), dateToDb(tomorrow)] }, OR: [{ teacherId: null }, { vehicleId: null }] }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 50, include: { class: { select: { name: true } }, student: { select: { fullName: true } } } });
+    sections.push({ key: 'gaps', title: 'Lịch hôm nay / ngày mai còn thiếu giáo viên hoặc xe', tone: 'bad', count: soon.length, hint: 'Cần bổ sung ngay để buổi học không bị trống.',
+      items: soon.slice(0, TOP).map((s) => ({ title: `${dmy(dbToDate(s.date))} ${s.startTime} · ${s.class?.name ?? s.student?.fullName ?? 'Thực hành'}`, meta: [!s.teacherId ? 'Chưa có giáo viên' : '', !s.vehicleId ? 'Chưa có xe' : ''].filter(Boolean).join(' · '), open: { page: 'lich-tong', args: { ngay: dbToDate(s.date) } } })), cta: { label: 'Mở lịch tổng', link: { page: 'lich-tong' } } });
+
+    // 5) Học viên cần báo tay qua Zalo (không dùng app / tin tự động không tới)
+    const zl = (await this.zalo.list(u, { status: 'pending' })).items as any[];
+    sections.push({ key: 'zalo', title: 'Học viên cần báo tay qua Zalo', tone: 'warn', count: zl.length, hint: 'Bấm "Mở Zalo", dán nội dung đã soạn sẵn rồi bấm "Đã báo". Học viên dùng app và học viên đã nhắn OA thì hệ thống tự báo, không có mặt ở đây.',
+      items: zl.slice(0, TOP).map((t) => ({ title: `${t.name}${t.code ? ' · ' + t.code : ''}`, meta: `${t.reasonLabel}${t.overdue ? ' · quá hạn báo' : ''}`, zalo: { taskId: t.id, text: t.text, link: t.link || '' } })), more: { page: 'bao-zalo' } });
+
+    // 6) Chọn hình thức + duyệt lịch lý thuyết
+    const th = await this.theory.pending().catch(() => ({ enabled: false, items: [] as any[] }));
+    const thItems = th.enabled ? (th.items as any[]) : [];
+    sections.push({ key: 'theory', title: 'Học viên chờ duyệt lịch lý thuyết', tone: 'warn', count: thItems.length, hint: 'Duyệt cả lô vào thứ Hai: hệ thống xếp lịch và báo học viên một lượt.',
+      items: thItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.license ? 'Hạng ' + x.license + ' · ' : ''}${x.choice === 'online' ? 'Chọn học online' : x.choice === 'offline' ? 'Chọn học trực tiếp' : 'Chưa chọn hình thức'}` })), cta: { label: 'Duyệt lịch lý thuyết', link: { page: 'duyet-ly-thuyet' } } });
+
+    // 7) Học viên xong lý thuyết, chờ xếp thực hành: xếp tự động cả lô, xem lại rồi duyệt một lần
+    const q = await this.practice.queue(u, {}).catch(() => ({ items: [] as any[] }));
+    const qItems = q.items as any[], ready = qItems.filter((x) => x.classId && !x.upcoming);
+    sections.push({ key: 'practice', title: 'Học viên chờ xếp thực hành', tone: 'warn', count: qItems.length, hint: ready.length ? `${ready.length} học viên có thể xếp tự động ngay: hệ thống đề xuất cả gói (sân thô, sa hình, đường trường), bạn xem lại rồi duyệt một lần.` : 'Học viên chưa có lớp thì xếp lớp trước; đã có buổi sắp tới thì chưa cần xếp thêm.',
+      items: qItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.className || 'Chưa xếp lớp'} · ${(x.needs as any[]).map((n) => n.text).slice(0, 2).join('; ') || 'Sân thô tự chọn'}`, open: { page: 'xep-thuc-hanh', args: { id: x.id, loai: 'sa_hinh' } } })),
+      cta: ready.length ? { label: `Xếp tự động cho ${ready.length} học viên`, link: { page: 'xep-thuc-hanh', args: { plan: 1, all: 1, days: 14 } } } : { label: 'Mở danh sách chờ', link: { page: 'xep-thuc-hanh' } }, more: { page: 'xep-thuc-hanh' } });
+
+    // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
+    const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
+    sections.push({ key: 'intake', title: 'Hồ sơ mới cần tiếp nhận', tone: 'info', count: files.length, hint: 'Tick "Hồ sơ đã đủ" và chuyển sang Đang học. Học viên tự đăng ký qua biểu mẫu được đánh dấu.',
+      items: files.slice(0, TOP).map((s) => ({ title: s.fullName, meta: `${s.status}${s.phone ? ' · ' + s.phone : ''}${(s.data as any)?.source === 'dang-ky-online' ? ' · tự đăng ký online' : ''}`, open: { page: 'hoc-vien', args: { action: 'sua', id: s.id } } })), cta: { label: 'Mở danh sách học viên', link: { page: 'hoc-vien', args: { status: 'Mới tiếp nhận' } } } });
+
+    const ordered = orderSections(sections);
+    return { today, total: inboxTotal(ordered), sections: ordered };
+  }
+
+  /** Nhắc giáo viên báo cáo/điểm danh một buổi (mỗi buổi tối đa một lần mỗi ngày). */
+  async remindTeacher(u: AuthUser, sessionId: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.session.findUnique({ where: { id: sessionId }, include: { student: { select: { fullName: true } }, participants: { where: { kind: 'participant' }, select: { student: { select: { fullName: true } } } }, teacher: { select: { fullName: true } } } });
+    if (!s) throw new NotFoundException('Không tìm thấy buổi học.');
+    if (!s.teacherId) throw new ForbiddenException('Buổi này chưa có giáo viên để nhắc.');
+    const t = remindText({ date: dbToDate(s.date), start: s.startTime, end: s.endTime, dat: s.category === 'duong_truong', students: [s.student?.fullName, ...s.participants.map((p) => p.student?.fullName)].filter(Boolean) as string[] });
+    const sent = await this.notify.send('giao_vien', s.teacherId, 'reminder', t.title, t.message, `inbox-remind-${s.id}-${nowVN().date}`);
+    if (sent) await this.audit.log(u, 'update', 'viec-hom-nay', s.id, `Nhắc ${s.teacher?.fullName ?? 'giáo viên'} báo cáo buổi ${dbToDate(s.date)}`);
+    return { message: sent ? `Đã nhắc ${s.teacher?.fullName ?? 'giáo viên'}.` : `Hôm nay đã nhắc ${s.teacher?.fullName ?? 'giáo viên'} về buổi này rồi.` };
+  }
+}
+
+@Controller('inbox')
+@OfficeOnly()
+export class InboxController {
+  constructor(private s: InboxService) {}
+  @Get() get(@CurrentUser() u: AuthUser) { return this.s.get(u); }
+  @Post('remind-teacher/:sessionId') remind(@CurrentUser() u: AuthUser, @Param('sessionId', ParseIntPipe) id: number) { return this.s.remindTeacher(u, id); }
+}

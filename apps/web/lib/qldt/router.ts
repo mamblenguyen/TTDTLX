@@ -47,10 +47,13 @@ import { view as datLai } from './views/dat-lai-du-lieu';
 import { view as lichNghiepVu } from './views/lich-nghiep-vu';
 import { view as chiNhanh } from './views/chi-nhanh';
 import { view as baoZalo } from './views/bao-zalo';
+import { view as viecHomNay } from './views/viec-hom-nay';
+import { view as nhapHocVien } from './views/nhap-hoc-vien';
+import * as dangKyHoc from './views/dang-ky-hoc';
 
 /** Mỗi view: get trả HTML (hoặc Response), post xử lý biểu mẫu rồi redirect (Post/Redirect/Get kèm ?msg=&type=). */
 export interface View { get?: (c: Ctx) => Promise<string | Response>; post?: (c: Ctx, form: FormData) => Promise<Response>; /** Địa chỉ chuyển tới khi mã CSRF sai (mặc định: về chính trang với thông báo lỗi) */ csrfFail?: (c: Ctx) => string }
-const VIEWS: Record<string, View> = { 'bao-zalo': baoZalo, 'tro-giup': troGiup, 'chi-nhanh': chiNhanh, dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'cai-dat-ly-thuyet': caiDatLyThuyet, 'ly-thuyet': lyThuyet, 'duyet-ly-thuyet': duyetLyThuyet, 'xep-thuc-hanh': xepThucHanh, 'san-tho': sanTho, 'lop-hoc': lopHoc, 'noi-dung-website': noiDungWebsite, 'nhan-vien': nhanVien, 'ghi-danh': ghiDanh, 'dieu-chinh-dao-tao': dieuChinh, 'hoc-phi': hocPhi, 'lich-ca-nhan': lichCaNhan, 'lich-hoc': lichHoc, 'lich-tong': lichTong, 'gio-day': gioDay, 'xin-nghi': xinNghi, 'tien-do': tienDo, 'thong-bao': thongBao, 'nhat-ky': nhatKy, 'cai-dat': caiDat, 'cong-cu': congCu, 'sat-hach': satHach, 'thu-chi': thuChi, 'chi-phi-xe': chiPhiXe, 'bao-duong-xe': baoDuongXe, 'xe-tap-lai': xeTapLai, 'hop-dong': hopDong, 'giao-vien-nghiep-vu': gvNghiepVu, 'bao-cao': baoCao, 'yeu-cau': yeuCau, 'dang-ky-lich': dangKyLich, 'chon-ghi-danh': chonGhiDanh, 'diem-danh-qr': diemDanhQr, 'thanh-toan': thanhToan, 'nhan-xet': nhanXet, 'tai-san-cong-no': taiSanCongNo, 'bao-cao-quan-tri': baoCaoQuanTri, 'don-thue-xe': donThueXe, 'thue-xe': thueXe, 'dat-lai-du-lieu': datLai, 'lich-nghiep-vu': lichNghiepVu, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
+const VIEWS: Record<string, View> = { 'nhap-hoc-vien': nhapHocVien, 'viec-hom-nay': viecHomNay, 'bao-zalo': baoZalo, 'tro-giup': troGiup, 'chi-nhanh': chiNhanh, dashboard: { get: dashboard.get }, 'hoc-vien': hocVien, 'ho-so-so': hoSoSo, 'cai-dat-giay-to': caiDatGiayTo, 'cai-dat-ly-thuyet': caiDatLyThuyet, 'ly-thuyet': lyThuyet, 'duyet-ly-thuyet': duyetLyThuyet, 'xep-thuc-hanh': xepThucHanh, 'san-tho': sanTho, 'lop-hoc': lopHoc, 'noi-dung-website': noiDungWebsite, 'nhan-vien': nhanVien, 'ghi-danh': ghiDanh, 'dieu-chinh-dao-tao': dieuChinh, 'hoc-phi': hocPhi, 'lich-ca-nhan': lichCaNhan, 'lich-hoc': lichHoc, 'lich-tong': lichTong, 'gio-day': gioDay, 'xin-nghi': xinNghi, 'tien-do': tienDo, 'thong-bao': thongBao, 'nhat-ky': nhatKy, 'cai-dat': caiDat, 'cong-cu': congCu, 'sat-hach': satHach, 'thu-chi': thuChi, 'chi-phi-xe': chiPhiXe, 'bao-duong-xe': baoDuongXe, 'xe-tap-lai': xeTapLai, 'hop-dong': hopDong, 'giao-vien-nghiep-vu': gvNghiepVu, 'bao-cao': baoCao, 'yeu-cau': yeuCau, 'dang-ky-lich': dangKyLich, 'chon-ghi-danh': chonGhiDanh, 'diem-danh-qr': diemDanhQr, 'thanh-toan': thanhToan, 'nhan-xet': nhanXet, 'tai-san-cong-no': taiSanCongNo, 'bao-cao-quan-tri': baoCaoQuanTri, 'don-thue-xe': donThueXe, 'thue-xe': thueXe, 'dat-lai-du-lieu': datLai, 'lich-nghiep-vu': lichNghiepVu, 'tep-ho-so': { get: async (c) => tepHoSo.get(c) } };
 
 const titleOf = (slug: string) => {
   for (const g of STAFF_NAV) for (const it of g.items) if (it.slug === slug) return it.label;
@@ -70,6 +73,7 @@ export async function handle(req: Request, segments: string[] | undefined): Prom
   if (!ALLOWED_PAGES.includes(page)) page = 'dashboard';
   if (page === 'dang-nhap') return req.method === 'POST' ? login.post(c, await req.formData()) : login.get(c);
   if (page === 'xac-nhan-ly-thuyet') return req.method === 'POST' ? xacNhanLyThuyet.post(c) : xacNhanLyThuyet.get(c); // link xác nhận riêng, không cần đăng nhập
+  if (page === 'dang-ky-hoc') return req.method === 'POST' ? dangKyHoc.post(c, await req.formData()) : dangKyHoc.get(c); // biểu mẫu công khai cho học viên tự đăng ký
   if (page === 'quen-mat-khau') return req.method === 'POST' ? login.forgotPost(c, await req.formData()) : login.forgotGet(c);
   if (!c.me) return redirectTo(url('dang-nhap'));
   if (isHiddenPage(page)) return redirectTo(url('dashboard', { msg: 'Chức năng này đang tạm ẩn.', type: 'error' }));

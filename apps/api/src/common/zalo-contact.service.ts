@@ -60,6 +60,18 @@ export class ZaloContactService {
     return { windowHours: hours, unlinked: rows.filter((r) => !r.studentId).slice(0, 50).map(view), linked: rows.filter((r) => r.studentId).slice(0, 100).map(view) };
   }
 
+  /** Bảng kiểm cấu hình Zalo OA: biết ngay đã sẵn sàng gửi tin tư vấn tự động chưa và còn thiếu gì (không trả về giá trị bí mật). */
+  async status() {
+    const s = await this.cfg(), hours = await this.windowHours();
+    const [total, linked, last, noPhone] = await Promise.all([
+      this.prisma.zaloContact.count(), this.prisma.zaloContact.count({ where: { studentId: { gt: 0 } } }),
+      this.prisma.zaloContact.findFirst({ orderBy: { lastInteractAt: 'desc' }, select: { lastInteractAt: true } }),
+      this.prisma.student.count({ where: { status: { notIn: ['Lưu trữ', 'Nghỉ', 'Đã cấp GPLX', 'Đã thi đạt'] }, OR: [{ phone: null }, { phone: '' }] } }),
+    ]);
+    const token = !!String(s.zalo_oa_token ?? '').trim(), enabled = !!s.zalo_cs_enabled, secret = !!String(s.zalo_oa_secret ?? '').trim(), events = total > 0;
+    return { token, enabled, secret, events, total, linked, unlinked: total - linked, lastEvent: vn(last?.lastInteractAt ?? null), noPhone, windowHours: hours, ready: token && enabled && events };
+  }
+
   /** `ref`: mã hồ sơ (HV-…) hoặc số điện thoại của học viên. */
   async link(u: AuthUser, contactId: number, ref: string) {
     const c = await this.prisma.zaloContact.findUnique({ where: { id: contactId } });
@@ -97,6 +109,7 @@ export class ZaloContactController {
     return this.s.handle(b, raw, sig);
   }
   @Public() @Get('webhook') ping() { return { ok: true }; }
+  @OfficeOnly() @Get('status') status() { return this.s.status(); }
   @OfficeOnly() @Get('contacts') list() { return this.s.list(); }
   @OfficeOnly() @Post('contacts/:id/link') link(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.link(u, id, String(b?.ref ?? '')); }
   @OfficeOnly() @Post('contacts/:id/unlink') unlink(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.unlink(u, id); }
