@@ -55,7 +55,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
   return (
     <Card>
       <h2 className="mb-4 mt-0 text-lg font-bold text-slate-800">{id ? 'Sửa lớp học' : 'Thêm lớp học'}</h2>
-      {state.error ? <Alert>{state.error}</Alert> : null}
+      {state?.error ? <Alert>{state?.error}</Alert> : null}
       {only ? <p className="mb-3 mt-0 text-[13px] text-slate-500">Bạn chỉ xếp hoặc gỡ học viên của lớp này. Thông tin lớp (khóa học, giáo viên, ngày…) do quản trị viên sửa.</p> : null}
       <form action={action}>
         <div className={data.canAssign ? 'grid items-start gap-7 min-[1000px]:grid-cols-2' : 'max-w-[760px]'}>

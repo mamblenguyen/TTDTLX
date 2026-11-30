@@ -36,7 +36,7 @@ export function BizForm({ title, description, action, token, businessAction, fie
     <Card className="mb-5">
       <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">{title}</h2>
       {description ? <p className="mb-4 mt-0 text-[13px] text-slate-500">{description}</p> : null}
-      {state.error ? <Alert>{state.error}</Alert> : state.ok ? <Alert tone="success">{state.ok}</Alert> : null}
+      {state?.error ? <Alert>{state?.error}</Alert> : state?.ok ? <Alert tone="success">{state?.ok}</Alert> : null}
       <form action={run} className="grid max-w-[1100px] gap-x-5 sm:grid-cols-2">
         <input type="hidden" name="operation_token" value={token} /><input type="hidden" name="business_action" value={businessAction} />
         {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}

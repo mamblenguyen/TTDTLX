@@ -43,7 +43,7 @@ export function StudentTable({ items, canEdit, showFees, bulk }: { items: Studen
           <Submit />
         </form>
       ) : null}
-      {state.error ? <Alert>{state.error}</Alert> : state.ok ? <Alert tone="success">{state.ok}</Alert> : null}
+      {state?.error ? <Alert>{state?.error}</Alert> : state?.ok ? <Alert tone="success">{state?.ok}</Alert> : null}
 
       {!items.length ? <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500">Không có học viên nào phù hợp.</p> : (
         <>
