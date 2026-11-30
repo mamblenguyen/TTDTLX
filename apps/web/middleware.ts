@@ -19,4 +19,4 @@ export function middleware(req: NextRequest) {
 }
 
 /** Phải liệt kê đủ các trang trong NATIVE (matcher cần là giá trị tĩnh). */
-export const config = { matcher: ['/admin/hoc-vien', '/admin/lop-hoc', '/admin/ghi-danh', '/admin/giao-vien-nghiep-vu', '/admin/tien-do', '/admin/sat-hach', '/admin/xin-nghi', '/admin/thong-bao', '/admin/nhat-ky', '/admin/ho-so-so'] };
+export const config = { matcher: ['/admin/hoc-vien', '/admin/lop-hoc', '/admin/ghi-danh', '/admin/giao-vien-nghiep-vu', '/admin/tien-do', '/admin/sat-hach', '/admin/xin-nghi', '/admin/thong-bao', '/admin/nhat-ky', '/admin/ho-so-so', '/admin/yeu-cau'] };
