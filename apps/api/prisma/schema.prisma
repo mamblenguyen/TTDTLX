@@ -167,6 +167,7 @@ model Student {
   emergencyPhone     String?   @map("emergency_phone") @db.VarChar(30)
   photoFileId        Int?      @map("photo_file_id")
   contactChannel     String    @default("auto") @map("contact_channel") @db.VarChar(10) // auto | zalo | app – kênh nhận thông báo
+  province           String?   @db.VarChar(100) // tỉnh của học viên ở xa; có giá trị = cần rước khi tập sân thô / cảm ứng / thi
   note               String?   @db.Text // ghi chú của hồ sơ
   data               Json? // giấy tờ pháp lý, GKSK, bằng cũ… (trường ít dùng)
   createdAt          DateTime  @default(now()) @map("created_at")
@@ -176,6 +177,7 @@ model Student {
   course       Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
   owner        Staff?               @relation("StudentOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   attendance   Attendance[]
+  pickups      PickupRequest[]
   payments     Payment[]
   requests     Request[]
   participants SessionParticipant[]
@@ -243,6 +245,7 @@ model Session {
   student      Student?             @relation("SessionStudent", fields: [studentId], references: [id], onDelete: SetNull)
   participants SessionParticipant[]
   attendance   Attendance[]
+  pickups      PickupRequest[]
   branchId     Int                  @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([date])
@@ -911,4 +914,28 @@ model ZaloContact {
 
   @@index([studentId])
   @@map("zalo_contacts")
+}
+
+/// Yêu cầu rước học viên ở tỉnh khi tập sân thô / cảm ứng / thi. Luôn ghép vào một buổi DAT có sẵn (datSessionId); chưa ghép = chờ xếp.
+model PickupRequest {
+  id           Int      @id @default(autoincrement())
+  studentId    Int      @map("student_id")
+  kind         String   @db.VarChar(12) // san_tho | cam_ung | thi
+  sourceId     Int      @map("source_id") // buổi sân thô / cảm ứng (sessions.id) hoặc đợt thi (exam_sessions.id)
+  date         DateTime @db.Date
+  label        String   @db.VarChar(160)
+  datSessionId Int?     @map("dat_session_id")
+  extraMinutes Int      @default(0) @map("extra_minutes") // thời gian đi rước cộng vào buổi DAT
+  address      String?  @db.VarChar(500) // điểm đón báo cho thầy
+  note         String?  @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  datSession Session? @relation(fields: [datSessionId], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, kind, sourceId])
+  @@index([date])
+  @@index([datSessionId])
+  @@map("pickup_requests")
 }

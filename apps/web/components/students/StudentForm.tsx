@@ -95,6 +95,9 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
           <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt thứ Hai)" value={String(m('ly_thuyet_mode') || '')} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
           <Sel name="kenh_nhan_tin" label="Kênh nhận thông báo" value={String(m('kenh_nhan_tin') || 'auto')} options={[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']]} />
+          <div className="mb-4"><label htmlFor="tinh" className={lab}>Tỉnh (học viên ở xa, cần rước)</label><input id="tinh" name="tinh" list="tinh-list" maxLength={100} defaultValue={m('tinh')} placeholder="Để trống nếu học viên ở gần" className={select} />
+            <datalist id="tinh-list">{['Bến Tre', 'Trà Vinh', 'Kiên Giang (Rạch Giá)', 'Sóc Trăng', 'Vĩnh Long', 'Hậu Giang', 'An Giang', 'Đồng Tháp', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang', 'Long An'].map((t) => <option key={t} value={t} />)}</datalist>
+            <p className="m-0 mt-1 text-xs text-slate-500">Có chọn tỉnh thì khi tập sân thô, cảm ứng và thi, hệ thống sẽ đưa vào danh sách chờ xếp rước.</p></div>
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
           <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD</label><input id="cccd" name="cccd" maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
         </Grid>

@@ -5,6 +5,7 @@ import { AuthUser, isOffice } from '../auth/access';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
 import { BookingService } from '../booking/booking.service';
 import { PracticeService } from '../sessions/practice.service';
+import { PickupService } from '../sessions/pickup.service';
 import { TheoryService } from '../sessions/theory.service';
 import { ZaloQueueService } from '../common/zalo-queue.service';
 import { NotifyService } from '../common/notify.service';
@@ -17,7 +18,7 @@ const TOP = 5;
 
 @Injectable()
 export class InboxService {
-  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private pickup: PickupService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
 
   async get(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -59,10 +60,19 @@ export class InboxService {
 
     // 7) Học viên xong lý thuyết, chờ xếp thực hành: xếp tự động cả lô, xem lại rồi duyệt một lần
     const q = await this.practice.queue(u, {}).catch(() => ({ items: [] as any[] }));
-    const qItems = q.items as any[], ready = qItems.filter((x) => x.classId && !x.upcoming);
-    sections.push({ key: 'practice', title: 'Học viên chờ xếp thực hành', tone: 'warn', count: qItems.length, hint: ready.length ? `${ready.length} học viên có thể xếp tự động ngay: hệ thống đề xuất cả gói (sân thô, sa hình, đường trường), bạn xem lại rồi duyệt một lần.` : 'Học viên chưa có lớp thì xếp lớp trước; đã có buổi sắp tới thì chưa cần xếp thêm.',
-      items: qItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.className || 'Chưa xếp lớp'} · ${(x.needs as any[]).map((n) => n.text).slice(0, 2).join('; ') || 'Sân thô tự chọn'}`, open: { page: 'xep-thuc-hanh', args: { id: x.id, loai: 'sa_hinh' } } })),
+    const qItems = q.items as any[], ready = qItems.filter((x) => !x.upcoming);
+    sections.push({ key: 'practice', title: 'Học viên chờ xếp thực hành', tone: 'warn', count: qItems.length, hint: ready.length ? `${ready.length} học viên có thể xếp tự động ngay: hệ thống đề xuất cả gói (sân thô, sa hình, đường trường), bạn xem lại rồi duyệt một lần.` : 'Học viên đã có buổi sắp tới thì chưa cần xếp thêm.',
+      items: qItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.className ? x.className + ' · ' : ''}${(x.needs as any[]).map((n) => n.text).slice(0, 2).join('; ') || 'Sân thô tự chọn'}`, open: { page: 'xep-thuc-hanh', args: { id: x.id, loai: 'sa_hinh' } } })),
       cta: ready.length ? { label: `Xếp tự động cho ${ready.length} học viên`, link: { page: 'xep-thuc-hanh', args: { plan: 1, all: 1, days: 14 } } } : { label: 'Mở danh sách chờ', link: { page: 'xep-thuc-hanh' } }, more: { page: 'xep-thuc-hanh' } });
+
+    // 7b) Học viên ở tỉnh cần rước (sân thô / cảm ứng / thi): ghép vào buổi DAT có sẵn; ngày chưa có DAT thì phải xếp thêm một buổi DAT
+    const pk = await this.pickup.list(u).catch(() => ({ items: [] as any[] }));
+    const pkPending = (pk.items as any[]).filter((x) => !x.planned), pkNoDat = pkPending.filter((x) => x.noDat), pkReady = pkPending.filter((x) => !x.noDat);
+    const pkMeta = (x: any) => `${x.kindLabel} ${dmy(x.date)}${x.province ? ' · ' + x.province : ''}`;
+    sections.push({ key: 'pickup-nodat', title: 'Ngày cần rước chưa có buổi DAT để ghép', tone: 'bad', count: pkNoDat.length, hint: 'Chưa có buổi DAT nào (đủ thầy và xe) trong ngày này. Hãy xếp thêm một buổi DAT cho ngày đó rồi ghép rước. Hệ thống không tự dời buổi DAT đã báo học viên.',
+      items: pkNoDat.slice(0, TOP).map((x) => ({ title: x.name, meta: pkMeta(x), open: { page: 'lich-tong', args: { ngay: x.date } } })), cta: { label: 'Mở lịch tổng', link: { page: 'lich-tong' } }, more: { page: 'xep-ruoc' } });
+    sections.push({ key: 'pickup', title: 'Học viên tỉnh chờ xếp rước', tone: pkReady.some((x) => x.daysLeft <= 3) ? 'bad' : 'warn', count: pkReady.length, hint: 'Ghép vào buổi DAT có sẵn cùng ngày: thầy tự sắp tuyến, thời gian đi rước được cộng vào buổi DAT.',
+      items: pkReady.slice(0, TOP).map((x) => ({ title: x.name, meta: `${pkMeta(x)}${x.daysLeft <= 3 ? ' · còn ' + Math.max(0, x.daysLeft) + ' ngày' : ''}`, open: { page: 'xep-ruoc', args: { id: x.id } } })), cta: { label: 'Mở danh sách chờ rước', link: { page: 'xep-ruoc' } }, more: { page: 'xep-ruoc' } });
 
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
     const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });

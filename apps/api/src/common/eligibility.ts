@@ -23,7 +23,6 @@ export function curriculumReasons(items: ProgressItem[], hasRows: boolean): stri
 
 export function eligibility(i: { classId: number; profileOk: boolean; status: string; legalBlocking: string[]; curriculum: string[] }) {
   const reasons: string[] = [];
-  if (!i.classId) reasons.push('Chưa xếp lớp');
   if (!i.profileOk) reasons.push('Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn');
   if (['Bảo lưu', 'Nghỉ', 'Lưu trữ'].includes(i.status)) reasons.push('Hồ sơ đang tạm ngừng/lưu trữ');
   reasons.push(...i.legalBlocking, ...i.curriculum);

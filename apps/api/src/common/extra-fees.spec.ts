@@ -72,8 +72,9 @@ describe('eligibility (workflow.php / training-flow.php)', () => {
     expect(curriculumReasons(items, true)).toEqual(['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
     expect(curriculumReasons([], false)).toEqual(['Khóa học của lớp chưa cấu hình nội dung học.']);
     const e = eligibility({ classId: 0, profileOk: false, status: 'Chờ thi', legalBlocking: ['Giấy khám sức khỏe'], curriculum: ['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)'] });
-    expect(e.ready).toBe(false); expect(e.reasons).toEqual(['Chưa xếp lớp', 'Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn', 'Giấy khám sức khỏe', 'Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
+    expect(e.ready).toBe(false); expect(e.reasons).toEqual(['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn', 'Giấy khám sức khỏe', 'Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
     expect(eligibility({ classId: 3, profileOk: true, status: 'Chờ thi', legalBlocking: [], curriculum: [] }).ready).toBe(true);
+    expect(eligibility({ classId: 0, profileOk: true, status: 'Chờ thi', legalBlocking: [], curriculum: [] }).ready).toBe(true);   // lớp là tùy chọn
   });
 });
 function isDate(s: string) { return /^\d{4}-\d{2}-\d{2}$/.test(s); }

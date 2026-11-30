@@ -21,6 +21,7 @@ export function eligible(row: RowSession, st: StudentCtx): boolean {
   if (!guest && (row.classId ?? 0) !== (st.classId ?? 0)) return false;
   const parts = [...new Set([...row.participants, ...(row.studentId ? [row.studentId] : [])])];
   if (parts.length) return parts.includes(st.id);
+  if (!row.classId && !guest) return false;   // buổi không thuộc lớp nào chỉ dành cho người có tên trong buổi (không phải "cả lớp")
   return !st.joinedAt || !row.date || st.joinedAt <= row.date;
 }
 
