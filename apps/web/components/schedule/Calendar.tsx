@@ -9,6 +9,7 @@ import { addDays, addMonths, display, monthRange, parseDate, shift, typeCls, wee
 import { clock, mins } from '@/lib/schedule';
 import { adminUrl } from '@/lib/urls';
 import { EventDialog } from './EventDialog';
+import { BookDialog, MoveDialog, MyRequests, type Panel } from './SelfBook';
 
 type View = 'month' | 'week' | 'day';
 type Suggest = Extract<CalResult, { ok: false }>['suggest'];
@@ -30,13 +31,15 @@ function lanes(items: CalEvent[]) {
 }
 
 /** Lịch tuần / tháng / ngày (nhân viên, giáo viên): xếp lịch bằng cách bấm ô, kéo-thả để đổi ngày giờ, kéo mép dưới để đổi giờ kết thúc, hộp thoại chi tiết, gợi ý khi trùng lịch. Điện thoại: lưới thu gọn + danh sách ngày. */
-export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: CalEvent[] }) {
+export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingList: CalEvent[]; panel?: Panel | null }) {
   const router = useRouter();
   const [view, setView] = useState<View>(cfg.initial_view), [date, setDate] = useState(cfg.date), [events, setEvents] = useState<CalEvent[]>(cfg.events), [token, setToken] = useState(cfg.token);
   const [filters, setFilters] = useState({ class_id: String(cfg.class_filter || ''), teacher_id: String(cfg.teacher_filter || ''), vehicle_id: String(cfg.vehicle_filter || ''), type: cfg.type_filter || '' });
   const [dialog, setDialog] = useState<{ event: CalEvent | null; day: string; time: string } | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState<{ t: string; bad?: boolean }>({ t: '' });
   const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void } | null>(null);
   const [mobile, setMobile] = useState(false), [selDay, setSelDay] = useState(cfg.today), drag = useRef<CalEvent | null>(null), resizing = useRef(false), opened = useRef(false);
+  const [book, setBook] = useState<{ day: string; time: string } | null>(null), [move, setMove] = useState<{ id: number; day: string } | null>(null);
+  const inRange = (d: string) => !!panel && d >= panel.today && d <= panel.until, canMove = (e: CalEvent) => !!panel?.moves[String(e.id)];
   const noticeRef = useRef<HTMLDialogElement>(null), confirmRef = useRef<HTMLDialogElement>(null);
   useEffect(() => { setEvents(cfg.events); setToken(cfg.token); setDate(cfg.date); }, [cfg]);
   useEffect(() => { const mq = window.matchMedia('(max-width: 768px)'), h = () => setMobile(mq.matches); h(); mq.addEventListener('change', h); return () => mq.removeEventListener('change', h); }, []);
@@ -83,16 +86,17 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
     if (clash) return setNotice({ text: `Trùng lịch: ${ev.teacher_id && clash.teacher_id === ev.teacher_id ? `giáo viên ${clash.teacher_name ?? ''}` : `xe ${clash.vehicle_name ?? ''}`} đã có buổi ${clash.start}–${clash.end} (${clash.class_name}) ngày ${display(data.ngay)}.` });
     setConfirm({ parts: [`Đổi buổi ${ev.class_name} từ `, { hl: `${display(ev.date)} ${ev.start}–${ev.end}` }, ' sang ', { hl: `${display(data.ngay)} ${data.gio_bat_dau}–${data.gio_ket_thuc}` }, '?'], yes: () => { void send('move', { id: String(ev.id), revision: ev.revision ?? '', ...data }); } });
   };
-  const openNew = (day: string, time = '08:00') => { if (!busy) setDialog({ event: null, day, time }); };
+  const openNew = (day: string, time = '08:00') => { if (busy) return; if (cfg.student) { if (inRange(day)) setBook({ day, time }); return; } setDialog({ event: null, day, time }); };
   const drop = (e: React.DragEvent, day: string, timeline: boolean) => {
     e.preventDefault(); const ev = drag.current; drag.current = null; if (!ev) return;
+    if (cfg.student) { if (canMove(ev)) setMove({ id: ev.id, day }); return; }
     const t = timeline ? clock(Math.min(1410, Math.max(0, Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / 24) * 30))) : null;
     change(ev, shift(ev, day, t));
   };
 
   const chip = (e: CalEvent, tl: boolean) => (
-    <button key={e.id} type="button" draggable={!!e.editable && !e.pending} title={[e.type, e.content, e.teacher_name, e.vehicle_name, e.location].filter(Boolean).join(' · ')}
-      onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!resizing.current && !busy) setDialog({ event: e, day: e.date, time: '' }); }} onDragStart={(ev) => { if (busy || !e.editable || resizing.current) { ev.preventDefault(); return; } drag.current = e; ev.dataTransfer.setData('text/plain', String(e.id)); }} onDragEnd={() => { drag.current = null; }}
+    <button key={e.id} type="button" draggable={(!!e.editable || (cfg.student && canMove(e))) && !e.pending} title={[e.type, e.content, e.teacher_name, e.vehicle_name, e.location].filter(Boolean).join(' · ')}
+      onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!resizing.current && !busy) setDialog({ event: e, day: e.date, time: '' }); }} onDragStart={(ev) => { if (busy || !(e.editable || (cfg.student && canMove(e))) || resizing.current) { ev.preventDefault(); return; } drag.current = e; ev.dataTransfer.setData('text/plain', String(e.id)); }} onDragEnd={() => { drag.current = null; }}
       className={cn('relative block w-full overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight', e.pending ? 'border-amber-500 bg-[repeating-linear-gradient(135deg,#fff3c4,#fff3c4_4px,#fff_4px,#fff_7px)] text-amber-950' : typeCls(e.type), e.changed && 'ring-2 ring-amber-500', tl && 'h-full')}>
       {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · {e.class_name}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
       {tl && e.editable ? <span aria-hidden="true" title="Kéo để đổi giờ kết thúc" className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize bg-black/10"
@@ -112,10 +116,10 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
       <div className="grid grid-cols-7 overflow-hidden rounded-xl border border-slate-200 bg-white">
         {NAMES.map((n) => <div key={n} className="border-b border-slate-200 bg-slate-50 py-1.5 text-center text-xs font-bold text-slate-600">{n}</div>)}
         {days.map((d) => (
-          <div key={d} onDragOver={(e) => { if (drag.current) e.preventDefault(); }} onDrop={(e) => drop(e, d, false)} onClick={(e) => { if (e.target === e.currentTarget) openNew(d); }}
+          <div key={d} onDragOver={(e) => { if (drag.current) e.preventDefault(); }} onDrop={(e) => drop(e, d, false)} onClick={(e) => { if (!cfg.student && e.target === e.currentTarget) openNew(d); }}
             className={cn('min-h-[110px] border-b border-l border-slate-100 p-1', parseDate(d).getMonth() !== parseDate(date).getMonth() && 'bg-slate-50 text-slate-400', d === cfg.today && 'bg-blue-50')}>
             <div className="mb-1 flex items-center justify-between"><button type="button" title={`Xem ngày ${display(d)}`} onClick={() => goto(d, 'day')} className="rounded px-1 text-xs font-bold hover:bg-slate-200">{parseDate(d).getDate()}</button>
-              <button type="button" aria-label={`Xếp lịch ngày ${display(d)}`} onClick={() => openNew(d)} className="rounded px-1.5 text-sm text-slate-400 hover:bg-slate-200 hover:text-brand">+</button></div>
+              {!cfg.student || inRange(d) ? <button type="button" aria-label={`${cfg.student ? 'Đăng ký giờ học ngày' : 'Xếp lịch ngày'} ${display(d)}`} onClick={() => openNew(d)} className="rounded px-1.5 text-sm text-slate-400 hover:bg-slate-200 hover:text-brand">+</button> : null}</div>
             <div className="grid gap-0.5">{list(d).map((e) => chip(e, false))}</div>
           </div>
         ))}
@@ -132,7 +136,7 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
           <div>{Array.from({ length: 48 }, (_, i) => <div key={i} className="pr-1 text-right text-[10px] text-slate-500" style={{ height: 24 }}>{i % 2 === 0 ? clock(i * 30) : ''}</div>)}</div>
           {Array.from({ length: count }, (_, i) => addDays(start, i)).map((d) => (
             <div key={d} className={cn('relative border-l border-slate-200', d === cfg.today && 'bg-blue-50/40')} style={{ height: 48 * 24 }} onDragOver={(e) => { if (drag.current) e.preventDefault(); }} onDrop={(e) => drop(e, d, true)}>
-              {Array.from({ length: 48 }, (_, t) => <button key={t} type="button" aria-label={`Xếp lịch ${display(d)} ${clock(t * 30)}`} onClick={() => openNew(d, clock(t * 30))} className="block w-full border-0 border-t border-dashed border-slate-100 bg-transparent hover:bg-emerald-50" style={{ height: 24 }} />)}
+              {Array.from({ length: 48 }, (_, t) => <button key={t} type="button" disabled={cfg.student && !inRange(d)} aria-label={`Xếp lịch ${display(d)} ${clock(t * 30)}`} onClick={() => openNew(d, clock(t * 30))} className="block w-full border-0 border-t border-dashed border-slate-100 bg-transparent hover:bg-emerald-50" style={{ height: 24 }} />)}
               {lanes(list(d)).map((p) => <div key={p.e.id} className="absolute" style={{ top: mins(p.e.start) * PX, height: Math.max(26, (mins(p.e.end) - mins(p.e.start)) * PX), left: `${(p.lane * 100) / p.cols}%`, width: `${100 / p.cols}%` }}>{chip(p.e, true)}</div>)}
             </div>
           ))}
@@ -148,7 +152,7 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
         {e.attendance_locked ? <span className="block text-xs text-slate-500">Đã điểm danh</span> : null}{e.changed ? <span className="block text-xs font-semibold text-amber-800">✱ Vừa đổi ({e.changed.at}): {e.changed.parts.join('; ')}</span> : null}</span>
     </button>
   );
-  const agendaDay = (d: string) => <section key={d} className="mb-2 rounded-xl border border-slate-200 bg-white p-3"><div className="flex items-center justify-between"><strong className="text-sm">{parseDate(d).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}</strong><Button size="sm" variant="secondary" onClick={() => openNew(d)}>+ Xếp lịch</Button></div>{list(d).length ? list(d).map(agendaItem) : <p className="m-0 mt-1 text-xs text-slate-500">Không có lịch</p>}</section>;
+  const agendaDay = (d: string) => <section key={d} className="mb-2 rounded-xl border border-slate-200 bg-white p-3"><div className="flex items-center justify-between"><strong className="text-sm">{parseDate(d).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}</strong>{!cfg.student || inRange(d) ? <Button size="sm" variant="secondary" onClick={() => openNew(d)}>{cfg.student ? '+ Đăng ký giờ' : '+ Xếp lịch'}</Button> : null}</div>{list(d).length ? list(d).map(agendaItem) : <p className="m-0 mt-1 text-xs text-slate-500">Không có lịch</p>}</section>;
   const mobileCal = () => {
     const d0 = parseDate(date), start = view === 'month' ? weekStart(first) : first, end = view === 'month' ? addDays(weekStart(last), 6) : last, days: string[] = []; for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
     const sel = selDay >= start && selDay <= end ? selDay : cfg.today >= first && cfg.today <= last ? cfg.today : first;
@@ -166,8 +170,8 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
   const seed = { day: dialog?.day ?? date, time: dialog?.time || '08:00', type: filters.type, cls: filters.class_id, teacher: filters.teacher_id, vehicle: filters.vehicle_id };
   return (
     <section id="dtlx-calendar" aria-busy={busy}>
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500"><p className="m-0 flex-1">Bấm ngày hoặc khung giờ để xếp lịch; bấm buổi để xem chi tiết và bấm Điểm danh. Kéo buổi sang ngày/giờ khác để đổi lịch.</p>
-        <a href={adminUrl('lich-hoc', { bang: 1 })} className="inline-flex min-h-[38px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand">Danh sách / Sửa lịch</a><Button onClick={() => openNew(date)}>+ Xếp lịch</Button></div>
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500"><p className="m-0 flex-1">{cfg.student ? 'Bấm buổi học để xem giờ, giáo viên và địa điểm.' : 'Bấm ngày hoặc khung giờ để xếp lịch; bấm buổi để xem chi tiết và bấm Điểm danh. Kéo buổi sang ngày/giờ khác để đổi lịch.'}</p>
+        {cfg.student ? null : <><a href={adminUrl('lich-hoc', { bang: 1 })} className="inline-flex min-h-[38px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand">Danh sách / Sửa lịch</a><Button onClick={() => openNew(date)}>+ Xếp lịch</Button></>}</div>
       <div role="status" aria-live="polite" className={cn('mb-2 min-h-[20px] text-sm', status.bad ? 'text-danger' : 'text-emerald-700')}>{status.t}</div>
       <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">{stat('Buổi hôm nay (trong kỳ)', period.filter((e) => e.date === cfg.today).length)}{stat('Buổi trong kỳ', period.length)}{stat('Giáo viên trong kỳ', new Set(period.map((e) => e.teacher_id).filter(Boolean)).size)}{stat('Xe trong kỳ', new Set(period.map((e) => e.vehicle_id).filter(Boolean)).size)}</div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -177,15 +181,18 @@ export function Calendar({ cfg, pendingList }: { cfg: CalConfig; pendingList: Ca
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
-        {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{flt('vehicle_id', 'Xe', cfg.vehicles)}
+        {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{cfg.student ? null : flt('vehicle_id', 'Xe', cfg.vehicles)}
         <label className="flex items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
         <button type="button" onClick={() => setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' })} className={selectCls}>Xóa lọc</button>
       </div>
       {mobile ? (view === 'day' ? agendaDay(date) : mobileCal()) : view === 'month' ? monthGrid() : timeline()}
       <p className="mb-0 mt-3 text-xs text-slate-500">Lịch đã điểm danh được khóa đổi/hủy. Trên điện thoại, bấm buổi rồi sửa ngày/giờ thay cho kéo thả.</p>
 
-      {dialog ? <EventDialog key={dialog.event?.id ?? `new-${dialog.day}-${dialog.time}`} cfg={cfg} event={dialog.event} seed={seed} busy={busy} send={send} onClose={() => setDialog(null)}
+      {dialog ? <EventDialog canMove={canMove} onMove={(e) => { setDialog(null); setMove({ id: e.id, day: '' }); }} refresh={() => router.refresh()} key={dialog.event?.id ?? `new-${dialog.day}-${dialog.time}`} cfg={cfg} event={dialog.event} seed={seed} busy={busy} send={send} onClose={() => setDialog(null)}
         onDelete={(e) => setConfirm({ parts: [`Hủy buổi ${e.class_name} ngày `, { hl: `${display(e.date)} ${e.start}–${e.end}` }, '?'], yes: () => { void send('delete', { id: String(e.id), revision: e.revision ?? '' }); } })} /> : null}
+      {book && panel ? <BookDialog key={`b-${book.day}-${book.time}`} p={panel} init={book} onClose={() => setBook(null)} /> : null}
+      {move && panel ? <MoveDialog key={`m-${move.id}-${move.day}`} p={panel} id={move.id} day={move.day} onClose={() => setMove(null)} /> : null}
+      {cfg.student && panel ? <MyRequests p={panel} /> : null}
       <dialog ref={confirmRef} onClose={() => setConfirm(null)} className="w-[min(460px,calc(100vw-24px))] rounded-xl border-0 p-5 shadow-2xl backdrop:bg-slate-900/50">
         <h2 className="mb-2 mt-0 text-base font-bold">Xác nhận thay đổi lịch</h2>
         <p className="mb-4 mt-0 text-sm">{confirm?.parts.map((p, i) => (typeof p === 'string' ? p : <mark key={i} className="rounded bg-amber-200 px-1 font-semibold">{p.hl}</mark>))}</p>

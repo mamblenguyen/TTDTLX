@@ -22,7 +22,7 @@ export interface FormVals {
 type Send = (action: string, data: Record<string, string>) => Promise<CalResult>;
 
 /** Hộp thoại xếp / sửa / xem một buổi học: lớp, loại, ngày giờ, giáo viên (gợi ý rảnh/bận), xe, học viên tham gia, lặp hằng tuần, điều chỉnh buổi đã điểm danh, tab học viên cho buổi lý thuyết chung. */
-export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete }: { cfg: CalConfig; event: CalEvent | null; seed: { day: string; time: string; type: string; cls: string; teacher: string; vehicle: string }; onClose: () => void; send: Send; busy: boolean; onDelete: (e: CalEvent) => void }) {
+export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, canMove, onMove, refresh }: { canMove: (e: CalEvent) => boolean; onMove: (e: CalEvent) => void; refresh: () => void; cfg: CalConfig; event: CalEvent | null; seed: { day: string; time: string; type: string; cls: string; teacher: string; vehicle: string }; onClose: () => void; send: Send; busy: boolean; onDelete: (e: CalEvent) => void }) {
   const dlg = useRef<HTMLDialogElement>(null), theory = !!(event?.theory && !cfg.student);
   const editable = event ? !!event.editable : !cfg.student;
   const initial = (): FormVals => ({
@@ -136,6 +136,8 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete }:
         )}
         <div className="mt-4 flex flex-wrap gap-2">
           {event?.attendance_url ? <a href={event.attendance_url} className="inline-flex min-h-[42px] items-center rounded-lg border border-slate-400 bg-white px-4 text-sm font-semibold text-slate-800 hover:border-brand">Điểm danh</a> : null}
+          {cfg.student && event && canMove(event) ? <Button variant="secondary" onClick={() => onMove(event)}>Đổi giờ học</Button> : null}
+          {cfg.student && event?.theory && event.confirm?.state === 'open' && !event.confirm.done ? <Button onClick={async () => { const r = await theoryRosterAction('confirm', event.id); if (r.ok) { dlg.current?.close(); refresh(); } else setErr(r.message); }}>Xác nhận tham gia</Button> : null}
           {cfg.admin && event && locked && event.adjust_revision && !adjusting ? <Button variant="secondary" onClick={() => { setAdjusting(true); set({ revision: event.adjust_revision ?? '' }); }}>Điều chỉnh giờ (có lý do)</Button> : null}
           {(canEdit) && !(theory && tab === 'students') ? <Button type="submit" disabled={busy}>{adjusting ? 'Lưu điều chỉnh' : 'Lưu lịch'}</Button> : null}
           {event && editable && !locked ? <Button variant="danger" disabled={busy} onClick={() => { dlg.current?.close(); onDelete(event); }}>Hủy buổi</Button> : null}

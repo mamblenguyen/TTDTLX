@@ -26,3 +26,14 @@ export async function theoryRosterAction(op: 'roster' | 'candidates' | 'add' | '
     : await api<any>(`/theory/sessions/${id}/students/${sid}`, { method: 'DELETE' });
   return r.status < 400 ? { ok: true, data: r.data } : { ok: false, message: r.data?.message || 'Không thực hiện được.' };
 }
+
+/** Học viên tự đặt / đổi / rút giờ thực hành (self-book). */
+export async function selfBookAction(op: 'slots' | 'move_slots' | 'book' | 'move' | 'withdraw', p: { date?: string; duration?: string | number; cat?: string; source?: number; slot?: string; reason?: string; id?: number }): Promise<CalResult> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const r = op === 'slots' ? await api<any>(`/booking/slots?${new URLSearchParams({ date: p.date ?? '', duration: String(p.duration ?? ''), hang_muc: p.cat ?? '' })}`)
+    : op === 'move_slots' ? await api<any>(`/booking/slots?${new URLSearchParams({ date: p.date ?? '', source: String(p.source ?? '') })}`)
+    : op === 'book' ? await api<any>('/booking/book', { body: { hangMuc: p.cat, slot: p.slot, reason: p.reason } })
+    : op === 'move' ? await api<any>('/booking/move', { body: { sourceSessionId: Number(p.source), slot: p.slot, reason: p.reason } })
+    : await api<any>(`/booking/${Number(p.id) || 0}/withdraw`, { body: {} });
+  return r.status < 400 ? { ok: true, data: r.data } : { ok: false, message: r.data?.message || 'Không thực hiện được.' };
+}
