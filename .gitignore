@@ -10,6 +10,3 @@ docs/screenshots
 TTDTLX.zip
 docs/screenshots/_fail.png
 *.tsbuildinfo
-apps/web/public/legacy/tw.css
-apps/web/public/legacy/tw-lite.css
-apps/web/public/legacy/inline/

@@ -1,10 +1,10 @@
 /* Service worker của ứng dụng Quản lý đào tạo.
- * NGUYÊN TẮC BẢO MẬT: chỉ lưu đệm tệp tĩnh công khai (/legacy/*, phông chữ). KHÔNG BAO GIỜ lưu trang /admin, /api,
+ * NGUYÊN TẮC BẢO MẬT: chỉ lưu đệm tệp tĩnh công khai (/assets/*, phông chữ). KHÔNG BAO GIỜ lưu trang /admin, /api,
  * tệp giấy tờ hay bất kỳ phản hồi nào có dữ liệu theo người dùng; mọi yêu cầu đó luôn đi thẳng ra mạng.
  * Khi mất mạng, trang điều hướng chỉ hiện trang "mất kết nối" tĩnh (không có dữ liệu cá nhân). */
-const VERSION = 'v4';
+const VERSION = 'v5';
 const STATIC = 'dtlx-static-' + VERSION;
-const OFFLINE_URL = '/legacy/offline.html';
+const OFFLINE_URL = '/assets/offline.html';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(STATIC).then((c) => c.add(new Request(OFFLINE_URL, { cache: 'reload' }))).then(() => self.skipWaiting()));
@@ -17,7 +17,7 @@ self.addEventListener('message', (e) => {
   if (e.data === 'clear-caches') e.waitUntil(caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).then(() => caches.open(STATIC)).then((c) => c.add(OFFLINE_URL)));
 });
 
-const isStaticAsset = (url) => (url.origin === self.location.origin && url.pathname.startsWith('/legacy/'))
+const isStaticAsset = (url) => (url.origin === self.location.origin && url.pathname.startsWith('/assets/'))
   || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
 
 self.addEventListener('fetch', (e) => {
@@ -43,7 +43,7 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : '' }; }
   const url = typeof d.url === 'string' && d.url.startsWith('/admin') ? d.url : '/admin';
   e.waitUntil(self.registration.showNotification(String(d.title || 'Thông báo'), {
-    body: String(d.body || ''), icon: '/legacy/icons/icon-192.png?v=2', badge: '/legacy/icons/icon-192.png?v=2', lang: 'vi',
+    body: String(d.body || ''), icon: '/assets/icons/icon-192.png?v=2', badge: '/assets/icons/icon-192.png?v=2', lang: 'vi',
     tag: d.tag || undefined, renotify: !!d.tag, data: { url, notificationId: Number(d.notificationId) || 0 },
   }));
 });

@@ -31,6 +31,8 @@ const Opt = ({ rows, ph }: { rows: Named[]; ph: string }) => <><option value="">
 export default async function LessonsPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { me, shell } = await requirePage('lich-hoc');
   const action = searchParams.action, id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+  // /lich-hoc trơn (không ?bang=1 và không thao tác) là lối vào cũ của Lịch cá nhân
+  if (!action && !searchParams.bang) redirect(adminUrl('lich-ca-nhan'));
   const head = <PageHeader me={me} slug="lich-hoc" title="Lịch học / Lịch thi" pending={shell.pending} />;
 
   if (action === 'them' || action === 'sua') {

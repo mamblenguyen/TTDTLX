@@ -31,7 +31,7 @@ function Step({ name, label, unit, value, onChange, disabled, max, step }: { nam
   );
 }
 
-/** Điểm danh một buổi: Có mặt/Vắng, giờ & km (nút +/−), kết quả, báo cáo DAT kèm ảnh. Mất mạng thì lưu tạm mã hóa trên máy (qldt-offline.js) và tự gửi lại khi có mạng. */
+/** Điểm danh một buổi: Có mặt/Vắng, giờ & km (nút +/−), kết quả, báo cáo DAT kèm ảnh. Mất mạng thì lưu tạm mã hóa trên máy (offline-queue.js) và tự gửi lại khi có mạng. */
 export function AttendanceForm({ sid, d, practice }: { sid: number; d: AtData; practice: boolean }) {
   const router = useRouter(), ref = useRef<HTMLFormElement>(null), planned = d.duration || 0, limit = d.dat ? d.maxHours : d.duration;
   const init = (m: AtMember) => ({ vang: m.status === 'vang', hours: String(m.hours ?? ''), km: String(m.km ?? ''), night: String(m.night ?? ''), result: m.result ?? '', note: m.note ?? '' });

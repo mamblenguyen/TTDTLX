@@ -18,7 +18,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
       {children}
       <PwaBoot />
       {/* Hàng đợi gửi khi mất mạng (điểm danh ngoài sân tập): mã hóa trên máy, tự gửi lại khi có mạng, xóa khi đăng xuất */}
-      <Script src="/legacy/js/qldt-offline.js" strategy="afterInteractive" />
+      <Script src="/assets/offline-queue.js" strategy="afterInteractive" />
     </ShellChrome>
   );
 }

@@ -25,7 +25,7 @@ export function ShellChrome({ me, siteName, groups, tabBar, pending, branch, chi
           <span className="grid gap-[4px]" aria-hidden="true"><i className="block h-0.5 w-5 bg-white" /><i className="block h-0.5 w-5 bg-white" /><i className="block h-0.5 w-5 bg-white" /></span>Danh mục
         </button>
         <a href="/admin" className="flex items-center gap-2.5 px-4 xl:border-r xl:border-white/15 xl:pr-5">
-          <Image src="/legacy/icons/icon-192.png" alt="" width={38} height={38} unoptimized className="size-[38px] rounded-[9px] bg-white object-contain" />
+          <Image src="/assets/icons/icon-192.png" alt="" width={38} height={38} unoptimized className="size-[38px] rounded-[9px] bg-white object-contain" />
           <span className="hidden min-w-0 text-[13px] font-bold leading-tight sm:block xl:hidden min-[1500px]:block"><span className="block truncate">{siteName}</span><span className="block text-[11px] font-normal opacity-70">Quản lý đào tạo</span></span>
         </a>
         <NavMenu groups={groups} pending={pending} />
