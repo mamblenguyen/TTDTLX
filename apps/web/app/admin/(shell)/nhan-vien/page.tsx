@@ -10,7 +10,13 @@ import { LinkButton } from '@/components/ui/Panel';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { deleteStaffAction } from './actions';
+import { ActionForm } from '@/components/forms/ActionForm';
+import { StaffDetail, type StaffDetailData } from '@/components/staff/StaffDetail';
+import { StaffFields, type StaffFormData } from '@/components/staff/StaffForm';
+import { Card } from '@/components/ui/Card';
+import { deleteStaffAction, saveStaffAction, staffDocsAction } from './actions';
+
+const SUPER_ONLY = 'Chỉ Quản trị viên cấp cao được tạo, sửa hoặc ngừng tài khoản nhân sự.';
 
 export const metadata: Metadata = { title: 'Nhân viên / Giáo viên' };
 
@@ -21,6 +27,25 @@ const pager = 'inline-flex min-h-[40px] items-center rounded-lg border border-sl
 /** Danh sách nhân sự (quản trị viên, sắp lịch, giáo viên). Thêm/sửa/xem chi tiết dùng trang cũ; xóa là server action. */
 export default async function StaffPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { me, shell } = await requirePage('nhan-vien');
+  const action = searchParams.action, id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+  const head = <PageHeader me={me} slug="nhan-vien" title="Nhân viên / Giáo viên" pending={shell.pending} />;
+  if ((action === 'them' || action === 'sua') && !me.superAdmin) redirect(adminUrl('nhan-vien', { msg: SUPER_ONLY, type: 'error' }));
+  if (action === 'them' || action === 'sua') {
+    const f = await api<StaffFormData>(action === 'sua' ? `/staff-form/${id}/edit` : '/staff-form/new');
+    if (f.status >= 400) redirect(adminUrl('nhan-vien', { msg: f.status === 404 ? 'Không tìm thấy tài khoản.' : (f.data as any)?.message || SUPER_ONLY, type: 'error' }));
+    return (
+      <>{head}
+        <Card><h2 className="mb-2 mt-0 text-lg font-bold text-slate-800">{action === 'them' ? 'Thêm tài khoản' : 'Sửa tài khoản'}</h2>
+          <ActionForm action={saveStaffAction.bind(null, action === 'sua' ? id : 0)} submit="Lưu" encType="multipart/form-data"><StaffFields key={`${action}-${id}`} action={action} id={id} f={f.data} /></ActionForm>
+          <div className="mt-3"><LinkButton href={adminUrl('nhan-vien')}>Hủy</LinkButton></div></Card>
+      </>
+    );
+  }
+  if (action === 'xem' && id) {
+    const dr = await api<StaffDetailData>(`/staff-form/${id}/detail`);
+    if (dr.status >= 400) redirect(adminUrl(dr.status === 403 ? 'dashboard' : 'nhan-vien', { msg: (dr.data as any)?.message || 'Hồ sơ nhân sự không hợp lệ.', type: 'error' }));
+    return <>{head}<StaffDetail id={id} d={dr.data} canEdit={me.superAdmin} docsAction={staffDocsAction.bind(null, id)} /></>;
+  }
   const s = (searchParams.s ?? '').trim(), paged = Math.max(1, parseInt(searchParams.paged ?? '1', 10) || 1);
   const r = await api<Data>(`/staff-form?${new URLSearchParams({ s, paged: String(paged) })}`);
   if (r.status === 403) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));

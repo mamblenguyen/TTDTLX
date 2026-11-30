@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { NATIVE } from './lib/native-pages';
+import { NATIVE, isNativeRequest } from './lib/native-pages';
 
 /**
- * Chuyển dần từng trang sang Next.js: với mỗi trang đã viết lại (xem lib/native-pages.ts), chỉ GET có action thuộc trang mới
+ * Chuyển dần từng trang sang Next.js: với mỗi trang đã viết lại (xem lib/native-pages.ts), chỉ GET thuộc trang mới
  * do trang mới xử lý. Mọi thao tác còn lại (xem/sửa/xóa, biểu mẫu POST cũ) vẫn do route cũ ở /admin/cu/… xử lý.
  * Server action của Next (có header next-action) luôn đi thẳng vào trang mới.
  */
@@ -10,13 +10,11 @@ export function middleware(req: NextRequest) {
   const slug = req.nextUrl.pathname.replace(/^\/admin\//, '');
   if (!(slug in NATIVE)) return NextResponse.next();
   if (req.headers.has('next-action')) return NextResponse.next();
-  const action = req.nextUrl.searchParams.get('action');
-  const nativeGet = req.method === 'GET' && (!action || action === 'danh-sach' || NATIVE[slug].includes(action)) && !req.nextUrl.searchParams.has('partial');
-  if (nativeGet) return NextResponse.next();
+  if (req.method === 'GET' && isNativeRequest(slug, req.nextUrl.searchParams)) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = `/admin/cu/${slug}`;
   return NextResponse.rewrite(url);
 }
 
 /** Phải liệt kê đủ các trang trong NATIVE (matcher cần là giá trị tĩnh). */
-export const config = { matcher: ['/admin/hoc-vien', '/admin/lop-hoc', '/admin/ghi-danh', '/admin/giao-vien-nghiep-vu', '/admin/tien-do', '/admin/sat-hach', '/admin/xin-nghi', '/admin/thong-bao', '/admin/nhat-ky', '/admin/ho-so-so', '/admin/yeu-cau', '/admin/cai-dat', '/admin/nhan-vien'] };
+export const config = { matcher: ['/admin/hoc-vien', '/admin/lop-hoc', '/admin/ghi-danh', '/admin/giao-vien-nghiep-vu', '/admin/tien-do', '/admin/sat-hach', '/admin/xin-nghi', '/admin/thong-bao', '/admin/nhat-ky', '/admin/ho-so-so', '/admin/yeu-cau', '/admin/cai-dat', '/admin/nhan-vien', '/admin/lich-nghiep-vu'] };

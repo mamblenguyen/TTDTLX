@@ -5,15 +5,25 @@
  */
 export const NATIVE: Record<string, string[]> = {
   'hoc-vien': [], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
-  'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': [],
+  'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': ['them', 'sua', 'xem'],
+  'lich-nghiep-vu': [],
 };
+
+/** Tham số làm một yêu cầu thuộc về bản cũ dù trang đã chuyển (vd. điểm danh một buổi: ?session_id=…). */
+export const LEGACY_PARAMS: Record<string, string[]> = { 'lich-nghiep-vu': ['session_id'] };
+
+/** Yêu cầu GET tới /admin/<slug>?<query> do trang Next.js xử lý? */
+export function isNativeRequest(slug: string, params: URLSearchParams): boolean {
+  if (!(slug in NATIVE)) return false;
+  if ((LEGACY_PARAMS[slug] ?? []).some((p) => params.has(p))) return false;
+  const action = params.get('action');
+  return (!action || action === 'danh-sach' || NATIVE[slug].includes(action)) && !params.has('partial');
+}
 
 /** Địa chỉ này do trang Next.js xử lý (chuyển trang không cần tải lại)? Tổng quan (/admin) cũng là trang mới. */
 export function isNativeHref(href: string): boolean {
   const m = /^\/admin(?:\/([a-z0-9_-]+))?(?:\?([^#]*))?(?:#.*)?$/i.exec(href);
   if (!m) return false;
-  const slug = (m[1] ?? '').toLowerCase(), action = new URLSearchParams(m[2] ?? '').get('action');
-  if (!slug) return true;
-  if (!(slug in NATIVE)) return false;
-  return !action || action === 'danh-sach' || NATIVE[slug].includes(action);
+  const slug = (m[1] ?? '').toLowerCase();
+  return !slug || isNativeRequest(slug, new URLSearchParams(m[2] ?? ''));
 }
