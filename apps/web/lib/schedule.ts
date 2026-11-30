@@ -18,3 +18,6 @@ export function cellState(data: BoardData, teacher: number, a: number, b: number
   if (w?.length && !w.some((x) => a >= x[0] && b <= x[1])) return 'off';
   return '';
 }
+
+/** Thứ viết tắt của một ngày YYYY-MM-DD (CN, T2…T7). */
+export const wdOf = (d: string): string => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(`${d}T12:00:00Z`).getUTCDay()];

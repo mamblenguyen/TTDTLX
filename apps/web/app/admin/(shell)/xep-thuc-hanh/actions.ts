@@ -1,0 +1,53 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { FAIL_MSG } from '@/lib/biz';
+import { api, getMe } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+
+const f = (form: FormData, k: string) => String(form.get(k) ?? '');
+async function office() {
+  const me = await getMe();
+  if (!me) redirect('/admin/dang-nhap');
+  if (me.role !== 'admin' && me.role !== 'sap_lich') redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này.', type: 'error' }));
+  return me;
+}
+const to = (args: Record<string, string | number | undefined>): never => redirect(adminUrl('xep-thuc-hanh', args));
+
+/** Đổi lựa chọn học sân thô của một học viên. */
+export async function wantSanThoAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string }>(`/practice/san-tho/${Number(f(form, 'studentId'))}`, { body: { want: f(form, 'want') } });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}
+/** Cấu hình sân thô (chỉ quản trị viên): số học viên tối đa mỗi buổi và thời lượng gợi ý. */
+export async function practiceConfigAction(form: FormData): Promise<void> {
+  const me = await office();
+  if (me.role !== 'admin') to({ msg: 'Chỉ quản trị viên được đổi cấu hình.', type: 'error' });
+  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f(form, 'sanThoMax')), sanThoDuration: Number(f(form, 'sanThoDuration')) } });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}
+/** Nhắc học viên phần thực hành còn thiếu. */
+export async function remindPracticeAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string }>(`/practice/remind/${Number(f(form, 'studentId'))}`, { body: {} });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}
+/** Xếp một buổi thực hành (hoặc ghép vào buổi sân thô có sẵn) rồi quay lại trang gợi ý. */
+export async function schedulePracticeAction(form: FormData): Promise<void> {
+  await office();
+  const id = Number(f(form, 'studentId')) || 0, [loai, dur] = f(form, 'back').split('|');
+  const r = await api<{ message?: string }>('/practice/schedule', { body: { studentId: id, category: f(form, 'category'), date: f(form, 'date'), start: f(form, 'start'), end: f(form, 'end'), teacherId: f(form, 'teacherId'), vehicleId: f(form, 'vehicleId'), joinSessionId: f(form, 'joinSessionId') } });
+  to({ id, loai: loai || undefined, dur: dur || undefined, ...(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' }) });
+}
+/** Xếp trọn gói: lưu các buổi đã chọn và báo học viên một lượt. */
+export async function confirmPlanAction(form: FormData): Promise<void> {
+  await office();
+  let all: { key: string }[] = []; try { all = JSON.parse(f(form, 'data')); } catch { /* dữ liệu hỏng */ }
+  const picked = new Set(form.getAll('pick').map(String)), items = (Array.isArray(all) ? all : []).filter((i) => picked.has(String(i.key)));
+  if (!items.length) to({ msg: 'Chưa chọn buổi nào để xếp.', type: 'error' });
+  const r = await api<{ message?: string; okCount: number; failCount: number; results: { ok: boolean; message: string }[] }>('/practice/plan/confirm', { body: { items } });
+  if (r.status >= 400) to({ msg: (r.data as any)?.message || FAIL_MSG, type: 'error' });
+  const bad = r.data.results.filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
+  to({ msg: r.data.message + (bad ? ` Lỗi: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
+}
