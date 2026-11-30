@@ -1,6 +1,7 @@
 node_modules
 dist
 .next
+.next-prod
 .env
 *.log
 coverage
@@ -10,3 +11,6 @@ docs/screenshots
 TTDTLX.zip
 docs/screenshots/_fail.png
 *.tsbuildinfo
+
+# graphify knowledge graph + Obsidian vault (npm run graph)
+graphify-out/
