@@ -1,6 +1,6 @@
 /** Điều hướng /admin/<slug> – port của inc/qldt/router.php: danh sách trang hợp lệ, giới hạn theo vai trò, quyền module. */
 import { url, vnDatesHtml } from './html';
-import { ALLOWED_PAGES, MODULE_PAGES, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_PAGES } from './menu-data';
+import { ALLOWED_PAGES, MODULE_PAGES, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_PAGES } from '../menu-data';
 import { Ctx, coQuyenModule, isScheduler, isStudent, makeCtx } from './session';
 import { layoutEnd, layoutStart, notPorted } from './layout';
 import * as login from './views/dang-nhap';

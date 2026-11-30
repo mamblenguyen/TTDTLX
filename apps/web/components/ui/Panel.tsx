@@ -19,12 +19,14 @@ export function Panel({ title, count, tone, sub, more, full, children }: { title
 }
 
 /** Một hàng trong danh sách: [nội dung + dòng phụ] [thao tác]. */
-export function Row({ title, meta, tags, actions }: { title: string; meta?: (string | undefined)[]; tags?: ReactNode; actions?: ReactNode }) {
+export function Row({ title, meta, tags, actions, when, extra }: { title: string; meta?: (string | undefined)[]; tags?: ReactNode; actions?: ReactNode; when?: (string | undefined)[]; extra?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-slate-100 py-2.5 first:border-t-0">
       <div className="min-w-0 flex-1 basis-60 leading-snug">
+        {when?.some(Boolean) ? <span className="mr-2 whitespace-nowrap text-[13px] font-semibold tabular-nums text-brand">{when.filter(Boolean).join(' ')}</span> : null}
         <strong className="text-sm font-semibold text-slate-800">{title}</strong> {tags}
         {(meta ?? []).filter(Boolean).map((m, i) => <span key={i} className="mt-0.5 block text-[12.5px] leading-snug text-slate-500">{m}</span>)}
+        {extra}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
     </li>

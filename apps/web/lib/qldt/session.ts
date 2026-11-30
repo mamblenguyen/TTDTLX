@@ -1,6 +1,6 @@
 /** Phiên làm việc, gọi API và quyền – phía máy chủ Next (route handler /admin). */
 import { randomBytes } from 'crypto';
-import { MODULE_PAGES, SCHEDULER_PAGES } from './menu-data';
+import { MODULE_PAGES, SCHEDULER_PAGES } from '../menu-data';
 
 export interface Me {
   id: number; name: string; username: string; role: 'admin' | 'giao_vien' | 'sap_lich' | 'hoc_vien'; superAdmin: boolean; isStudent: boolean;

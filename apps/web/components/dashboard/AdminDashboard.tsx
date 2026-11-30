@@ -3,7 +3,7 @@ import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { Empty, LinkButton, List, Panel, Row } from '@/components/ui/Panel';
 import { dmy, numberFormat, todayVN, vnDates, weekdayOf } from '@/lib/format';
-import { isHiddenPage } from '@/lib/qldt/menu-data.ts';
+import { isHiddenPage } from '@/lib/menu-data.ts';
 import { adminUrl } from '@/lib/urls';
 import type { Me } from '@/types/auth';
 import type { DashPending, Extras, Overview } from '@/types/dashboard';

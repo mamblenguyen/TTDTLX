@@ -1,6 +1,6 @@
 /** Giấy tờ học viên – port của legal_doc_row / legal_render_documents / legal_form_documents / legal_form_gksk_row (legal-rules.php). */
 import { dmy, esc, url } from '../html';
-import { isHiddenPage } from '../menu-data';
+import { isHiddenPage } from '../../menu-data';
 import { Ctx, isOffice } from '../session';
 
 export interface FileRow { id: number; status: string; privateFileId: number; createdAt: string; documentNo: string | null; issueDate: string; expiryDate: string; issuer: string | null }

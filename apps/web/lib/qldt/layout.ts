@@ -2,7 +2,7 @@
 import { esc, url } from './html';
 import { Ctx, coQuyenModule, isAdmin, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './session';
 import { assetUrl } from './assets';
-import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from './menu-data';
+import { NavGroup, NavItem, PAGE_LINKS, isHiddenPage, SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, Tab, TabPage } from '../menu-data';
 
 /** Toàn bộ CSS đã gộp trong tw.css (Tailwind): xem apps/web/styles/tailwind.css. */
 /** wp_enqueue_script(..., true): in ở chân trang theo thứ tự enqueue. */
