@@ -5,7 +5,7 @@
  */
 export const NATIVE: Record<string, string[]> = {
   'hoc-vien': [], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
-  'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [],
+  'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': [],
 };
 
 /** Địa chỉ này do trang Next.js xử lý (chuyển trang không cần tải lại)? Tổng quan (/admin) cũng là trang mới. */
