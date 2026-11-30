@@ -81,9 +81,9 @@ export class PagesService {
   }
 
   /** Nhật ký: lần đầu 20 dòng; "Tải thêm" gửi `before` (id dòng cuối đang hiện) và `limit` (10) để lấy các dòng cũ hơn, không bị lệch khi có dòng mới phát sinh. `paged` giữ cho cách gọi cũ. */
-  async audit(q: { module?: string; paged?: string; before?: string; limit?: string }) {
+  async audit(q: { module?: string; entity?: string; paged?: string; before?: string; limit?: string }) {
     const module = String(q.module ?? ''), page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1), limit = Math.min(100, Math.max(1, parseInt(String(q.limit ?? '20'), 10) || 20));
-    const before = parseInt(String(q.before ?? '0'), 10) || 0, base = module ? { moduleName: module } : {}, where = before ? { ...base, id: { lt: before } } : base;
+    const before = parseInt(String(q.before ?? '0'), 10) || 0, entity = parseInt(String(q.entity ?? '0'), 10) || 0, base = { ...(module ? { moduleName: module } : {}), ...(module && entity ? { entityId: entity } : {}) }, where = before ? { ...base, id: { lt: before } } : base;
     const [total, rows, mods] = await Promise.all([this.prisma.auditLog.count({ where: base }), this.prisma.auditLog.findMany({ where, orderBy: { id: 'desc' }, skip: before ? 0 : (page - 1) * limit, take: limit }), this.prisma.auditLog.findMany({ distinct: ['moduleName'], select: { moduleName: true }, orderBy: { moduleName: 'asc' } })]);
     const lastId = rows.length ? rows[rows.length - 1].id : 0, remaining = lastId ? await this.prisma.auditLog.count({ where: { ...base, id: { lt: lastId } } }) : 0;
     return { total, page, limit, remaining, module, modules: mods.map((m) => m.moduleName), rows: rows.map((l) => ({ logId: l.id, at: new Date(l.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), actor: l.actorName ?? '', action: ACTION_LABEL[l.actionName] ?? l.actionName, module: l.moduleName, title: l.entityTitle ?? '', id: l.entityId, ip: l.ipAddress ?? '' })) };

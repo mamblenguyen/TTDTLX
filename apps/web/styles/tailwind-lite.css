@@ -1,9 +1,0 @@
-/* Bản rút gọn cho trang không đăng nhập (đăng nhập, quên mật khẩu, xác nhận qua liên kết): chỉ các tệp mà các trang này nạp trước đây. */
-@import "./legacy/qldt.css";
-@import "./legacy/dialog.css";
-@import "./legacy/qldt-buttons.css";
-@import "./legacy/qldt-time24.css";
-@import "./legacy/qldt-filters.css";
-
-@tailwind base;
-@tailwind utilities;

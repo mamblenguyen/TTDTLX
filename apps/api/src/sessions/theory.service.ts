@@ -484,6 +484,7 @@ export class TheoryController {
   @Post('sessions/:id/students') @OfficeOnly() addStudent(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.addStudent(u, id, Number(b?.studentId) || 0, b?.onlyThis === true || b?.onlyThis === '1'); }
   @Delete('sessions/:id/students/:sid') @OfficeOnly() removeStudent(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Param('sid', ParseIntPipe) sid: number) { return this.s.removeStudent(u, id, sid); }
   @Get('students/:id') @OfficeOnly() plan(@Param('id', ParseIntPipe) id: number) { return this.s.planOf(id); }
+  @Post('students/:id/choose') @OfficeOnly() choose(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.choose(u, id, b?.mode); }
   @Post('students/:id/enroll') @OfficeOnly() enroll(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.enroll(u, id, b?.mode); }
   @Post('students/:id/zalo') @OfficeOnly() zalo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.zalo(u, id); }
 }
