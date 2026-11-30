@@ -64,7 +64,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
         <Cell label="CCCD" v={m.cccd} /><Cell label="Ngày sinh" v={m.ngay_sinh} /><Cell label="Giới tính" v={m.gioi_tinh} /><Cell label="Điện thoại" v={m.sdt} /><Cell label="Thư điện tử" v={m.email} /><Cell label="Hạng đăng ký" v={m.hang_dang_ky} />
         <Cell label="Chi nhánh" v={m.chi_nhanh} /><Cell label="Lớp hiện tại" v={d.className || 'Chưa xếp lớp'} /><Cell label="Nguồn tuyển sinh" v={m.source} />
         <Cell label="Giấy khám sức khỏe" v={[m.gks_so, m.gks_han ? `hạn ${dmy(m.gks_han)}` : ''].filter(Boolean).join(' · ')} /><Cell label="GPLX" v={[m.gplx_so, m.gplx_ngay_cap ? `cấp ${dmy(m.gplx_ngay_cap)}` : ''].filter(Boolean).join(' · ')} /><Cell label="Duyệt hồ sơ" v={[d.approver, d.approvedAt].filter(Boolean).join(' · ') || 'Chưa ghi nhận'} />
-        <div className="sm:col-span-2 lg:col-span-3"><Cell label="Địa chỉ" v={m.dia_chi} /></div>{m.ghi_chu ? <div className="sm:col-span-2 lg:col-span-3"><Cell label="Ghi chú" v={m.ghi_chu} /></div> : null}
+        <div className="sm:col-span-2 lg:col-span-3"><Cell label="Địa chỉ" v={m.dia_chi} /></div>{m.tinh ? <Cell label="Tỉnh (cần rước)" v={m.tinh} /> : null}{m.ghi_chu ? <div className="sm:col-span-2 lg:col-span-3"><Cell label="Ghi chú" v={m.ghi_chu} /></div> : null}
       </div></Card>
 
       <Fold title="Kiểm tra hồ sơ tiếp nhận" badge={<Tag tone={checkOk === checkAll ? 'ok' : 'bad'}>{checkOk}/{checkAll}</Tag>}>

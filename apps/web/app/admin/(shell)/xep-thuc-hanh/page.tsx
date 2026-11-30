@@ -39,8 +39,8 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
     const raw = searchParams.ids, list = Array.isArray(raw) ? raw : raw ? [raw] : [];
     let ids = [...new Set(list.flatMap((x) => x.split(',')).map(Number).filter((n) => n > 0))];
     const days = [7, 14, 21, 30].includes(Number(one('days'))) ? Number(one('days')) : 14, all = one('all') === '1';
-    if (all && !ids.length) { const qr = await api<{ items: { id: number; classId?: number; upcoming?: number }[] }>('/practice/queue'); ids = (qr.data?.items ?? []).filter((x) => x.classId && !x.upcoming).map((x) => Number(x.id)).slice(0, 60); }
-    if (!ids.length) back(all ? 'Hiện chưa có học viên nào cần xếp tự động (cần có lớp và chưa có buổi thực hành sắp tới).' : 'Hãy chọn ít nhất một học viên để xếp trọn gói.');
+    if (all && !ids.length) { const qr = await api<{ items: { id: number; classId?: number; upcoming?: number }[] }>('/practice/queue'); ids = (qr.data?.items ?? []).filter((x) => !x.upcoming).map((x) => Number(x.id)).slice(0, 60); }
+    if (!ids.length) back(all ? 'Hiện chưa có học viên nào cần xếp tự động (chưa có buổi thực hành sắp tới).' : 'Hãy chọn ít nhất một học viên để xếp trọn gói.');
     const r = await api<{ items: PlanRow[]; maxPerSession: number; students: { name: string; className?: string }[]; skipped: { name: string; reason: string }[]; shortfalls: { studentName: string; missing: number; label: string }[] }>('/practice/plan', { body: { studentIds: ids, days } });
     if (r.status >= 400) back((r.data as any)?.message || FAIL_MSG);
     const d = r.data, rows = [...d.items].sort((a, b) => String(a.studentName).localeCompare(String(b.studentName), 'vi') || (a.date + a.start).localeCompare(b.date + b.start));
@@ -107,7 +107,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   const mine = one('mine') === '1';
   const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
-  const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => s.classId && !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90 }, admin = isAdmin(me);
+  const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90 }, admin = isAdmin(me);
   return (
     <>
       {head()}
@@ -116,7 +116,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p>
         <p className="mb-3 mt-0"><Link href={adminUrl('xep-thuc-hanh', mine ? {} : { mine: 1 })} aria-pressed={mine} className={`inline-flex min-h-[36px] items-center rounded-full border px-3.5 text-[13px] font-semibold ${mine ? 'border-brand bg-brand-soft text-brand' : 'border-slate-300 bg-white text-slate-700 hover:border-brand'}`}>{mine ? '✓ ' : ''}Chỉ học viên tôi phụ trách</Link></p>
         {zPending > 0 ? <p className="mb-3 mt-0 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm"><strong>{zPending}</strong> học viên đang chờ báo tay qua Zalo (không dùng app hoặc chọn nhận Zalo). <Link className="font-semibold text-brand hover:underline" href={adminUrl('bao-zalo')}>Mở danh sách báo Zalo</Link></p> : null}
-        {ready ? <p className="mb-3 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm"><strong>{ready}</strong> học viên đã có lớp và chưa có buổi thực hành sắp tới. <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { plan: 1, all: 1, days: 14 })}>Xếp tự động cho tất cả ({ready})</Link> <small className="text-slate-500">Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></p> : null}
+        {ready ? <p className="mb-3 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm"><strong>{ready}</strong> học viên chưa có buổi thực hành sắp tới. <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { plan: 1, all: 1, days: 14 })}>Xếp tự động cho tất cả ({ready})</Link> <small className="text-slate-500">Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></p> : null}
         <QueueTable items={items} />
       </Card>
       <Card>

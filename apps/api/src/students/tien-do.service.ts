@@ -34,7 +34,7 @@ export class TienDoService {
   async detail(u: AuthUser, id: number) {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
-    if (!(await this.scope.canSeeClass(u, s.classId))) throw new ForbiddenException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    if (!(await this.scope.canSeeStudent(u, s))) throw new ForbiddenException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
     const e = await this.form.eligibilityOf(s), items = e.prog?.items ?? [];
     const att = await this.prisma.attendance.findMany({ where: { studentId: id }, orderBy: [{ session: { date: 'desc' } }, { sessionId: 'desc' }], take: 200, include: { session: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } } } } });
     const label = (x: any) => categoryLabel(categoryOf(x.type, x.content, x.category)) || x.content || x.type;

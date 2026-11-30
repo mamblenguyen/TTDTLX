@@ -9,11 +9,13 @@ export class ProgressService {
   constructor(private prisma: PrismaService) {}
 
   /** Nội dung học áp dụng cho học viên: bản chốt lúc ghi danh (nếu có), ngược lại theo khóa học. */
-  async curriculumFor(student: { curriculumSnapshot: any; courseId: number | null; currentLicense: string | null; classId: number | null }): Promise<CurriculumRow[]> {
+  async curriculumFor(student: { curriculumSnapshot: any; courseId: number | null; currentLicense: string | null; classId: number | null; licenseClass?: string | null }): Promise<CurriculumRow[]> {
     const snap = student.curriculumSnapshot as { rows?: CurriculumRow[] } | null;
     if (snap?.rows?.length) return snap.rows;
     let courseId = student.courseId;
     if (!courseId && student.classId) courseId = (await this.prisma.class.findUnique({ where: { id: student.classId }, select: { courseId: true } }))?.courseId ?? null;
+    // Lớp là tùy chọn: học viên chưa chọn khóa và không có lớp thì lấy khóa học mới nhất đúng hạng đăng ký.
+    if (!courseId && student.licenseClass) courseId = (await this.prisma.course.findFirst({ where: { licenseClass: student.licenseClass }, orderBy: { id: 'desc' }, select: { id: true } }))?.id ?? null;
     if (!courseId) return [];
     const c = await this.prisma.course.findUnique({ where: { id: courseId }, select: { curriculum: true } });
     return rowsForStudent((c?.curriculum as CurriculumRow[] | null) ?? [], student.currentLicense);
@@ -21,7 +23,7 @@ export class ProgressService {
 
   /** Tiến độ của 1 học viên (thực hành, mô phỏng… tính theo buổi đã điểm danh "có mặt"; lý thuyết theo lịch cố định thì theo chuỗi buổi, không theo điểm danh). */
   async forStudent(studentId: number) {
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, curriculumSnapshot: true, courseId: true, currentLicense: true, classId: true, onlineHours: true, data: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, curriculumSnapshot: true, courseId: true, currentLicense: true, classId: true, licenseClass: true, onlineHours: true, data: true } });
     if (!st) return null;
     const rows = await this.curriculumFor(st);
     const att = await this.prisma.attendance.findMany({
@@ -52,7 +54,7 @@ export class ProgressService {
       where: { type: 'Thực hành', category: 'san_tho', date: { lte: dateToDb(now.date) }, attendance: { none: { studentId } }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] },
       select: { type: true, category: true, content: true, date: true, startTime: true, endTime: true },
     });
-    return rows.filter((s) => dbToDate(s.date) < now.date || toMinutes(s.endTime) <= now.minutes).map((s) => ({
+    return rows.filter((s) => dbToDate(s.date) < now.date || (dbToDate(s.date) === now.date && toMinutes(s.endTime) <= now.minutes)).map((s) => ({
       type: s.type, category: s.category, content: s.content, date: dbToDate(s.date), start: s.startTime, end: s.endTime,
       hours: Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60), km: 0,
     }));

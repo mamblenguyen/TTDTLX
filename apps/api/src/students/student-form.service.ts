@@ -10,6 +10,7 @@ import { LICENSE_CLASSES } from '../common/constants';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
 import { planFeeSchedule, allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
+import { cleanProvince } from '../common/pickup';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
@@ -54,7 +55,7 @@ export class StudentFormService {
     const acc = await this.prisma.account.findFirst({ where: { entityId: id, role: 'hoc_vien' } });
     const pay = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
     const v: Record<string, any> = {
-      ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', email: s.email ?? '',
+      ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
@@ -248,7 +249,7 @@ export class StudentFormService {
       const row: any = {
         fullName: name.slice(0, 255), cccd: cccd || null, gender: ['Nam', 'Nữ', 'Khác'].includes(String(b.gioi_tinh)) ? b.gioi_tinh : null,
         cccdIssuedAt: b.cccd_ngay_cap ? dateToDb(String(b.cccd_ngay_cap)) : null, cccdIssuedPlace: sanitizeText(b.cccd_noi_cap) || null, dob: b.ngay_sinh ? dateToDb(String(b.ngay_sinh)) : null,
-        phone: phone || null, address: sanitizeText(b.dia_chi) || null, email: email || null, licenseClass: license || null, classId: classId || null, status,
+        phone: phone || null, address: sanitizeText(b.dia_chi) || null, province: b.tinh !== undefined ? cleanProvince(b.tinh) || null : (before?.province ?? null), email: email || null, licenseClass: license || null, classId: classId || null, status,
         tuitionTotal: tuition, feeSchedule: schedule.length ? (schedule as any) : Prisma.DbNull, emergencyName: sanitizeText(b.emergency_name) || null, emergencyPhone: sanitizeText(b.emergency_phone) || null,
         contactChannel: normChannel(b.kenh_nhan_tin !== undefined ? b.kenh_nhan_tin : before?.contactChannel), currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data, note: sanitizeTextarea(b.ghi_chu).slice(0, 5000) || null,
         branchId: before && !String(b.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(b.chi_nhanh, before?.branchId ?? 0),
@@ -256,7 +257,7 @@ export class StudentFormService {
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
       if (status === 'Đang học' && !(before?.curriculumSnapshot)) {   // chốt lộ trình khi bắt đầu học, hoặc ngay khi có lớp/khóa học sau đó
-        const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId, currentLicense: row.currentLicense, classId: row.classId });
+        const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId, currentLicense: row.currentLicense, classId: row.classId, licenseClass: row.licenseClass });
         if (rows.length) row.curriculumSnapshot = { rows, takenAt: new Date().toISOString(), courseId, by: u.entityId };
       }
       const saved = id ? await tx.student.update({ where: { id }, data: row }) : await tx.student.create({ data: row });
@@ -320,7 +321,7 @@ export class StudentFormService {
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
   metaOf(s: any): Meta {
     const d = dataOf(s);
-    return { ...d, ghi_chu: s.note ?? '', cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
+    return { ...d, ghi_chu: s.note ?? '', cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
   }
 
   /** legal_document_status(...)['ok'] cho từng loại giấy tờ của hồ sơ (id=0: hồ sơ chưa lưu). */
@@ -381,7 +382,7 @@ export class StudentFormService {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: { select: { name: true } } } });
     // Học viên luôn xem được hồ sơ của chính mình, kể cả khi chưa được xếp lớp.
     const own = isStudent(u) && u.entityId === id;
-    if (!s || (!own && !(await this.scope.canSeeClass(u, s.classId)))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    if (!s || (!own && !(await this.scope.canSeeStudent(u, s)))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
     const d = dataOf(s), m = this.metaOf(s), created = dbToDate(s.createdAt as any);
     const items = await this.itemsOf(this.prisma, id, m, created);
     const photo = !!s.photoFileId || !!d.anh_the_private || !!(d.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in d.nhan_truc_tiep['Ảnh 3×4']) || d.nhan_truc_tiep['Ảnh 3×4'].verified));

@@ -23,4 +23,15 @@ export class ScopeService {
     const ids = await this.visibleClassIds(u);
     return ids === null || (!!classId && ids.includes(classId));
   }
+  /** Học viên có buổi do giáo viên này dạy (kể cả học viên không thuộc lớp nào). */
+  async taughtStudentIds(u: AuthUser): Promise<number[]> {
+    if (u.role !== 'giao_vien') return [];
+    const rows = await this.prisma.session.findMany({ where: { teacherId: u.entityId, OR: [{ studentId: { not: null } }, { participants: { some: {} } }] }, select: { studentId: true, participants: { select: { studentId: true } } } });
+    return [...new Set(rows.flatMap((r) => [...(r.studentId ? [r.studentId] : []), ...r.participants.map((p) => p.studentId)]))];
+  }
+  /** Xem hồ sơ học viên: theo phạm vi lớp, hoặc giáo viên đang dạy chính học viên đó (lớp là tùy chọn). */
+  async canSeeStudent(u: AuthUser, s: { id: number; classId: number | null }) {
+    if (await this.canSeeClass(u, s.classId)) return true;
+    return u.role === 'giao_vien' && (await this.taughtStudentIds(u)).includes(s.id);
+  }
 }

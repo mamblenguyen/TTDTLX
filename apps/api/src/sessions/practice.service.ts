@@ -116,11 +116,12 @@ export class PracticeService {
     const items0 = (await this.progress.forStudent(studentId))?.items ?? [], sanTho = sanThoInfo(items0);
     const base = { student: { id: st.id, name: st.fullName, license: st.licenseClass ?? '', classId: st.classId }, category, label: SESSION_CATEGORIES[category][0], durationMin, days: nDays, needs, upcoming: up.count, next: up.next,
       sanTho: sanTho ? { text: sanThoText(sanTho), complete: sanTho.complete } : null, maxPerSession: cfg.sanThoMax, joins: [] as any[] };
-    if (!st.classId) return { ...base, suggestions: [], warning: 'Học viên chưa xếp lớp. Hãy xếp lớp trước khi xếp lịch thực hành.' };
     if (INACTIVE_STATUSES.includes(st.status)) return { ...base, suggestions: [], warning: 'Học viên đang bảo lưu/nghỉ.' };
-    const cls = await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } });
-    if (!cls) return { ...base, suggestions: [], warning: 'Không tìm thấy lớp của học viên.' };
-    const teachers = await this.teachersOfClass(cls), vehicles = await this.vehiclesAll();
+    // Lớp là tùy chọn: có lớp thì ưu tiên thầy của lớp; không có thì lấy mọi thầy thực hành đang làm việc và xét theo hạng học viên đăng ký.
+    const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
+    if (st.classId && !cls) return { ...base, suggestions: [], warning: 'Không tìm thấy lớp của học viên.' };
+    const hang = cls?.licenseClass ?? st.licenseClass ?? null;
+    const teachers = await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] }), vehicles = await this.vehiclesAll();
     const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
     const rowsByDay: Record<string, any[]> = {};
     for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
@@ -133,14 +134,14 @@ export class PracticeService {
       for (const g of await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] })) {
         if (g.members.includes(st.id) || g.members.length >= cfg.sanThoMax || !g.teacherId) continue;
         const tr = await this.prisma.staff.findUnique({ where: { id: g.teacherId } });
-        if (!tr || teacherIssues({ id: tr.id, role: tr.role, workStatus: tr.workStatus, teacherType: tr.teacherType, specialty: tr.specialty, permitExpiry: dbToDate(tr.permitExpiry) || null, employmentStart: dbToDate(tr.employmentStart) || null, employmentEnd: dbToDate(tr.employmentEnd) || null }, 'Thực hành', cls.licenseClass, dbToDate(g.date)).length) continue;   // thầy của buổi phải dạy được hạng của học viên
+        if (!tr || teacherIssues({ id: tr.id, role: tr.role, workStatus: tr.workStatus, teacherType: tr.teacherType, specialty: tr.specialty, permitExpiry: dbToDate(tr.permitExpiry) || null, employmentStart: dbToDate(tr.employmentStart) || null, employmentEnd: dbToDate(tr.employmentEnd) || null }, 'Thực hành', hang, dbToDate(g.date)).length) continue;   // thầy của buổi phải dạy được hạng của học viên
         const d = dbToDate(g.date), rows = (rowsByDay[d] ?? []).filter((x: any) => x.id !== g.id);
-        if (sessionConflicts({ classId: cls.id, teacherId: null, vehicleId: null, date: d, start: g.startTime, end: g.endTime, studentIds: [st.id] }, rows, new Map([[st.id, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }]])).length) continue;
+        if (sessionConflicts({ classId: cls?.id ?? null, teacherId: null, vehicleId: null, date: d, start: g.startTime, end: g.endTime, studentIds: [st.id] }, rows, new Map([[st.id, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }]])).length) continue;
         base.joins.push({ sessionId: g.id, date: d, start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members.length, seats: cfg.sanThoMax - g.members.length });
         if (base.joins.length >= 8) break;
       }
     }
-    const suggestions = suggestSlots({ days, durationMin, startTimes: startTimesFor(needNight), classId: cls.id, classHang: cls.licenseClass, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
+    const suggestions = suggestSlots({ days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
     return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !vehicles.length ? 'Chưa có xe tập lái.' : '' };
   }
 
@@ -150,7 +151,7 @@ export class PracticeService {
     const studentId = Number(b.studentId) || 0, category = b.category;
     if (!isCategory(category)) throw new BadRequestException('Hạng mục thực hành không hợp lệ.');
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true, fullName: true } });
-    if (!st?.classId) throw new BadRequestException('Học viên chưa xếp lớp.');
+    if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const joinId = Number(b.joinSessionId) || 0;
     if (joinId) {
       if (category !== SAN_THO) throw new BadRequestException('Chỉ buổi sân thô mới ghép nhiều học viên.');
@@ -159,8 +160,8 @@ export class PracticeService {
       await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${ev.id}-${studentId}`).catch(() => false);
       return { message: `Đã ghép ${st.fullName} vào buổi sân thô ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.`, session: ev };
     }
-    const cls = await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } });
-    const ev = await this.sessions.create(u, { classId: st.classId, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
+    const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }) : null;
+    const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
     const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · Thầy ' + ev.teacherName : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''}.`;
     await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-new-${ev.id}-${studentId}`).catch(() => false);
     return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.`, session: ev };
@@ -226,13 +227,12 @@ export class PracticeService {
     for (const id of ids) {
       const r = eligible.get(id);
       if (!r) { const st = await this.prisma.student.findUnique({ where: { id }, select: { fullName: true } }); skipped.push({ id, name: st?.fullName ?? `#${id}`, reason: 'Chưa xong lý thuyết hoặc không còn trong danh sách chờ.' }); continue; }
-      if (!r.classId) { skipped.push({ id, name: r.fullName, reason: 'Chưa xếp lớp. Hãy xếp lớp trước.' }); continue; }
-      if (!classes.has(r.classId)) {
+      if (r.classId && !classes.has(r.classId)) {
         const cls = await this.prisma.class.findUnique({ where: { id: r.classId }, include: { teachers: true } });
         if (!cls) { skipped.push({ id, name: r.fullName, reason: 'Không tìm thấy lớp của học viên.' }); continue; }
         classes.set(r.classId, cls); teachersOf.set(r.classId, await this.teachersOfClass(cls));
       }
-      const cls = classes.get(r.classId), items0 = (await this.progress.forStudent(id))?.items ?? [];
+      const cls = r.classId ? classes.get(r.classId) : null, items0 = (await this.progress.forStudent(id))?.items ?? [];
       const up = await this.upcomingBy(id), upSan = up[SAN_THO]?.count ?? 0;
       // trừ phần đã có buổi sắp tới
       const needs = practiceNeeds(items0).map((n) => {
@@ -243,8 +243,9 @@ export class PracticeService {
       const st = sanThoInfo(items0), want = this.wantOf(r);
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil(st.min - st.done - 1e-9) - upSan) : 0;
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
-      const teachers = teachersOf.get(r.classId)!;
-      students.push({ id, name: r.fullName, classId: r.classId, classHang: cls.licenseClass, joinedAt: null, needs, sanThoRemaining, teachers, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong') });
+      let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
+      if (!teachers) { teachers = await this.teachersOfClass({ practiceTeacherId: null, teachers: [] }); teachersOf.set(0, teachers); }
+      students.push({ id, name: r.fullName, classId: r.classId ?? 0, classHang: cls?.licenseClass ?? r.licenseClass ?? null, joinedAt: null, needs, sanThoRemaining, teachers, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong') });
       names.set(id, { name: r.fullName, className: r.class?.name ?? '' });
     }
     const vehicles = await this.vehiclesAll();
@@ -287,14 +288,13 @@ export class PracticeService {
           students.set(it.studentId, st);
         }
         const st = students.get(it.studentId)!;
-        if (!st.classId) throw new BadRequestException('Học viên chưa xếp lớp.');
         let ev: any;
         const joinId = it.category === SAN_THO ? (it.joinSessionId || (it.group ? groupSession.get(it.group) : 0) || 0) : 0;
         if (joinId) ev = await this.sessions.joinGroup(u, joinId, it.studentId);
         else {
           if (it.category === SAN_THO && it.group && (it.seats ?? 1) > 1) throw new BadRequestException('Buổi sân thô chung chưa tạo được nên chưa ghép được.');
-          if (!locations.has(st.classId)) locations.set(st.classId, (await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }))?.location ?? null);
-          ev = await this.sessions.create(u, { classId: st.classId, teacherId: it.teacherId || null, vehicleId: it.vehicleId || null, date: it.date, startTime: it.start, endTime: it.end, type: 'Thực hành', category: it.category, content: SESSION_CATEGORIES[it.category][0], location: locations.get(st.classId) ?? null, participantIds: [it.studentId], allocationMode: 'individual' }, { quiet: true });
+          if (st.classId && !locations.has(st.classId)) locations.set(st.classId, (await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }))?.location ?? null);
+          ev = await this.sessions.create(u, { classId: st.classId || null, teacherId: it.teacherId || null, vehicleId: it.vehicleId || null, date: it.date, startTime: it.start, endTime: it.end, type: 'Thực hành', category: it.category, content: SESSION_CATEGORIES[it.category][0], location: (st.classId ? locations.get(st.classId) : null) ?? null, participantIds: [it.studentId], allocationMode: 'individual' }, { quiet: true });
           if (it.group) groupSession.set(it.group, ev.id);
         }
         okRows.push({ it, ev }); results.push({ key: it.key, studentId: it.studentId, ok: true, message: 'Đã xếp' });

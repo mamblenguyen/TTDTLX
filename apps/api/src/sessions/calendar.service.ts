@@ -45,7 +45,7 @@ export class CalendarService {
 
   /** calendar_event(): dạng sự kiện mà JS lịch cần. */
   private async toEvent(u: AuthUser, r: any, visible: number[] | null) {
-    const classOk = !isStudent(u) && (visible === null || (!!r.classId && visible.includes(r.classId)));
+    const classOk = !isStudent(u) && (visible === null || (!r.classId ? r.teacherId === u.entityId : visible.includes(r.classId)));
     // Buổi lý thuyết chung (không thuộc lớp nào): không sửa bằng form buổi học thường; đổi giờ/link/giáo viên ở Cài đặt → Lịch lý thuyết.
     const theory = !r.classId && (r.data as any)?.theory === true;
     const editable = theory ? isOffice(u) : classOk && (isOffice(u) || r.teacherId === u.entityId);
@@ -185,7 +185,7 @@ export class CalendarService {
       const r = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
       const vis = await this.scope.visibleClassIds(u);
       const theoryRow = !!r && !r.classId && (r.data as any)?.theory === true;
-      const editable = !!r && (theoryRow ? isOffice(u) : (vis === null || (!!r.classId && vis.includes(r.classId))) && (isOffice(u) || r.teacherId === u.entityId));
+      const editable = !!r && (theoryRow ? isOffice(u) : (vis === null || (!r.classId ? r.teacherId === u.entityId : vis.includes(r.classId))) && (isOffice(u) || r.teacherId === u.entityId));
       if (!r || !editable) err(403, 'Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.', 'forbidden');
       if (!revision || revision !== sessionRevision(r, this.partsOf(r))) err(409, 'Lịch đã được cập nhật. Hãy tải lại lịch trước khi thao tác.', 'stale');
       if (r!.attendance.length) err(409, 'Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ học.', 'attendance');

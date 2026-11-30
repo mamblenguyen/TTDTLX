@@ -66,6 +66,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
     { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
     { label: 'Duyệt lịch lý thuyết', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lịch lý thuyết', office: true }] },
     { label: 'Chờ xếp thực hành', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }] },
+    { label: 'Chờ xếp rước', pages: [{ slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }] },
     { label: 'Nhập nhiều học viên', pages: [{ slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }] },
   ],
   lich: [
@@ -111,8 +112,8 @@ export const PAGE_LINKS: Record<string, Record<string, string>> = {
 /** router.php: các trang hợp lệ và giới hạn theo vai trò. */
 export const ALLOWED_PAGES = ['quen-mat-khau', 'dang-nhap', 'dashboard', 'hoc-vien', 'lop-hoc', 'ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'dang-ky-lich', 'lich-tong', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'tep-ho-so', 'chon-ghi-danh',
   'lich-hoc', 'nhan-vien', 'xe-tap-lai', 'tien-do', 'hoc-phi', 'sat-hach', 'bao-cao', 'nhat-ky', 'hop-dong', 'ho-so-so', 'thong-bao', 'yeu-cau', 'thu-chi', 'chi-phi-xe', 'diem-danh-qr', 'cong-cu',
-  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'ly-thuyet', 'duyet-ly-thuyet', 'xac-nhan-ly-thuyet', 'xep-thuc-hanh', 'san-tho', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup', 'bao-zalo', 'viec-hom-nay', 'nhap-hoc-vien', 'dang-ky-hoc'];
-export const SCHEDULER_PAGES = ['tro-giup', 'viec-hom-nay', 'nhap-hoc-vien', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh', 'bao-zalo'];
+  'noi-dung-website', 'cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'ly-thuyet', 'duyet-ly-thuyet', 'xac-nhan-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'san-tho', 'dat-lai-du-lieu', 'gio-day', 'xin-nghi', 'thue-xe', 'nhan-xet', 'bao-duong-xe', 'lich-ca-nhan', 'thanh-toan', 'chi-nhanh', 'tro-giup', 'bao-zalo', 'viec-hom-nay', 'nhap-hoc-vien', 'dang-ky-hoc'];
+export const SCHEDULER_PAGES = ['tro-giup', 'viec-hom-nay', 'nhap-hoc-vien', 'dashboard', 'dang-nhap', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'chi-nhanh', 'bao-zalo'];
 export const STUDENT_PAGES = ['tro-giup', 'dashboard', 'dang-nhap', 'yeu-cau', 'thong-bao', 'diem-danh-qr', 'hop-dong', 'lich-ca-nhan', 'thanh-toan', 'tep-ho-so', 'chon-ghi-danh', 'ly-thuyet', 'san-tho'];
 /** Các trang cần quyền module (nhân viên không phải Sắp lịch). */
 export const MODULE_PAGES = ['ghi-danh', 'dieu-chinh-dao-tao', 'lich-nghiep-vu', 'giao-vien-nghiep-vu', 'don-thue-xe', 'tai-san-cong-no', 'bao-cao-quan-tri', 'nhan-vien', 'xe-tap-lai', 'thue-xe', 'thu-chi', 'chi-phi-xe', 'hoc-phi', 'hop-dong', 'ho-so-so', 'sat-hach', 'bao-cao', 'nhat-ky', 'cong-cu', 'noi-dung-website', 'cai-dat', 'nhan-xet', 'bao-duong-xe'];
