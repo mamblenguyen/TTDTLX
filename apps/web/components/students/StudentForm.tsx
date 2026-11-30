@@ -24,7 +24,7 @@ export interface StudentFormData {
 }
 const TWD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
-const select = 'block min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
+const select = 'block min-h-[45px] w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px]';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 const Sec = ({ title, hint, children, id }: { title: string; hint?: string; children: React.ReactNode; id?: string }) => <section id={id} className="mb-5 scroll-mt-20"><h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">{title}</h2>{hint ? <p className="mb-3 mt-0 text-[13px] text-slate-500">{hint}</p> : null}{children}</section>;
 const Grid = ({ children }: { children: React.ReactNode }) => <div className="grid gap-x-5 sm:grid-cols-2">{children}</div>;
@@ -68,7 +68,26 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
       <form ref={formRef} action={run} encType="multipart/form-data" onInvalidCapture={openInvalid} className="max-w-[1100px]">
         {isNew ? <input type="hidden" name="operation_token" value={data.token} /> : null}<input type="hidden" name="revision" value={data.revision} />
         <input type="hidden" name="hang_dang_ky" value={hang} /><input type="hidden" name="course_id" value={picked ? picked.id : ''} />
-        {data.branches.length ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
+        <section className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 p-4">
+          <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Tài khoản đăng nhập học viên</h3>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Không bắt buộc. Tài khoản chỉ được tạo khi nhập tên đăng nhập hoặc bấm “Tạo mật khẩu” (tự điền tên đăng nhập theo số điện thoại). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu.</p>
+          <Grid>
+            <div className="mb-4"><label htmlFor="username" className={lab}>Tên đăng nhập (VD: số điện thoại)</label><input id="username" name="username" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} className={select} /></div>
+            <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {isNew ? '(tối thiểu 6 ký tự; để trống = tự sinh)' : '(để trống nếu giữ nguyên)'}</label>
+              <div className="flex items-stretch gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <input id="password" name="password" type={showPass ? 'text' : 'password'} minLength={6} autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} className={`${select} pr-14`} />
+                  <button type="button" onClick={() => setShowPass((v) => !v)} aria-pressed={showPass} aria-label={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute inset-y-0 right-1 my-1 rounded-md px-2 text-xs font-semibold text-brand hover:bg-brand-soft">{showPass ? 'Ẩn' : 'Hiện'}</button>
+                </div>
+                <Button variant="secondary" onClick={gen} className="min-h-[45px] shrink-0 whitespace-nowrap">Tạo mật khẩu</Button>
+              </div>
+            </div>
+          </Grid>
+        </section>
+        <Grid>
+          {data.branches.length ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
+          {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}
+        </Grid>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
           <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={select} /></div>
@@ -84,7 +103,6 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <Sel name="trang_thai" label="Trạng thái" value={String(m('trang_thai') || 'Mới tiếp nhận')} options={STUDENT_STATUS.map((t) => [t, t])} />
           <div className="mb-4"><span className={lab}>Hồ sơ</span><input type="hidden" name="ho_so_du_f" value="1" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ho_so_du" value="1" defaultChecked={m('ho_so_du') === '1' || m('ho_so_du') === 1} className="size-4 accent-brand" />Hồ sơ đã đủ</label><p className="mb-0 mt-1 text-xs text-slate-500">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng, lớp và tick Hồ sơ đã đủ). Chi tiết giấy tờ điền sau, không bắt buộc.</p></div>
         </Grid>
-        {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}
 
         <details className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
           <Grid><Sel name="gioi_tinh" label="Giới tính" value={String(m('gioi_tinh'))} blank="— Chọn —" options={['Nam', 'Nữ', 'Khác'].map((g) => [g, g])} /><BizField name="cccd_ngay_cap" f={{ label: 'Ngày cấp CCCD', type: 'date', value: m('cccd_ngay_cap') }} /></Grid>
@@ -151,13 +169,6 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
             </Grid>
             <DocIntake docs={[{ type: 'Giấy khám sức khỏe', label: 'Giấy khám sức khỏe', note: 'Hồ sơ dự sát hạch.', required: !!hang && data.docForm.gksk.required.includes(hang), status: data.docForm.gksk.status }]} start={50} />
           </div>
-          <h3 className="mb-1 mt-4 text-[15px] font-bold">Tài khoản đăng nhập học viên</h3>
-          <p className="mb-3 mt-0 text-[13px] text-slate-500">Không bắt buộc. Tài khoản chỉ được tạo khi nhập tên đăng nhập hoặc bấm “Tạo mật khẩu” (tự điền tên đăng nhập theo số điện thoại). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu.</p>
-          <Grid>
-            <div className="mb-4"><label htmlFor="username" className={lab}>Tên đăng nhập (VD: số điện thoại)</label><input id="username" name="username" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} className={select} /></div>
-            <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {isNew ? '(tối thiểu 6 ký tự; để trống = tự sinh)' : '(để trống nếu giữ nguyên)'}</label>
-              <div className="flex gap-2"><input id="password" name="password" type={showPass ? 'text' : 'password'} minLength={6} autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} className={select} /><Button variant="secondary" onClick={gen}>Tạo mật khẩu</Button></div></div>
-          </Grid>
         </details>
 
         <div className="mb-4"><BizField name="change_reason" f={{ label: 'Ghi chú thay đổi (không bắt buộc) — hệ thống vẫn lưu người đổi và thời điểm vào lịch sử hồ sơ', type: 'textarea' }} /></div>
