@@ -1,8 +1,11 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { FAIL_MSG } from '@/lib/biz';
 import { isAdmin } from '@/lib/permissions';
-import { api, getMe } from '@/lib/server-api';
+import { api, apiForm, getMe } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 
 /** Gán người phụ trách cho các học viên đã chọn (chỉ quản trị viên). */
@@ -16,4 +19,24 @@ export async function bulkOwnerAction(_prev: FormState, form: FormData): Promise
   if (r.status >= 400) return { error: (r.data as any)?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại.' };
   revalidatePath('/admin/hoc-vien');
   return { ok: `Đã cập nhật người phụ trách cho ${r.data.updated} học viên.` };
+}
+
+const back = (id: number, msg: string, ok: boolean, anchor: string) => adminUrl('hoc-vien', { action: 'xem', id, msg, type: ok ? 'success' : 'error' }) + anchor;
+
+/** Lưu giấy tờ đã nhận của học viên (từ trang hồ sơ). */
+export async function studentDocsAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const fd = new FormData();
+  for (const [k, v] of form.entries()) if (!k.startsWith('$ACTION') && k !== 'business_action') fd.append(k, v);
+  const r = await apiForm<{ message?: string }>(`/students/${id}/documents-intake`, fd);
+  if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
+  redirect(back(id, r.data.message ?? 'Đã lưu giấy tờ.', true, '#giay-to'));
+}
+
+/** Lưu số giờ lý thuyết online đã hoàn thành. */
+export async function onlineHoursAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const r = await api<{ message?: string }>(`/students/${id}/online-hours`, { body: { operation_token: String(form.get('operation_token') ?? ''), online_hours: String(form.get('online_hours') ?? '') } });
+  if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
+  redirect(back(id, r.data.message ?? 'Đã lưu giờ online.', true, '#noi-dung-hoc'));
 }

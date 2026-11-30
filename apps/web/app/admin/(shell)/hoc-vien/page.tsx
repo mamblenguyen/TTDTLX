@@ -2,7 +2,10 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { StudentDetail, type StudentDetailData } from '@/components/students/StudentDetail';
 import { StudentTable } from '@/components/students/StudentTable';
+import type { TheoryData } from '@/components/students/TheoryOfficeCard';
+import { onlineHoursAction, studentDocsAction } from './actions';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { LinkButton } from '@/components/ui/Panel';
@@ -26,6 +29,17 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
   if (!me) redirect('/admin/dang-nhap');
   if (isStudent(me) || isHiddenPage('hoc-vien')) redirect('/admin');
   if (needsModule('hoc-vien') && !canAccessModule(me, 'hoc-vien')) redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.', type: 'error' }));
+
+  if (searchParams.action === 'xem') {
+    const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+    const [dr, th, shell] = await Promise.all([api<StudentDetailData>(`/students/${id}/detail`), isOffice(me) ? api<TheoryData>(`/theory/students/${id}`) : Promise.resolve(null), getShellData(me)]);
+    if (dr.status !== 200) redirect(adminUrl('dashboard', { msg: 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', type: 'error' }));
+    const theory = th && th.status === 200 && th.data.enabled && th.data.eligible ? th.data : null;
+    return (
+      <><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} />
+        <StudentDetail d={dr.data} office={isOffice(me)} scheduler={isScheduler(me)} theory={theory} docsAction={studentDocsAction.bind(null, id)} hoursAction={onlineHoursAction.bind(null, id)} /></>
+    );
+  }
 
   const s = (searchParams.s ?? '').trim(), license = (searchParams.license ?? '').trim();
   let status = (searchParams.status ?? '').trim(); if (status && status !== 'tat-ca' && !STUDENT_STATUS.includes(status)) status = '';
