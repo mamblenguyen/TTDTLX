@@ -1,5 +1,8 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { AccountNote } from '@/components/students/AccountMessage';
+import { decodeAccountNote } from '@/lib/account-message';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StudentDetail, type StudentDetailData } from '@/components/students/StudentDetail';
@@ -19,6 +22,7 @@ import { api, getMe, getShellData } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import type { StudentList } from '@/types/student';
 
+const SITE = process.env.SITE_NAME || 'Trung tâm đào tạo lái xe';
 export const metadata: Metadata = { title: 'Học viên' };
 
 const STEP = 10, MAX = 200;
@@ -44,7 +48,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     const d = fr.data, docForm = act === 'sua' ? d.docForm : d, cfg = th.data?.config, bd = bo.data ?? { branches: [], current: 0 };
     const sd: StudentFormData = { action: act, id: sid, revision: act === 'sua' ? d.revision : '', token: tok?.data?.token ?? '', paid: act === 'sua' ? d.paid : 0, values: act === 'sua' ? d.values : {}, docForm,
       classes: Array.isArray(classes.data) ? classes.data : [], courses: Array.isArray(courses.data) ? courses.data : [], owners: owners && Array.isArray(owners.data) ? owners.data : [], isAdmin: isAdmin(me), theory: cfg ? { online: cfg.online, offline: cfg.offline } : undefined,
-      branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
+      siteName: SITE, branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
     return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} /></>);
   }
   if ((searchParams.action === 'xoa' || searchParams.action === 'xoa-han') && isAdmin(me)) {
@@ -87,11 +91,12 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
   const owners = sched && Array.isArray(sched.data) ? sched.data : [];
   const more = new URLSearchParams(); for (const [k, v] of Object.entries({ s, status, class_id: classId || '', license, owner: ownerMe ? 'me' : '', n: Math.min(MAX, n + STEP) })) if (v !== '' && v !== undefined) more.set(k, String(v));
 
+  const acct = note?.data?.text ? decodeAccountNote(note.data.text) : null, h = headers(), origin = `${h.get('x-forwarded-proto') ?? 'http'}://${h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost'}`;
   return (
     <>
       <PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending}
         actions={isOffice(me) ? <LinkButton primary href={adminUrl('hoc-vien', { action: 'them' })}>+ Thêm học viên</LinkButton> : undefined} />
-      {note?.data?.text ? <Alert tone="success">{note.data.text}</Alert> : null}
+      {acct ? <AccountNote site={SITE} origin={origin} info={acct} /> : note?.data?.text ? <Alert tone="success">{note.data.text}</Alert> : null}
       {list.status !== 200 ? <Alert>{(list.data as any)?.message || 'Không tải được danh sách học viên.'}</Alert> : null}
 
       <form method="get" className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">

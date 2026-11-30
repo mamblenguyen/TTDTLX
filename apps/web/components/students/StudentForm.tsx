@@ -5,6 +5,7 @@ import { useFormState, useFormStatus } from 'react-dom';
 import { DocIntake, type DocItem, type DocStatus } from '@/components/documents/DocIntake';
 import { BizField } from '@/components/forms/BizForm';
 import { Alert } from '@/components/ui/Alert';
+import { AccountMessage } from './AccountMessage';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { LinkButton } from '@/components/ui/Panel';
@@ -20,7 +21,7 @@ export interface StudentFormData {
   docForm: { rows: FormDocRow[]; gksk: { required: string[]; status: DocStatus | null } };
   classes: { id: number; name: string }[]; courses: { id: number; title: string; licenseClass?: string; price?: number; salePrice?: number | null; status?: string }[];
   owners: { id: number; fullName: string }[]; isAdmin: boolean; theory?: { online?: { weekday: number; start: string }; offline?: { weekday: number; start: string } };
-  branches: { id: number; name: string }[]; currentBranch: number; today: string;
+  branches: { id: number; name: string }[]; currentBranch: number; today: string; siteName: string;
 }
 const TWD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
@@ -44,7 +45,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
   const picked = courseList.find((k) => String(k.id) === courseKey), hang = picked?.licenseClass ?? (courseKey.startsWith('lic:') ? courseKey.slice(4) : '');
   const [total, setTotal] = useState(String(m('hocphi_tong') || 0)), [foreign, setForeign] = useState(String(m('quoc_tich')) === 'Nước ngoài');
   const [han, setHan] = useState(String(m('gks_han'))), [hanAuto, setHanAuto] = useState(false), [cap, setCap] = useState(String(m('gks_ngay_cap')));
-  const [user, setUser] = useState(String(m('username'))), [pass, setPass] = useState(''), [showPass, setShowPass] = useState(false), [phone, setPhone] = useState(String(m('sdt')));
+  const [user, setUser] = useState(String(m('username'))), [pass, setPass] = useState(''), [showPass, setShowPass] = useState(false), [phone, setPhone] = useState(String(m('sdt'))), [userTouched, setUserTouched] = useState(false);
   const [extra, setExtra] = useState<{ id?: number; type?: string; amount?: string | number; due_date?: string; note?: string }[]>(() => { const e = m('extra_fees'); return Array.isArray(e) ? e : e && typeof e === 'object' ? Object.values(e) : []; });
   const gplxCu = String(m('gplx_cu_hang')) !== '';
   const thLabel = (k: 'online' | 'offline') => `${k === 'online' ? 'Học online' : 'Học trực tiếp'}${data.theory?.[k] ? ` (${TWD[data.theory[k]!.weekday]} ${data.theory[k]!.start})` : ''}`;
@@ -70,9 +71,9 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         <input type="hidden" name="hang_dang_ky" value={hang} /><input type="hidden" name="course_id" value={picked ? picked.id : ''} />
         <section className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 p-4">
           <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Tài khoản đăng nhập học viên</h3>
-          <p className="mb-3 mt-0 text-[13px] text-slate-500">Không bắt buộc. Tài khoản chỉ được tạo khi nhập tên đăng nhập hoặc bấm “Tạo mật khẩu” (tự điền tên đăng nhập theo số điện thoại). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu.</p>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Không bắt buộc. Khi thêm học viên mới, tên đăng nhập tự điền theo số điện thoại (sửa được; xoá trống nếu không muốn tạo tài khoản). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu. Sau đó bấm “Soạn tin Zalo” để gửi tài khoản cho học viên.</p>
           <Grid>
-            <div className="mb-4"><label htmlFor="username" className={lab}>Tên đăng nhập (VD: số điện thoại)</label><input id="username" name="username" autoComplete="off" value={user} onChange={(e) => setUser(e.target.value)} className={select} /></div>
+            <div className="mb-4"><label htmlFor="username" className={lab}>Tên đăng nhập (VD: số điện thoại)</label><input id="username" name="username" autoComplete="off" value={user} onChange={(e) => { setUser(e.target.value); setUserTouched(true); }} className={select} /></div>
             <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {isNew ? '(tối thiểu 6 ký tự; để trống = tự sinh)' : '(để trống nếu giữ nguyên)'}</label>
               <div className="flex items-stretch gap-2">
                 <div className="relative min-w-0 flex-1">
@@ -83,6 +84,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
               </div>
             </div>
           </Grid>
+          <AccountMessage site={data.siteName} user={user} pass={pass} phone={phone} getName={() => String(new FormData(formRef.current!).get('ho_ten') ?? '')} />
         </section>
         <Grid>
           {data.branches.length ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
@@ -90,7 +92,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         </Grid>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
-          <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} className={select} /></div>
+          <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
           <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt thứ Hai)" value={String(m('ly_thuyet_mode') || '')} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
           <Sel name="kenh_nhan_tin" label="Kênh nhận thông báo" value={String(m('kenh_nhan_tin') || 'auto')} options={[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']]} />
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
