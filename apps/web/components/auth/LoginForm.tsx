@@ -18,7 +18,7 @@ export function LoginForm({ action, bootstrap = false }: { action: Action; boots
   const [state, formAction] = useFormState(action, {} as FormState);
   return (
     <form action={formAction} noValidate>
-      {state.error ? <Alert>{state.error}</Alert> : null}
+      {state?.error ? <Alert>{state?.error}</Alert> : null}
       {bootstrap ? <Field name="ho_ten" label="Họ tên" required autoFocus autoComplete="name" /> : null}
       <Field name="username" label="Tên đăng nhập" required autoFocus={!bootstrap} autoComplete="username" />
       <Field name="password" type="password" label={bootstrap ? 'Mật khẩu (tối thiểu 6 ký tự)' : 'Mật khẩu'} required minLength={bootstrap ? 6 : undefined} autoComplete={bootstrap ? 'new-password' : 'current-password'} />

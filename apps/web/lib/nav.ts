@@ -1,5 +1,5 @@
-import { SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, isHiddenPage } from './qldt/menu-data.ts';
-import type { Tab, TabPage } from './qldt/menu-data.ts';
+import { SCHEDULER_PAGES, STAFF_NAV, STUDENT_NAV, TAB_GROUPS, isHiddenPage } from './menu-data.ts';
+import type { Tab, TabPage } from './menu-data.ts';
 import { adminUrl } from './urls.ts';
 import { canAccessModule, isOffice, isScheduler, isStudent, isSuperAdmin, needsModule } from './permissions.ts';
 import type { Me } from '@/types/auth';

@@ -1,7 +1,0 @@
-/* nguồn: lib/qldt/views/today-banner.ts (khối 2) */
-.dtlx-tcard {
-  @apply [background:#fff] [border-radius:12px] [padding:14px_16px] flex flex-col gap-[8px];
-  border:1px solid #e6eaf2;
-  border-left:3px solid #1f4fd8;
-}
-

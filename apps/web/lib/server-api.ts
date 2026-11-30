@@ -22,6 +22,13 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   return { status: res.status, data: (await res.json().catch(() => ({}))) as T, setCookies: res.headers.getSetCookie?.() ?? [] };
 }
 
+/** Gửi biểu mẫu nhiều phần (có tệp) tới API. */
+export async function apiForm<T = any>(path: string, form: FormData): Promise<ApiResult<T>> {
+  const h = headers(), ip = (h.get('x-forwarded-for') ?? h.get('x-real-ip') ?? '').split(',')[0].trim(), cookie = cookies().toString();
+  const res = await fetch(`${API()}/api${path}`, { method: 'POST', cache: 'no-store', headers: { ...(cookie ? { cookie } : {}), ...(ip ? { 'x-forwarded-for': ip } : {}) }, body: form });
+  return { status: res.status, data: (await res.json().catch(() => ({}))) as T, setCookies: res.headers.getSetCookie?.() ?? [] };
+}
+
 /** Đặt lại các cookie mà API vừa cấp (phiên đăng nhập httpOnly) cho trình duyệt. */
 export function applySetCookies(list: string[]) {
   const jar = cookies();

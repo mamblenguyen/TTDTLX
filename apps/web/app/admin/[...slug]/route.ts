@@ -1,8 +1,10 @@
-import { handle } from '@/lib/qldt/router';
+import { NextResponse } from 'next/server';
 
-// Mỗi trang /admin/<slug> là một route handler trả HTML dựng phía máy chủ (như các tệp PHP của bản gốc).
 export const dynamic = 'force-dynamic';
 
-type Ctx = { params: { slug?: string[] } };
-export const GET = (req: Request, { params }: Ctx) => handle(req, params.slug);
-export const POST = (req: Request, { params }: Ctx) => handle(req, params.slug);
+/** Địa chỉ /admin/<tên> không có trang nào (đã bỏ hoặc gõ sai): về Tổng quan, giữ lại thông báo nếu có. */
+export function GET(req: Request) {
+  const q = new URL(req.url).searchParams, keep = new URLSearchParams();
+  for (const k of ['msg', 'type']) if (q.get(k)) keep.set(k, q.get(k)!);
+  return NextResponse.redirect(new URL(`/admin${keep.size ? `?${keep}` : ''}`, req.url), 303);
+}

@@ -4,5 +4,9 @@
 
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
+  /* Cỡ chữ người dùng chọn (Cài đặt & Trợ giúp): chữ trong Tailwind tính theo rem nên đổi cỡ gốc là đủ. */
+  html[data-fs='0'] { font-size: 14px; }
+  html[data-fs='2'] { font-size: 18px; }
+  html[data-fs='3'] { font-size: 20px; }
   body { @apply bg-slate-100 text-slate-900 antialiased; }
 }

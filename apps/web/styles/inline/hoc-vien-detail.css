@@ -1,6 +1,0 @@
-/* nguồn: lib/qldt/views/hoc-vien-detail.ts (khối 1) */
-details.dtlx-sec>summary::before {
-  @apply [color:#0d2b6b] [transition:transform_.15s];
-  content:'▸';
-}
-

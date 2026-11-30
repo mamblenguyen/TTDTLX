@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: { default: 'Quản lý đào tạo', template: '%s — Quản lý đào tạo' },
   description: 'Hệ thống quản lý trung tâm dạy lái xe',
   robots: { index: false, follow: false },
+  manifest: '/admin/manifest.webmanifest',
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0d2b6b' };
 

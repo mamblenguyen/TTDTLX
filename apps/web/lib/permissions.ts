@@ -1,4 +1,4 @@
-import { MODULE_PAGES, SCHEDULER_PAGES } from './qldt/menu-data.ts';
+import { MODULE_PAGES, SCHEDULER_PAGES } from './menu-data.ts';
 import type { Me } from '@/types/auth';
 
 /** Phân quyền theo vai trò: logic thuần (không truy cập mạng) nên dùng được ở cả máy chủ lẫn trình duyệt. */

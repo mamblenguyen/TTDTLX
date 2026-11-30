@@ -1,0 +1,91 @@
+import { redirect } from 'next/navigation';
+import { ActionForm } from '@/components/forms/ActionForm';
+import { Field } from '@/components/ui/Field';
+import { isOffice } from '@/lib/permissions';
+import { onlineHoursAction } from './actions';
+import type { Metadata } from 'next';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Alert } from '@/components/ui/Alert';
+import { Tag } from '@/components/ui/Badge';
+import { Card } from '@/components/ui/Card';
+import { DataTable } from '@/components/ui/DataTable';
+import { LinkButton } from '@/components/ui/Panel';
+import { Progress } from '@/components/ui/Progress';
+import { dmy } from '@/lib/format';
+import { requirePage } from '@/lib/guard';
+import { api } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+
+export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
+
+type Bar = { pct: number | null; text: string } | null;
+interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean }
+interface Detail {
+  name: string; info: string; overall: number | null; ready: boolean; reasons: string[];
+  items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
+  done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
+  upcoming: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string }[];
+}
+const TONE: Record<string, 'ok' | 'bad' | 'neutral' | 'warn'> = { green: 'ok', red: 'bad', gray: 'neutral', yellow: 'warn', orange: 'warn' };
+const bar = (b: Bar) => (b ? <Progress percent={b.pct} caption={b.text} /> : <span className="text-slate-400">—</span>);
+
+/** Tiến độ học của học viên: danh sách và chi tiết từng người (chỉ đọc). */
+export default async function ProgressPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
+  const { me, shell } = await requirePage('tien-do');
+  const id = searchParams.action === 'xem' ? parseInt(searchParams.id ?? '0', 10) || 0 : 0;
+  const head = (title: string) => <PageHeader me={me} slug="tien-do" title={title} pending={shell.pending} />;
+
+  if (id) {
+    const r = await api<Detail>(`/tien-do/${id}`);
+    if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Không tìm thấy học viên.', type: 'error' }));
+    const d = r.data;
+    const sd = isOffice(me) ? await api<{ curriculum: { canEditOnline?: boolean; token: string; onlineHours?: number | string; hasRows?: boolean } }>(`/students/${id}/detail`) : null, cu = sd && sd.status === 200 ? sd.data.curriculum : null;
+    return (
+      <>
+        {head('Chi tiết tiến độ học')}
+        <p className="mb-4 flex flex-wrap gap-2"><LinkButton href={adminUrl('tien-do')}>← Danh sách tiến độ</LinkButton><LinkButton href={adminUrl('hoc-vien', { action: 'xem', id })}>Hồ sơ học viên</LinkButton></p>
+        <Card className="mb-5">
+          <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{d.name}</h2><p className="mb-3 mt-0 text-sm text-slate-500">{d.info}</p>
+          {d.overall === null ? <p className="text-sm text-slate-500">Khóa học của học viên chưa cấu hình nội dung học.</p> : <div className="mb-3 max-w-md"><Progress percent={d.overall} caption="Tổng tiến độ" /></div>}
+          <Tag tone={d.ready ? 'ok' : 'neutral'}>{d.ready ? 'Đủ điều kiện dự thi' : 'Chưa đủ điều kiện dự thi'}</Tag>
+          {!d.ready ? <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-brand">Xem {d.reasons.length} điều kiện còn thiếu</summary><ul className="mt-2 list-disc pl-5">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul></details> : null}
+        </Card>
+        {cu?.canEditOnline ? (
+          <Card className="mb-5">
+            <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Giờ lý thuyết online</h2>
+            <ActionForm action={onlineHoursAction.bind(null, id)} submit="Lưu giờ online" className="max-w-sm">
+              <input type="hidden" name="operation_token" value={cu.token} />
+              <Field label="Giờ học lý thuyết online đã hoàn thành" name="online_hours" type="number" min={0} step="0.01" defaultValue={String(Number(cu.onlineHours) || 0)} />
+            </ActionForm>
+          </Card>
+        ) : null}
+        {d.items.length ? (
+          <section className="mb-5"><h2 className="mb-2.5 text-[17px] font-bold text-slate-800">Tiến độ theo nội dung</h2>
+            <DataTable head={['Nội dung', 'Đã học / yêu cầu', 'Tiến độ', 'Tình trạng']} rows={d.items.map((p) => [<span key="n"><strong>{p.name}</strong>{p.required ? '' : <small className="text-slate-500"> (không bắt buộc)</small>}{p.note ? <small className="block text-slate-500">{p.note}</small> : null}</span>, p.text, <Progress key="p" percent={p.pct} />, <Tag key="s" tone={TONE[p.status[0]] ?? 'neutral'}>{p.status[1]}</Tag>])} /></section>
+        ) : null}
+        <section className="mb-5"><h2 className="mb-2.5 text-[17px] font-bold text-slate-800">Các buổi đã điểm danh</h2>
+          <DataTable empty="Chưa có buổi nào được điểm danh." head={['Ngày', 'Nội dung', 'Giáo viên', 'Xe', 'Điểm danh', 'Giờ / km', 'Kết quả']} rows={d.done.map((s) => [`${dmy(s.date)} ${s.start}–${s.end}`, s.label, s.teacher, s.vehicle, <Tag key="a" tone={s.present ? 'ok' : 'bad'}>{s.present ? 'Có mặt' : 'Vắng'}</Tag>, s.present ? `${s.hours} giờ${s.km ? ` · ${s.km} km` : ''}` : '—', s.result])} /></section>
+        <section><h2 className="mb-2.5 text-[17px] font-bold text-slate-800">Buổi sắp tới</h2>
+          <DataTable empty="Chưa có buổi nào được xếp." head={['Ngày', 'Nội dung', 'Giáo viên', 'Xe']} rows={d.upcoming.map((s) => [`${dmy(s.date)} ${s.start}–${s.end}`, s.label, s.teacher, s.vehicle])} /></section>
+      </>
+    );
+  }
+
+  const r = await api<{ rows: Row[] }>('/tien-do');
+  if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
+  return (
+    <>
+      {head('Theo dõi tiến độ học')}
+      <Alert tone="success"><strong>Điều kiện dự thi:</strong> hệ thống cộng giờ từ các buổi đã điểm danh “Có mặt”, rồi so sánh với chỉ tiêu cấu hình của lớp. Hồ sơ và giấy khám sức khỏe còn hạn cũng phải đầy đủ.</Alert>
+      <DataTable empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
+        rows={r.data.rows.map((s) => [
+          <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small></span>,
+          <span key="l">{s.license}<small className="block text-slate-500">{s.className}</small></span>,
+          <div key="o"><Progress percent={s.overall} />{s.badge ? <a href={adminUrl('hoc-vien', { action: 'xem', id: s.id }) + '#noi-dung-hoc'}><Tag tone={s.badge.need && s.badge.done >= s.badge.need ? 'ok' : 'neutral'}>{s.badge.done}/{s.badge.need} mục</Tag></a> : <Tag>Chưa cấu hình</Tag>}</div>,
+          bar(s.lt), bar(s.dat),
+          <Tag key="h" tone={s.profileOk ? 'ok' : 'bad'}>{s.profileOk ? 'Đủ' : 'Thiếu/hết hạn'}</Tag>, <Tag key="k" tone={s.ready ? 'ok' : 'neutral'}>{s.ready ? 'Đủ điều kiện' : 'Chưa đủ'}</Tag>,
+          <LinkButton key="c" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>Chi tiết</LinkButton>,
+        ])} />
+    </>
+  );
+}
