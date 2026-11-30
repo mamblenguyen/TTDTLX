@@ -21,8 +21,8 @@ export async function collectAction(_p: FormState, form: FormData): Promise<Form
   const r = await api<{ message?: string; id?: number; entryId?: number }>('/hoc-phi/collect', { body });
   if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
   const msg = r.data?.message || 'Đã lập phiếu thu.';
-  if (r.data?.id) redirect(adminUrl('hoc-phi', { action: 'in-phieu', id: r.data.id, msg }));
-  if (r.data?.entryId) redirect(adminUrl('hoc-phi', { action: 'in-phu-phi', id: r.data.entryId, msg }));
+  if (r.data?.id) redirect(adminUrl('phieu-thu', { id: r.data.id, msg }));
+  if (r.data?.entryId) redirect(adminUrl('phieu-thu', { id: r.data.entryId, loai: 'phu-phi', msg }));
   redirect(adminUrl('hoc-phi', { msg, type: 'success' }));
 }
 

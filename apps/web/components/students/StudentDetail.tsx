@@ -82,7 +82,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, hoursAction, t
       <Fold title="Hồ sơ theo quy định hiện hành" badge={lacking.length ? <Tag tone={blocking ? 'bad' : 'neutral'}>{lacking.length} cần bổ sung</Tag> : <Tag tone="ok">Đủ</Tag>}>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Theo Điều 13–14 Thông tư 14/2025/TT-BXD (sửa đổi bởi Thông tư 17/2026/TT-BXD), hồ sơ dự sát hạch theo Thông tư 108/2026/TT-BCA và Điều 59–60 Luật TTATGT đường bộ.{d.isNew ? '' : <strong> Hồ sơ tiếp nhận trước {dmy(LEGAL_RULES_SINCE)}: mục thiếu chỉ cảnh báo, không chặn.</strong>}</p>
         <DataTable head={['Giai đoạn', 'Yêu cầu', 'Kết quả', 'Ghi chú']} rows={d.items.map((it) => [it.group === 'hoc' ? 'Hồ sơ học' : 'Dự sát hạch', it.label, <Tag key="k" tone={it.ok ? 'ok' : it.blocking ? 'bad' : 'warn'}>{it.ok ? 'Đạt' : it.blocking ? 'Thiếu / chưa đạt' : 'Cần bổ sung'}</Tag>, it.note])} />
-        <div className="mt-3 flex flex-wrap gap-2"><LinkButton href={adminUrl('hoc-vien', { action: 'in-don', id, mau: 'x' })}>In đơn đề nghị học lái xe (Phụ lục X)</LinkButton>{d.upgrade ? <LinkButton href={adminUrl('hoc-vien', { action: 'in-don', id, mau: 'xi' })}>In bản khai thời gian lái xe an toàn (Phụ lục XI)</LinkButton> : null}</div>
+        <div className="mt-3 flex flex-wrap gap-2"><LinkButton href={adminUrl('in-don', { id, mau: 'x' })}>In đơn đề nghị học lái xe (Phụ lục X)</LinkButton>{d.upgrade ? <LinkButton href={adminUrl('in-don', { id, mau: 'xi' })}>In bản khai thời gian lái xe an toàn (Phụ lục XI)</LinkButton> : null}</div>
       </Fold>
 
       {office && theory ? <TheoryOfficeCard studentId={id} p={theory} /> : null}

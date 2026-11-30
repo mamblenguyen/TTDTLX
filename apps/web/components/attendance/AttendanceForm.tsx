@@ -32,7 +32,7 @@ function Step({ name, label, unit, value, onChange, disabled, max, step }: { nam
 }
 
 /** Điểm danh một buổi: Có mặt/Vắng, giờ & km (nút +/−), kết quả, báo cáo DAT kèm ảnh. Mất mạng thì lưu tạm mã hóa trên máy (qldt-offline.js) và tự gửi lại khi có mạng. */
-export function AttendanceForm({ sid, d, csrf, practice }: { sid: number; d: AtData; csrf: string; practice: boolean }) {
+export function AttendanceForm({ sid, d, practice }: { sid: number; d: AtData; practice: boolean }) {
   const router = useRouter(), ref = useRef<HTMLFormElement>(null), planned = d.duration || 0, limit = d.dat ? d.maxHours : d.duration;
   const init = (m: AtMember) => ({ vang: m.status === 'vang', hours: String(m.hours ?? ''), km: String(m.km ?? ''), night: String(m.night ?? ''), result: m.result ?? '', note: m.note ?? '' });
   const [st, setSt] = useState(() => Object.fromEntries(d.members.map((m) => [m.id, init(m)])));
@@ -68,7 +68,7 @@ export function AttendanceForm({ sid, d, csrf, practice }: { sid: number; d: AtD
     <form ref={ref} onSubmit={submit} encType="multipart/form-data" className="pb-24">
       {note ? <div role="status" className="mb-3 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">{note}</div> : null}
       {d.dat ? <input type="hidden" name="is_dat" value="1" /> : null}
-      <input type="hidden" name="dtlx_qldt_csrf" value={csrf} /><input type="hidden" name="operation_token" value={d.token} /><input type="hidden" name="business_action" value="attendance" />
+      <input type="hidden" name="operation_token" value={d.token} /><input type="hidden" name="business_action" value="attendance" />
       <input type="hidden" name="session_id" value={sid} /><input type="hidden" name="roster_revision" value={d.rosterRevision} /><input type="hidden" name="revision" value={d.revision} />
       <fieldset disabled={dis} className="m-0 min-w-0 border-0 p-0">
         {d.editable && d.members.length > 1 ? <div className="mb-3"><Button variant="secondary" size="sm" onClick={() => d.members.forEach((m) => { if (st[m.id].vang) setAbsent(m.id, false); })}>Đặt tất cả có mặt</Button></div> : null}

@@ -19,7 +19,7 @@ interface Row { id: number; code: string; name: string; address: string; phone: 
 const select = 'block min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 
-/** Chi nhánh (chỉ Quản trị viên cấp cao). Bộ lọc chi nhánh trên thanh menu vẫn gửi tới /admin/chi-nhanh?action=loc (trang cũ). */
+/** Chi nhánh (chỉ Quản trị viên cấp cao). */
 export default async function BranchesPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');

@@ -116,7 +116,7 @@ export default async function FeesPage({ searchParams }: { searchParams: Record<
               <span key="c">{p.code}{extra ? <Tag tone="info" className="ml-1.5">Phụ phí</Tag> : null}</span>, p.date ? dmy(p.date) : '—',
               <span key="s">{p.student}<small className="block text-slate-500">{[p.studentCode, p.phone].filter(Boolean).join(' · ')}</small></span>,
               [p.license, p.className].filter(Boolean).join(' / ') || '—', numberFormat(p.amount), p.method, <span key="t" className="block max-w-[220px] truncate" title={p.content}>{p.content || '—'}</span>, p.collector,
-              <div key="a" className="flex flex-wrap gap-1.5"><LinkButton href={adminUrl('hoc-phi', { action: extra ? 'in-phu-phi' : 'in-phieu', id: p.id })}>In phiếu thu</LinkButton>
+              <div key="a" className="flex flex-wrap gap-1.5"><LinkButton href={adminUrl('phieu-thu', { id: p.id, loai: extra ? 'phu-phi' : undefined })}>In phiếu thu</LinkButton>
                 {!extra ? <LinkButton href={adminUrl('hoc-phi', { action: 'bien-lai', id: p.id })}>Biên lai</LinkButton> : null}
                 {!extra && admin && p.amount > 0 ? <>{isHiddenPage('dieu-chinh-dao-tao') ? null : <LinkButton href={adminUrl('hoc-phi', { action: 'dieu-chinh', id: p.id })}>Điều chỉnh</LinkButton>}<LinkButton href={adminUrl('hoc-phi', { action: 'xoa-phieu', id: p.id })}>Xóa</LinkButton></> : null}</div>,
             ];

@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
+import { Alert } from '@/components/ui/Alert';
 import { LoginForm } from '@/components/auth/LoginForm';
 import { getAuthStatus, getMe } from '@/lib/server-api';
 import { bootstrapAction, loginAction } from './actions';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 const SITE_NAME = () => process.env.SITE_NAME || 'Trung tâm đào tạo lái xe';
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   if (await getMe()) redirect('/admin');
   const { hasStaff } = await getAuthStatus();
   return (
@@ -21,6 +22,7 @@ export default async function LoginPage() {
         <p className="mb-6 text-center text-[13px] text-slate-500">
           {hasStaff ? 'Đăng nhập dành cho Quản trị viên, Giáo viên và Học viên' : 'Chưa có tài khoản nào — tạo tài khoản Quản trị viên đầu tiên'}
         </p>
+        {searchParams.msg ? <Alert tone={searchParams.type === 'error' ? 'error' : 'success'}>{searchParams.msg}</Alert> : null}
         <LoginForm action={hasStaff ? loginAction : bootstrapAction} bootstrap={!hasStaff} />
       </div>
     </main>

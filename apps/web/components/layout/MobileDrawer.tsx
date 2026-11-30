@@ -40,7 +40,7 @@ export function MobileDrawer({ open, onClose, groups, pending, me, branch }: { o
           ))}
         </nav>
         <div className="space-y-3 border-t border-white/15 p-4">
-          {branch?.show ? <BranchFilter data={branch} csrf={me.csrf} className="[&>form]:left-0 [&>form]:right-auto" /> : null}
+          {branch?.show ? <BranchFilter data={branch} className="[&>form]:left-0 [&>form]:right-auto" /> : null}
           <UserBlock me={me} />
         </div>
       </aside>

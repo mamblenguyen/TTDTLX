@@ -30,7 +30,7 @@ export function ShellChrome({ me, siteName, groups, tabBar, pending, branch, chi
         </a>
         <NavMenu groups={groups} pending={pending} />
         <div className="ml-auto hidden shrink-0 items-center gap-3 pr-4 xl:flex">
-          {branch?.show ? <BranchFilter data={branch} csrf={me.csrf} /> : null}
+          {branch?.show ? <BranchFilter data={branch} /> : null}
           <UserBlock me={me} className="border-l border-white/15 pl-4" />
         </div>
       </header>

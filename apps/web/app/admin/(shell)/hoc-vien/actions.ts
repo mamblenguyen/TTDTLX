@@ -51,6 +51,6 @@ export async function saveStudentAction(id: number, _p: FormState, form: FormDat
   const r = await apiForm<{ message?: string; generatedPassword?: string; receiptId?: number }>(id ? `/students/${id}/save` : '/students/save', fd);
   if (r.status >= 400) return { error: r.data?.message || 'Không thể lưu hồ sơ học viên.' };
   if (!id && r.data.generatedPassword) await api('/drafts/note-save', { body: { text: `Mật khẩu tài khoản học viên (chỉ hiện một lần, hãy ghi lại và gửi cho học viên): ${r.data.generatedPassword}` } }).catch(() => undefined);
-  if (!id && r.data.receiptId) redirect(adminUrl('hoc-phi', { action: 'in-phieu', id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
+  if (!id && r.data.receiptId) redirect(adminUrl('phieu-thu', { id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
   redirect(adminUrl('hoc-vien', { msg: r.data.message ?? 'Đã lưu hồ sơ.', type: 'success' }));
 }
