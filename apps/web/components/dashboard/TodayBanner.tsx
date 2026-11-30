@@ -6,17 +6,17 @@ import type { MineSession } from '@/types/dashboard';
 const range = (s: { start: string; end: string }) => `${s.start || '—'}${s.end ? `–${s.end}` : ''}`;
 
 /** Biểu ngữ "Hôm nay": vào là biết hôm nay có buổi hay không, buổi tiếp theo là khi nào. */
-export function TodayBanner({ role, today, items, next }: { role: 'teacher' | 'scheduler'; today: string; items: MineSession[]; next: MineSession | null }) {
-  const teacher = role === 'teacher', noun = teacher ? 'buổi dạy' : 'buổi học', n = items.length;
+export function TodayBanner({ role, today, items, next }: { role: 'teacher' | 'scheduler' | 'student'; today: string; items: MineSession[]; next: MineSession | null }) {
+  const teacher = role === 'teacher', student = role === 'student', noun = teacher ? 'buổi dạy' : 'buổi học', n = items.length;
   const title = (s: MineSession) => s.className || s.type;
-  const detail = (s: MineSession) => [s.type, !teacher && s.teacher ? `GV ${s.teacher}` : '', s.vehicle ? `Xe ${s.vehicle}` : '', s.place].filter(Boolean).join(' · ');
+  const detail = (s: MineSession) => [s.type, !teacher && !student && s.teacher ? `GV ${s.teacher}` : '', s.vehicle ? `Xe ${s.vehicle}` : '', s.place].filter(Boolean).join(' · ');
   return (
     <section aria-label="Lịch hôm nay" className={cn('mb-3.5 flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl border px-[18px] py-3.5', n ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50')}>
       <div className="text-[26px] leading-none" aria-hidden="true">{n ? '📅' : '😌'}</div>
       <div className="min-w-[240px] flex-1">
         <h3 className="m-0 text-xs font-bold uppercase tracking-[.06em] text-slate-500">Hôm nay · {weekdayOf(today)}, {dmy(today)}</h3>
         <div className="mb-2 mt-0.5 text-[19px] font-bold leading-tight text-slate-800">
-          {n ? `Hôm nay ${teacher ? 'bạn CÓ' : 'có'} ${n} ${noun}${teacher ? '' : ' trong lịch'}` : `Hôm nay ${teacher ? 'bạn KHÔNG có' : 'không có'} ${noun}${teacher ? '' : ' nào trong lịch'}`}
+          {n ? `Hôm nay ${teacher || student ? 'bạn CÓ' : 'có'} ${n} ${noun}${teacher || student ? '' : ' trong lịch'}` : `Hôm nay ${teacher || student ? 'bạn KHÔNG có' : 'không có'} ${noun}${teacher || student ? '' : ' nào trong lịch'}`}
         </div>
         {n ? (
           <div className="flex flex-wrap gap-2">

@@ -1,7 +1,11 @@
 import { redirect } from 'next/navigation';
+import { adminUrl } from '@/lib/urls';
 import type { Metadata } from 'next';
 import { AdminDashboard } from '@/components/dashboard/AdminDashboard';
 import { StaffDashboard } from '@/components/dashboard/StaffDashboard';
+import { StudentDashboard, type Portal, type PracticeMe, type TheoryMe } from '@/components/dashboard/StudentDashboard';
+import type { Panel } from '@/components/schedule/SelfBook';
+import type { CalConfig } from '@/lib/calendar';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { api, getMe, getShellData } from '@/lib/server-api';
@@ -18,6 +22,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Re
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');
   if (me.role === 'giao_vien' || me.role === 'sap_lich') return <StaffHome me={me} />;
+  if (me.role === 'hoc_vien') return <StudentHome me={me} />;
   if (me.role !== 'admin') redirect('/admin/dashboard');
   const q = new URLSearchParams(); for (const k of ['dt', 'dt_from', 'dt_to']) if (searchParams[k]) q.set(k, searchParams[k]!);
   const [ov, ex, shell] = await Promise.all([api<Overview>(`/dashboard/overview${q.size ? `?${q}` : ''}`), api<Extras>('/dashboard/extras'), getShellData(me)]);
@@ -36,6 +41,18 @@ async function StaffHome({ me }: { me: Me }) {
     <>
       <PageHeader me={me} slug="dashboard" title="Tổng quan" pending={shell.pending} />
       {mine.status !== 200 ? <Alert>{(mine.data as any)?.message || 'Không tải được Tổng quan.'}</Alert> : <StaffDashboard me={me} d={mine.data} inbox={inbox && inbox.status === 200 ? inbox.data : null} />}
+    </>
+  );
+}
+
+/** Tổng quan của học viên (cổng thông tin). */
+async function StudentHome({ me }: { me: Me }) {
+  const [pr, cal, pn, th, pm, ct] = await Promise.all([api<Portal>('/portal'), api<CalConfig>('/calendar/config'), api<Panel>('/booking/panel'), api<TheoryMe>('/theory/me'), api<PracticeMe>('/practice-me'), api<{ phone?: string; zalo?: string }>('/contact')]);
+  if (pr.status >= 400 || cal.status >= 400) redirect(adminUrl('dang-nhap', { msg: (pr.data as any)?.message || 'Không tải được hồ sơ.', type: 'error' }));
+  return (
+    <>
+      <PageHeader me={me} slug="dashboard" title="Cổng thông tin học viên" pending={{ total: 0 }} />
+      <StudentDashboard me={me} d={pr.data} cfg={cal.data} panel={pn.status < 400 ? pn.data : null} theory={th.status < 400 ? th.data : null} practice={pm.status < 400 ? pm.data : null} contact={ct.status < 400 ? ct.data : {}} />
     </>
   );
 }
