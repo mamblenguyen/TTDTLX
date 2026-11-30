@@ -6,7 +6,7 @@
 export const NATIVE: Record<string, string[]> = {
   'hoc-vien': ['xem', 'them', 'sua'], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
   'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': ['them', 'sua', 'xem'],
-  'lich-nghiep-vu': [], 'hoc-phi': ['thu-tien', 'xoa-phieu', 'bien-lai'], 'chi-nhanh': ['them', 'sua'], 'bao-zalo': [], 'viec-hom-nay': [], 'cai-dat-giay-to': [], 'cai-dat-ly-thuyet': [], 'duyet-ly-thuyet': [], 'xe-tap-lai': ['them', 'sua'], 'san-tho': [], 'nhap-hoc-vien': [], 'lich-tong': [], 'lich-hoc': ['them', 'sua'],
+  'lich-nghiep-vu': [], 'hoc-phi': ['thu-tien', 'xoa-phieu', 'bien-lai'], 'chi-nhanh': ['them', 'sua'], 'bao-zalo': [], 'viec-hom-nay': [], 'cai-dat-giay-to': [], 'cai-dat-ly-thuyet': [], 'duyet-ly-thuyet': [], 'xe-tap-lai': ['them', 'sua'], 'san-tho': [], 'nhap-hoc-vien': [], 'lich-tong': [], 'lich-hoc': ['them', 'sua'], 'thanh-toan': [],
 };
 
 /** Tham số làm một yêu cầu thuộc về bản cũ dù trang đã chuyển (vd. điểm danh một buổi: ?session_id=…). */
