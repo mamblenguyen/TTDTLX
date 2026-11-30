@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
+import { PwaBoot } from '@/components/pwa/PwaBoot';
 import { ShellChrome } from '@/components/layout/ShellChrome';
 import { buildNav, buildTabBar } from '@/lib/nav';
 import { getMe, getShellData } from '@/lib/server-api';
@@ -15,6 +16,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
   return (
     <ShellChrome me={me} siteName={process.env.SITE_NAME || 'Trung tâm đào tạo lái xe'} groups={buildNav(me)} tabBar={buildTabBar(me)} pending={pending} branch={branch}>
       {children}
+      <PwaBoot />
       {/* Hàng đợi gửi khi mất mạng (điểm danh ngoài sân tập): mã hóa trên máy, tự gửi lại khi có mạng, xóa khi đăng xuất */}
       <Script src="/legacy/js/qldt-offline.js" strategy="afterInteractive" />
     </ShellChrome>
