@@ -1,3 +1,4 @@
+import { AppLink } from '@/components/ui/AppLink';
 import { Suspense } from 'react';
 import { CountBadge } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
@@ -18,13 +19,13 @@ export function PageHeader({ me, slug, title, pending, actions }: { me: Me; slug
         <nav aria-label="Chuyển trang" className="mb-5 flex flex-wrap gap-1 border-b border-slate-200 print:hidden">
           {tabs.map((t) => {
             const on = t === current, first = t.pages[0];
-            return <a key={t.label} href={adminUrl(first.slug, first.args)} aria-current={on ? 'page' : undefined} className={cn('-mb-px rounded-t-lg border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-500 hover:text-brand', on && 'border-slate-200 border-b-white bg-white text-brand')}>{t.label}<CountBadge n={count(t.pages.map((p) => p.slug))} /></a>;
+            return <AppLink key={t.label} href={adminUrl(first.slug, first.args)} aria-current={on ? 'page' : undefined} className={cn('-mb-px rounded-t-lg border border-transparent px-4 py-2.5 text-sm font-semibold text-slate-500 hover:text-brand', on && 'border-slate-200 border-b-white bg-white text-brand')}>{t.label}<CountBadge n={count(t.pages.map((p) => p.slug))} /></AppLink>;
           })}
         </nav>
       ) : null}
       {current && current.pages.length > 1 ? (
         <nav aria-label="Trang con" className="mb-4 flex flex-wrap gap-2 print:hidden">
-          {current.pages.map((p) => <a key={p.slug} href={adminUrl(p.slug, p.args)} aria-current={p.slug === slug ? 'page' : undefined} className={cn('rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-slate-600 hover:border-brand', p.slug === slug && 'border-brand bg-brand text-white')}>{p.label}<CountBadge n={pending[p.slug] ?? 0} /></a>)}
+          {current.pages.map((p) => <AppLink key={p.slug} href={adminUrl(p.slug, p.args)} aria-current={p.slug === slug ? 'page' : undefined} className={cn('rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-slate-600 hover:border-brand', p.slug === slug && 'border-brand bg-brand text-white')}>{p.label}<CountBadge n={pending[p.slug] ?? 0} /></AppLink>)}
         </nav>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">

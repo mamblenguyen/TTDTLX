@@ -1,5 +1,6 @@
 'use client';
 
+import { AppLink } from '@/components/ui/AppLink';
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { CountBadge } from '@/components/ui/Badge';
@@ -33,7 +34,7 @@ export function MobileDrawer({ open, onClose, groups, pending, me, branch }: { o
             <div key={g.id ?? gi} className="mb-1">
               {g.id ? <div className="px-3 pb-1 pt-3 text-xs font-bold uppercase tracking-wide text-white/60">{g.label}<CountBadge n={groupCount(g, pending)} /></div> : null}
               {g.items.map((l) => (
-                <a key={l.href} href={l.href} aria-current={l.slugs.includes(slug) ? 'page' : undefined} className={cn('block rounded-lg px-3 py-2.5 text-[15px] font-semibold text-white/90 hover:bg-white/10', l.slugs.includes(slug) && 'bg-white/15 text-white')}>{l.label}<CountBadge n={countOf(l, pending)} /></a>
+                <AppLink key={l.href} href={l.href} aria-current={l.slugs.includes(slug) ? 'page' : undefined} className={cn('block rounded-lg px-3 py-2.5 text-[15px] font-semibold text-white/90 hover:bg-white/10', l.slugs.includes(slug) && 'bg-white/15 text-white')}>{l.label}<CountBadge n={countOf(l, pending)} /></AppLink>
               ))}
             </div>
           ))}

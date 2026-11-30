@@ -1,0 +1,19 @@
+/**
+ * Các trang đã viết lại bằng Next.js → các giá trị ?action= do trang mới tự xử lý (còn lại về bản cũ qua middleware).
+ * 'danh-sach' (hoặc không có action) luôn là của trang mới. Dùng chung cho middleware và liên kết (AppLink).
+ * Khi chuyển thêm một trang: thêm vào đây và vào `matcher` của middleware.ts.
+ */
+export const NATIVE: Record<string, string[]> = {
+  'hoc-vien': [], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
+  'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'],
+};
+
+/** Địa chỉ này do trang Next.js xử lý (chuyển trang không cần tải lại)? Tổng quan (/admin) cũng là trang mới. */
+export function isNativeHref(href: string): boolean {
+  const m = /^\/admin(?:\/([a-z0-9_-]+))?(?:\?([^#]*))?(?:#.*)?$/i.exec(href);
+  if (!m) return false;
+  const slug = (m[1] ?? '').toLowerCase(), action = new URLSearchParams(m[2] ?? '').get('action');
+  if (!slug) return true;
+  if (!(slug in NATIVE)) return false;
+  return !action || action === 'danh-sach' || NATIVE[slug].includes(action);
+}

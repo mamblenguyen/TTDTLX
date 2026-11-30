@@ -1,5 +1,6 @@
 'use client';
 
+import { AppLink } from '@/components/ui/AppLink';
 import { usePathname } from 'next/navigation';
 import { CountBadge } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
@@ -26,9 +27,9 @@ export function MobileTabBar({ items, pending, onMore }: { items: TabBarItem[]; 
   return (
     <nav aria-label="Điều hướng chính" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_14px_rgba(15,23,42,.08)] xl:hidden print:hidden">
       {items.map((t) => (
-        <a key={t.slug} href={t.href} aria-current={t.slug === slug ? 'page' : undefined} className={cn(item, t.slug === slug && 'border-brand text-brand')}>
+        <AppLink key={t.slug} href={t.href} aria-current={t.slug === slug ? 'page' : undefined} className={cn(item, t.slug === slug && 'border-brand text-brand')}>
           <span className="relative"><Icon k={t.icon} /><CountBadge n={t.badge ? pending.total : 0} className="absolute -right-3 -top-1.5 ml-0" /></span>{t.label}
-        </a>
+        </AppLink>
       ))}
       <button type="button" onClick={onMore} aria-haspopup="dialog" className={cn(item, 'cursor-pointer', !known && 'border-brand text-brand')}><Icon k="more" />Thêm</button>
     </nav>

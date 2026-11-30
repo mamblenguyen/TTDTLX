@@ -1,3 +1,4 @@
+import { AppLink } from '@/components/ui/AppLink';
 import type { ReactNode } from 'react';
 import { Tag } from './Badge';
 import { Card } from './Card';
@@ -10,7 +11,7 @@ export function Panel({ title, count, tone, sub, more, full, children }: { title
       <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <h2 className="m-0 text-[15px] font-bold text-slate-800">{title}</h2>
         {count !== undefined && count !== '' ? <Tag tone={tone ?? 'neutral'}>{count}</Tag> : null}
-        {more ? <a href={more.href} className="ml-auto whitespace-nowrap text-[13px] font-semibold text-blue-700 hover:underline">{more.label}</a> : null}
+        {more ? <AppLink href={more.href} className="ml-auto whitespace-nowrap text-[13px] font-semibold text-blue-700 hover:underline">{more.label}</AppLink> : null}
       </div>
       {sub ? <p className="mb-2 mt-0 text-[13px] leading-normal text-slate-500">{sub}</p> : null}
       {children}
@@ -37,5 +38,5 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="mb
 
 /** Liên kết trông như nút nhỏ (đi tới trang khác). */
 export function LinkButton({ href, children, primary }: { href: string; children: ReactNode; primary?: boolean }) {
-  return <a href={href} className={cn('inline-flex min-h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors', primary ? 'border-brand bg-brand text-white hover:border-brand-hover hover:bg-brand-hover' : 'border-slate-400 bg-white text-slate-800 hover:border-brand hover:bg-brand-soft hover:text-brand')}>{children}</a>;
+  return <AppLink href={href} className={cn('inline-flex min-h-[34px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors', primary ? 'border-brand bg-brand text-white hover:border-brand-hover hover:bg-brand-hover' : 'border-slate-400 bg-white text-slate-800 hover:border-brand hover:bg-brand-soft hover:text-brand')}>{children}</AppLink>;
 }
