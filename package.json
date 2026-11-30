@@ -14,7 +14,8 @@
     "test": "npm run test -w apps/api",
     "prisma:generate": "npm run prisma:generate -w apps/api",
     "prisma:migrate": "npm run prisma:migrate -w apps/api",
-    "seed": "npm run seed -w apps/api"
+    "seed": "npm run seed -w apps/api",
+    "graph": "node scripts/graph.mjs"
   },
   "engines": {
     "node": ">=20"
