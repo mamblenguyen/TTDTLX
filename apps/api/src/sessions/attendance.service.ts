@@ -53,7 +53,7 @@ export class AttendanceService {
   /** attendance_members(): học viên của lớp (+ đã điểm danh + khách) còn đủ điều kiện của buổi. */
   private async members(db: any, s: any) {
     const row = this.rowOf(s);
-    const ids = new Set<number>([...row.attended, ...row.guests]);
+    const ids = new Set<number>([...row.attended, ...row.guests, ...row.participants, ...(row.studentId ? [row.studentId] : [])]);
     const cands = await db.student.findMany({ where: { OR: [{ classId: s.classId ?? -1 }, { id: { in: [...ids] } }] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, classId: true, classJoinedAt: true } });
     return cands.filter((st: any) => eligible(row, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }));
   }
@@ -69,7 +69,7 @@ export class AttendanceService {
     const vis = await this.scope.visibleClassIds(u), lop = Number(q.lop) || 0, hide = q.an_da_qua === '1', page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const today = nowVN().date, hm = nowHM().time;
     const and: any[] = [];
-    if (vis !== null) and.push({ classId: { in: vis.length ? vis : [0] } });
+    if (vis !== null) and.push({ OR: [{ classId: { in: vis.length ? vis : [0] } }, ...(isOffice(u) ? [] : [{ classId: null }])] });   // giáo viên vẫn thấy buổi thực hành không thuộc lớp do mình dạy (đã lọc theo giáo viên bên dưới)
     if (!isOffice(u)) and.push({ teacherId: u.entityId });   // giáo viên chỉ thấy buổi do chính mình dạy
     if (lop) and.push({ classId: lop });
     if (hide) and.push({ OR: [{ date: { gt: dateToDb(today) } }, { date: dateToDb(today), endTime: { gt: hm } }] });

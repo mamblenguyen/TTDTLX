@@ -33,7 +33,7 @@ const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className=
 
 /** Bảng học viên chờ xếp thực hành: tick chọn nhiều người rồi "Xếp trọn gói" (xem trước cả gói); gợi ý từng người; nhắc học viên. */
 export function QueueTable({ items }: { items: QueueItem[] }) {
-  const pickable = items.filter((s) => s.classId).map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
+  const pickable = items.map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('');
   return (
@@ -51,19 +51,19 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
           <tbody>
             {items.map((s) => (
               <tr key={s.id} className="border-t border-slate-100 align-top">
-                <td className="px-3 py-2.5"><input type="checkbox" disabled={!s.classId} checked={sel.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
+                <td className="px-3 py-2.5"><input type="checkbox" checked={sel.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
                 <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small><small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small></td>
-                <td className="px-3 py-2.5">{s.classId ? s.className : <Tag tone="bad">Chưa xếp lớp</Tag>}</td>
+                <td className="px-3 py-2.5">{s.classId ? s.className : <span className="text-slate-400">—</span>}</td>
                 <td className="px-3 py-2.5"><Needs n={s.needs} /></td>
                 <td className="px-3 py-2.5">{s.sanTho ? (
                   <>
                     <Tag tone={s.sanTho.complete ? 'ok' : s.sanTho.want === 'no' ? 'neutral' : 'info'}>{s.sanTho.done}/{s.sanTho.min}{s.sanTho.max > s.sanTho.min ? `–${s.sanTho.max}` : ''} buổi</Tag>{s.sanTho.upcoming ? <small className="ml-1">đã xếp {s.sanTho.upcoming}</small> : null}
                     <div className="mt-1"><WantSelect studentId={s.id} value={s.sanTho.want} /></div>
-                    {s.sanTho.open && s.sanTho.want === 'yes' && s.classId ? <a className="text-xs font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { id: s.id, loai: 'san_tho' })}>Gợi ý sân thô</a> : null}
+                    {s.sanTho.open && s.sanTho.want === 'yes' ? <a className="text-xs font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { id: s.id, loai: 'san_tho' })}>Gợi ý sân thô</a> : null}
                   </>) : <small>—</small>}</td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
-                  {s.classId ? CATS.map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>) : <a href={adminUrl('hoc-vien', { action: 'sua', id: s.id })} className={linkBtn}>Xếp lớp</a>}
+                  {CATS.map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
                   <ConfirmForm action={remindPracticeAction} fields={{ studentId: s.id }} label="Nhắc học viên" variant="secondary" confirm={`Gửi nhắc phần thực hành còn thiếu cho ${s.name}?`} /></div></td>
               </tr>
             ))}

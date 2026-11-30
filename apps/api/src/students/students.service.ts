@@ -37,7 +37,7 @@ export class StudentsService {
     if (q.owner === 'me' && isOffice(u)) and.push({ ownerId: u.entityId });
     if (q.q) { const t = String(q.q).trim(); and.push({ OR: [{ fullName: { contains: t } }, { profileCode: { contains: t } }, { phone: { contains: t } }, { cccd: { contains: t } }] }); }
     const vis = await this.scope.visibleClassIds(u);
-    if (vis !== null) and.push({ classId: { in: vis.length ? vis : [0] } });
+    if (vis !== null) { const taught = await this.scope.taughtStudentIds(u); and.push({ OR: [{ classId: { in: vis.length ? vis : [0] } }, ...(taught.length ? [{ id: { in: taught } }] : [])] }); }
     return { AND: and };
   }
 
@@ -56,7 +56,7 @@ export class StudentsService {
     const s = await this.prisma.student.findUnique({ where: { id }, include: { class: true, course: { select: { id: true, title: true } }, owner: { select: { id: true, fullName: true } } } });
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
     // Học viên chỉ xem hồ sơ của chính mình (không xem bạn cùng lớp); nhân viên theo phạm vi lớp.
-    if (u.role === 'hoc_vien' ? u.entityId !== id : !(await this.scope.canSeeClass(u, s.classId))) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
+    if (u.role === 'hoc_vien' ? u.entityId !== id : !(await this.scope.canSeeStudent(u, s))) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
     const { tuitionTotal, feeSchedule, extraFees, ...rest } = s;
     const base: any = { ...rest, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
     if (!isScheduler(u)) {

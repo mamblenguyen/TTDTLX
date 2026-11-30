@@ -79,7 +79,7 @@ export class PrivateFilesService {
       return isOffice(u) || isAdmin(u) ? await this.scope.canSeeClass(u, a.session.classId) : false;
     }
     if (isStudent(u)) return ['student', 'student_photo'].includes(t) && id === u.entityId;
-    const studentVisible = async () => { const s = await this.prisma.student.findUnique({ where: { id }, select: { classId: true } }); return !!s && (await this.scope.canSeeClass(u, s.classId)); };
+    const studentVisible = async () => { const s = await this.prisma.student.findUnique({ where: { id }, select: { id: true, classId: true } }); return !!s && (await this.scope.canSeeStudent(u, s)); };
     if (t === 'student_photo') return studentVisible();
     if (t === 'student') return (['ho-so-so', 'hop-dong', 'dieu-chinh-dao-tao', 'hoc-phi'].some((m) => canAccess(u, m))) && (await studentVisible());
     if (t === 'teacher') return canAccess(u, 'ho-so-so') && (isAdmin(u) || id === u.entityId);

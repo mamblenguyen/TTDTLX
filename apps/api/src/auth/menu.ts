@@ -10,6 +10,7 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
     { label: 'Ghi danh / chuyển lớp', pages: [{ slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
     { label: 'Duyệt lịch lý thuyết', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lịch lý thuyết', office: true }] },
     { label: 'Chờ xếp thực hành', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }] },
+    { label: 'Chờ xếp rước', pages: [{ slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }] },
     { label: 'Nhập nhiều học viên', pages: [{ slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }] },
   ],
   lich: [
