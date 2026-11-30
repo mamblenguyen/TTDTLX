@@ -6,7 +6,7 @@
 export const NATIVE: Record<string, string[]> = {
   'hoc-vien': ['xem'], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
   'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': ['them', 'sua', 'xem'],
-  'lich-nghiep-vu': [], 'hoc-phi': ['thu-tien', 'xoa-phieu', 'bien-lai'], 'chi-nhanh': ['them', 'sua'], 'bao-zalo': [], 'viec-hom-nay': [], 'cai-dat-giay-to': [], 'cai-dat-ly-thuyet': [], 'duyet-ly-thuyet': [], 'xe-tap-lai': ['them', 'sua'], 'san-tho': [], 'nhap-hoc-vien': [], 'lich-tong': [],
+  'lich-nghiep-vu': [], 'hoc-phi': ['thu-tien', 'xoa-phieu', 'bien-lai'], 'chi-nhanh': ['them', 'sua'], 'bao-zalo': [], 'viec-hom-nay': [], 'cai-dat-giay-to': [], 'cai-dat-ly-thuyet': [], 'duyet-ly-thuyet': [], 'xe-tap-lai': ['them', 'sua'], 'san-tho': [], 'nhap-hoc-vien': [], 'lich-tong': [], 'lich-hoc': ['them', 'sua'],
 };
 
 /** Tham số làm một yêu cầu thuộc về bản cũ dù trang đã chuyển (vd. điểm danh một buổi: ?session_id=…). */
@@ -17,6 +17,8 @@ export function isNativeRequest(slug: string, params: URLSearchParams): boolean 
   if (!(slug in NATIVE)) return false;
   if ((LEGACY_PARAMS[slug] ?? []).some((p) => params.has(p))) return false;
   const action = params.get('action');
+  // /lich-hoc trơn (không ?bang=1, không action) là lối chuyển tới Lịch cá nhân của bản cũ
+  if (slug === 'lich-hoc' && !action && !params.has('bang')) return false;
   return (!action || action === 'danh-sach' || NATIVE[slug].includes(action)) && !params.has('partial');
 }
 
