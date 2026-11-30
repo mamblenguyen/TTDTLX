@@ -11,24 +11,8 @@
  @apply ml-[16px] mr-[16px]; }
 .dtlx-sb > details > :last-child {
  @apply mb-[16px]; }
-.dtlx-sb-intro, .dtlx-sb-hint {
- @apply [color:#475569] [font-size:14px] [margin-top:0]; }
 .dtlx-sb-note {
  @apply [background:#fff7e6] [border:1px_solid_#f0c36d] [border-radius:8px] [padding:10px_12px]; }
-.dtlx-sb-items {
- @apply [border:0] [padding:0] mb-[12px] grid gap-[8px]; }
-.dtlx-sb-items legend {
- @apply font-semibold mb-[6px]; }
-.dtlx-sb-item {
- @apply grid [grid-template-columns:auto_1fr] [column-gap:8px] [align-items:start] [border:1px_solid_#cbd5e1] [border-radius:8px] [padding:10px_12px] cursor-pointer; }
-.dtlx-sb-item small {
- @apply [grid-column:2] [color:#475569]; }
-.dtlx-sb-item:has(input:checked) {
- @apply [border-color:#0d2b6b] [background:#eef3ff]; }
-.dtlx-sb-item.is-off {
- @apply [opacity:.55] [cursor:not-allowed]; }
-.dtlx-sb-row {
- @apply flex flex-wrap gap-[12px] items-center mb-[12px]; }
 .dtlx-sb-cal {
  @apply max-w-[420px] mb-[12px]; }
 .dtlx-sb-cal-head {
@@ -78,10 +62,6 @@
  @apply [color:#b32d2e]; }
 .dtlx-sb-status.is-ok {
  @apply [color:#1a7f37]; }
-.dtlx-sb-mine {
- @apply [list-style:none] [padding:0] [margin:0] grid gap-[8px]; }
-.dtlx-sb-mine li {
- @apply [border:1px_solid_#e2e8f0] [border-radius:8px] [padding:8px_10px]; }
 @media (max-width: 600px) {
   .dtlx-sb > details > :not(summary) {
   @apply ml-[12px] mr-[12px]; }
@@ -100,20 +80,6 @@
  @apply flex flex-col; }
 .dtlx-sb-dialog::backdrop {
  @apply [background:rgba(15,_23,_42,_.55)]; }
-.dtlx-sb-dialog-head {
- @apply flex items-center justify-between [padding:14px_16px] [border-bottom:1px_solid_#e2e8f0]; }
-.dtlx-sb-dialog-head h2 {
- @apply [margin:0] [font-size:18px] [color:#0d2b6b]; }
-.dtlx-sb-close {
- @apply min-w-[40px] min-h-[40px] [border:0] [background:transparent] [font-size:26px] [line-height:1] cursor-pointer; }
-.dtlx-sb-dialog-body {
- @apply [padding:14px_16px_16px] overflow-y-auto; }
-.dtlx-sb-row label {
- @apply flex flex-col gap-[4px] [font-size:14px]; }
-.dtlx-sb-list {
- @apply [margin:0] [border:1px_solid_#cbd5e1] [border-radius:10px] [background:#fff] [padding:0_16px_8px]; }
-.dtlx-sb-list > summary {
- @apply cursor-pointer [padding:12px_0] font-bold [color:#0d2b6b]; }
 .dtlx-sb-table {
  @apply overflow-x-auto [border:1px_solid_#cbd5e1] [border-radius:8px] [max-height:52vh] overflow-y-auto mt-[8px]; }
 .dtlx-sb-tr {
@@ -147,69 +113,15 @@
 .dtlx-sb-tr.is-hint {
  @apply [box-shadow:inset_0_0_0_2px_#e08a00]; }
 /* ---- Lich tuan dang ky hoc (giao vien / quan ly) ---- */
-.dtlx-sbc-filter {
- @apply [margin-left:auto]; }
-.dtlx-sbc-filter label {
- @apply flex gap-[6px] items-center [font-size:14px]; }
-.dtlx-sbc-waiting {
- @apply [background:#fff7e6] [border:1px_solid_#f0c36d] [border-radius:8px] [padding:8px_12px] [margin:8px_0]; }
-.dtlx-sbc-waiting ul {
- @apply [margin:6px_0_0_18px] [padding:0]; }
-.dtlx-sbc-legend {
- @apply [list-style:none] flex flex-wrap gap-[10px] [padding:0] [margin:0_0_10px] [font-size:13px]; }
 .dtlx-sbc-legend li::before { @apply inline-block w-[12px] h-[12px] [border-radius:3px] mr-[5px] [vertical-align:-1px] [background:var(--c)] [border:1px_solid_var(--b)]; content: ""; }
-.dtlx-sbc-legend .is-teacher, .dtlx-sbc-block.is-teacher {
- @apply [--c:#fff1cc] [--b:#e0a100]; }
-.dtlx-sbc-legend .is-manager, .dtlx-sbc-block.is-manager {
- @apply [--c:#dbe8ff] [--b:#2f6bd9]; }
-.dtlx-sbc-legend .is-approved, .dtlx-sbc-block.is-approved {
- @apply [--c:#dff3e4] [--b:#2e8b57]; }
-.dtlx-sbc-legend .is-rejected, .dtlx-sbc-block.is-rejected {
- @apply [--c:#fde2e2] [--b:#c0392b]; }
-.dtlx-sbc-legend .is-session, .dtlx-sbc-block.is-session {
- @apply [--c:#e8edf3] [--b:#94a3b8]; }
-.dtlx-sbc {
- @apply [border:1px_solid_#cbd5e1] [border-radius:8px] overflow-x-auto [background:#fff]; }
-.dtlx-sbc-head, .dtlx-sbc-body {
- @apply grid [grid-template-columns:52px_repeat(7,_minmax(120px,_1fr))] min-w-[52px]; }
-.dtlx-sbc-head {
- @apply [background:#f1f5f9] [border-bottom:1px_solid_#cbd5e1] sticky [top:0] [z-index:3]; }
-.dtlx-sbc-dayhead {
- @apply [padding:8px_6px] text-center [font-size:13px] [border-left:1px_solid_#e2e8f0]; }
-.dtlx-sbc-dayhead.is-today {
- @apply [background:#dbe8ff] [color:#0d2b6b]; }
-.dtlx-sbc-body {
- @apply relative; }
-.dtlx-sbc-hours div {
- @apply [font-size:11px] [color:#64748b] [padding:2px_4px] [border-top:1px_solid_#e2e8f0] [box-sizing:border-box]; }
-.dtlx-sbc-col {
- @apply relative [border-left:1px_solid_#e2e8f0] [background-image:linear-gradient(#e2e8f0_1px,_transparent_1px)] [background-repeat:repeat-y]; }
-.dtlx-sbc-col.is-today {
- @apply [background-color:#f6f9ff]; }
 .dtlx-sbc-block { @apply absolute [box-sizing:border-box] overflow-hidden [padding:2px_5px] [border-radius:5px] [background:var(--c,_#e8edf3)] [color:#1e293b] [font-size:12px] [line-height:1.25] [text-decoration:none]; border: 1px solid var(--b, #94a3b8); border-left-width: 4px; }
-button.dtlx-sbc-block:hover, button.dtlx-sbc-block:focus {
- @apply [z-index:2] [box-shadow:0_2px_8px_rgba(15,_23,_42,_.3)] [outline:2px_solid_#0d2b6b]; }
-.dtlx-sbc-block strong, .dtlx-sbc-block small {
- @apply block; }
-.dtlx-sbc-block small {
- @apply [color:#475569]; }
-.dtlx-sbc-time {
- @apply font-bold; }
 .dtlx-sbc-card:target {
  @apply [outline:3px_solid_#e08a00]; }
 .dtlx-sbc .dtlx-sbc-block { @apply text-left [text-transform:none] [letter-spacing:normal] [margin:0] [min-height:0] cursor-pointer [box-shadow:none]; font: inherit; font-size: 12px; line-height: 1.25; }
-.dtlx-sbc .dtlx-sbc-block.is-move {
- @apply [background-image:repeating-linear-gradient(135deg,_transparent,_transparent_6px,_rgba(255,_255,_255,_.55)_6px,_rgba(255,_255,_255,_.55)_10px)]; }
-.dtlx-sbc-legend .is-move-key::before {
- @apply [background:repeating-linear-gradient(135deg,_#cbd5e1,_#cbd5e1_3px,_#fff_3px,_#fff_5px)] [border-color:#64748b]; }
 .dtlx-sbc-dialog .dtlx-qldt-form-actions {
  @apply flex flex-wrap gap-[8px]; }
 .dtlx-sbc-dialog h3 {
  @apply [margin-top:0]; }
 
 /* Đề nghị đang chờ chính người xem duyệt: viền đậm + nhấp nháy nhẹ để dễ thấy */
-.dtlx-sbc-block.is-actionable {
- @apply [outline:3px_solid_#e0a100] [outline-offset:1px] [box-shadow:0_0_0_4px_rgba(224,161,0,.25)] [animation:dtlx-pulse_1.8s_ease-in-out_infinite] font-bold; }
 @keyframes dtlx-pulse { 50% { box-shadow: 0 0 0 7px rgba(224,161,0,.08); } }
-@media (prefers-reduced-motion: reduce) { .dtlx-sbc-block.is-actionable {
-  @apply [animation:none]; } }

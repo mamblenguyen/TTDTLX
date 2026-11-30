@@ -54,7 +54,7 @@ function renderTabs(c: Ctx, active: string, pending: Pending): string {
   }
   html += '</nav>';
   if (currentTab && currentTab.pages.length > 1) {
-    html += '<nav class="dtlx-qldt-subtabs dtlx-no-print" aria-label="Mục con">';
+    html += '<nav class="dtlx-qldt-subtabs dtlx-no-print [@mediaprint]:!hidden flex flex-wrap gap-[8px] [margin:0_0_18px] [&_a]:[padding:7px_14px] [&_a]:[border:1px_solid_#d5dceb] [&_a]:[border-radius:999px] [&_a]:[background:#fff] [&_a]:[color:#3d4659] [&_a]:[font-size:13px] [&_a]:font-semibold [&_a]:[text-decoration:none] [&_a:hover]:[border-color:#0d2b6b] [&_a:hover]:[color:#0d2b6b] [&_a.is-active]:[background:#0d2b6b] [&_a.is-active]:[border-color:#0d2b6b] [&_a.is-active]:[color:#fff] max-[768px]:flex-wrap max-[768px]:[overflow:visible] max-[768px]:[gap:4px_6px] max-[768px]:[&_a]:[white-space:normal] max-[768px]:[&_a]:text-center" aria-label="Mục con">';
     for (const p of currentTab.pages) {
       const isCur = p.slug === current;
       html += `<a href="${esc(url(p.slug, p.args))}" class="${isCur ? 'is-active' : ''}"${isCur ? ' aria-current="page"' : ''}>${esc(p.label)}${badge(pending[p.slug] ?? 0)}</a>`;
@@ -76,7 +76,7 @@ function pageLinks(c: Ctx, active: string): string {
   let html = '';
   const group = tabGroupOf(active);
   for (const [slug, label] of Object.entries(PAGE_LINKS[active] ?? {})) {
-    if (!isHiddenPage(slug) && coQuyenModule(c.me, slug) && !(group && group === tabGroupOf(slug))) html += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(slug))}">${esc(label)}</a> `;
+    if (!isHiddenPage(slug) && coQuyenModule(c.me, slug) && !(group && group === tabGroupOf(slug))) html += `<a class="dtlx-qldt-btn dtlx-qldt-btn-sm inline-flex items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#94a3b8] [border-radius:7px] [padding:6px_12px] [gap:6px] bg-[#fff] text-[#1e293b] [min-height:34px] [text-align:center] [letter-spacing:normal] [line-height:20px] [text-transform:none] [vertical-align:middle] hover:border-[#0d2b6b] hover:bg-[#eaf0ff] hover:text-[#0d2b6b] active:border-[#0d2b6b] active:bg-[#d6e2ff] active:text-[#0d2b6b] focus-visible:border-[#0d2b6b] focus-visible:[border-radius:4px] focus-visible:bg-[#eaf0ff] focus-visible:text-[#0d2b6b] focus-visible:[outline-color:#1269e8] aria-disabled:cursor-not-allowed aria-disabled:border-[#cbd5e1] aria-disabled:bg-[#f1f5f9] aria-disabled:text-[#526077]" href="${esc(url(slug))}">${esc(label)}</a> `;
   }
   return html;
 }
@@ -169,7 +169,7 @@ export function branchFilterHtml(c: Ctx): string {
 <form method="post" action="${esc(url('chi-nhanh', { action: 'loc' }))}" class="dtlx-branch-panel" id="dtlx-branch-panel"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me.csrf)}"><input type="hidden" name="back" value="${esc(new URL(c.req.url).pathname + new URL(c.req.url).search)}">
 <h4>Lọc theo chi nhánh</h4><div class="links"><a data-all="1">Chọn tất cả</a><a data-all="0">Bỏ chọn</a></div>
 ${f.branches.map((b) => `<label><input type="checkbox" name="chi_nhanh[]" value="${b.id}"${sel.includes(b.id) ? ' checked' : ''}> ${esc(b.name)}</label>`).join('')}
-<button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary">Áp dụng</button></form>
+<button type="submit" class="dtlx-qldt-btn dtlx-qldt-btn-primary inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]">Áp dụng</button></form>
 <script>(function(){var w=document.getElementById('dtlx-branch-filter'),b=document.getElementById('dtlx-branch-btn'),p=document.getElementById('dtlx-branch-panel');b.addEventListener('click',function(e){e.stopPropagation();var o=p.classList.toggle('is-open');b.setAttribute('aria-expanded',o)});document.addEventListener('click',function(e){if(!w.contains(e.target))p.classList.remove('is-open')});p.querySelectorAll('[data-all]').forEach(function(a){a.addEventListener('click',function(){p.querySelectorAll('input[type=checkbox]').forEach(function(i){i.checked=a.getAttribute('data-all')==='1'})})})})();</script></div>`;
 }
 
@@ -219,8 +219,8 @@ ${branchFilterHtml(c)}
 </aside>
 ${tabBar}<main class="dtlx-qldt-main">
 ${renderTabs(c, active, pending)}
-<h1 class="dtlx-qldt-page-title">${esc(title)}</h1>
-<div class="dtlx-qldt-page-actions">${pageLinks(c, active)}</div>
+<h1 class="[@mediaprint]:!hidden [body.dtlx-qldt-body_&]:font-bold [.dtlx-qldt-body_&]:[font-size:var(--fs-title)] [font-size:22px] font-semibold [color:#0d2b6b] [margin:0_0_22px] max-[560px]:[font-size:20px] max-[560px]:mb-[16px]">${esc(title)}</h1>
+<div class="[@mediaprint]:!hidden [.dtlx-qldt-body_&]:flex [.dtlx-qldt-body_&]:flex-wrap [.dtlx-qldt-body_&]:justify-end [.dtlx-qldt-body_&]:gap-[10px] [.dtlx-qldt-body_&]:mb-[16px] [.dtlx-qldt-body_&:empty]:hidden">${pageLinks(c, active)}</div>
 ${zaloReminder(c, active, pending)}`;
 }
 
@@ -229,7 +229,7 @@ const ZALO_REMIND_PAGES = ['lich-tong', 'lich-hoc', 'lich-ca-nhan', 'lich-nghiep
 function zaloReminder(c: Ctx, active: string, pending: Pending): string {
   const n = pending['bao-zalo'] ?? 0;
   if (!n || !isOffice(c.me) || !ZALO_REMIND_PAGES.includes(active)) return '';
-  return `<div class="dtlx-qldt-card dtlx-qldt-note dtlx-no-print" role="status"><strong>${n} học viên cần báo qua Zalo</strong> về thay đổi lịch/học phí. <a href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>
+  return `<div class="dtlx-qldt-card dtlx-no-print [line-height:1.6]" role="status"><strong>${n} học viên cần báo qua Zalo</strong> về thay đổi lịch/học phí. <a href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>
 `;
 }
 

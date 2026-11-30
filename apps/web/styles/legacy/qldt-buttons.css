@@ -6,38 +6,6 @@
  */
 
 /* ---- Nut chinh sach cua QLDT: .dtlx-qldt-btn ---- */
-.dtlx-qldt-body .dtlx-qldt-btn {
-    @apply ![background-color:#fff] ![color:#1e293b] [border:1px_solid_#94a3b8] [box-shadow:none] [text-shadow:none] [opacity:1] [filter:none] [text-decoration:none];
-}
-.dtlx-qldt-body .dtlx-qldt-btn:hover,
-.dtlx-qldt-body .dtlx-qldt-btn:focus-visible {
-    @apply ![background-color:#eaf0ff] ![color:#0d2b6b] [border-color:#0d2b6b] [box-shadow:none] [filter:none] [opacity:1];
-}
-.dtlx-qldt-body .dtlx-qldt-btn:active {
-    @apply ![background-color:#d6e2ff] ![color:#0d2b6b] [border-color:#0d2b6b] [box-shadow:none]; }
-
-.dtlx-qldt-body .dtlx-qldt-btn-primary {
-    @apply ![background-color:#0d2b6b] ![color:#fff] [border-color:#0d2b6b]; }
-.dtlx-qldt-body .dtlx-qldt-btn-primary:hover,
-.dtlx-qldt-body .dtlx-qldt-btn-primary:focus-visible {
-    @apply ![background-color:#1a43a0] ![color:#fff] [border-color:#1a43a0] [box-shadow:none] [filter:none]; }
-.dtlx-qldt-body .dtlx-qldt-btn-primary:active {
-    @apply ![background-color:#091f4d] ![color:#fff] [border-color:#091f4d]; }
-
-.dtlx-qldt-body .dtlx-qldt-btn-danger {
-    @apply ![background-color:#fff] ![color:#b32d2e] [border-color:#e0a09d]; }
-.dtlx-qldt-body .dtlx-qldt-btn-danger:hover,
-.dtlx-qldt-body .dtlx-qldt-btn-danger:focus-visible {
-    @apply ![background-color:#b32d2e] ![color:#fff] [border-color:#b32d2e] [box-shadow:none]; }
-.dtlx-qldt-body .dtlx-qldt-btn-danger:active {
-    @apply ![background-color:#8f2223] ![color:#fff] [border-color:#8f2223]; }
-
-.dtlx-qldt-body .dtlx-qldt-btn:disabled,
-.dtlx-qldt-body .dtlx-qldt-btn[aria-disabled="true"],
-.dtlx-qldt-body .dtlx-qldt-btn:disabled:hover,
-.dtlx-qldt-body .dtlx-qldt-btn[aria-disabled="true"]:hover {
-    @apply ![background-color:#f1f5f9] ![color:#526077] [border-color:#cbd5e1] [cursor:not-allowed] [box-shadow:none];
-}
 
 /* ---- Nut chuyen doi / bo loc / dau + tren lich / dong hop thoai ---- */
 .dtlx-qldt-body .dtlx-qldt-toggle-btn:hover {

@@ -16,8 +16,6 @@ html[data-fs="3"] {
  @apply [font-size:var(--fs-table)]; }
 .dtlx-qldt-body .dtlx-qldt-table th {
  @apply [font-size:var(--fs-small)]; }
-.dtlx-qldt-body .dtlx-qldt-page-title {
- @apply [font-size:var(--fs-title)]; }
 .dtlx-qldt-body .dtlx-qldt-card h2 {
  @apply [font-size:calc(var(--fs-text)_+_2px)]; }
 .dtlx-qldt-body .dtlx-qldt-field label {
@@ -26,23 +24,19 @@ html[data-fs="3"] {
  @apply [font-size:var(--fs-ctl)]; }
 .dtlx-qldt-body .dtlx-qldt-btn-sm {
  @apply [font-size:var(--fs-small)]; }
-.dtlx-qldt-body .dtlx-qldt-badge {
- @apply [font-size:var(--fs-small)]; }
 .dtlx-qldt-body .dtlx-qldt-flash {
  @apply [font-size:var(--fs-text)]; }
-.dtlx-qldt-body .dtlx-qldt-stat-label, .dtlx-qldt-body .dtlx-qldt-card-heading p, .dtlx-qldt-body .dtlx-schedule-heading p, .dtlx-qldt-body .description {
+.dtlx-qldt-body .description {
  @apply [font-size:var(--fs-small)] [color:#4b5565]; }
 .dtlx-qldt-body .dtlx-qldt-nav a, .dtlx-qldt-body .dtlx-qldt-mega .dtlx-qldt-nav > a {
  @apply [font-size:var(--fs-ctl)]; }
 .dtlx-qldt-body .dtlx-schedule-event {
  @apply [font-size:max(12px,_var(--fs-small)_-_1px)] [line-height:1.35]; }
-.dtlx-qldt-body .dtlx-schedule-hint {
- @apply [font-size:var(--fs-small)] [color:#4b5565]; }
 .dtlx-qldt-body .dtlx-schedule-stat small {
  @apply [font-size:var(--fs-small)] [color:#4b5565]; }
 
 /* ---- Tương phản: chữ phụ xám nhạt → xám đậm hơn ---- */
-.dtlx-qldt-body .dtlx-qldt-stat-label, .dtlx-qldt-body [class*="muted"], .dtlx-qldt-body .dtlx-qldt-table-empty {
+.dtlx-qldt-body [class*="muted"] {
  @apply [color:#4b5565]; }
 
 /* ---- Tiêu điểm bàn phím nhìn rõ + liên kết "bỏ qua đến nội dung" ---- */
@@ -104,10 +98,6 @@ html[data-fs="3"] {
   @apply hidden; }
   .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-row-actions {
   @apply flex flex-wrap justify-end; }
-  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-table-empty {
-  @apply block text-center; }
-  .dtlx-qldt-body table.dtlx-qldt-table[data-cards] tbody td.dtlx-qldt-table-empty::before {
-  @apply hidden; }
 }
 
 /* ---- Điểm danh một tay ---- */

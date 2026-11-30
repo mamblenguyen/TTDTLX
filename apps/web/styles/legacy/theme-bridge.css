@@ -28,5 +28,3 @@ body.dtlx-qldt-body p {
  @apply [margin:0_0_20px]; }
 body.dtlx-qldt-body h3 {
  @apply [color:#555] font-semibold; }
-body.dtlx-qldt-body .dtlx-qldt-page-title {
- @apply font-bold; }

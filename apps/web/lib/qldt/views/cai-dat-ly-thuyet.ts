@@ -33,7 +33,7 @@ ${k === 'online'
 <label><input type="checkbox" name="enabled" value="1"${g.enabled ? ' checked' : ''}${dis}> Bật xếp lịch lý thuyết tự động</label>
 <p class="description">Áp dụng cho hạng: ${esc((g.licenses as string[]).join(', '))}.${teacher ? '' : ' <strong>Chưa có giáo viên lý thuyết đang làm việc — các buổi sẽ chưa gán giáo viên.</strong>'}</p></div>`;
     h += mode('online', 'Học online') + mode('offline', 'Học trực tiếp');
-    if (admin) h += '<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary">Lưu lịch lý thuyết</button></div>';
+    if (admin) h += '<div class="dtlx-qldt-form-actions"><button class="dtlx-qldt-btn dtlx-qldt-btn-primary inline-flex cursor-pointer items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#0d2b6b] [border-radius:7px] [padding:10px_16px] [gap:6px] bg-[#0d2b6b] text-[#fff] [min-height:42px] ![font-family:inherit] [line-height:20px] [vertical-align:middle] hover:border-[#1a43a0] hover:bg-[#1a43a0] active:border-[#091f4d] active:bg-[#091f4d] focus-visible:border-[#1a43a0] focus-visible:[border-radius:4px] focus-visible:bg-[#1a43a0] focus-visible:[outline-color:#1269e8] disabled:cursor-not-allowed disabled:border-[#cbd5e1] disabled:bg-[#f1f5f9] disabled:text-[#526077]">Lưu lịch lý thuyết</button></div>';
     return h + '</form>' + layoutEnd();
   },
 

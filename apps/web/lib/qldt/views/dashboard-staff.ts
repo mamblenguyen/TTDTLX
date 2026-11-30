@@ -20,7 +20,7 @@ function changesCard(list_: any[], teacher: boolean): string {
     title: x.className || x.type,
     tags: [tag(x.type, 'info')],
     meta: [x.vehicle && !(x.parts as string[]).some((p) => p.startsWith('Xe:')) ? 'Xe ' + x.vehicle : ''],
-    extra: diffLines(x.parts) + `<span class="dd-meta">Đổi lúc ${esc(x.changedAt)}${x.by ? ' · bởi ' + esc(x.by) : ''}</span>`,
+    extra: diffLines(x.parts) + `<span class="block mt-[2px] [color:var(--dd-mt)] [font-size:12.5px] [line-height:1.45]">Đổi lúc ${esc(x.changedAt)}${x.by ? ' · bởi ' + esc(x.by) : ''}</span>`,
     act: btn(url('lich-ca-nhan', { ngay: x.date, che_do: 'day', event: x.id }), 'Xem trên lịch'),
   }))), {
     count: upcoming ? `${upcoming} buổi sắp tới` : list_.length, tone: upcoming ? 'warn' : '', full: true,
@@ -37,7 +37,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   let b = hello(c.me!.name, `${dayLabel(d.today)} · ${teacher ? 'Giáo viên' : 'Sắp lịch'}`);
   if (!teacher) {   // lối tắt tới "Việc hôm nay": mọi việc đang chờ ở một nơi
     const ib = await api<any>(c, '/inbox').catch(() => null), ibd = ib && ib.status === 200 ? ib.data : null;
-    if (ibd) b += `<section class="dd-card dd-full !mb-[14px]"><div class="dd-head"><h2>Việc hôm nay</h2><span class="dd-count${ibd.total ? ' bad' : ''}">${ibd.total}</span></div>${ibd.total ? `<p class="dd-sub">${(ibd.sections as any[]).slice(0, 4).map((x) => `${esc(x.title)} (${x.count})`).join(' · ')}</p>` : empty('Không còn việc nào đang chờ.')}<div class="dd-act !mt-[8px]">${btn(url('viec-hom-nay'), ibd.total ? 'Xử lý ngay' : 'Mở Việc hôm nay', !!ibd.total)}</div></section>`;
+    if (ibd) b += `<section class="dd-card dd-full !mb-[14px] [.dd-page_&]:[background:#fff] [.dd-page_&]:[border:1px_solid_var(--dd-line)] [.dd-page_&]:[border-radius:12px] [.dd-page_&]:[box-shadow:none] [.dd-page_&]:[padding:16px_18px] [.dd-page_&]:[margin:0_0_16px] [.dd-page_&]:[min-width:0] [.dd-grid_>_&.dd-card]:[margin:0] [&_h2]:[margin:0_0_12px] [&_h2]:[font-size:15px] [&_h2]:font-bold [&_h2]:[color:var(--dd-ink)] [&_h3]:[margin:14px_0_2px] [&_h3]:[font-size:12.5px] [&_h3]:font-bold [&_h3]:[color:var(--dd-mt)] max-[560px]:[.dd-page_&]:[padding:14px]"><div class="dd-head flex items-center flex-wrap [gap:6px_8px] [margin:0_0_4px] [&_h2]:![margin:0]"><h2>Việc hôm nay</h2><span class="${ibd.total ? ' bad' : ''} inline-block [border-radius:999px] [font-size:12px] font-semibold [line-height:1.5] [padding:0_9px] [background:#eef1f7] [color:#3d4a63] whitespace-nowrap [&.bad]:[background:var(--dd-bad-bg)] [&.bad]:[color:var(--dd-bad)] [&.warn]:[background:var(--dd-warn-bg)] [&.warn]:[color:var(--dd-warn)]">${ibd.total}</span></div>${ibd.total ? `<p class="[margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">${(ibd.sections as any[]).slice(0, 4).map((x) => `${esc(x.title)} (${x.count})`).join(' · ')}</p>` : empty('Không còn việc nào đang chờ.')}<div class="!mt-[8px] [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(url('viec-hom-nay'), ibd.total ? 'Xử lý ngay' : 'Mở Việc hôm nay', !!ibd.total)}</div></section>`;
   }
 
   // ---- hôm nay ----
@@ -45,7 +45,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   if (teacher) b += todayCards(d.todayList as any[], (id) => url('lich-nghiep-vu', { session_id: id }));
 
   // ---- lịch (giữ ở đầu trang như bản cũ) ----
-  if (!cal.redirect) b += cal.html + `<p class="![margin:10px_0_14px]"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
+  if (!cal.redirect) b += cal.html + `<p class="![margin:10px_0_14px]"><a class="dtlx-qldt-btn dtlx-qldt-btn-sm inline-flex items-center font-semibold justify-center whitespace-normal [border-width:1px] [border-style:solid] border-[#94a3b8] [border-radius:7px] [padding:6px_12px] [gap:6px] bg-[#fff] text-[#1e293b] [min-height:34px] [text-align:center] [letter-spacing:normal] [line-height:20px] [text-transform:none] [vertical-align:middle] hover:border-[#0d2b6b] hover:bg-[#eaf0ff] hover:text-[#0d2b6b] active:border-[#0d2b6b] active:bg-[#d6e2ff] active:text-[#0d2b6b] focus-visible:border-[#0d2b6b] focus-visible:[border-radius:4px] focus-visible:bg-[#eaf0ff] focus-visible:text-[#0d2b6b] focus-visible:[outline-color:#1269e8] aria-disabled:cursor-not-allowed aria-disabled:border-[#cbd5e1] aria-disabled:bg-[#f1f5f9] aria-disabled:text-[#526077]" href="${esc(url(teacher ? 'lich-ca-nhan' : 'lich-tong'))}">${teacher ? 'Mở trang lịch đầy đủ (lọc, in)' : 'Mở lịch tổng (giáo viên × giờ)'}</a></p>`;
 
   // ---- số liệu ----
   b += kpis(teacher
@@ -73,8 +73,8 @@ export async function staffDashboard(c: Ctx): Promise<string> {
   } else {
     const p = d.pending, t = d.todo;
     const items = p.items as any[];
-    todo.push(card('Đề nghị chờ bạn duyệt', (items.length ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="dd-sub">Và ${p.total - items.length} đề nghị khác.</p>` : '') : empty('Không có đề nghị nào đang chờ bạn.'))
-      + `<div class="dd-act !mt-[10px] !flex-wrap">${p['dang-ky-lich'] ? btn(url('dang-ky-lich'), `Duyệt đăng ký / đổi giờ (${p['dang-ky-lich']})`) : ''}${p['xin-nghi'] ? btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên xin nghỉ (${p['xin-nghi']})`) : ''}</div>`, { count: p.total || '', tone: 'bad' }));
+    todo.push(card('Đề nghị chờ bạn duyệt', (items.length ? list(items.map((i) => row({ title: `#${i.id} · ${i.student}`, meta: [i.text], act: btn(url(i.page), 'Xử lý') }))) + (p.total > items.length ? `<p class="[margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Và ${p.total - items.length} đề nghị khác.</p>` : '') : empty('Không có đề nghị nào đang chờ bạn.'))
+      + `<div class="!mt-[10px] !flex-wrap [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${p['dang-ky-lich'] ? btn(url('dang-ky-lich'), `Duyệt đăng ký / đổi giờ (${p['dang-ky-lich']})`) : ''}${p['xin-nghi'] ? btn(url('xin-nghi') + '#xu-ly-nghi', `Xử lý giáo viên xin nghỉ (${p['xin-nghi']})`) : ''}</div>`, { count: p.total || '', tone: 'bad' }));
     todo.push(card('Lịch hôm nay còn thiếu giáo viên / xe', d.gaps.length ? list((d.gaps as any[]).map((s) => row({
       when: [s.start], title: s.className || s.type,
       tags: [!s.teacher ? tag('Chưa có giáo viên', 'bad') : '', !s.vehicle ? tag('Chưa có xe', 'bad') : ''].filter(Boolean),
@@ -85,7 +85,7 @@ export async function staffDashboard(c: Ctx): Promise<string> {
     watch.push(card('Học viên tôi phụ trách', (sched.length ? `<h3>Cần xếp thêm lịch thực hành (${t.schedule.length})</h3>${list(sched.map((x) => row({ title: x.name, meta: [x.need.join(' · ')], act: btn(url('hoc-vien', { action: 'xem', id: x.id }), 'Hồ sơ') })))}` : '')
       + (files.length ? `<h3>Hồ sơ chờ hoàn thiện (${t.files.length})</h3>${list(files.map((x) => row({ title: x.name, meta: [x.status], act: btn(url('hoc-vien', { action: 'sua', id: x.id }), 'Cập nhật') })))}` : '')
       + (!sched.length && !files.length ? empty('Học viên của bạn đã được xếp đủ lịch và hồ sơ đầy đủ.') : '')
-      + `<div class="dd-act !mt-[12px]">${btn(url('hoc-vien', { owner: 'me' }), 'Danh sách học viên của tôi')}</div>`, { count: t.mine }));
+      + `<div class="!mt-[12px] [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(url('hoc-vien', { owner: 'me' }), 'Danh sách học viên của tôi')}</div>`, { count: t.mine }));
     watch.unshift(card('Giáo viên chưa có lịch tuần này', d.resources.idleWeek.length ? list((d.resources.idleWeek as any[]).map((x) => row({ title: x.fullName, act: btn(url('gio-day', { gv: x.id }), 'Giờ dạy') }))) : empty('Tất cả giáo viên đều đã có lịch trong tuần.'), { count: d.resources.idleWeek.length || '', tone: 'warn' }));
   }
   b += group('Cần xử lý') + grid(todo);

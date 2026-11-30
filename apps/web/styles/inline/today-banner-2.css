@@ -1,43 +1,7 @@
 /* nguồn: lib/qldt/views/today-banner.ts (khối 2) */
-.dtlx-tcards {
-  @apply grid [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-[12px] [margin:0_0_14px];
-}
 .dtlx-tcard {
   @apply [background:#fff] [border-radius:12px] [padding:14px_16px] flex flex-col gap-[8px];
   border:1px solid #e6eaf2;
   border-left:3px solid #1f4fd8;
-}
-.dtlx-tcard.done {
-  @apply [border-left-color:#1b8f4e];
-}
-.dtlx-tcard.todo {
-  @apply [border-left-color:#d64545];
-}
-.dtlx-tcard .t {
-  @apply [font-size:22px] font-bold [color:#1c2840] [line-height:1.1] [font-variant-numeric:tabular-nums];
-}
-.dtlx-tcard .n {
-  @apply [font-size:16px] font-semibold [color:#1c2840];
-}
-.dtlx-tcard .chips {
-  @apply flex flex-wrap gap-[6px];
-}
-.dtlx-tcard .chip {
-  @apply [background:#eef1f7] [color:#3d4a63] [border-radius:999px] [padding:2px_10px] [font-size:13px];
-}
-.dtlx-tcard .go {
-  @apply flex items-center justify-center min-h-[46px] [border-radius:10px] [font-size:15px] font-bold [text-decoration:none] [background:#0d2b6b] [color:#fff] text-center [padding:0_14px];
-}
-.dtlx-tcard.done .go {
-  @apply [background:#e4f4ea] [color:#1d6b3a];
-}
-.dtlx-tcard .wait {
-  @apply [color:#667085] [font-size:13px];
-}
-.dtlx-tcard .acts {
-  @apply flex gap-[8px] flex-wrap;
-}
-.dtlx-tcard .acts a {
-  @apply [flex:1] min-w-[120px] flex items-center justify-center min-h-[44px] [border-radius:10px] [border:1px_solid_#cbd5e1] [text-decoration:none] [color:#0d2b6b] font-bold [background:#fff] text-center [padding:0_10px];
 }
 
