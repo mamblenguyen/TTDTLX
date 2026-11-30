@@ -1,7 +1,7 @@
 /** Học phí / Công nợ – port của views/hoc-phi.php + payment_fields (payment-options.php). */
 import { esc, numberFormat, url, dmy } from '../html';
 import { assetUrl } from '../assets';
-import { isHiddenPage } from '../menu-data';
+import { isHiddenPage } from '../../menu-data';
 import { Ctx, api } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import type { View } from '../router';

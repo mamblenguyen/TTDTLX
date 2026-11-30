@@ -1,0 +1,83 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { StudentTable } from '@/components/students/StudentTable';
+import { Alert } from '@/components/ui/Alert';
+import { Button } from '@/components/ui/Button';
+import { LinkButton } from '@/components/ui/Panel';
+import { STUDENT_STATUS } from '@/lib/constants';
+import { isHiddenPage } from '@/lib/menu-data.ts';
+import { numberFormat } from '@/lib/format';
+import { canAccessModule, isAdmin, isOffice, isScheduler, isStudent, needsModule } from '@/lib/permissions';
+import { api, getMe, getShellData } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+import type { StudentList } from '@/types/student';
+
+export const metadata: Metadata = { title: 'Học viên' };
+
+const STEP = 10, MAX = 200;
+const LICENSES = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
+const control = 'min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-brand focus:ring-2 focus:ring-brand-ring/30';
+
+/** Danh sách học viên (chỉ phần "danh sách"; xem/sửa/thêm/xóa vẫn dùng trang cũ qua middleware). */
+export default async function StudentsPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
+  const me = await getMe();
+  if (!me) redirect('/admin/dang-nhap');
+  if (isStudent(me) || isHiddenPage('hoc-vien')) redirect('/admin');
+  if (needsModule('hoc-vien') && !canAccessModule(me, 'hoc-vien')) redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.', type: 'error' }));
+
+  const s = (searchParams.s ?? '').trim(), license = (searchParams.license ?? '').trim();
+  let status = (searchParams.status ?? '').trim(); if (status && status !== 'tat-ca' && !STUDENT_STATUS.includes(status)) status = '';
+  const classId = Math.max(0, parseInt(searchParams.class_id ?? '0', 10) || 0), ownerMe = isOffice(me) && searchParams.owner === 'me';
+  const n = Math.min(MAX, Math.max(STEP, parseInt(searchParams.n ?? String(STEP), 10) || STEP));
+  const q = new URLSearchParams({ page: '1', limit: String(n) });
+  if (s) q.set('q', s); if (status) q.set('status', status); if (classId) q.set('classId', String(classId)); if (license) q.set('license', license); if (ownerMe) q.set('owner', 'me');
+
+  const [list, classes, sched, shell, note] = await Promise.all([
+    api<StudentList>(`/students?${q}`), api<{ id: number; name: string }[]>('/classes'),
+    isAdmin(me) ? api<{ id: number; fullName: string }[]>('/staff?role=sap_lich') : Promise.resolve(null), getShellData(me),
+    // Mật khẩu tài khoản vừa tạo (hiện đúng một lần sau khi thêm học viên)
+    api<{ text?: string }>('/drafts/note-take', { body: {} }).catch(() => null),
+  ]);
+  const total = list.data.total ?? 0, items = list.data.items ?? [], hasFilter = !!(s || status || classId || license || ownerMe);
+  const owners = sched && Array.isArray(sched.data) ? sched.data : [];
+  const more = new URLSearchParams(); for (const [k, v] of Object.entries({ s, status, class_id: classId || '', license, owner: ownerMe ? 'me' : '', n: Math.min(MAX, n + STEP) })) if (v !== '' && v !== undefined) more.set(k, String(v));
+
+  return (
+    <>
+      <PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending}
+        actions={isOffice(me) ? <LinkButton primary href={adminUrl('hoc-vien', { action: 'them' })}>+ Thêm học viên</LinkButton> : undefined} />
+      {note?.data?.text ? <Alert tone="success">{note.data.text}</Alert> : null}
+      {list.status !== 200 ? <Alert>{(list.data as any)?.message || 'Không tải được danh sách học viên.'}</Alert> : null}
+
+      <form method="get" className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+        <input type="search" name="s" defaultValue={s} placeholder="Tìm theo tên, mã hồ sơ, SĐT, CCCD..." aria-label="Tìm học viên" className={`${control} sm:col-span-2 lg:w-[300px]`} />
+        <select name="status" defaultValue={status} aria-label="Trạng thái" className={control}>
+          <option value="">Hồ sơ đang quản lý</option><option value="tat-ca">Tất cả, gồm lưu trữ</option>
+          {STUDENT_STATUS.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select name="class_id" defaultValue={classId ? String(classId) : ''} aria-label="Lớp" className={control}>
+          <option value="">Tất cả lớp</option>{(Array.isArray(classes.data) ? classes.data : []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+        <select name="license" defaultValue={license} aria-label="Hạng đăng ký" className={control}>
+          <option value="">Tất cả hạng</option>{LICENSES.map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+        {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
+        <Button type="submit" variant="secondary">Lọc</Button>
+        {hasFilter ? <LinkButton href={adminUrl('hoc-vien')}>Xóa lọc</LinkButton> : null}
+        <span className="text-sm text-slate-500 sm:col-span-2 lg:ml-auto">{numberFormat(total)} học viên</span>
+      </form>
+
+      <StudentTable items={items} canEdit={isOffice(me)} showFees={!isScheduler(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
+
+      {items.length ? (
+        <div className="mt-4 flex flex-col items-center gap-2 print:hidden">
+          <span className="text-[13px] text-slate-500">Đang hiện {items.length} / {numberFormat(total)} học viên</span>
+          {items.length < total && n < MAX ? <Link href={`/admin/hoc-vien?${more}`} scroll={false} className="inline-flex min-h-[42px] items-center rounded-lg border border-slate-400 bg-white px-5 text-sm font-semibold text-slate-800 hover:border-brand hover:bg-brand-soft hover:text-brand">Tải thêm</Link> : null}
+          {items.length < total && n >= MAX ? <span className="text-[13px] text-slate-500">Đã hiện tối đa {MAX} học viên. Hãy dùng ô tìm kiếm hoặc bộ lọc để thu hẹp.</span> : null}
+        </div>
+      ) : null}
+    </>
+  );
+}

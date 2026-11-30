@@ -21,9 +21,9 @@ export function NavMenu({ groups, pending }: { groups: NavGroupView[]; pending: 
   const slug = slugOf(usePathname()), [openId, setOpenId] = useState<string | null>(null), ref = useRef<HTMLDivElement>(null);
   useOutsideClick(ref, openId !== null, () => setOpenId(null));
   useEffect(() => setOpenId(null), [slug]);
-  const link = 'relative flex h-[60px] items-center whitespace-nowrap border-b-[3px] border-transparent px-3 text-[15px] font-semibold text-white/85 transition-colors hover:bg-white/10 hover:text-white';
+  const link = 'relative flex h-[60px] items-center whitespace-nowrap border-b-[3px] border-transparent px-2.5 text-[14px] font-semibold text-white/85 xl:px-3 xl:text-[15px] transition-colors hover:bg-white/10 hover:text-white';
   return (
-    <nav aria-label="Danh mục quản lý" ref={ref} className="hidden min-w-0 flex-1 items-stretch lg:flex">
+    <nav aria-label="Danh mục quản lý" ref={ref} className="hidden min-w-0 flex-1 items-stretch xl:flex">
       {groups.map((g, gi) => {
         if (!g.id) return g.items.map((l) => <a key={l.href} href={l.href} aria-current={l.slugs.includes(slug) ? 'page' : undefined} className={cn(link, l.slugs.includes(slug) && 'border-accent text-white')}>{l.label}<CountBadge n={countOf(l, pending)} /></a>);
         const active = g.items.some((l) => l.slugs.includes(slug)), open = openId === g.id, panel = `nav-panel-${g.id}`;

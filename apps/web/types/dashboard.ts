@@ -19,3 +19,26 @@ export interface Extras {
   late: { count: number; amount: number } | null;
   watch: { upcoming: WatchItem[]; missing: WatchItem[] } | null;
 }
+
+/** Dữ liệu Tổng quan của Giáo viên và Sắp lịch (GET /api/dashboard/mine). */
+export interface MineSession {
+  id: number; date: string; start: string; end: string; type: string; className: string; teacher: string; vehicle: string; place: string;
+  students?: number; attended?: boolean; ended?: boolean;
+}
+export interface MineChange extends MineSession { changedAt: string; by: string; parts: string[] }
+export interface MineAlert { name: string; what: string; date: string; over: boolean }
+export interface Mine {
+  role: 'teacher' | 'scheduler'; today: string;
+  stats: { changed: number; today: number; week: number; weekHours: number; monthHours: number; missing: number };
+  todayList: MineSession[]; next: MineSession | null; missing: MineSession[]; changes: MineChange[];
+  notifications: { id: number; title: string; message: string; at: string }[];
+  classes?: { id: number; name: string; license: string; students: number; capacity: number; next: string }[];
+  slots?: { id: number; from: string; to: string; time: string }[];
+  waiting?: { id: number; student: string; text: string }[];
+  pending?: { total: number; 'dang-ky-lich'?: number; 'xin-nghi'?: number; items: PendingItem[] };
+  todo?: { mine: number; schedule: { id: number; name: string; need: string[] }[]; files: { id: number; name: string; status: string }[] };
+  resources?: { teachers: number; teachersToday: number; vehiclesToday: number; idleWeek: { id: number; fullName: string }[] };
+  gaps?: MineSession[];
+  alerts?: { counts: { vehicles: number; teachers: number; students: number; unattended: number }; unattended: (MineSession & { teacher: string })[]; vehicles: MineAlert[]; teachers: MineAlert[]; students: MineAlert[] };
+}
+export interface Inbox { total: number; sections: { title: string; count: number }[] }

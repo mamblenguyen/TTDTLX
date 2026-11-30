@@ -1,7 +1,7 @@
 /** Trang chi tiết học viên (views/student-detail.php + legal_render_student) và in đơn Phụ lục X / bản khai Phụ lục XI (legal_render_form). */
 import { dmy, esc, numberFormat, url } from '../html';
 import { assetUrl } from '../assets';
-import { isHiddenPage } from '../menu-data';
+import { isHiddenPage } from '../../menu-data';
 import { Ctx, api, coQuyenModule, isOffice, isScheduler } from '../session';
 import { bizTable } from './biz';
 import { officeCard } from './ly-thuyet';

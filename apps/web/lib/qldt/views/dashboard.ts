@@ -1,7 +1,7 @@
 /** views/dashboard.php – Tổng quan của nhân viên. (Cổng học viên: views/hoc-vien-portal.php, làm ở bước Cổng học viên.) */
 import { dmy, esc, jsonAttr, numberFormat, url } from '../html';
 import { Ctx, api, coQuyenModule, isStudent } from '../session';
-import { isHiddenPage } from '../menu-data';
+import { isHiddenPage } from '../../menu-data';
 import { flash, layoutEnd, layoutStart, notPorted } from '../layout';
 import { btn, card, empty, grid, group, hello, kpi, kpis, list, page, row, tag } from './dash-ui';
 

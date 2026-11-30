@@ -1,6 +1,6 @@
 /** Nhân viên / Giáo viên – port của views/nhan-vien.php + staff-detail.php. */
 import { dmy, esc, url } from '../html';
-import { isHiddenPage } from '../menu-data';
+import { isHiddenPage } from '../../menu-data';
 import { Ctx, api, apiForm } from '../session';
 import { flash, layoutEnd, layoutStart } from '../layout';
 import { docRow, docTableHead } from './hoc-vien-docs';
