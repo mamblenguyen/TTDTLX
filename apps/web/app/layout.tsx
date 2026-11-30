@@ -1,13 +1,21 @@
+import type { Metadata, Viewport } from 'next';
+import { Quicksand } from 'next/font/google';
 import type { ReactNode } from 'react';
+import './globals.css';
 
-export const metadata = { title: 'Quản lý đào tạo', description: 'Hệ thống quản lý trung tâm dạy lái xe' };
-const CSS = ['tw'];   // toàn bộ CSS gộp trong tw.css (Tailwind)
+const quicksand = Quicksand({ subsets: ['latin', 'latin-ext', 'vietnamese'], variable: '--font-quicksand', display: 'swap' });
+
+export const metadata: Metadata = {
+  title: { default: 'Quản lý đào tạo', template: '%s — Quản lý đào tạo' },
+  description: 'Hệ thống quản lý trung tâm dạy lái xe',
+  robots: { index: false, follow: false },
+};
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0d2b6b' };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi">
-      <head>{CSS.map((c) => <link key={c} rel="stylesheet" href={`/legacy/${c}.css`} />)}</head>
-      <body style={{ margin: 0, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', background: '#f2f4f8', color: '#1a1a1a' }}>{children}</body>
+    <html lang="vi" className={quicksand.variable}>
+      <body className="font-sans">{children}</body>
     </html>
   );
 }
