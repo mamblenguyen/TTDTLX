@@ -1,7 +1,9 @@
 import 'server-only';
+import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { parseSetCookie } from './cookies';
 import type { AuthStatus, Me } from '@/types/auth';
+import type { BranchFilterData, Pending } from '@/types/shell';
 
 const API = () => process.env.API_URL || 'http://localhost:4000';
 
@@ -29,13 +31,20 @@ export function applySetCookies(list: string[]) {
   }
 }
 
-export async function getMe(): Promise<Me | null> {
+export const getMe = cache(async (): Promise<Me | null> => {
   if (!cookies().toString()) return null;
   const r = await api<Me>('/auth/me').catch(() => null);
   return r && r.status === 200 ? r.data : null;
-}
+});
 
 export async function getAuthStatus(): Promise<AuthStatus> {
   const r = await api<AuthStatus>('/auth/status').catch(() => null);
   return r && r.status === 200 ? r.data : { hasStaff: true };
 }
+
+/** Dữ liệu của khung trang: số đơn cần xử lý và bộ lọc chi nhánh (chỉ nhân viên). Lỗi mạng thì bỏ qua, không làm hỏng trang. */
+export const getShellData = cache(async (me: Me): Promise<{ pending: Pending; branch?: BranchFilterData }> => {
+  if (me.isStudent) return { pending: { total: 0 } };
+  const [p, b] = await Promise.all([api<Pending>('/dashboard/pending').catch(() => null), api<BranchFilterData>('/branches/filter').catch(() => null)]);
+  return { pending: p && p.status === 200 ? p.data : { total: 0 }, branch: b && b.status === 200 ? b.data : undefined };
+});
