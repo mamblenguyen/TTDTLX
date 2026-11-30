@@ -1,6 +1,9 @@
 /** Tin nhắn gửi học viên kèm tài khoản đăng nhập (soạn sẵn để sao chép / mở Zalo gửi tay). */
 export interface AccountInfo { site: string; url: string; name?: string; user: string; pass: string }
 
+/** Thư mục hướng dẫn cài ứng dụng gửi kèm tin tài khoản. */
+export const APP_GUIDE_URL = 'https://drive.google.com/drive/folders/1pIAOvHwuNaHYWNPu86gTaDE2N3XWyfK7';
+
 export function buildAccountMessage({ site, url, name, user, pass }: AccountInfo): string {
   return [
     `Chào em${name ? ` ${name.trim()}` : ''},`,
@@ -9,6 +12,8 @@ export function buildAccountMessage({ site, url, name, user, pass }: AccountInfo
     `• Địa chỉ đăng nhập: ${url}`,
     `• Tên đăng nhập: ${user}`,
     `• Mật khẩu: ${pass}`,
+    '',
+    `Để tiện theo dõi lịch học và nhận thông báo ngay trên điện thoại, em xem hướng dẫn cài ứng dụng tại đây nhé: ${APP_GUIDE_URL}`,
     '',
     'Em đăng nhập rồi vào mục “Cài đặt & Trợ giúp” để đổi mật khẩu cho an toàn, và vui lòng không chia sẻ mật khẩu cho người khác nhé.',
     'Nếu cần hỗ trợ, em cứ nhắn lại cho trung tâm. Chúc em học tập thật tốt!',
