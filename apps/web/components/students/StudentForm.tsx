@@ -75,7 +75,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <Grid>
             <div className="mb-4"><label htmlFor="username" className={lab}>Tên đăng nhập (VD: số điện thoại)</label><input id="username" name="username" autoComplete="off" value={user} onChange={(e) => { setUser(e.target.value); setUserTouched(true); }} className={select} /></div>
             <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {isNew ? '(tối thiểu 6 ký tự; để trống = tự sinh)' : '(để trống nếu giữ nguyên)'}</label>
-              <div className="flex items-stretch gap-2">
+              <div className="flex flex-col items-stretch gap-2 sm:flex-row">
                 <div className="relative min-w-0 flex-1">
                   <input id="password" name="password" type={showPass ? 'text' : 'password'} minLength={6} autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} className={`${select} pr-14`} />
                   <button type="button" onClick={() => setShowPass((v) => !v)} aria-pressed={showPass} aria-label={showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'} className="absolute inset-y-0 right-1 my-1 rounded-md px-2 text-xs font-semibold text-brand hover:bg-brand-soft">{showPass ? 'Ẩn' : 'Hiện'}</button>

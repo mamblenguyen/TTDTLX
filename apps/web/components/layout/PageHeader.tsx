@@ -25,7 +25,7 @@ export function PageHeader({ me, slug, title, pending, actions }: { me: Me; slug
       ) : null}
       {current && current.pages.length > 1 ? (
         <nav aria-label="Trang con" className="mb-4 flex flex-wrap gap-2 print:hidden">
-          {current.pages.map((p) => <AppLink key={p.slug} href={adminUrl(p.slug, p.args)} aria-current={p.slug === slug ? 'page' : undefined} className={cn('rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-slate-600 hover:border-brand', p.slug === slug && 'border-brand bg-brand text-white')}>{p.label}<CountBadge n={pending[p.slug] ?? 0} /></AppLink>)}
+          {current.pages.map((p) => <AppLink key={p.slug} href={adminUrl(p.slug, p.args)} aria-current={p.slug === slug ? 'page' : undefined} className={cn('rounded-full border px-3.5 py-1.5 text-[13px] font-semibold', p.slug === slug ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-brand')}>{p.label}<CountBadge n={pending[p.slug] ?? 0} /></AppLink>)}
         </nav>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">
