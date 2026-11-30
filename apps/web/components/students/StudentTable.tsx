@@ -20,12 +20,13 @@ function Submit() {
 }
 
 /** Danh sách học viên: bảng trên máy tính, thẻ trên điện thoại; quản trị viên tick để gán người phụ trách hàng loạt. */
-export function StudentTable({ items, canEdit, showFees, bulk }: { items: StudentItem[]; canEdit: boolean; showFees: boolean; bulk?: { id: number; fullName: string }[] }) {
+export function StudentTable({ items, canEdit, admin, showFees, bulk }: { items: StudentItem[]; canEdit: boolean; admin?: boolean; showFees: boolean; bulk?: { id: number; fullName: string }[] }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [state, action] = useFormState<FormState, FormData>(bulkOwnerAction, {});
   const allOn = useMemo(() => items.length > 0 && items.every((s) => picked.has(s.id)), [items, picked]);
   const toggle = (id: number) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const toggleAll = () => setPicked(allOn ? new Set() : new Set(items.map((s) => s.id)));
+  const danger = (s: StudentItem) => admin && s.status !== 'Lưu trữ' ? <><LinkButton href={adminUrl('hoc-vien', { action: 'xoa', id: s.id })}>Lưu trữ</LinkButton><LinkButton href={adminUrl('hoc-vien', { action: 'xoa-han', id: s.id })}>Xóa</LinkButton></> : null;
   const view = (s: StudentItem) => adminUrl('hoc-vien', { action: 'xem', id: s.id }), edit = (s: StudentItem) => adminUrl('hoc-vien', { action: 'sua', id: s.id });
   const box = (s: StudentItem) => bulk ? <input type="checkbox" name="bulk_ids" value={s.id} form="bulk-owner" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.fullName}`} className="h-4 w-4 accent-brand" /> : null;
 
@@ -66,7 +67,7 @@ export function StudentTable({ items, canEdit, showFees, bulk }: { items: Studen
                     <td className="px-3 py-2.5">{s.owner?.name ?? '—'}</td>
                     <td className="max-w-[220px] truncate px-3 py-2.5" title={s.note}>{s.note || '—'}</td>
                     {showFees ? <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{numberFormat(s.paid ?? 0)} / {numberFormat(s.tuitionTotal ?? 0)}</td> : null}
-                    <td className="whitespace-nowrap px-3 py-2.5"><div className="flex gap-1.5"><LinkButton href={view(s)}>Xem</LinkButton>{canEdit ? <LinkButton href={edit(s)}>Sửa</LinkButton> : null}</div></td>
+                    <td className="whitespace-nowrap px-3 py-2.5"><div className="flex gap-1.5"><LinkButton href={view(s)}>Xem</LinkButton>{canEdit ? <LinkButton href={edit(s)}>Sửa</LinkButton> : null}{danger(s)}</div></td>
                   </tr>
                 ))}
               </tbody>
@@ -87,7 +88,7 @@ export function StudentTable({ items, canEdit, showFees, bulk }: { items: Studen
                 <dl className="mb-0 mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
                   {[['Lớp', s.class?.name], ['Chi nhánh', s.branch], ['Phụ trách', s.owner?.name], ['Ghi chú', s.note], ...(showFees ? [['Học phí', `${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}`]] : [])].filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="m-0 break-words text-slate-800">{v}</dd></div>)}
                 </dl>
-                <div className="mt-3 flex gap-2"><LinkButton href={view(s)}>Xem</LinkButton>{canEdit ? <LinkButton href={edit(s)}>Sửa</LinkButton> : null}</div>
+                <div className="mt-3 flex gap-2"><LinkButton href={view(s)}>Xem</LinkButton>{canEdit ? <LinkButton href={edit(s)}>Sửa</LinkButton> : null}{danger(s)}</div>
               </li>
             ))}
           </ul>

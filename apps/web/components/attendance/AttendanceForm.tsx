@@ -49,7 +49,7 @@ export function AttendanceForm({ sid, d, practice }: { sid: number; d: AtData; p
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const form = ref.current!; if (!form.reportValidity()) return;
-    const fd = new FormData(form), url = `/admin/lich-nghiep-vu?session_id=${sid}`;
+    const fd = new FormData(form), url = `/admin/diem-danh?session_id=${sid}`;
     const queue = async () => {
       try { await offline()!.enqueue(url, fd); setNote('Chưa có mạng: điểm danh đã được lưu tạm trên máy và sẽ tự gửi khi có mạng trở lại. Bạn có thể rời trang.'); } catch { window.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); }
       setBusy(false);

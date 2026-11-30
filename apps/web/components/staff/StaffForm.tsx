@@ -1,3 +1,4 @@
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { BizField } from '@/components/forms/BizForm';
 import { DocIntake, type DocItem } from '@/components/documents/DocIntake';
 import { isHiddenPage } from '@/lib/menu-data.ts';
@@ -40,7 +41,7 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
       <H>Tài khoản đăng nhập (không bắt buộc)</H>
       <div className="grid gap-x-5 sm:grid-cols-2">
         <BizField name="username" f={{ label: 'Tên đăng nhập', value: v.username }} />
-        <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {action === 'sua' ? '(để trống nếu không đổi)' : '(từ 6 ký tự)'}</label><input id="password" type="password" name="password" minLength={6} autoComplete="new-password" className={select} /></div>
+        <div className="mb-4"><label htmlFor="password" className={lab}>Mật khẩu {action === 'sua' ? '(để trống nếu không đổi)' : '(từ 6 ký tự)'}</label><PasswordInput id="password" name="password" minLength={6} autoComplete="new-password" /></div>
       </div>
 
       <H hint="Tick “Đã nhận bản giấy” và nhập ngày nhận, số giấy tờ, ngày cấp, ngày hết hạn, nơi cấp để tra cứu. Có thể bổ sung scan sau; xác nhận hợp lệ được ghi riêng. Không bắt buộc khi tạo hồ sơ nhân viên.">Giấy tờ</H>

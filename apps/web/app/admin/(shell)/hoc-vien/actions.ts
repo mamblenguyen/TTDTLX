@@ -54,3 +54,21 @@ export async function saveStudentAction(id: number, _p: FormState, form: FormDat
   if (!id && r.data.receiptId) redirect(adminUrl('phieu-thu', { id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
   redirect(adminUrl('hoc-vien', { msg: r.data.message ?? 'Đã lưu hồ sơ.', type: 'success' }));
 }
+
+/** Lưu trữ hồ sơ (xóa mềm, giữ nguyên lịch sử học/hợp đồng/học phí), cần lý do và đối chiếu bản sửa. Chỉ quản trị viên. */
+export async function archiveStudentAction(id: number, _prev: FormState, form: FormData): Promise<FormState> {
+  const me = await getMe();
+  if (!isAdmin(me)) return { error: 'Chỉ quản trị viên được thực hiện thao tác này.' };
+  const r = await api<{ message?: string }>(`/students/${id}/archive`, { body: { revision: String(form.get('revision') ?? ''), reason: String(form.get('change_reason') ?? '') } });
+  if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
+  redirect(adminUrl('hoc-vien', { msg: 'Đã lưu trữ hồ sơ; lịch sử được giữ lại.', type: 'success' }));
+}
+
+/** Xóa vĩnh viễn hồ sơ chưa có lịch sử đào tạo (đã xem trước dữ liệu sẽ mất). Chỉ quản trị viên. */
+export async function deleteStudentAction(id: number, _prev: FormState, form: FormData): Promise<FormState> {
+  const me = await getMe();
+  if (!isAdmin(me)) return { error: 'Chỉ quản trị viên được thực hiện thao tác này.' };
+  const r = await api<{ message?: string }>(`/students/${id}/delete`, { body: { confirm: String(form.get('confirm') ?? '') } });
+  if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
+  redirect(adminUrl('hoc-vien', { msg: r.data.message, type: 'success' }));
+}

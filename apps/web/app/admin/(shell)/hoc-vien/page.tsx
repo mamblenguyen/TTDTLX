@@ -6,7 +6,8 @@ import { StudentDetail, type StudentDetailData } from '@/components/students/Stu
 import { StudentTable } from '@/components/students/StudentTable';
 import type { TheoryData } from '@/components/students/TheoryOfficeCard';
 import { StudentForm, type StudentFormData } from '@/components/students/StudentForm';
-import { onlineHoursAction, saveStudentAction, studentDocsAction } from './actions';
+import { archiveStudentAction, deleteStudentAction, onlineHoursAction, saveStudentAction, studentDocsAction } from './actions';
+import { ArchiveStudent, DeleteStudent, type DeletePreview } from '@/components/students/ArchiveViews';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { LinkButton } from '@/components/ui/Panel';
@@ -45,6 +46,18 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
       classes: Array.isArray(classes.data) ? classes.data : [], courses: Array.isArray(courses.data) ? courses.data : [], owners: owners && Array.isArray(owners.data) ? owners.data : [], isAdmin: isAdmin(me), theory: cfg ? { online: cfg.online, offline: cfg.offline } : undefined,
       branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
     return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} /></>);
+  }
+  if ((searchParams.action === 'xoa' || searchParams.action === 'xoa-han') && isAdmin(me)) {
+    const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0), hard = searchParams.action === 'xoa-han';
+    const head = <PageHeader me={me} slug="hoc-vien" title={hard ? 'Xóa hồ sơ học viên' : 'Lưu trữ hồ sơ học viên'} pending={(await getShellData(me)).pending} />;
+    if (!hard) {
+      const r = await api<{ fullName: string; revision: string }>(`/students/${id}`);
+      if (r.status !== 200) redirect(adminUrl('dashboard', { msg: 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', type: 'error' }));
+      return <>{head}<ArchiveStudent id={id} name={r.data.fullName} revision={r.data.revision} action={archiveStudentAction.bind(null, id)} /></>;
+    }
+    const r = await api<DeletePreview & { message?: string }>(`/students/${id}/delete-preview`);
+    if (r.status >= 400) redirect(adminUrl('hoc-vien', { msg: r.data?.message || 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.', type: 'error' }));
+    return <>{head}<DeleteStudent id={id} d={r.data} action={deleteStudentAction.bind(null, id)} /></>;
   }
   if (searchParams.action === 'xem') {
     const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
@@ -99,7 +112,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
         <span className="text-sm text-slate-500 sm:col-span-2 lg:ml-auto">{numberFormat(total)} học viên</span>
       </form>
 
-      <StudentTable items={items} canEdit={isOffice(me)} showFees={!isScheduler(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
+      <StudentTable items={items} canEdit={isOffice(me)} admin={isAdmin(me)} showFees={!isScheduler(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
 
       {items.length ? (
         <div className="mt-4 flex flex-col items-center gap-2 print:hidden">
