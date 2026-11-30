@@ -42,8 +42,6 @@
     @apply [flex:1] [min-width:0] [width:calc(100%_-_240px)] [padding:clamp(20px,_2.2vw,_40px)] [max-width:none]; }
 .dtlx-qldt-menu-toggle, .dtlx-qldt-sidebar-backdrop {
     @apply hidden; }
-.dtlx-qldt-page-title {
-    @apply [font-size:22px] font-semibold [color:#0d2b6b] [margin:0_0_22px]; }
 
 .dtlx-qldt-flash {
     @apply [padding:12px_16px] [border-radius:8px] mb-[20px] [font-size:14px] font-semibold; }
@@ -53,36 +51,10 @@
     @apply [background:#fbe7e7] [color:#b32d2e]; }
 
 /* Toolbar / buttons */
-.dtlx-qldt-toolbar {
-    @apply flex justify-between items-center mb-[18px] gap-[12px] flex-wrap; }
-.dtlx-qldt-inline-filter {
-    @apply flex items-center gap-[8px]; }
 .dtlx-qldt-inline-filter select {
     @apply min-w-[180px] [padding:9px_12px] [border:1px_solid_#ddd] [border-radius:8px] [background:#fff]; }
 
 /* Cards / stats */
-.dtlx-qldt-stats {
-    @apply grid [grid-template-columns:repeat(auto-fit,_minmax(180px,_1fr))] gap-[16px] mb-[26px]; }
-.dtlx-qldt-stat-card {
-    @apply [background:#fff] [border-radius:10px] [padding:18px_20px] [box-shadow:0_2px_10px_rgba(13,43,107,.06)]; }
-.dtlx-qldt-stat-num {
-    @apply [font-size:26px] font-semibold [color:#0d2b6b]; }
-.dtlx-qldt-stat-label {
-    @apply [font-size:13px] [color:#777] mt-[4px]; }
-.dtlx-qldt-dashboard-grid {
-    @apply grid [grid-template-columns:minmax(0,_1.35fr)_minmax(0,_1fr)] gap-[20px]; }
-.dtlx-qldt-card-heading {
-    @apply flex justify-between items-start gap-[12px]; }
-.dtlx-qldt-card-heading h2 {
-    @apply mb-[3px]; }
-.dtlx-qldt-card-heading p {
-    @apply [margin:0] [color:#7a8190] [font-size:12px]; }
-.dtlx-qldt-card-heading a {
-    @apply [font-size:12px] [color:#0d2b6b] [background-color:white] [text-decoration:none] whitespace-nowrap; }
-.dtlx-qldt-chart-wrap {
-    @apply w-[100%] min-h-[260px] overflow-hidden mt-[10px]; }
-.dtlx-qldt-chart-wrap canvas {
-    @apply block max-w-[100%]; }
 
 .dtlx-qldt-card {
     @apply [background:#fff] [border-radius:10px] [padding:22px_24px] [box-shadow:0_2px_10px_rgba(13,43,107,.06)] mb-[20px]; }
@@ -90,10 +62,6 @@
     @apply [font-size:15px] [color:#0d2b6b] [margin:0_0_14px]; }
 
 /* Lịch dạy & lịch học: lịch tháng trực quan cho giáo viên và học viên. */
-.dtlx-schedule-heading {
-    @apply flex items-start justify-between gap-[16px] [margin:-8px_0_18px]; }
-.dtlx-schedule-heading p {
-    @apply [margin:0] [color:#7b8495] [font-size:13px]; }
 .dtlx-schedule-add {
     @apply inline-flex items-center gap-[7px] [padding:10px_15px] [border-radius:6px] [background:#1269e8] [color:#fff] font-bold [font-size:12px] [text-decoration:none] [box-shadow:0_4px_10px_rgba(18,105,232,.2)]; }
 .dtlx-schedule-add:hover {
@@ -113,18 +81,9 @@
     @apply [color:#758097] [font-size:11px] [font-style:normal] font-semibold; }
 .dtlx-schedule-layout {
     @apply grid [grid-template-columns:minmax(0,1fr)_250px] gap-[14px] [align-items:start]; }
-.dtlx-schedule-main-card,.dtlx-schedule-mini-card,.dtlx-schedule-filter,.dtlx-schedule-legend {
-    @apply [border:1px_solid_#e5eaf2] [border-radius:7px] [background:#fff] [box-shadow:0_2px_8px_rgba(18,40,80,.025)]; }
-.dtlx-schedule-toolbar {
-    @apply grid [grid-template-columns:1fr_auto_1fr] items-center gap-[10px] [padding:11px_12px] [border-bottom:1px_solid_#e6ebf2]; }.dtlx-schedule-toolbar h2 {
-    @apply [margin:0] [color:#293246] [font-size:14px] font-bold; }.dtlx-schedule-nav {
-    @apply flex gap-[5px] items-center; }.dtlx-schedule-nav a,.dtlx-mini-heading a {
-    @apply grid [place-items:center] w-[27px] h-[25px] [color:#647085] [text-decoration:none] [border:1px_solid_#e4e9f1] [border-radius:4px] [font-size:18px]; }.dtlx-schedule-nav .dtlx-schedule-today {
-    @apply [width:auto] [padding:0_10px] [font-size:10px] font-bold [color:#4b5567]; }.dtlx-schedule-view-switch {
-    @apply [justify-self:end] flex overflow-hidden [border:1px_solid_#e3e8f0] [border-radius:4px]; }.dtlx-schedule-view-switch span {
-    @apply [padding:6px_10px] [color:#586277] [font-size:10px] [border-left:1px_solid_#e3e8f0]; }.dtlx-schedule-view-switch span:first-child {
-    @apply [border-left:0]; }.dtlx-schedule-view-switch .is-active {
-    @apply [background:#1269e8] [color:#fff]; }
+.dtlx-schedule-mini-card,.dtlx-schedule-filter,.dtlx-schedule-legend {
+    @apply [border:1px_solid_#e5eaf2] [border-radius:7px] [background:#fff] [box-shadow:0_2px_8px_rgba(18,40,80,.025)]; }.dtlx-mini-heading a {
+    @apply grid [place-items:center] w-[27px] h-[25px] [color:#647085] [text-decoration:none] [border:1px_solid_#e4e9f1] [border-radius:4px] [font-size:18px]; }
 .dtlx-schedule-grid {
     @apply grid [grid-template-columns:repeat(7,minmax(0,1fr))]; }.dtlx-schedule-weekday {
     @apply [padding:8px_4px] text-center [color:#59657a] font-bold [font-size:10px] [background:#f9fafc] [border-right:1px_solid_#edf0f4] [border-bottom:1px_solid_#e6ebf2]; }.dtlx-schedule-weekday:nth-child(7n) {
@@ -144,9 +103,6 @@
     @apply [color:#1769e7] [background:#edf5ff] [border-color:#c5dfff]; }.dtlx-schedule-event.is-other {
     @apply [color:#7044d3] [background:#f5efff] [border-color:#ddcbff]; }.dtlx-schedule-more {
     @apply [float:right] mt-[4px] [padding:1px_4px] [border:1px_solid_#e1e6ef] [border-radius:3px] [color:#657188] [font-size:9px]; }
-.dtlx-schedule-hint {
-    @apply flex items-center gap-[5px] [margin:0] [padding:9px_12px] [color:#8a94a6] [font-size:10px]; }.dtlx-schedule-hint .dashicons {
-    @apply w-[13px] h-[13px] [font-size:13px]; }
 .dtlx-schedule-side {
     @apply grid gap-[10px]; }.dtlx-schedule-mini-card {
     @apply [padding:12px_10px]; }.dtlx-mini-heading {
@@ -179,26 +135,14 @@
         @apply [grid-template-columns:repeat(3,minmax(0,1fr))]; }.dtlx-schedule-filter {
         @apply [grid-row:span_1]; } }
 @media (max-width: 780px) {.dtlx-schedule-side {
-        @apply [grid-template-columns:1fr]; }.dtlx-schedule-toolbar {
-        @apply [grid-template-columns:1fr_auto]; }.dtlx-schedule-toolbar h2 {
-        @apply [grid-column:1/-1] [grid-row:1] text-right; }.dtlx-schedule-view-switch {
-        @apply hidden; }.dtlx-schedule-main-card {
-        @apply overflow-x-auto; }.dtlx-schedule-grid {
-        @apply min-w-[700px]; }.dtlx-schedule-heading {
-        @apply items-center; }.dtlx-schedule-heading p {
-        @apply hidden; } }
+        @apply [grid-template-columns:1fr]; }.dtlx-schedule-grid {
+        @apply min-w-[700px]; } }
 
 /* The rieng cho cac khu vuc nhay cam/chi Super Admin thay (VD Phan quyen) -
    vach mau vang o canh trai + nen am nhe de phan biet ro voi cac the thuong. */
-.dtlx-qldt-card--nhaycam {
-    @apply [border-left:4px_solid_#ffb020] [background:#fffdf7]; }
-.dtlx-qldt-card--nhaycam h2 {
-    @apply flex items-center gap-[8px]; }
 .dtlx-qldt-card--nhaycam h2::before { @apply [font-size:14px]; content: "🔒"; }
 
 /* Table */
-.dtlx-qldt-table-wrap {
-    @apply [background:#fff] [border-radius:10px] overflow-x-auto [box-shadow:0_2px_10px_rgba(13,43,107,.06)]; }
 .dtlx-qldt-table {
     @apply w-[100%] [border-collapse:collapse] [font-size:13px]; }
 .dtlx-qldt-table th {
@@ -213,8 +157,6 @@
 .dtlx-qldt-table td:first-child, .dtlx-qldt-table th:first-child {
     @apply pl-[20px];
 }
-.dtlx-qldt-table-empty {
-    @apply [padding:30px] text-center [color:#999]; }
 /* Ô thao tác phải giữ là ô bảng (không dùng display:flex trên <td>: sẽ mất nền/đường kẻ ở phần thừa của dòng) */
 td.dtlx-qldt-row-actions, th.dtlx-qldt-row-actions {
     @apply [display:table-cell] whitespace-nowrap; }
@@ -226,17 +168,8 @@ td.dtlx-qldt-row-actions > *:last-child {
     @apply [margin-right:0]; }
 div.dtlx-qldt-row-actions {
     @apply flex gap-[8px]; }
-.dtlx-qldt-person {
-    @apply flex items-center gap-[10px] min-w-[170px]; }
-.dtlx-qldt-person img, .dtlx-qldt-avatar-placeholder {
-    @apply w-[42px] h-[42px] [border-radius:50%] [object-fit:cover] [flex:0_0_42px]; }
-.dtlx-qldt-avatar-placeholder {
-    @apply grid [place-items:center] [background:#e2e7f5] [color:#0d2b6b] font-semibold; }
 .dtlx-qldt-image-preview {
     @apply block w-[120px] h-[120px] [object-fit:cover] [border-radius:12px] mt-[10px]; }
-
-.dtlx-qldt-badge {
-    @apply inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold; }
 .dtlx-qldt-badge-blue {
     @apply [background:#e2e7f5] [color:#0d2b6b]; }
 .dtlx-qldt-badge-green {
@@ -303,20 +236,6 @@ div.dtlx-qldt-row-actions {
     @apply [background:#b32d2e] [border-color:#b32d2e] [color:#fff]; }
 .dtlx-qldt-text-danger {
     @apply [color:#b32d2e] font-bold; }
-.dtlx-qldt-note {
-    @apply [line-height:1.6]; }
-.dtlx-qldt-checklist {
-    @apply max-h-[280px] overflow-auto grid [grid-template-columns:repeat(2,_1fr)] [gap:4px_8px] [padding:8px] [background:#f7f8fb] [border:1px_solid_#e8eaef] [border-radius:8px]; }
-.dtlx-qldt-checklist label {
-    @apply [padding:7px_10px] [border-radius:6px] [transition:background_.12s_ease]; }
-.dtlx-qldt-checklist label:hover {
-    @apply [background:#eef1f8]; }
-.dtlx-qldt-report-grid {
-    @apply grid [grid-template-columns:1fr_1fr] gap-[20px]; }
-.dtlx-qldt-alert-list > div {
-    @apply [padding:9px_0] [border-bottom:1px_solid_#eee] [color:#b32d2e]; }
-.dtlx-qldt-receipt {
-    @apply max-w-[640px] [margin:20px_auto] [line-height:1.8]; }
 .dtlx-qldt-pagination {
     @apply flex flex-wrap gap-[6px] mt-[18px]; }
 .dtlx-qldt-pagination a {
@@ -327,39 +246,12 @@ div.dtlx-qldt-row-actions {
     @apply grid gap-[6px] min-w-[210px]; }
 .dtlx-qldt-inline-action select, .dtlx-qldt-inline-action input {
     @apply w-[100%] [padding:7px_8px] [border:1px_solid_#ddd] [border-radius:6px]; }
-.dtlx-qldt-notice {
-    @apply flex justify-between items-center gap-[18px] [background:#fff] [border-radius:10px] [padding:17px_20px] [box-shadow:0_2px_10px_rgba(13,43,107,.06)] [border-left:4px_solid_transparent]; }
-.dtlx-qldt-notice.is-unread {
-    @apply [border-left-color:#0d2b6b]; }
-.dtlx-qldt-notice h3 {
-    @apply [margin:7px_0_4px] [font-size:14px]; }
-.dtlx-qldt-notice p {
-    @apply [margin:0_0_4px] [color:#555]; }
-.dtlx-qldt-notice small {
-    @apply [color:#8a8f9b]; }
-.dtlx-qldt-notice-empty {
-    @apply [margin:0] [padding:28px] text-center [border:1px_dashed_#dce3ef] [border-radius:10px] [color:#7e8999] [background:#fff]; }
 .dtlx-qldt-qr-card {
     @apply text-center; }
 .dtlx-qldt-qr-card img {
     @apply [width:min(320px,100%)] [height:auto] [padding:10px] [background:#fff] [border:1px_solid_#eee]; }
 .dtlx-qldt-qr-card p {
     @apply [word-break:break-all]; }
-.dtlx-signature-pad {
-    @apply block w-[100%] max-w-[700px] h-[220px] mt-[8px] [border:1px_dashed_#8792a8] [border-radius:8px] [background:#fff] [touch-action:none]; }
-
-.dtlx-qldt-contract-print {
-    @apply max-w-[780px] [margin:0_auto] [line-height:1.7] [font-size:15px]; }
-.dtlx-qldt-contract-print p {
-    @apply [margin:0_0_10px]; }
-
-
-@media (max-width: 1100px) {
-    .dtlx-qldt-dashboard-grid {
-        @apply [grid-template-columns:1fr]; }
-    .dtlx-qldt-stats {
-        @apply [grid-template-columns:repeat(2,_minmax(0,1fr))]; }
-}
 
 @media (max-width: 900px) {
     .dtlx-qldt-main {
@@ -384,48 +276,28 @@ div.dtlx-qldt-row-actions {
         @apply overflow-hidden; }
     .dtlx-qldt-field-row {
         @apply [grid-template-columns:1fr]; }
-    .dtlx-qldt-report-grid, .dtlx-qldt-checklist {
-        @apply [grid-template-columns:1fr]; }
 }
 
 @media (max-width: 560px) {
     .dtlx-qldt-main {
         @apply [padding:16px_12px_28px]; }
-    .dtlx-qldt-page-title {
-        @apply [font-size:20px] mb-[16px]; }
-    .dtlx-qldt-stats {
-        @apply [grid-template-columns:1fr] gap-[10px]; }
-    .dtlx-qldt-stat-card {
-        @apply [padding:15px_16px]; }
     .dtlx-qldt-card {
         @apply [padding:16px_14px] [border-radius:8px]; }
-    .dtlx-qldt-toolbar {
-        @apply items-stretch; }
-    .dtlx-qldt-toolbar .dtlx-qldt-btn {
-        @apply justify-center; }
     .dtlx-qldt-form-actions {
         @apply flex-col; }
     .dtlx-qldt-form-actions .dtlx-qldt-btn {
         @apply justify-center; }
     .dtlx-qldt-row-actions {
         @apply min-w-[150px] flex-wrap; }
-    .dtlx-qldt-card-heading {
-        @apply flex-col; }
-    .dtlx-qldt-inline-filter {
-        @apply w-[100%]; }
     .dtlx-qldt-inline-filter select {
         @apply [flex:1] [min-width:0]; }
-    .dtlx-qldt-notice {
-        @apply items-start flex-col; }
 }
 
 @media print {
-    .dtlx-qldt-sidebar, .dtlx-qldt-page-title, .dtlx-no-print {
+    .dtlx-qldt-sidebar, .dtlx-no-print {
         @apply !hidden; }
     .dtlx-qldt-main {
         @apply [padding:0] [max-width:none]; }
-    .dtlx-qldt-receipt, .dtlx-qldt-contract-print {
-        @apply [box-shadow:none]; }
 }
 
 /* List pages open an individual form only after an explicit action. */
@@ -474,18 +346,12 @@ div.dtlx-qldt-row-actions {
 .dtlx-qldt-body .dtlx-schedule-add {
     @apply [box-sizing:border-box] min-h-[42px] [height:auto] [margin-top:0] [margin-bottom:0] [padding:10px_16px] inline-flex items-center justify-center [font-family:inherit] [font-size:13px] [line-height:20px] font-semibold [text-transform:none] [letter-spacing:normal] [white-space:normal] text-center [border-radius:7px] [box-shadow:none] [vertical-align:middle];
 }
-.dtlx-qldt-body .dtlx-qldt-inline-filter {
-    @apply flex flex-wrap items-center gap-[10px] [min-width:0] [margin:0_auto_0_0] [flex:1_1_auto]; }
 .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select) {
     @apply w-[200px] [min-width:0] [flex:0_1_200px]; }
 .dtlx-qldt-body .dtlx-qldt-inline-filter input[name="s"] {
     @apply w-[280px] [flex-basis:280px]; }
 .dtlx-qldt-body .dtlx-qldt-inline-filter input[name="license"] {
     @apply w-[170px] [flex-basis:170px]; }
-.dtlx-qldt-body .dtlx-qldt-toolbar {
-    @apply justify-end items-center gap-[12px]; }
-.dtlx-qldt-body .dtlx-qldt-toolbar > span {
-    @apply [margin-right:auto] [font-size:13px] [color:#64748b]; }
 .dtlx-qldt-body .dtlx-qldt-list-actions {
     @apply justify-end items-center gap-[10px] mb-[20px]; }
 .dtlx-qldt-body .dtlx-qldt-back-list {
@@ -498,11 +364,7 @@ div.dtlx-qldt-row-actions {
     @apply block [font-size:13px] [line-height:1.5] mb-[7px]; }
 .dtlx-qldt-body .dtlx-qldt-field label:has(> input:is([type="checkbox"], [type="radio"])) {
     @apply flex; }
-.dtlx-qldt-body .dtlx-qldt-table-wrap {
-    @apply max-w-[100%] mb-[20px]; }
 @media (max-width: 600px) {
-    .dtlx-qldt-body .dtlx-qldt-inline-filter {
-        @apply w-[100%]; }
     .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select) {
         @apply [flex:1_1_150px] w-[100%]; }
     .dtlx-qldt-body .dtlx-qldt-list-actions {
@@ -510,10 +372,6 @@ div.dtlx-qldt-row-actions {
     .dtlx-qldt-body .dtlx-qldt-list-actions .dtlx-qldt-btn {
         @apply [width:auto] max-w-[100%]; }
 }
-.dtlx-qldt-body .dtlx-qldt-page-actions {
-    @apply flex flex-wrap justify-end gap-[10px] mb-[16px]; }
-.dtlx-qldt-body .dtlx-qldt-page-actions:empty {
-    @apply hidden; }
 .dtlx-qldt-body input[type="file"] { @apply max-w-[100%] min-h-[42px] [color:#475569]; font: inherit; font-size: 13px; }
 .dtlx-qldt-body input[type="file"]::file-selector-button {
     @apply min-h-[38px] mr-[10px] [padding:8px_12px] [border:1px_solid_#cbd5e1] [border-radius:6px] [background:#f8fafc] [color:#334155] [font:inherit] cursor-pointer; }
@@ -529,22 +387,7 @@ div.dtlx-qldt-row-actions {
     @apply w-[100%] max-w-[100%] [min-width:0] [text-overflow:ellipsis]}
 .dtlx-qldt-form .dtlx-qldt-field-row{
     @apply items-start}
-.dtlx-qldt-table-wrap{
-    @apply overflow-x-auto}
-.dtlx-qldt-business-form{
-    @apply grid [grid-template-columns:repeat(2,minmax(0,1fr))] [gap:0_20px] max-w-[1100px]}
-.dtlx-qldt-business-form>.dtlx-qldt-field:has(textarea),.dtlx-qldt-business-form>button{
-    @apply [grid-column:1/-1]}
-.dtlx-qldt-business-form>button{
-    @apply [justify-self:start]}
 .dtlx-qldt-slot-card{@apply [padding:18px] [border-radius:12px] [background:#f8fafc];border:1px solid #dbe5f0;border-left:4px solid #15803d}
-.dtlx-qldt-slot-card.is-unavailable{
-    @apply [border-left-color:#b45309] [background:#fffbeb]}
-.dtlx-qldt-slot-card h3{
-    @apply [margin:0_0_10px]}.dtlx-qldt-slot-card p{
-    @apply [margin:8px_0]}
-@media(max-width:640px){.dtlx-qldt-business-form{
-        @apply [grid-template-columns:minmax(0,1fr)]}}
 
 /* ===== Mega menu khu Quản lý đào tạo (2026-10-17) =====
    Desktop (>900px): sidebar cũ chuyển thành thanh ngang trên cùng, mỗi nhóm
@@ -727,15 +570,6 @@ a.dtlx-qldt-brand {
     @apply [color:#0d2b6b] [background:#e9eef8]; }
 .dtlx-qldt-tabs a.is-active {
     @apply [color:#0d2b6b] [background:#fff] [border-color:#dfe5ef_#dfe5ef_#ffc72c] [border-bottom-width:3px]; }
-.dtlx-qldt-subtabs {
-    @apply flex flex-wrap gap-[8px] [margin:0_0_18px]; }
-.dtlx-qldt-subtabs a {
-    @apply [padding:7px_14px] [border:1px_solid_#d5dceb] [border-radius:999px] [background:#fff] [color:#3d4659] [font-size:13px] font-semibold [text-decoration:none];
-}
-.dtlx-qldt-subtabs a:hover {
-    @apply [border-color:#0d2b6b] [color:#0d2b6b]; }
-.dtlx-qldt-subtabs a.is-active {
-    @apply [background:#0d2b6b] [border-color:#0d2b6b] [color:#fff]; }
 @media (max-width: 560px) {
     .dtlx-qldt-tabs {
         @apply flex-nowrap overflow-x-auto [-webkit-overflow-scrolling:touch]; }
@@ -758,14 +592,6 @@ a.dtlx-qldt-brand {
 /* Form them/sua hoc vien gon: muc "Thong tin bo sung" thu gon, o tick giay to. */
 .dtlx-qldt-student-form [hidden] {
     @apply !hidden; }
-.dtlx-qldt-more {
-    @apply [margin:18px_0] [padding:0_16px] [border:1px_solid_#dfe5ef] [border-radius:10px] [background:#fafbfe]; }
-.dtlx-qldt-more > summary {
-    @apply cursor-pointer [padding:14px_0] font-bold [color:#0d2b6b]; }
-.dtlx-qldt-more[open] {
-    @apply pb-[16px]; }
-.dtlx-qldt-more h3 {
-    @apply [margin:18px_0_8px] [color:#0d2b6b] [font-size:15px]; }
 .dtlx-qldt-doc-ticks {
     @apply grid [grid-template-columns:repeat(auto-fill,_minmax(260px,_1fr))] [gap:10px_18px]; }
 .dtlx-qldt-doc-ticks label {
@@ -776,42 +602,16 @@ a.dtlx-qldt-brand {
 /* Form them/sua hoc vien theo card; bang giay to (tick nop truc tiep + tai file). */
 .dtlx-qldt-student-form > form > .dtlx-qldt-card {
     @apply mb-[20px]; }
-.dtlx-qldt-card.dtlx-qldt-more {
-    @apply [padding-top:0] [padding-bottom:0]; }
-.dtlx-qldt-card.dtlx-qldt-more[open] {
-    @apply pb-[20px]; }
-.dtlx-qldt-card.dtlx-qldt-more > summary {
-    @apply [padding:18px_0]; }
 .dtlx-qldt-doc-table td {
     @apply [vertical-align:middle]; }
 .dtlx-qldt-doc-table td small {
     @apply [color:#667085]; }
-.dtlx-qldt-doc-check {
-    @apply flex items-center gap-[8px] [margin:0_0_4px] font-semibold [white-space:normal]; }
-.dtlx-qldt-doc-details {
-    @apply mt-[10px] min-w-[180px] max-w-[280px]; }
-.dtlx-qldt-doc-details summary {
-    @apply cursor-pointer [color:#175cd3]; }
-.dtlx-qldt-doc-details label {
-    @apply block mt-[8px] [font-size:12px]; }
-.dtlx-qldt-doc-details input {
-    @apply block w-[100%] [box-sizing:border-box]; }
 .dtlx-qldt-doc-check input[type="checkbox"] {
     @apply w-[18px] h-[18px] [margin:0]; }
 .dtlx-qldt-doc-table input[type="file"] {
     @apply max-w-[240px] [font-size:12px]; }
-.dtlx-qldt-inline-input {
-    @apply flex gap-[8px] items-center; }
-.dtlx-qldt-inline-input input {
-    @apply [flex:1_1_auto] [min-width:0]; }
-.dtlx-qldt-inline-input .dtlx-qldt-btn {
-    @apply [flex:0_0_auto] whitespace-nowrap; }
 
 /* CCCD 2 mat + bang cau hinh giay to theo hang. */
-.dtlx-qldt-doc-file {
-    @apply flex items-center gap-[6px] [margin:0_0_4px] [font-size:12px] font-semibold whitespace-nowrap; }
-.dtlx-qldt-config-table .dtlx-qldt-config-col {
-    @apply w-[64px] text-center; }
 .dtlx-qldt-config-table input[type="checkbox"] {
     @apply w-[18px] h-[18px] [margin:0]; }
 .dtlx-qldt-config-stage td {
@@ -826,94 +626,28 @@ a.dtlx-qldt-brand {
     @apply [grid-column:1_/_-1]; }
 .dtlx-qldt-student-form .dtlx-qldt-doc-table input[type="file"] {
     @apply max-w-[200px]; }
-.dtlx-qldt-student-form .dtlx-qldt-doc-check {
-    @apply [white-space:normal]; }
 @media (min-width: 1200px) {
     .dtlx-qldt-student-form > form {
         @apply [grid-template-columns:repeat(2,_minmax(0,_1fr))]; }
 }
 
 /* Khoa hoc -> tab Noi dung hoc. */
-.dtlx-nd-table {
-    @apply min-w-[1100px]; }
-.dtlx-nd-table td {
-    @apply [vertical-align:middle] [padding:8px_6px]; }
-.dtlx-nd-table input, .dtlx-nd-table select {
-    @apply w-[100%] [min-width:0] [padding:8px_9px]; }
-.dtlx-nd-table td:nth-child(2) {
-    @apply min-w-[220px]; }
-.dtlx-nd-table td:nth-child(3) {
-    @apply min-w-[190px]; }
-.dtlx-nd-table td:nth-child(4), .dtlx-nd-table td:nth-child(5), .dtlx-nd-table td:nth-child(7) {
-    @apply w-[90px]; }
-.dtlx-nd-table td:nth-child(6) {
-    @apply w-[90px]; }
-.dtlx-nd-table td:nth-child(9) {
-    @apply min-w-[200px]; }
-.dtlx-nd-table .dtlx-nd-req {
-    @apply w-[60px] text-center; }
-.dtlx-nd-table .dtlx-nd-req input {
-    @apply w-[18px] h-[18px]; }
 .dtlx-qldt-form.dtlx-nd-form {
     @apply [max-width:none]; }
 
 /* Form them/sua giao vien: 2 card deu nhau tren desktop, 1 cot tren mobile; giay to, bo sung, phan quyen, nut luu chiem ca hang. */
-.dtlx-qldt-staff-form > form {
-    @apply [max-width:none] grid [grid-template-columns:minmax(0,_1fr)] gap-[20px] items-stretch; }
-.dtlx-qldt-staff-form > form > .dtlx-qldt-card {
-    @apply [margin:0] [min-width:0]; }
-.dtlx-qldt-staff-form > form > #giay-to, .dtlx-qldt-staff-form > form > .dtlx-qldt-more, .dtlx-qldt-staff-form > form > .dtlx-qldt-card--nhaycam, .dtlx-qldt-staff-form > form > .dtlx-qldt-form-actions {
+.dtlx-qldt-staff-form > form > .dtlx-qldt-form-actions {
     @apply [grid-column:1_/_-1]; }
-.dtlx-qldt-staff-form > form > .dtlx-qldt-more {
-    @apply [margin:0]; }
-.dtlx-qldt-staff-form > form > .dtlx-qldt-card--nhaycam {
-    @apply [border-color:#f0c36d] [background:#fffdf6]; }
 .dtlx-qldt-staff-form .dtlx-qldt-doc-table input[type="file"] {
     @apply max-w-[200px]; }
-.dtlx-qldt-staff-form .dtlx-qldt-doc-check {
-    @apply [white-space:normal]; }
-@media (min-width: 1000px) {
-    .dtlx-qldt-staff-form > form {
-        @apply [grid-template-columns:repeat(2,_minmax(0,_1fr))]; }
-}
 
 /* Badge so don can xu ly (tab, menu, card tong quan) */
 .dtlx-qldt-count {
     @apply inline-block min-w-[18px] [padding:0_6px] ml-[6px] [border-radius:999px] [background:#d92d20] [color:#fff] [font-size:11px] [line-height:18px] font-bold text-center [vertical-align:middle]; }
-.dtlx-qldt-pending-list {
-    @apply [margin:8px_0_14px] pl-[18px]; }
-.dtlx-qldt-pending-list li {
-    @apply [margin:4px_0]; }
 .dtlx-qldt-pending-card h2 .dtlx-qldt-count {
     @apply [font-size:12px]; }
 
 /* Thanh tien do */
-.dtlx-progress-wrap {
-    @apply min-w-[120px]; }
-.dtlx-progress {
-    @apply h-[10px] [background:#e6ebf3] [border-radius:999px] overflow-hidden; }
-.dtlx-progress > span {
-    @apply block h-[100%] [background:#e5a100] [border-radius:999px] [transition:width_.3s]; }
-.dtlx-progress.is-mid > span {
-    @apply [background:#1f6feb]; }
-.dtlx-progress.is-done > span {
-    @apply [background:#12a150]; }
-.dtlx-progress-wrap > small {
-    @apply block mt-[4px] [color:#4a5568]; }
-.dtlx-progress-wrap.is-small .dtlx-progress {
-    @apply h-[8px]; }
-.dtlx-progress-big .dtlx-progress {
-    @apply h-[16px]; }
-.dtlx-progress-big .dtlx-progress-wrap > small {
-    @apply [font-size:14px] font-bold; }
-.dtlx-progress-none {
-    @apply [color:#9aa3b2]; }
-.dtlx-progress-wrap > small {
-    @apply [font-size:12px]; }
-.dtlx-qldt-table .dtlx-progress-wrap > small {
-    @apply [font-size:12px]; }
-.dtlx-qldt-reasons summary {
-    @apply cursor-pointer [color:#0d2b6b] font-semibold; }
 
 .dtlx-revenue-filter {
     @apply flex flex-wrap gap-[12px] items-end [margin:6px_0_12px] [max-width:none]; }
@@ -925,12 +659,8 @@ a.dtlx-qldt-brand {
     @apply [padding:6px_8px] text-center [border:1px_solid_#eef1f6]; }
 .dtlx-load-cell.is-busy {
     @apply [background:#dbe7ff]; }
-.dtlx-load-cell.is-busy.type-lt {
-    @apply [background:#dbe7ff]; }
 .dtlx-load-cell.is-busy.type-th {
     @apply [background:#d4f0dd]; }
-.dtlx-load-cell.is-busy.type-mp {
-    @apply [background:#ffe8c7]; }
 .dtlx-load-cell.is-busy.type-thi {
     @apply [background:#ecd9f7]; }
 .dtlx-load-cell.is-off {
@@ -939,26 +669,11 @@ a.dtlx-qldt-brand {
     @apply [background:#fff]; }
 .dtlx-load-legend .dtlx-load-cell.is-free {
     @apply [border:1px_solid_#d5dbe5]; }
-.dtlx-load-legend .dtlx-load-cell {
-    @apply inline-block [padding:3px_10px] [border-radius:6px] mr-[8px] [font-size:12px]; }
 .dtlx-load-grid a {
     @apply [color:#0d2b6b] font-semibold [font-size:12px]; }
 .dtlx-load-grid {
     @apply [table-layout:fixed]; }
 /* Moc gio nam tren duong ke: moi o la khoang giua hai moc gio. */
-.dtlx-load-hour-grid tbody tr {
-    @apply h-[30px]; }
-.dtlx-load-hour-grid td[rowspan] {
-    @apply [vertical-align:middle]; }
-.dtlx-load-hour-grid .dtlx-load-hour {
-    @apply relative; }
-.dtlx-load-hour-grid .dtlx-load-hour > span {
-    @apply absolute [top:0] left-[50%] [transform:translate(-50%,_-50%)] [padding:0_5px] [background:#f6f7fb] [line-height:1.2] whitespace-nowrap [z-index:1]; }
-.dtlx-load-hour-grid tbody .dtlx-load-hour-end {
-    @apply h-[14px]; }
-.dtlx-load-hour-grid .dtlx-load-hour-end > th,
-.dtlx-load-hour-grid .dtlx-load-hour-end > td {
-    @apply [padding:0] [border:0]; }
 
 /* O chon co tim kiem */
 .dtlx-ss {
@@ -989,38 +704,9 @@ a.dtlx-qldt-brand {
 dialog .dtlx-ss-panel {
     @apply absolute; }
 
-.dtlx-weekday-pick {
-    @apply [border:1px_solid_#dfe5ef] [border-radius:10px] [padding:8px_14px] [margin:10px_0]; }
-.dtlx-weekday-pick legend {
-    @apply font-bold [padding:0_6px]; }
-.dtlx-weekday-pick label {
-    @apply inline-flex items-center gap-[6px] [margin:4px_14px_4px_0] font-semibold; }
-.dtlx-weekday-pick input {
-    @apply [width:auto]; }
-
 /* Chon nhieu giao vien cho lop */
-.dtlx-teacher-row {
-    @apply flex justify-between items-center gap-[10px] [padding:4px_0] [border-bottom:1px_solid_#f1f3f8]; }
-.dtlx-teacher-row:last-child {
-    @apply [border-bottom:0]; }
-.dtlx-teacher-row label {
-    @apply inline-flex items-center gap-[6px] [margin:0] font-medium [text-transform:none] [letter-spacing:0]; }
-.dtlx-teacher-row input {
-    @apply [width:auto]; }
 .dtlx-teacher-search {
     @apply w-[100%]; }
-.dtlx-load-range th a, .dtlx-load-range th {
-    @apply whitespace-nowrap; }
-.dtlx-load-range td {
-    @apply [vertical-align:top] text-left min-w-[74px]; }
-.dtlx-load-chip {
-    @apply block [margin:2px_0] [padding:3px_6px] [border-radius:6px] [font-size:11px] [line-height:1.25] [text-decoration:none]; }
-.dtlx-load-dot {
-    @apply inline-block [margin:1px_2px] [padding:1px_5px] [border-radius:5px] [font-size:10px] [text-decoration:none]; }
-.dtlx-load-range.dtlx-load-grid {
-    @apply [table-layout:auto]; }
-.dtlx-load-grid .dtlx-load-chip.is-busy, .dtlx-load-grid .dtlx-load-dot.is-busy {
-    @apply font-medium; }
 /* Bo loc ngang: nhan tren, o nhap cung chieu cao, thang hang */
 .dtlx-revenue-filter {
     @apply items-end; }
@@ -1039,27 +725,15 @@ dialog .dtlx-ss-panel {
     @apply inline-block [width:auto] min-w-[150px] max-w-[100%] [vertical-align:middle]; }
 .dtlx-qldt-field .dtlx-ss, .dtlx-qldt-form label .dtlx-ss, td .dtlx-ss, .dtlx-qldt-form-grid .dtlx-ss {
     @apply block w-[100%]; }
-.dtlx-qldt-inline-filter .dtlx-ss, .dtlx-qldt-toolbar .dtlx-ss {
-    @apply inline-block [width:auto] min-w-[170px]; }
-.dtlx-qldt-inline-filter, .dtlx-qldt-toolbar form {
-    @apply items-center; }
 .dtlx-ss-button, .dtlx-ss-native {
     @apply ![margin:0]; }
 .dtlx-ss-search {
     @apply ![margin:0_0_6px]; }
 .dtlx-ss {
     @apply [margin:0]; }
-.dtlx-leave-form select {
-    @apply max-w-[240px] mb-[6px]; }
-.dtlx-leave-move {
-    @apply flex flex-wrap gap-[6px] items-center; }
-.dtlx-leave-move input {
-    @apply [width:auto]; }
 
 /* ===== Dien thoai (<= 768px): bang -> the, khong cuon ngang. May tinh giu nguyen. ===== */
 @media (max-width: 768px) {
-    .dtlx-qldt-table-wrap {
-        @apply [overflow:visible] [background:transparent] [box-shadow:none] [border-radius:0]; }
     table.dtlx-qldt-table.dtlx-cards, table.dtlx-qldt-table.dtlx-cards tbody {
         @apply block w-[100%]; }
     table.dtlx-qldt-table.dtlx-cards thead {
@@ -1085,10 +759,6 @@ dialog .dtlx-ss-panel {
         @apply w-[100%] max-w-[100%] [box-sizing:border-box]; }
     table.dtlx-qldt-table.dtlx-cards td:first-child {
         @apply font-bold [color:#0d2b6b]; }
-    table.dtlx-qldt-table.dtlx-cards td.dtlx-qldt-table-empty {
-        @apply block text-center; }
-    table.dtlx-qldt-table.dtlx-cards td.dtlx-qldt-table-empty::before {
-        @apply hidden; }
     td.dtlx-qldt-row-actions, div.dtlx-qldt-row-actions {
         @apply !flex flex-wrap gap-[8px] justify-end [white-space:normal]; }
     td.dtlx-qldt-row-actions > * {
@@ -1099,22 +769,11 @@ dialog .dtlx-ss-panel {
     .dtlx-qldt-main, .dtlx-qldt-body {
         @apply max-w-[100%] overflow-x-hidden; }
 }
-
-@media (max-width: 768px) {
-    .dtlx-ag-teacher {
-        @apply [background:#fff] [border:1px_solid_#e3e9f4] [border-radius:12px] [margin:0_0_12px] [padding:10px_12px]; }
-    .dtlx-ag-teacher h4 {
-        @apply [margin:0_0_8px] [font-size:15px] [color:#0d2b6b]; }
-    .dtlx-ag-teacher h4 small {
-        @apply font-normal [color:#5b6577] ml-[6px]; }
-}
 @media (max-width: 768px) {
     table.dtlx-qldt-table.dtlx-cards td.has-input .dtlx-qldt-field > label {
         @apply hidden; }
     table.dtlx-qldt-table.dtlx-cards td.has-input .dtlx-qldt-field {
         @apply [margin:0]; }
-    table.dtlx-qldt-table.dtlx-cards td .dtlx-qldt-person {
-        @apply justify-end; }
 }
 
 /* ===== Dien thoai: sua loi hien thi tren iPhone/Safari (o ngay, bang cau hinh, bang nhap lieu) ===== */
@@ -1126,7 +785,7 @@ dialog .dtlx-ss-panel {
         @apply [-webkit-appearance:none] [appearance:none] block w-[100%] [min-width:0] max-w-[100%] [box-sizing:border-box] h-[42px] [line-height:1.2] [padding:8px_12px] text-left [background-color:#fff]; }
     input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value {
         @apply text-left [margin:0]; }
-    .dtlx-qldt-field, .dtlx-qldt-form label, .dtlx-calendar-filters label {
+    .dtlx-qldt-field, .dtlx-qldt-form label {
         @apply [min-width:0]; }
     /* Bo loc doanh thu: luoi 2 cot, khong tran */
     .dtlx-revenue-filter {
@@ -1140,14 +799,6 @@ dialog .dtlx-ss-panel {
     .dtlx-revenue-filter .dtlx-ss {
         @apply block w-[100%]; }
     /* Bo loc cua lich */
-    #dtlx-calendar .dtlx-calendar-filters {
-        @apply grid [grid-template-columns:1fr_1fr] gap-[10px]; }
-    #dtlx-calendar .dtlx-calendar-filters label {
-        @apply flex flex-col gap-[4px] [min-width:0]; }
-    #dtlx-calendar .dtlx-calendar-filters input, #dtlx-calendar .dtlx-calendar-filters select, #dtlx-calendar .dtlx-calendar-filters .dtlx-ss {
-        @apply w-[100%] [min-width:0]; }
-    #dtlx-calendar .dtlx-calendar-filters [data-calendar-reset] {
-        @apply [grid-column:1_/_-1]; }
     /* The: khong de rong co dinh cua bang lam tran khung */
     table.dtlx-qldt-table.dtlx-cards {
         @apply ![min-width:0]; }
@@ -1155,40 +806,22 @@ dialog .dtlx-ss-panel {
         @apply ![width:auto] ![min-width:0] max-w-[100%]; }
     table.dtlx-qldt-table.dtlx-cards td input:not([type="checkbox"]):not([type="radio"]), table.dtlx-qldt-table.dtlx-cards td select, table.dtlx-qldt-table.dtlx-cards td textarea {
         @apply max-w-[100%] [box-sizing:border-box]; }
-    .dtlx-nd-table {
-        @apply ![min-width:0]; }
-    .dtlx-nd-table td .dtlx-ss {
-        @apply w-[100%]; }
-    .dtlx-nd-table .dtlx-nd-req {
-        @apply text-left; }
-    .dtlx-nd-table .dtlx-nd-req input {
-        @apply w-[22px] h-[22px]; }
     /* Bang cau hinh giay to: moi giay to 1 the, cac hang xep luoi 4 cot (nhan tren, o tick duoi) */
-    table.dtlx-qldt-config-table.dtlx-cards tr {
-        @apply grid [grid-template-columns:repeat(4,_1fr)] [gap:6px_4px] [padding:10px_12px]; }
     table.dtlx-qldt-config-table.dtlx-cards td:first-child {
         @apply [grid-column:1_/_-1] block ![padding:0_0_6px] [font-size:15px] [border-bottom:1px_solid_#e8ecf4] text-left; }
     table.dtlx-qldt-config-table.dtlx-cards td:first-child::before {
         @apply hidden; }
-    table.dtlx-qldt-config-table.dtlx-cards td:not(:first-child) {
-        @apply flex [flex-direction:column-reverse] items-center gap-[4px] [border:0] ![padding:2px_0] text-center; }
-    table.dtlx-qldt-config-table.dtlx-cards td:not(:first-child)::before {
-        @apply [flex:none] [max-width:none] text-center [font-size:11px] [text-transform:none] [letter-spacing:0]; }
-    table.dtlx-qldt-config-table.dtlx-cards td.has-input {
-        @apply flex; }
     table.dtlx-qldt-config-table.dtlx-cards td.has-input input[type="checkbox"] {
         @apply w-[22px] h-[22px] [margin:0]; }
-    table.dtlx-qldt-config-table.dtlx-cards tr.dtlx-qldt-config-stage {
-        @apply block [background:#eef2f8] [border-radius:8px] [padding:8px_12px] [box-shadow:none] [border:0]; }
     table.dtlx-qldt-config-table.dtlx-cards tr.dtlx-qldt-config-stage td {
         @apply block text-left ![padding:0] [border:0] [color:#0d2b6b] font-bold; }
     table.dtlx-qldt-config-table.dtlx-cards tr.dtlx-qldt-config-stage td::before {
         @apply hidden; }
 }
 @media (max-width: 768px) {
-    .dtlx-qldt-tabs, .dtlx-qldt-subtabs {
+    .dtlx-qldt-tabs {
         @apply flex-wrap [overflow:visible] [gap:4px_6px]; }
-    .dtlx-qldt-tabs a, .dtlx-qldt-subtabs a {
+    .dtlx-qldt-tabs a {
         @apply [white-space:normal] text-center; }
 }
 /* Ten trung tam o thanh tren: khong doi mau khi hover/focus (tranh trung mau nen) */
@@ -1207,15 +840,12 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
     @apply ![color:#fff]; }
 
 /* Document intake: independent cards, shared by student and staff records. */
-.dtlx-qldt-student-form > form,
-.dtlx-qldt-staff-form > form {
+.dtlx-qldt-student-form > form {
     @apply [align-items:start]; }
 .dtlx-qldt-student-form > form > #giay-to {
     @apply [grid-column:1_/_-1]; }
 #giay-to > p {
     @apply max-w-[900px] [color:#667085] [font-size:14px] [line-height:1.6]; }
-.dtlx-qldt-table-wrap:has(> .dtlx-qldt-doc-table) {
-    @apply [overflow:visible] [border:0] [background:transparent]; }
 .dtlx-qldt-doc-table {
     @apply block w-[100%] ![min-width:0] [border:0] [background:transparent]; }
 .dtlx-qldt-doc-table > thead {
@@ -1240,27 +870,10 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
     @apply [grid-column:1] [grid-row:2]; }
 .dtlx-qldt-doc-table > tbody > tr > td:nth-child(3) {
     @apply [grid-column:2] [grid-row:2] [padding:14px] [background:#f6f8fb] [border:1px_dashed_#d5deeb] [border-radius:9px]; }
-.dtlx-qldt-doc-check {
-    @apply [padding:4px_0] [font-size:13px] font-medium gap-[9px]; }
 .dtlx-qldt-doc-check input[type="checkbox"] {
     @apply [flex:0_0_18px] [accent-color:#245bce]; }
-.dtlx-qldt-doc-received-date {
-    @apply block max-w-[240px] mt-[10px] [font-size:12px] font-semibold; }
 .dtlx-qldt-doc-table tr:not(:has(input[name$="[direct]"]:checked)) .dtlx-qldt-doc-received-date {
     @apply hidden; }
-.dtlx-qldt-doc-details {
-    @apply [max-width:none] [min-width:0] mt-[12px]; }
-.dtlx-qldt-doc-details summary {
-    @apply [font-size:13px] font-semibold [padding:6px_0]; }
-.dtlx-qldt-doc-details[open] {
-    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] [column-gap:12px]; }
-.dtlx-qldt-doc-details > summary {
-    @apply [grid-column:1_/_-1]; }
-.dtlx-qldt-doc-details label {
-    @apply [min-width:0] [margin:8px_0_0] font-medium [color:#475467]; }
-.dtlx-qldt-doc-details input,
-.dtlx-qldt-doc-received-date input {
-    @apply mt-[5px] [min-width:0] w-[100%] h-[39px] [padding:8px_10px] [border-radius:7px] [font-size:13px]; }
 .dtlx-qldt-doc-table td:nth-child(3) > small {
     @apply block mb-[10px] [font-size:12px] [line-height:1.5]; }
 .dtlx-qldt-doc-table input[type="file"],
@@ -1269,10 +882,6 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
     @apply block w-[100%] max-w-[100%] [min-width:0] [padding:0] [font-size:12px] [border:0] [background:transparent]; }
 .dtlx-qldt-doc-table input[type="file"]::file-selector-button {
     @apply [padding:8px_11px] mr-[8px] [border:1px_solid_#d5deeb] [border-radius:6px] [background:#fff] [color:#2455a0] cursor-pointer; }
-.dtlx-qldt-doc-file {
-    @apply block [margin:10px_0_0] [font-size:12px] [white-space:normal]; }
-.dtlx-qldt-doc-file input {
-    @apply mt-[5px]; }
 @media (min-width: 1600px) {
     .dtlx-qldt-doc-table > tbody {
         @apply [grid-template-columns:repeat(2,_minmax(0,_1fr))] [align-items:start]; }
@@ -1287,17 +896,7 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
         @apply [grid-column:1] [grid-row:auto] text-left; }
     .dtlx-qldt-doc-table > tbody > tr > td:nth-child(4) {
         @apply [order:-1]; }
-    .dtlx-qldt-doc-details[open] {
-        @apply [grid-template-columns:minmax(0,_1fr)]; }
 }
-.dtlx-qldt-doc-details[open] {
-    @apply block; }
-.dtlx-qldt-doc-details input,
-.dtlx-qldt-doc-received-date input {
-    @apply [border:1px_solid_#cdd8e8] [background:#fff] [color:#173155] [font-family:inherit]; }
-.dtlx-qldt-doc-details input:focus,
-.dtlx-qldt-doc-received-date input:focus {
-    @apply [outline:0] [border-color:#5587e6] [box-shadow:0_0_0_3px_#eaf0fc]; }
 
 /* Bảng dữ liệu: kẻ sọc (zebra striped) + phân trang phía trình duyệt (js/qldt-table.js) */
 .dtlx-qldt-table tbody tr.dtlx-alt > td, .dtlx-qldt-table tbody tr.dtlx-alt > th {
@@ -1330,21 +929,9 @@ a.dtlx-qldt-nav-link:hover, a.dtlx-qldt-nav-link:focus, a.dtlx-qldt-nav-link:act
 
 /* ===== Responsive: không cuộn ngang trên điện thoại ===== */
 @media (max-width: 768px) {
-    .dtlx-sbc {
-        @apply !hidden; }
-    .dtlx-sbc-day {
-        @apply [background:#fff] [border:1px_solid_#e3e9f4] [border-radius:12px] [margin:0_0_10px] [padding:8px_12px]; }
-    .dtlx-sbc-day.is-today {
-        @apply [border-color:#1f4fd8] [box-shadow:0_0_0_2px_rgba(31,79,216,.12)]; }
-    .dtlx-sbc-day h3 {
-        @apply [margin:0_0_6px] [font-size:14px] [color:#0d2b6b]; }
     .dtlx-sbc-item { @apply grid [grid-template-columns:92px_1fr] [gap:0_10px] w-[100%] text-left [background:var(--c,_#f5f8ff)] [border-radius:8px] [padding:8px_10px] [margin:0_0_6px] [font:inherit] cursor-pointer; border: 0; border-left: 4px solid var(--b, #8aa0d6); }
-    .dtlx-sbc-item .dtlx-sbc-time {
-        @apply font-bold [color:#0d2b6b] [grid-row:span_3]; }
-    .dtlx-sbc-item small, .dtlx-sbc-item em {
-        @apply [grid-column:2] [font-size:12px] [color:#5b6577] [font-style:normal]; }
     /* Lịch tổng (lưới giáo viên × giờ): điện thoại dùng danh sách từng giáo viên bên dưới */
-    #dtlx-bd, .dtlx-bd-legend {
+    #dtlx-bd {
         @apply !hidden; }
     /* Mọi khối nội dung không được rộng hơn khung nhìn */
     .dtlx-qldt-main img, .dtlx-qldt-main video, .dtlx-qldt-main canvas, .dtlx-qldt-main iframe, .dtlx-qldt-main svg {

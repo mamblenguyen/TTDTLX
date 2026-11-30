@@ -54,7 +54,7 @@ function renderTabs(c: Ctx, active: string, pending: Pending): string {
   }
   html += '</nav>';
   if (currentTab && currentTab.pages.length > 1) {
-    html += '<nav class="dtlx-qldt-subtabs dtlx-no-print" aria-label="Mục con">';
+    html += '<nav class="dtlx-qldt-subtabs dtlx-no-print [@mediaprint]:!hidden flex flex-wrap gap-[8px] [margin:0_0_18px] [&_a]:[padding:7px_14px] [&_a]:[border:1px_solid_#d5dceb] [&_a]:[border-radius:999px] [&_a]:[background:#fff] [&_a]:[color:#3d4659] [&_a]:[font-size:13px] [&_a]:font-semibold [&_a]:[text-decoration:none] [&_a:hover]:[border-color:#0d2b6b] [&_a:hover]:[color:#0d2b6b] [&_a.is-active]:[background:#0d2b6b] [&_a.is-active]:[border-color:#0d2b6b] [&_a.is-active]:[color:#fff] max-[768px]:flex-wrap max-[768px]:[overflow:visible] max-[768px]:[gap:4px_6px] max-[768px]:[&_a]:[white-space:normal] max-[768px]:[&_a]:text-center" aria-label="Mục con">';
     for (const p of currentTab.pages) {
       const isCur = p.slug === current;
       html += `<a href="${esc(url(p.slug, p.args))}" class="${isCur ? 'is-active' : ''}"${isCur ? ' aria-current="page"' : ''}>${esc(p.label)}${badge(pending[p.slug] ?? 0)}</a>`;
@@ -219,8 +219,8 @@ ${branchFilterHtml(c)}
 </aside>
 ${tabBar}<main class="dtlx-qldt-main">
 ${renderTabs(c, active, pending)}
-<h1 class="dtlx-qldt-page-title">${esc(title)}</h1>
-<div class="dtlx-qldt-page-actions">${pageLinks(c, active)}</div>
+<h1 class="[@mediaprint]:!hidden [body.dtlx-qldt-body_&]:font-bold [.dtlx-qldt-body_&]:[font-size:var(--fs-title)] [font-size:22px] font-semibold [color:#0d2b6b] [margin:0_0_22px] max-[560px]:[font-size:20px] max-[560px]:mb-[16px]">${esc(title)}</h1>
+<div class="[@mediaprint]:!hidden [.dtlx-qldt-body_&]:flex [.dtlx-qldt-body_&]:flex-wrap [.dtlx-qldt-body_&]:justify-end [.dtlx-qldt-body_&]:gap-[10px] [.dtlx-qldt-body_&]:mb-[16px] [.dtlx-qldt-body_&:empty]:hidden">${pageLinks(c, active)}</div>
 ${zaloReminder(c, active, pending)}`;
 }
 
@@ -229,7 +229,7 @@ const ZALO_REMIND_PAGES = ['lich-tong', 'lich-hoc', 'lich-ca-nhan', 'lich-nghiep
 function zaloReminder(c: Ctx, active: string, pending: Pending): string {
   const n = pending['bao-zalo'] ?? 0;
   if (!n || !isOffice(c.me) || !ZALO_REMIND_PAGES.includes(active)) return '';
-  return `<div class="dtlx-qldt-card dtlx-qldt-note dtlx-no-print" role="status"><strong>${n} học viên cần báo qua Zalo</strong> về thay đổi lịch/học phí. <a href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>
+  return `<div class="dtlx-qldt-card dtlx-no-print [line-height:1.6]" role="status"><strong>${n} học viên cần báo qua Zalo</strong> về thay đổi lịch/học phí. <a href="${esc(url('bao-zalo'))}">Mở danh sách báo Zalo</a></div>
 `;
 }
 

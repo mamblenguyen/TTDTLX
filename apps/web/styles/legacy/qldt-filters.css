@@ -8,91 +8,23 @@
     @apply [grid-column:1_/_-1]; }
   .dtlx-qldt-body .dtlx-qldt-inline-filter :is(input:not([type="hidden"]), select, .dtlx-ss) {
     @apply w-[100%] [min-width:0] [max-width:none] [flex:none] [margin:0]; }
-  .dtlx-qldt-body .dtlx-qldt-inline-filter > :is(button, .dtlx-qldt-btn) {
-    @apply [grid-column:1_/_-1] justify-center text-center [margin:0]; }
-  .dtlx-qldt-body .dtlx-qldt-toolbar {
-    @apply gap-[10px]; }
-  .dtlx-qldt-body .dtlx-qldt-toolbar > span {
-    @apply [flex:1_1_auto]; }
 
   /* ---- Lịch tổng: hàng điều hướng ngày, ô chọn ngày, phần xuất Excel ---- */
-  body.dtlx-qldt-body .dtlx-bd-toolbar {
-    @apply grid [grid-template-columns:52px_minmax(0,_1fr)_52px] gap-[10px] [margin:12px_0]; }
-  body.dtlx-qldt-body .dtlx-bd-toolbar > a.dtlx-qldt-btn {
-    @apply justify-center [margin:0]; }
   body.dtlx-qldt-body .dtlx-bd-toolbar > button[onclick*="print"] {
     @apply hidden; }           /* in lịch từ điện thoại ít dùng; máy tính vẫn có */
-  body.dtlx-qldt-body .dtlx-bd-toolbar > :is(.dtlx-bd-date, body.dtlx-qldt-body .dtlx-bd-export, body.dtlx-qldt-body .dtlx-bd-legend) {
-    @apply [grid-column:1_/_-1] [margin:0]; }
-  body.dtlx-qldt-body .dtlx-bd-date label, body.dtlx-qldt-body .dtlx-bd-export label {
-    @apply text-left flex flex-col items-stretch gap-[4px] [font-size:12.5px] font-semibold [color:#475467] [margin:0]; }
-  body.dtlx-qldt-body .dtlx-bd-date input, body.dtlx-qldt-body .dtlx-bd-export input {
-    @apply w-[100%] [min-width:0] [margin:0]; }
-  body.dtlx-qldt-body .dtlx-bd-export {
-    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [padding:12px] [border:1px_solid_#e6eaf2] [border-radius:10px] [background:#f8fafc]; }
-  body.dtlx-qldt-body .dtlx-bd-export::before { @apply [grid-column:1_/_-1] [font-size:13px] font-bold [color:#1c2840]; content: "Xuất Excel theo khoảng ngày"; }
-  body.dtlx-qldt-body .dtlx-bd-export > button {
-    @apply [grid-column:1_/_-1] justify-center [margin:0]; }
-  body.dtlx-qldt-body .dtlx-cap {
-    @apply [font-size:0]; }                                                 /* thay "Xuất Excel từ" / "đến" bằng nhãn ngắn, rõ nghĩa hơn khi ô nằm riêng */
-  body.dtlx-qldt-body .dtlx-cap::before {
-    @apply [content:attr(data-short)] [font-size:12.5px]; }
-  body.dtlx-qldt-body .dtlx-bd-legend {
-    @apply [margin-left:0] flex-wrap [gap:8px_14px]; }
+  body.dtlx-qldt-body .dtlx-bd-export::before { @apply [grid-column:1_/_-1] [font-size:13px] font-bold [color:#1c2840]; content: "Xuất Excel theo khoảng ngày"; }                                                 /* thay "Xuất Excel từ" / "đến" bằng nhãn ngắn, rõ nghĩa hơn khi ô nằm riêng */
 
-  /* ---- Giờ dạy giáo viên: dòng "← Trước | ngày | Sau → | Hôm nay" ---- */
-  .dtlx-gd-nav {
-    @apply grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] gap-[10px] items-center [margin:4px_0_12px]; }
-  .dtlx-gd-nav > strong {
-    @apply [grid-column:1_/_-1] [order:-1] text-center [font-size:17px] [color:#1c2840]; }
-  .dtlx-gd-nav > a {
-    @apply justify-center text-center [margin:0]; }
-  .dtlx-gd-nav > a:nth-of-type(3) {
-    @apply [order:2]; }                              /* Hôm nay ở giữa */
-  .dtlx-gd-nav > a:nth-of-type(2) {
-    @apply [order:3]; }
+  /* ---- Giờ dạy giáo viên: dòng "← Trước | ngày | Sau → | Hôm nay" ---- */                              /* Hôm nay ở giữa */
 
   /* ---- Lọc giáo viên ở Đăng ký lịch học ---- */
-  body.dtlx-qldt-body .dtlx-sbc-filter {
-    @apply [margin:0_0_10px] w-[100%]; }
-  body.dtlx-qldt-body .dtlx-sbc-filter label {
-    @apply flex flex-col items-stretch gap-[4px] [font-size:12.5px] font-semibold [color:#475467]; }
-  body.dtlx-qldt-body .dtlx-sbc-filter select {
-    @apply w-[100%]; }
 }
 
 /* ---- Lịch tháng/tuần/ngày: tiêu đề, hàng ‹ Hôm nay ›, nút chọn chế độ xem chiếm đủ ngang ---- */
 @media (max-width: 600px) {
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav {
-    @apply [margin:0] [padding:0] w-[100%]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading {
-    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [margin:0_0_14px]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > p {
-    @apply [grid-column:1_/_-1]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-heading > :is(a, button) {
-    @apply flex items-center justify-center text-center [margin:0] min-h-[52px] [height:auto] [align-self:stretch]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar {
-    @apply grid [grid-template-columns:minmax(0,_1fr)] gap-[10px] [padding:12px] [justify-content:stretch]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-toolbar h2 {
-    @apply [order:-1] [width:auto] [grid-column:1] text-left; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav {
-    @apply [grid-column:1] [grid-row:auto] grid [grid-template-columns:52px_minmax(0,_1fr)_52px] gap-[8px]; }
   body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="-1"] {
     @apply [order:1]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-today] {
-    @apply [order:2]; }
   body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-nav > [data-calendar-nav="1"] {
     @apply [order:3]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch {
-    @apply [grid-column:1] [grid-row:auto] [margin:0] grid [grid-template-columns:repeat(3,_minmax(0,_1fr))] w-[100%]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-schedule-view-switch > button {
-    @apply justify-center; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters {
-    @apply grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] gap-[10px] [align-items:end]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters label {
-    @apply [max-width:none] [min-width:0] [flex:none]; }
-  body.dtlx-qldt-body #dtlx-calendar .dtlx-calendar-filters [data-calendar-reset] {
-    @apply [grid-column:1_/_-1] [margin:0] w-[100%]; }
 }
 
 /* ---- Nút "Bộ lọc" (thu gọn bộ lọc trên điện thoại) ---- */
@@ -136,8 +68,4 @@
     @apply !block ![max-width:none] mb-[6px]; }
   table.dtlx-cards td:has(.dtlx-progress-wrap) > .dtlx-cell-body {
     @apply block text-left; }
-  table.dtlx-cards td .dtlx-progress-wrap {
-    @apply [min-width:0] w-[100%]; }
-  table.dtlx-cards td .dtlx-progress-wrap > small {
-    @apply text-left; }
 }
