@@ -6,6 +6,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        accent: '#ffc72c',
         brand: { DEFAULT: '#0d2b6b', hover: '#1a43a0', active: '#091f4d', soft: '#eaf0ff', ring: '#93c5fd' },
         danger: { DEFAULT: '#b32d2e', soft: '#fbe7e7' },
         success: { DEFAULT: '#116a39', soft: '#e6f5ec' },
