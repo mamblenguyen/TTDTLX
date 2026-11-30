@@ -1,21 +1,6 @@
 /* nguồn: lib/qldt/views/chi-nhanh.ts (khối 1) */
-.dtlx-code {
-  @apply inline-block [background:#e4ecff] [color:#1c3d8f] [border-radius:6px] [padding:1px_8px] font-bold;
-}
-.dtlx-def {
-  @apply [background:#e0f3e7] [color:#1d6b3a] [font-size:11px] [padding:0_6px] [border-radius:8px] ml-[6px];
-}
 .dtlx-off {
   @apply [opacity:.55];
-}
-.dtlx-bdg {
-  @apply inline-block [padding:1px_10px] [border-radius:10px] [font-size:12px];
-}
-.dtlx-bdg.on {
-  @apply [background:#e0f3e7] [color:#1d6b3a];
-}
-.dtlx-bdg.off {
-  @apply [background:#e6e6e6] [color:#555];
 }
 @media(max-width:760px) {
   .dtlx-branch-table thead {

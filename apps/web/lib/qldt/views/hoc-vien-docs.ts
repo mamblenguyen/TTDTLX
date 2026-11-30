@@ -15,18 +15,18 @@ const ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp';
 export function docRow(i: number, type: string, label: string, note: string, badge: string, status: Partial<DocStatus> | null, admin: boolean, attrs = '', badgeAttrs = ''): string {
   const st = status ?? {}; const direct = st.direct ?? null, files = st.files ?? {};
   const sides = type === 'CCCD';
-  let h = `<tr${attrs}><td><strong>${esc(label)}</strong>${badge ? ` <span class="dtlx-qldt-badge dtlx-qldt-badge-gray"${badgeAttrs}>${esc(badge)}</span>` : ''}${note ? `<br><small>${esc(note)}</small>` : ''}</td><td>`;
+  let h = `<tr${attrs}><td><strong>${esc(label)}</strong>${badge ? ` <span class="dtlx-qldt-badge-gray [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold"${badgeAttrs}>${esc(badge)}</span>` : ''}${note ? `<br><small>${esc(note)}</small>` : ''}</td><td>`;
   if (admin) {
-    h += `<input type="hidden" name="docs[${i}][type]" value="${esc(type)}"><label class="dtlx-qldt-doc-check"><input type="checkbox" name="docs[${i}][direct]" value="1"${direct ? ' checked=\'checked\'' : ''}> Đã nhận bản giấy</label>`;
-    h += `<label class="dtlx-qldt-doc-check"><input type="checkbox" name="docs[${i}][verified]" value="1"${direct && (!('verified' in direct) || direct.verified) ? ' checked=\'checked\'' : ''}> Đã kiểm tra bản giấy hợp lệ</label>`;
-    h += `<label class="dtlx-qldt-doc-received-date">Ngày nhận bản giấy<input type="date" name="docs[${i}][date]" max="${esc(today())}" value="${esc(direct?.date ?? today())}" aria-label="Ngày nhận ${esc(label)}"></label>`;
+    h += `<input type="hidden" name="docs[${i}][type]" value="${esc(type)}"><label class="dtlx-qldt-doc-check flex items-center gap-[8px] [margin:0_0_4px] font-semibold [white-space:normal] [.dtlx-qldt-student-form_&]:[white-space:normal] [.dtlx-qldt-staff-form_&]:[white-space:normal] [padding:4px_0] [font-size:13px] font-medium gap-[9px]"><input type="checkbox" name="docs[${i}][direct]" value="1"${direct ? ' checked=\'checked\'' : ''}> Đã nhận bản giấy</label>`;
+    h += `<label class="dtlx-qldt-doc-check flex items-center gap-[8px] [margin:0_0_4px] font-semibold [white-space:normal] [.dtlx-qldt-student-form_&]:[white-space:normal] [.dtlx-qldt-staff-form_&]:[white-space:normal] [padding:4px_0] [font-size:13px] font-medium gap-[9px]"><input type="checkbox" name="docs[${i}][verified]" value="1"${direct && (!('verified' in direct) || direct.verified) ? ' checked=\'checked\'' : ''}> Đã kiểm tra bản giấy hợp lệ</label>`;
+    h += `<label class="dtlx-qldt-doc-received-date block max-w-[240px] mt-[10px] [font-size:12px] font-semibold [&_input]:mt-[5px] [&_input]:[min-width:0] [&_input]:w-[100%] [&_input]:h-[39px] [&_input]:[padding:8px_10px] [&_input]:[border-radius:7px] [&_input]:[font-size:13px] [&_input]:[border:1px_solid_#cdd8e8] [&_input]:[background:#fff] [&_input]:[color:#173155] [&_input]:[font-family:inherit] [&_input:focus]:[outline:0] [&_input:focus]:[border-color:#5587e6] [&_input:focus]:[box-shadow:0_0_0_3px_#eaf0fc]">Ngày nhận bản giấy<input type="date" name="docs[${i}][date]" max="${esc(today())}" value="${esc(direct?.date ?? today())}" aria-label="Ngày nhận ${esc(label)}"></label>`;
   }
   if (direct) h += `<small>Nhận ngày ${esc(dateVn(direct.date ?? ''))}${direct.staff ? ' · ' + esc(direct.staff_name ?? '') : ''}</small>`;
   else if (!admin) h += '—';
   const online = st.online ? { document_no: st.online.documentNo, issue_date: st.online.issueDate, expiry_date: st.online.expiryDate, issuer: st.online.issuer } : {};
   const info: Record<string, any> = direct ?? online;
   if (admin) {
-    h += `<details class="dtlx-qldt-doc-details"${direct ? ' open' : ''}><summary>Thông tin cơ bản để tra cứu</summary><div class="grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] [gap:4px_12px] max-[640px]:[grid-template-columns:minmax(0,_1fr)]">`;
+    h += `<details class="dtlx-qldt-doc-details mt-[10px] min-w-[180px] max-w-[280px] [&_summary]:cursor-pointer [&_summary]:[color:#175cd3] [&_label]:block [&_label]:mt-[8px] [&_label]:[font-size:12px] [&_input]:block [&_input]:w-[100%] [&_input]:[box-sizing:border-box] [max-width:none] [min-width:0] mt-[12px] [&_summary]:[font-size:13px] [&_summary]:font-semibold [&_summary]:[padding:6px_0] [&[open]]:grid [&[open]]:[grid-template-columns:repeat(2,_minmax(0,_1fr))] [&[open]]:[column-gap:12px] [&_>_summary]:[grid-column:1_/_-1] [&_label]:[min-width:0] [&_label]:[margin:8px_0_0] [&_label]:font-medium [&_label]:[color:#475467] [&_input]:mt-[5px] [&_input]:[min-width:0] [&_input]:h-[39px] [&_input]:[padding:8px_10px] [&_input]:[border-radius:7px] [&_input]:[font-size:13px] max-[640px]:[&[open]]:[grid-template-columns:minmax(0,_1fr)] [&[open]]:block [&_input]:[border:1px_solid_#cdd8e8] [&_input]:[background:#fff] [&_input]:[color:#173155] [&_input]:[font-family:inherit] [&_input:focus]:[outline:0] [&_input:focus]:[border-color:#5587e6] [&_input:focus]:[box-shadow:0_0_0_3px_#eaf0fc]"${direct ? ' open' : ''}><summary>Thông tin cơ bản để tra cứu</summary><div class="grid [grid-template-columns:repeat(2,_minmax(0,_1fr))] [gap:4px_12px] max-[640px]:[grid-template-columns:minmax(0,_1fr)]">`;
     for (const [key, caption] of [['document_no', 'Số giấy tờ'], ['issue_date', 'Ngày cấp'], ['expiry_date', 'Ngày hết hạn'], ['issuer', 'Nơi cấp / cơ sở cấp']] as const)
       h += `<label>${esc(caption)}<input type="${key === 'issue_date' || key === 'expiry_date' ? 'date' : 'text'}" name="docs[${i}][${key}]" value="${esc(info[key] ?? '')}" aria-label="${esc(caption + ' ' + label)}"></label>`;
     h += '</div></details>';
@@ -40,23 +40,23 @@ export function docRow(i: number, type: string, label: string, note: string, bad
     if (admin && !isHiddenPage('ho-so-so') && f.status === 'pending') h += `<a href="${esc(url('ho-so-so', { review_id: f.id }))}">Kiểm tra tài liệu #${f.id}</a><br>`;
   }
   if (admin) {
-    if (sides) h += `<label class="dtlx-qldt-doc-file">Mặt trước <input type="file" name="doc_file_${i}" accept="${ACCEPT}"></label><label class="dtlx-qldt-doc-file">Mặt sau <input type="file" name="doc_file_${i}_b" accept="${ACCEPT}"></label>`;
+    if (sides) h += `<label class="flex items-center gap-[6px] [margin:0_0_4px] [font-size:12px] font-semibold whitespace-nowrap block [margin:10px_0_0] [white-space:normal] [&_input]:mt-[5px]">Mặt trước <input type="file" name="doc_file_${i}" accept="${ACCEPT}"></label><label class="flex items-center gap-[6px] [margin:0_0_4px] [font-size:12px] font-semibold whitespace-nowrap block [margin:10px_0_0] [white-space:normal] [&_input]:mt-[5px]">Mặt sau <input type="file" name="doc_file_${i}_b" accept="${ACCEPT}"></label>`;
     else h += `<input type="file" name="doc_file_${i}" accept="${ACCEPT}" aria-label="Tải file ${esc(label)}">`;
   } else if (!Object.keys(files).length) h += '—';
   h += '</td><td>';
   if (st.ok) {
     const how: string[] = []; if (direct) how.push('trực tiếp');
     if (Object.values(files).some((f) => f.status === 'valid')) how.push('online');
-    h += `<span class="dtlx-qldt-badge dtlx-qldt-badge-green">Đã kiểm tra hợp lệ${how.length ? ' (' + esc(how.join(' + ')) + ')' : ''}</span>`;
-  } else if (st.expired) h += '<span class="dtlx-qldt-badge dtlx-qldt-badge-red">Giấy tờ đã hết hạn</span>';
-  else if (st.partial) h += `<span class="dtlx-qldt-badge dtlx-qldt-badge-gray">${esc(st.partial)}</span>`;
-  else if (direct && direct.expiry_date && direct.expiry_date < today()) h += '<span class="dtlx-qldt-badge dtlx-qldt-badge-red">Bản giấy đã hết hạn</span>';
-  else if (Object.keys(files).length || direct) h += '<span class="dtlx-qldt-badge dtlx-qldt-badge-gray">Chờ kiểm tra</span>';
-  else h += `<span class="dtlx-qldt-badge dtlx-qldt-badge-${badge && badgeAttrs === '' ? 'red' : 'gray'}">Chưa nộp</span>`;
+    h += `<span class="dtlx-qldt-badge-green [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">Đã kiểm tra hợp lệ${how.length ? ' (' + esc(how.join(' + ')) + ')' : ''}</span>`;
+  } else if (st.expired) h += '<span class="dtlx-qldt-badge-red [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">Giấy tờ đã hết hạn</span>';
+  else if (st.partial) h += `<span class="dtlx-qldt-badge-gray [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">${esc(st.partial)}</span>`;
+  else if (direct && direct.expiry_date && direct.expiry_date < today()) h += '<span class="dtlx-qldt-badge-red [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">Bản giấy đã hết hạn</span>';
+  else if (Object.keys(files).length || direct) h += '<span class="dtlx-qldt-badge-gray [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">Chờ kiểm tra</span>';
+  else h += `<span class="dtlx-qldt-badge-${badge && badgeAttrs === '' ? 'red' : 'gray'} [details.dtlx-sec>summary_&]:font-normal [.dtlx-qldt-body_&]:[font-size:var(--fs-small)] inline-block [padding:3px_10px] [border-radius:999px] [font-size:11px] font-bold">Chưa nộp</span>`;
   return h + '</td></tr>';
 }
 
-export const docTableHead = () => '<div class="dtlx-qldt-table-wrap"><table class="dtlx-qldt-table dtlx-qldt-doc-table"><thead><tr><th>Giấy tờ</th><th>Bản giấy / thông tin tra cứu</th><th>Bản số (scan / tải file)</th><th>Tình trạng kiểm tra</th></tr></thead><tbody>';
+export const docTableHead = () => '<div class="dtlx-qldt-table-wrap [background:#fff] [border-radius:10px] overflow-x-auto [box-shadow:0_2px_10px_rgba(13,43,107,.06)] [.dtlx-qldt-body_&]:max-w-[100%] [.dtlx-qldt-body_&]:mb-[20px] max-[768px]:[overflow:visible] max-[768px]:[background:transparent] max-[768px]:[box-shadow:none] max-[768px]:[border-radius:0] [&:has(>_.dtlx-qldt-doc-table)]:[overflow:visible] [&:has(>_.dtlx-qldt-doc-table)]:[border:0] [&:has(>_.dtlx-qldt-doc-table)]:[background:transparent]"><table class="dtlx-qldt-table dtlx-qldt-doc-table"><thead><tr><th>Giấy tờ</th><th>Bản giấy / thông tin tra cứu</th><th>Bản số (scan / tải file)</th><th>Tình trạng kiểm tra</th></tr></thead><tbody>';
 
 interface Doc { type: string; label: string; group: string; required: boolean; note: string; status: DocStatus }
 
@@ -64,7 +64,7 @@ interface Doc { type: string; label: string; group: string; required: boolean; n
 export function renderDocuments(c: Ctx, docs: Doc[], operationToken: string): string {
   const admin = isOffice(c.me);
   let h = `<div class="dtlx-qldt-card" id="giay-to"><h2>Giấy tờ đã nộp</h2><p>Bản giấy và bản scan có thể lưu cùng một giấy tờ. Tick “Đã nhận bản giấy” để ghi nhận tiếp nhận; chỉ tick “Đã kiểm tra bản giấy hợp lệ” sau khi đối chiếu. Tải scan PDF/JPG/PNG/WebP (tối đa 15 MB) để tra cứu nhanh qua nút Xem file. File mới chờ kiểm tra tại Kho hồ sơ số; CCCD tải đủ 2 mặt. Giấy tờ bắt buộc theo <a href="${esc(url('cai-dat-giay-to'))}">Cài đặt → Giấy tờ theo hạng</a>.</p>`;
-  if (admin) h += `<form method="post" enctype="multipart/form-data" class="dtlx-qldt-form dtlx-qldt-doc-intake"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="operation_token" value="${esc(operationToken)}"><input type="hidden" name="business_action" value="document_intake">`;
+  if (admin) h += `<form method="post" enctype="multipart/form-data" class="dtlx-qldt-form"><input type="hidden" name="dtlx_qldt_csrf" value="${esc(c.me!.csrf)}"><input type="hidden" name="operation_token" value="${esc(operationToken)}"><input type="hidden" name="business_action" value="document_intake">`;
   h += docTableHead();
   docs.forEach((d, i) => { h += docRow(i, d.type, d.label, d.note, d.required ? (d.group === 'thi' ? 'Bắt buộc khi dự thi' : 'Bắt buộc') : '', d.status, admin); });
   h += '</tbody></table></div>';

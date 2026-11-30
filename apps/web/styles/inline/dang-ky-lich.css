@@ -1,19 +1,4 @@
 /* nguồn: lib/qldt/views/dang-ky-lich.ts (khối 1) */
-.dtlx-qchips {
-  @apply flex flex-wrap gap-[8px] [margin:0_0_10px];
-}
-.dtlx-qchip {
-  @apply inline-flex gap-[6px] items-center min-h-[40px] [padding:0_14px] [border-radius:999px] [border:1px_solid_#cbd5e1] [background:#fff] [color:#0d2b6b] [text-decoration:none] font-bold;
-}
-.dtlx-qchip.on {
-  @apply [background:#0d2b6b] [color:#fff] [border-color:#0d2b6b];
-}
-.dtlx-qchip b {
-  @apply [background:#fde3e3] [color:#b32d2e] [border-radius:999px] [padding:0_8px];
-}
-.dtlx-qchip.on b {
-  @apply [background:#fff] [color:#0d2b6b];
-}
 .dtlx-qbulk {
   @apply sticky [bottom:0] [background:#fff] [border-top:1px_solid_#dfe5ee] [padding:10px_0] flex flex-wrap gap-[8px] items-center;
 }

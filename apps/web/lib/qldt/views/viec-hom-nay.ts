@@ -38,10 +38,10 @@ export const view: View = {
     let b = hello(c.me!.name, `${day} · Việc hôm nay`);
     if (!sections.length) b += card('Không còn việc nào đang chờ', empty('Mọi việc đã được xử lý. Học viên dùng app và Zalo OA nhận thông báo tự động.'), { full: true });
     else {
-      b += `<p class="dd-sub !mb-[12px] [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]"><strong>${d.total}</strong> việc đang chờ. Việc gấp nằm trên cùng; mỗi việc có nút bấm ngay tại chỗ.</p>`;
+      b += `<p class="!mb-[12px] [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]"><strong>${d.total}</strong> việc đang chờ. Việc gấp nằm trên cùng; mỗi việc có nút bấm ngay tại chỗ.</p>`;
       b += grid(sections.map((s) => card(s.title, (s.items.length ? list((s.items as any[]).map((it) => itemRow(c, it))) : '')
-        + (s.count > s.items.length ? `<p class="dd-sub [margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Và ${s.count - s.items.length} việc khác.</p>` : '')
-        + (s.cta ? `<div class="dd-act !mt-[10px] !flex-wrap [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(link(s.cta.link), s.cta.label, true)}${s.more ? btn(link(s.more), 'Xem tất cả') : ''}</div>` : (s.more ? `<div class="dd-act !mt-[10px] [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(link(s.more), 'Xem tất cả')}</div>` : '')),
+        + (s.count > s.items.length ? `<p class="[margin:0_0_8px] [color:var(--dd-mt)] [font-size:13px] [line-height:1.5]">Và ${s.count - s.items.length} việc khác.</p>` : '')
+        + (s.cta ? `<div class="!mt-[10px] !flex-wrap [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(link(s.cta.link), s.cta.label, true)}${s.more ? btn(link(s.more), 'Xem tất cả') : ''}</div>` : (s.more ? `<div class="!mt-[10px] [align-self:center] [flex:0_0_auto] flex gap-[6px] items-center [.dd-page_&_.dtlx-qldt-btn]:[margin:0] [.dd-page_&_.dtlx-qldt-btn]:whitespace-nowrap">${btn(link(s.more), 'Xem tất cả')}</div>` : '')),
       { count: s.count, tone: s.tone === 'info' ? '' : s.tone, sub: s.hint, full: s.key === 'zalo' })));
     }
     return layoutStart(c, SLUG, 'Việc hôm nay') + flash(c) + page(b) + COPY_SCRIPT + layoutEnd();
