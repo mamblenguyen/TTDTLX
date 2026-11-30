@@ -1,4 +1,8 @@
 import { redirect } from 'next/navigation';
+import { ActionForm } from '@/components/forms/ActionForm';
+import { Field } from '@/components/ui/Field';
+import { isOffice } from '@/lib/permissions';
+import { onlineHoursAction } from './actions';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -35,6 +39,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
     const r = await api<Detail>(`/tien-do/${id}`);
     if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Không tìm thấy học viên.', type: 'error' }));
     const d = r.data;
+    const sd = isOffice(me) ? await api<{ curriculum: { canEditOnline?: boolean; token: string; onlineHours?: number | string; hasRows?: boolean } }>(`/students/${id}/detail`) : null, cu = sd && sd.status === 200 ? sd.data.curriculum : null;
     return (
       <>
         {head('Chi tiết tiến độ học')}
@@ -45,6 +50,15 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           <Tag tone={d.ready ? 'ok' : 'neutral'}>{d.ready ? 'Đủ điều kiện dự thi' : 'Chưa đủ điều kiện dự thi'}</Tag>
           {!d.ready ? <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-brand">Xem {d.reasons.length} điều kiện còn thiếu</summary><ul className="mt-2 list-disc pl-5">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul></details> : null}
         </Card>
+        {cu?.canEditOnline ? (
+          <Card className="mb-5">
+            <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Giờ lý thuyết online</h2>
+            <ActionForm action={onlineHoursAction.bind(null, id)} submit="Lưu giờ online" className="max-w-sm">
+              <input type="hidden" name="operation_token" value={cu.token} />
+              <Field label="Giờ học lý thuyết online đã hoàn thành" name="online_hours" type="number" min={0} step="0.01" defaultValue={String(Number(cu.onlineHours) || 0)} />
+            </ActionForm>
+          </Card>
+        ) : null}
         {d.items.length ? (
           <section className="mb-5"><h2 className="mb-2.5 text-[17px] font-bold text-slate-800">Tiến độ theo nội dung</h2>
             <DataTable head={['Nội dung', 'Đã học / yêu cầu', 'Tiến độ', 'Tình trạng']} rows={d.items.map((p) => [<span key="n"><strong>{p.name}</strong>{p.required ? '' : <small className="text-slate-500"> (không bắt buộc)</small>}{p.note ? <small className="block text-slate-500">{p.note}</small> : null}</span>, p.text, <Progress key="p" percent={p.pct} />, <Tag key="s" tone={TONE[p.status[0]] ?? 'neutral'}>{p.status[1]}</Tag>])} /></section>

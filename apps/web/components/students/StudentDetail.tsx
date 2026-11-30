@@ -40,7 +40,7 @@ const Fold = ({ id, title, badge, children, open }: { id?: string; title: string
 const Stat = ({ k, v, sub }: { k: string; v: string; sub?: ReactNode }) => <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3"><small className="block text-[12.5px] text-slate-500">{k}</small><b className="block text-lg tabular-nums text-slate-800">{v}</b>{sub}</div>;
 
 /** Hồ sơ học viên: tóm tắt, thông tin, kiểm tra tiếp nhận, giấy tờ, hồ sơ theo quy định, lịch lý thuyết, nội dung học, học phí và lịch sử. */
-export function StudentDetail({ d, office, scheduler, docsAction, hoursAction, theory }: { d: StudentDetailData; office: boolean; scheduler: boolean; docsAction: Act; hoursAction: Act; theory: TheoryData | null }) {
+export function StudentDetail({ d, office, scheduler, docsAction, links, theory }: { d: StudentDetailData; office: boolean; scheduler: boolean; docsAction: Act; links: { progress: boolean; fees: boolean; audit: boolean }; theory: TheoryData | null }) {
   const m = d.meta, id = d.id, showFees = !scheduler, f = d.fees, cu = d.curriculum;
   const checkOk = Object.values(d.checklist).filter(Boolean).length, checkAll = Object.keys(d.checklist).length;
   const lacking = d.items.filter((it) => !it.ok), blocking = lacking.filter((it) => it.blocking).length;
@@ -87,34 +87,16 @@ export function StudentDetail({ d, office, scheduler, docsAction, hoursAction, t
 
       {office && theory ? <TheoryOfficeCard studentId={id} p={theory} /> : null}
 
-      <Fold id="noi-dung-hoc" title="Nội dung học" badge={cu.lines ? <Tag>{cu.lines.length} mục</Tag> : null}>
-        {!cu.course ? <p className="m-0 text-sm text-slate-500">Chưa xác định được khóa học của học viên (chọn hạng/lớp có liên kết khóa học).</p>
-          : !cu.hasRows ? <p className="m-0 text-sm text-slate-500">Khóa <strong>{cu.course.title}</strong> chưa cấu hình nội dung học.</p> : (
-          <>
-            <p className="mb-3 mt-0 text-[13px] text-slate-500">Theo khóa <strong>{cu.course.title}</strong>{cu.upgradeFrom ? ` · nâng từ hạng ${cu.upgradeFrom}` : ''}. Danh sách được chốt khi đăng ký. Số đã học chỉ tính các buổi giáo viên đã điểm danh “Có mặt”; mỗi buổi chỉ thuộc một hạng mục nên không bị cộng trùng. Giờ ban đêm là phần thời gian trong khung 18:00–05:00 của buổi đường trường.</p>
-            <DataTable head={['Nội dung', 'Yêu cầu', 'Đã học', 'Tình trạng']} rows={(cu.lines ?? []).map((l) => [<span key="n"><strong>{l.name}</strong>{l.required ? <Tag tone="warn" className="ml-1.5">Bắt buộc</Tag> : null}{l.note ? <small className="block text-slate-500">{l.note}</small> : null}</span>, l.amount, l.learned, <Tag key="b" tone={l.badge[0] === 'green' ? 'ok' : l.badge[0] === 'red' ? 'bad' : 'neutral'}>{l.badge[1]}</Tag>])} />
-            {cu.canEditOnline ? <div className="mt-3"><ActionForm action={hoursAction} submit="Lưu giờ online" className="max-w-sm"><input type="hidden" name="operation_token" value={cu.token} /><input type="hidden" name="business_action" value="online_hours" /><BizField name="online_hours" f={{ label: 'Giờ học lý thuyết online đã hoàn thành', value: String(Number(cu.onlineHours) || 0) }} /></ActionForm></div> : null}
-          </>
-        )}
-      </Fold>
+      <Card className="mb-4">
+        <h2 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Theo dõi học viên</h2>
+        <p className="mb-3 mt-0 text-[13px] text-slate-500">Tiến độ học, học phí và lịch sử thay đổi được xem và cập nhật ở các trang quản lý riêng.</p>
+        <div className="flex flex-wrap gap-2">
+          {links.progress ? <LinkButton href={adminUrl('tien-do', { action: 'xem', id })}>Tiến độ học</LinkButton> : null}
+          {showFees && links.fees ? <LinkButton href={adminUrl('hoc-phi', { q: d.code })}>Học phí / Thu tiền</LinkButton> : null}
+          {links.audit ? <LinkButton href={adminUrl('nhat-ky', { module: 'hoc-vien', entity: id })}>Lịch sử thay đổi (Nhật ký)</LinkButton> : null}
+        </div>
+      </Card>
 
-      {showFees ? (
-        <Fold title="Học phí và các lần thanh toán" open={overdue > 0} badge={debt > 0 ? <Tag tone={overdue > 0 ? 'bad' : 'neutral'}>Còn {vnd(debt)}</Tag> : <Tag tone="ok">Đã đóng đủ</Tag>}>
-          <p className="mb-2 mt-0 text-sm">Tổng học phí: <strong>{vnd(f.total)}</strong> · Đã đóng ròng: <strong>{vnd(f.paid)}</strong> · Còn phải đóng: <strong>{vnd(debt)}</strong></p>
-          {overdue > 0 ? <div role="alert" className="mb-3 rounded-lg bg-danger-soft px-3.5 py-2.5 text-[13px] text-danger">Học phí đã quá hạn: <strong>{vnd(overdue)}</strong>. Vui lòng thanh toán hoặc liên hệ trung tâm để đối soát.</div> : null}
-          {f.schedule.length ? <><h3 className="mb-2 mt-3 text-sm font-bold">Lịch đóng học phí</h3><DataTable head={['Đợt', 'Hạn đóng', 'Phải đóng', 'Đã phân bổ', 'Còn lại', 'Trạng thái']} rows={f.schedule.map((r, i) => [`Đợt ${i + 1}`, r.date || 'Chưa định ngày', vnd(r.amount), vnd(r.paid), vnd(r.remaining), r.overdue ? 'Quá hạn' : r.remaining > 0 ? (r.date ? 'Chưa đến hạn' : 'Chưa định ngày') : 'Đã đóng đủ'])} /></> : <p className="text-sm text-slate-500">Chưa thiết lập các đợt đóng học phí.</p>}
-          {f.extra.length ? <><h3 className="mb-1 mt-4 text-sm font-bold">Khoản phí khác</h3><p className="mb-2 mt-0 text-[13px] text-slate-500">Tổng: {vnd(f.extra.reduce((a, r) => a + r.amount, 0))} · Đã thu: {vnd(f.extra.reduce((a, r) => a + r.settled, 0))} · Còn phải thu: {vnd(f.extra.reduce((a, r) => a + r.amount - r.settled, 0))}</p>
-            <DataTable head={['Khoản phí', 'Hạn đóng', 'Số tiền', 'Đã thu', 'Còn lại', 'Trạng thái', 'Ghi chú']} rows={f.extra.map((r) => [EXTRA_FEE_TYPES[r.type] ?? 'Khoản khác', r.due, vnd(r.amount), vnd(r.settled), vnd(r.remaining), r.status, r.note])} />
-            {!isHiddenPage('tai-san-cong-no') ? <p className="mb-0 mt-2 text-sm"><a className="font-semibold text-brand hover:underline" href={adminUrl('tai-san-cong-no')}>Thu khoản phí tại Tài sản / công nợ</a></p> : null}</> : null}
-          <h3 className="mb-2 mt-4 text-sm font-bold">Lịch sử phiếu thu</h3>
-          <DataTable empty="Chưa có phiếu thu." head={['Phiếu thu', 'Ngày thu', 'Số tiền', 'Phương thức', 'Ghi chú', 'Phân bổ khi thu']} rows={f.receipts.map((r) => [r.code, r.date, vnd(r.amount), r.method, r.note, r.allocation])} />
-          {office ? <div className="mt-3"><LinkButton primary href={adminUrl('hoc-phi', { action: 'thu-tien', hoc_vien_id: id })}>+ Thu tiền</LinkButton></div> : null}
-        </Fold>
-      ) : null}
-
-      <Fold title="Lịch sử hồ sơ" badge={<Tag>{d.events.length}</Tag>}>
-        <DataTable empty="Chưa có lịch sử theo dõi mới. Các thay đổi từ trước vẫn nằm trong nhật ký hệ thống nếu đã được ghi nhận." head={['Thời điểm', 'Người thực hiện', 'Thay đổi', 'Lý do / ghi chú']} rows={d.events.map((e) => [e.at, e.actor, e.lines.length ? e.lines.join('; ') : 'Cập nhật thông tin hồ sơ', e.reason || '—'])} />
-      </Fold>
     </>
   );
 }

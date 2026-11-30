@@ -9,7 +9,7 @@ import { StudentDetail, type StudentDetailData } from '@/components/students/Stu
 import { StudentTable } from '@/components/students/StudentTable';
 import type { TheoryData } from '@/components/students/TheoryOfficeCard';
 import { StudentForm, type StudentFormData } from '@/components/students/StudentForm';
-import { archiveStudentAction, deleteStudentAction, onlineHoursAction, saveStudentAction, studentDocsAction } from './actions';
+import { archiveStudentAction, deleteStudentAction, saveStudentAction, studentDocsAction } from './actions';
 import { ArchiveStudent, DeleteStudent, type DeletePreview } from '@/components/students/ArchiveViews';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -70,7 +70,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     const theory = th && th.status === 200 && th.data.enabled && th.data.eligible ? th.data : null;
     return (
       <><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} />
-        <StudentDetail d={dr.data} office={isOffice(me)} scheduler={isScheduler(me)} theory={theory} docsAction={studentDocsAction.bind(null, id)} hoursAction={onlineHoursAction.bind(null, id)} /></>
+        <StudentDetail d={dr.data} office={isOffice(me)} scheduler={isScheduler(me)} theory={theory} docsAction={studentDocsAction.bind(null, id)} links={{ progress: !needsModule('tien-do') || canAccessModule(me, 'tien-do'), fees: !needsModule('hoc-phi') || canAccessModule(me, 'hoc-phi'), audit: !needsModule('nhat-ky') || canAccessModule(me, 'nhat-ky') }} /></>
     );
   }
 

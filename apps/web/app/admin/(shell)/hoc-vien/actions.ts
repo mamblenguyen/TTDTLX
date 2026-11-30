@@ -34,14 +34,6 @@ export async function studentDocsAction(id: number, _p: FormState, form: FormDat
   redirect(back(id, r.data.message ?? 'Đã lưu giấy tờ.', true, '#giay-to'));
 }
 
-/** Lưu số giờ lý thuyết online đã hoàn thành. */
-export async function onlineHoursAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
-  if (!(await getMe())) redirect('/admin/dang-nhap');
-  const r = await api<{ message?: string }>(`/students/${id}/online-hours`, { body: { operation_token: String(form.get('operation_token') ?? ''), online_hours: String(form.get('online_hours') ?? '') } });
-  if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
-  redirect(back(id, r.data.message ?? 'Đã lưu giờ online.', true, '#noi-dung-hoc'));
-}
-
 /** Thêm (id = 0) hoặc sửa hồ sơ học viên. Thêm mới xong: nếu có đóng trước thì mở phiếu thu; mật khẩu tự sinh được ghi chú để hiện một lần ở danh sách. */
 export async function saveStudentAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
   const me = await getMe();
