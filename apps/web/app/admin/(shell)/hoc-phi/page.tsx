@@ -13,7 +13,9 @@ import { requirePage } from '@/lib/guard';
 import { isHiddenPage } from '@/lib/menu-data.ts';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { remindDebtAction } from './actions';
+import { CollectForm, type PayOptions } from '@/components/fees/CollectForm';
+import { DeleteReceipt, ReceiptCard, type ReceiptPreview, type ReceiptView } from '@/components/fees/ReceiptViews';
+import { collectAction, deleteReceiptAction, remindDebtAction } from './actions';
 
 export const metadata: Metadata = { title: 'Học phí / Công nợ' };
 
@@ -31,6 +33,26 @@ interface Data {
 /** Học phí / Công nợ: tổng quan nợ, danh sách còn nợ (lọc, nhắc nợ) và lịch sử thu tiền. Thu tiền, in phiếu, biên lai, xóa/điều chỉnh vẫn là trang cũ. */
 export default async function FeesPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { me, shell } = await requirePage('hoc-phi');
+  const action = searchParams.action, id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+  const head = (title = 'Học phí / Công nợ') => <PageHeader me={me} slug="hoc-phi" title={title} pending={shell.pending} />;
+  const back = (msg: string): never => redirect(adminUrl('hoc-phi', { msg, type: 'error' }));
+
+  if (action === 'thu-tien') {
+    const f = await api<{ token: string; students: { id: number; name: string }[]; options: PayOptions; selected: number; today: string }>(`/hoc-phi/form${searchParams.hoc_vien_id ? `?hoc_vien_id=${encodeURIComponent(searchParams.hoc_vien_id)}` : ''}`);
+    if (f.status >= 400) redirect(adminUrl('dashboard', { msg: (f.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
+    return <>{head()}<CollectForm token={f.data.token} students={f.data.students} options={f.data.options} selected={f.data.selected} today={f.data.today} action={collectAction} /></>;
+  }
+  if (action === 'xoa-phieu') {
+    if (me.role !== 'admin') redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được thực hiện thao tác này.', type: 'error' }));
+    const pr = await api<ReceiptPreview>(`/hoc-phi/delete-preview/${id}`);
+    if (pr.status >= 400) back((pr.data as any)?.message || 'Phiếu thu không hợp lệ.');
+    return <>{head('Xóa phiếu thu')}<DeleteReceipt p={pr.data} action={deleteReceiptAction.bind(null, id)} /></>;
+  }
+  if (action === 'bien-lai') {
+    const rc = await api<ReceiptView>(`/hoc-phi/receipt/${id}`);
+    if (rc.status >= 400) back('Phiếu thu không hợp lệ.');
+    return <>{head()}<ReceiptCard p={rc.data} /></>;
+  }
   const q = new URLSearchParams(); for (const k of KEEP) if (searchParams[k]) q.set(k, searchParams[k]!);
   const r = await api<Data>(`/hoc-phi${q.size ? `?${q}` : ''}`);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
