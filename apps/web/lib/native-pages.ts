@@ -10,7 +10,7 @@ export const NATIVE: Record<string, string[]> = {
 };
 
 /** Tham số làm một yêu cầu thuộc về bản cũ dù trang đã chuyển (vd. điểm danh một buổi: ?session_id=…). */
-export const LEGACY_PARAMS: Record<string, string[]> = { 'lich-nghiep-vu': ['session_id'] };
+export const LEGACY_PARAMS: Record<string, string[]> = {};
 
 /** Yêu cầu GET tới /admin/<slug>?<query> do trang Next.js xử lý? */
 export function isNativeRequest(slug: string, params: URLSearchParams): boolean {

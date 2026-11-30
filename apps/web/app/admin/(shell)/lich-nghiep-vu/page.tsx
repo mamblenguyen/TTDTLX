@@ -7,6 +7,9 @@ import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { bizLabel, type Options } from '@/lib/biz';
+import { AttendanceForm, type AtData } from '@/components/attendance/AttendanceForm';
+import { DatPhotos } from '@/components/attendance/DatPhotos';
+import { dmy } from '@/lib/format';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
@@ -21,8 +24,20 @@ interface Data {
 }
 
 /** Duyệt học bù / đổi lịch / bảo lưu (Điểm danh một buổi cụ thể vẫn là trang cũ: ?session_id=…). */
-export default async function BookingsPage() {
-  const { me, shell } = await requirePage('lich-nghiep-vu');
+export default async function BookingsPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
+  const { me, shell } = await requirePage('lich-nghiep-vu', { sessionId: Number(searchParams.session_id) > 0 });
+  const sid = parseInt(searchParams.session_id ?? '0', 10) || 0;
+  if (sid) {
+    const ar = await api<AtData & { title?: string; date?: string; start?: string; end?: string; teacher?: string; validTime: boolean; ended: boolean; canAddPhotos?: boolean }>(`/attendance/session/${sid}`);
+    const hd = <PageHeader me={me} slug="lich-nghiep-vu" title="Điểm danh buổi học" pending={shell.pending} />;
+    if (ar.status >= 400) return <>{hd}<p role="alert" className="text-sm text-danger">{(ar.data as any)?.message || 'Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.'}</p></>;
+    const a = ar.data, practice = a.type === 'Thực hành', chips = [a.date ? dmy(a.date) : '', a.start && a.end ? `${a.start}–${a.end}` : '', a.type, a.teacher ? `GV ${a.teacher}` : ''].filter(Boolean);
+    const note = !a.validTime ? 'Buổi thiếu ngày hoặc giờ hợp lệ. Cần quản lý kiểm tra lịch trước khi điểm danh.' : !a.ended ? `Buổi chưa kết thúc${a.end ? ` (${a.end})` : ''}. Bạn chỉ xem được danh sách; điểm danh sau giờ kết thúc.` : !a.editable ? 'Đã ghi nhận điểm danh. Liên hệ quản trị viên nếu cần điều chỉnh.' : a.has ? 'Buổi này đã có điểm danh. Mọi thay đổi cần ghi lý do.' : '';
+    return (<>{hd}<div className="mb-3"><h2 className="m-0 text-lg font-bold text-slate-800">{a.title || 'Buổi học'}</h2><div className="mt-1 flex flex-wrap gap-1.5">{chips.map((x) => <span key={x} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">{x}</span>)}</div></div>
+      {note ? <p role={!a.validTime ? 'alert' : 'status'} className="mb-3 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900">{note}</p> : null}
+      {!a.members.length ? <p className="text-sm text-slate-500">Không có học viên đủ điều kiện trong danh sách buổi này.</p> : <AttendanceForm key={sid} sid={sid} d={a} csrf={me.csrf} practice={practice} />}
+      {a.dat && !a.editable && a.canAddPhotos ? <DatPhotos sid={sid} members={a.members.filter((m) => m.status !== 'vang')} /> : null}</>);
+  }
   const r = await api<Data>('/requests-inbox');
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
   const d = r.data, people = (rows: Named[]): Options => [['', '— Chọn —'], ...rows.map((x): [string, string] => [String(x.id), x.name])];
