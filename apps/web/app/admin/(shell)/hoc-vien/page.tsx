@@ -5,7 +5,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { StudentDetail, type StudentDetailData } from '@/components/students/StudentDetail';
 import { StudentTable } from '@/components/students/StudentTable';
 import type { TheoryData } from '@/components/students/TheoryOfficeCard';
-import { onlineHoursAction, studentDocsAction } from './actions';
+import { StudentForm, type StudentFormData } from '@/components/students/StudentForm';
+import { onlineHoursAction, saveStudentAction, studentDocsAction } from './actions';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { LinkButton } from '@/components/ui/Panel';
@@ -30,6 +31,21 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
   if (isStudent(me) || isHiddenPage('hoc-vien')) redirect('/admin');
   if (needsModule('hoc-vien') && !canAccessModule(me, 'hoc-vien')) redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này. Vui lòng liên hệ Quản trị viên cấp cao để được cấp quyền.', type: 'error' }));
 
+  if ((searchParams.action === 'them' || searchParams.action === 'sua') && isOffice(me)) {
+    const act = searchParams.action as 'them' | 'sua', sid = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+    if (act === 'them' && sid) redirect(adminUrl('hoc-vien', { msg: 'Thêm hồ sơ không được sử dụng ID của hồ sơ cũ.', type: 'error' }));
+    const NF = 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.';
+    const [fr, classes, courses, owners, th, bo, tok, shell] = await Promise.all([
+      act === 'sua' ? api<any>(`/students/${sid}/form`) : api<any>('/students/doc-form'), api<any[]>('/classes'), api<any[]>('/courses'),
+      isAdmin(me) ? api<any[]>('/staff?role=sap_lich') : Promise.resolve(null), api<any>('/theory/config'), api<any>('/branches/options'),
+      act === 'them' ? api<{ token: string }>('/students/operation-token', { body: {} }) : Promise.resolve(null), getShellData(me)]);
+    if (fr.status !== 200) redirect(adminUrl('dashboard', { msg: NF, type: 'error' }));
+    const d = fr.data, docForm = act === 'sua' ? d.docForm : d, cfg = th.data?.config, bd = bo.data ?? { branches: [], current: 0 };
+    const sd: StudentFormData = { action: act, id: sid, revision: act === 'sua' ? d.revision : '', token: tok?.data?.token ?? '', paid: act === 'sua' ? d.paid : 0, values: act === 'sua' ? d.values : {}, docForm,
+      classes: Array.isArray(classes.data) ? classes.data : [], courses: Array.isArray(courses.data) ? courses.data : [], owners: owners && Array.isArray(owners.data) ? owners.data : [], isAdmin: isAdmin(me), theory: cfg ? { online: cfg.online, offline: cfg.offline } : undefined,
+      branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
+    return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} /></>);
+  }
   if (searchParams.action === 'xem') {
     const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
     const [dr, th, shell] = await Promise.all([api<StudentDetailData>(`/students/${id}/detail`), isOffice(me) ? api<TheoryData>(`/theory/students/${id}`) : Promise.resolve(null), getShellData(me)]);

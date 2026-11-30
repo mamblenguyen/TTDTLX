@@ -4,7 +4,7 @@
  * Khi chuyển thêm một trang: thêm vào đây và vào `matcher` của middleware.ts.
  */
 export const NATIVE: Record<string, string[]> = {
-  'hoc-vien': ['xem'], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
+  'hoc-vien': ['xem', 'them', 'sua'], 'lop-hoc': ['them', 'sua'], 'ghi-danh': [], 'giao-vien-nghiep-vu': [], 'tien-do': ['xem'],
   'sat-hach': ['them-dot', 'ket-qua'], 'xin-nghi': [], 'thong-bao': [], 'nhat-ky': [], 'ho-so-so': ['add', 'edit'], 'yeu-cau': [], 'cai-dat': [], 'nhan-vien': ['them', 'sua', 'xem'],
   'lich-nghiep-vu': [], 'hoc-phi': ['thu-tien', 'xoa-phieu', 'bien-lai'], 'chi-nhanh': ['them', 'sua'], 'bao-zalo': [], 'viec-hom-nay': [], 'cai-dat-giay-to': [], 'cai-dat-ly-thuyet': [], 'duyet-ly-thuyet': [], 'xe-tap-lai': ['them', 'sua'], 'san-tho': [], 'nhap-hoc-vien': [], 'lich-tong': [], 'lich-hoc': ['them', 'sua'],
 };

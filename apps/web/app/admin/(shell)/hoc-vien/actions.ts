@@ -40,3 +40,17 @@ export async function onlineHoursAction(id: number, _p: FormState, form: FormDat
   if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
   redirect(back(id, r.data.message ?? 'Đã lưu giờ online.', true, '#noi-dung-hoc'));
 }
+
+/** Thêm (id = 0) hoặc sửa hồ sơ học viên. Thêm mới xong: nếu có đóng trước thì mở phiếu thu; mật khẩu tự sinh được ghi chú để hiện một lần ở danh sách. */
+export async function saveStudentAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
+  const me = await getMe();
+  if (!me) redirect('/admin/dang-nhap');
+  if (me.role !== 'admin' && me.role !== 'sap_lich') redirect(adminUrl('dashboard'));
+  const fd = new FormData();
+  for (const [k, v] of form.entries()) if (!k.startsWith('$ACTION') && k !== 'khoa_hoc_ui') fd.append(k, v);
+  const r = await apiForm<{ message?: string; generatedPassword?: string; receiptId?: number }>(id ? `/students/${id}/save` : '/students/save', fd);
+  if (r.status >= 400) return { error: r.data?.message || 'Không thể lưu hồ sơ học viên.' };
+  if (!id && r.data.generatedPassword) await api('/drafts/note-save', { body: { text: `Mật khẩu tài khoản học viên (chỉ hiện một lần, hãy ghi lại và gửi cho học viên): ${r.data.generatedPassword}` } }).catch(() => undefined);
+  if (!id && r.data.receiptId) redirect(adminUrl('hoc-phi', { action: 'in-phieu', id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
+  redirect(adminUrl('hoc-vien', { msg: r.data.message ?? 'Đã lưu hồ sơ.', type: 'success' }));
+}

@@ -58,6 +58,6 @@ function Row({ i, d, admin }: { i: number; d: DocItem; admin: boolean }) {
 }
 
 /** Bảng nhận giấy tờ (bản giấy + bản số + tình trạng kiểm tra) dùng cho hồ sơ nhân sự và học viên. Đặt trong một <form encType="multipart/form-data">. */
-export function DocIntake({ docs, admin = true }: { docs: DocItem[]; admin?: boolean }) {
-  return <div className="grid gap-3">{docs.map((d, i) => <Row key={d.type + i} i={i} d={d} admin={admin} />)}</div>;
+export function DocIntake({ docs, admin = true, start = 0 }: { docs: DocItem[]; admin?: boolean; start?: number }) {
+  return <div className="grid gap-3">{docs.map((d, i) => <Row key={d.type + i} i={start + i} d={d} admin={admin} />)}</div>;
 }
