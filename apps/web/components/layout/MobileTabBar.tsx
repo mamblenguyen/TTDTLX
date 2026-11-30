@@ -24,7 +24,7 @@ export function MobileTabBar({ items, pending, onMore }: { items: TabBarItem[]; 
   const slug = slugOf(usePathname()), known = items.some((t) => t.slug === slug);
   const item = 'relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 border-t-[3px] border-transparent px-1 text-[11px] font-semibold text-slate-500';
   return (
-    <nav aria-label="Điều hướng chính" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_14px_rgba(15,23,42,.08)] lg:hidden print:hidden">
+    <nav aria-label="Điều hướng chính" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_14px_rgba(15,23,42,.08)] xl:hidden print:hidden">
       {items.map((t) => (
         <a key={t.slug} href={t.href} aria-current={t.slug === slug ? 'page' : undefined} className={cn(item, t.slug === slug && 'border-brand text-brand')}>
           <span className="relative"><Icon k={t.icon} /><CountBadge n={t.badge ? pending.total : 0} className="absolute -right-3 -top-1.5 ml-0" /></span>{t.label}
