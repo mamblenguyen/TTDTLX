@@ -13,9 +13,12 @@ export function buildAccountMessage({ site, url, name, user, pass }: AccountInfo
     `• Tên đăng nhập: ${user}`,
     `• Mật khẩu: ${pass}`,
     '',
-    `Để tiện theo dõi lịch học và nhận thông báo ngay trên điện thoại, em xem hướng dẫn cài ứng dụng tại đây nhé: ${APP_GUIDE_URL}`,
+    `Để tiện theo dõi lịch học, em nên cài ứng dụng lên điện thoại theo hướng dẫn tại đây: ${APP_GUIDE_URL}`,
     '',
-    'Em đăng nhập rồi vào mục “Cài đặt & Trợ giúp” để đổi mật khẩu cho an toàn, và vui lòng không chia sẻ mật khẩu cho người khác nhé.',
+    'Sau khi đăng nhập, em làm thêm 2 bước nhỏ nhé:',
+    '1. Vào mục “Cài đặt & Trợ giúp”, bấm “Bật thông báo lịch học” rồi chọn “Cho phép” để nhận nhắc lịch học và tin quan trọng từ trung tâm (với iPhone, em cần cài ứng dụng lên màn hình chính trước: nút Chia sẻ → Thêm vào MH chính).',
+    '2. Cũng tại đó, đổi mật khẩu cho an toàn và không chia sẻ mật khẩu cho người khác.',
+    '',
     'Nếu cần hỗ trợ, em cứ nhắn lại cho trung tâm. Chúc em học tập thật tốt!',
   ].join('\n');
 }
