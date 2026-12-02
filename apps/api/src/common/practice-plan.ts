@@ -29,6 +29,13 @@ export interface PlanInput {
   rowsByDay: Record<string, RowSession[]>;
   slotsByTeacherDay: Record<string, SlotLite[]>;
   groups: PlanGroup[];                                     // buổi sân thô đã có (chưa điểm danh) để ghép thêm
+  /** Người sắp lịch tự quyết số buổi: tối đa bao nhiêu buổi cho từng học viên và hạng mục (không có = theo phần còn thiếu). */
+  caps?: Record<number, Partial<Record<PlanCategory, number>>>;
+  /** Chỉ xếp các hạng mục này (ví dụ chỉ sân thô). */
+  only?: PlanCategory[];
+  /** "Lịch chung": người sắp lịch chọn một thầy và/hoặc một giờ bắt đầu cho cả nhóm; hệ thống chỉ xếp theo lựa chọn đó. */
+  teacherId?: number;
+  startTime?: string;
 }
 export interface PlanItem {
   key: string; studentId: number; category: PlanCategory;
@@ -71,7 +78,9 @@ export function planPackage(i: PlanInput): PlanResult {
   const want = new Map<string, { s: PlanStudent; n: number }>();
   const need = new Map<number, ReturnType<typeof sessionsToPlan>>();
   for (const s of i.students) {
-    const n = sessionsToPlan(s, i.durations); need.set(s.id, n);
+    const n = sessionsToPlan(s, i.durations), cap = i.caps?.[s.id];
+    for (const c of PLAN_ORDER) { if (i.only && !i.only.includes(c)) n[c] = 0; else if (cap && cap[c] !== undefined) n[c] = Math.min(n[c], Math.max(0, Math.trunc(Number(cap[c])) || 0)); }
+    need.set(s.id, n);
     for (const c of PLAN_ORDER) if (n[c] > 0) want.set(`${s.id}|${c}`, { s, n: n[c] });
   }
 
@@ -88,14 +97,16 @@ export function planPackage(i: PlanInput): PlanResult {
   const place = (s: PlanStudent, cat: PlanCategory, nightFirst: boolean): PlanItem | null => {
     const from = cursor.get(`${s.id}|${cat}`) ?? i.days[0];
     let days = i.days.filter((d) => d >= from && !busyDay(s.id, d));
-    const ride = cat === SAN_THO && !!s.needsRide;
+    const ride = cat === SAN_THO && !!s.needsRide, rideDays = ride && i.days.some(hasDat);   // chưa có buổi DAT nào thì không ép theo ngày DAT (vẫn ghép được vào buổi nhóm có sẵn)
     if (ride) { const withDat = days.filter(hasDat); if (withDat.length) days = withDat; }   // ưu tiên ngày đã có DAT; không có thì vẫn xếp, phần rước xử lý sau
     const dur = i.durations[cat];
     if (cat === SAN_THO) {
       // 1) ghép vào buổi nhóm còn chỗ (đã có hoặc vừa đề xuất cho người trước)
       for (const g of groups) {
         if (g.date < from || busyDay(s.id, g.date) || g.members.includes(s.id) || g.members.length >= i.sanThoMax) continue;
-        if (ride && !hasDat(g.date)) continue;
+        if (rideDays && !hasDat(g.date)) continue;
+        if (i.teacherId && g.teacherId !== i.teacherId) continue;
+        if (i.startTime && g.start !== i.startTime) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;
@@ -104,7 +115,7 @@ export function planPackage(i: PlanInput): PlanResult {
       }
     }
     // 2) mở buổi mới theo giờ rảnh của thầy và xe
-    const found: Suggestion | undefined = suggestSlots({ days, durationMin: dur, startTimes: startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
+    const found: Suggestion | undefined = suggestSlots({ days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
     if (!found) return null;
     const rowId = addRow(s, found.date, found.start, found.end, found.teacherId, found.vehicleId);
     mark(s.id, found.date); cursor.set(`${s.id}|${cat}`, addDay(found.date, 1));

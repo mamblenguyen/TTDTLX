@@ -3142,7 +3142,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
 
   it('cấu hình chỉ quản trị viên sửa; mục sân thô là tự chọn, không tính "còn thiếu bắt buộc"', async () => {
     await sched.put('/api/practice/config').send({ sanThoMax: 3 }).expect(403);
-    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
+    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
     const me = (await sched.get('/api/practice/queue').expect(200)).body.items.find((x: any) => x.id === X);
     expect(me.needs.map((n: any) => n.loai)).toEqual(['sa_hinh']);
     expect(me.sanTho).toMatchObject({ done: 0, min: 4, max: 6, want: '', open: true });
@@ -3349,6 +3349,37 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } })).toBe(0); // xem trước không lưu gì
   });
 
+  it('xem trước: người sắp lịch tích "kèm sân thô" ngay tại chỗ (không cần vào hồ sơ), bỏ tích thì không xếp', async () => {
+    const on = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14, sanThoIds: [R] }).expect(201)).body;
+    expect(count(on.items, R, 'san_tho')).toBe(2); expect(count(on.items, P, 'san_tho')).toBe(0); expect(count(on.items, Q, 'san_tho')).toBe(0);   // tích rõ ràng: chỉ R
+    expect(on.sanThoChoices.map((c: any) => [c.id, c.on]).sort()).toEqual([[P, false], [Q, false], [R, true]].sort());
+    const none = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14, sanThoIds: [] }).expect(201)).body;
+    expect(none.items.filter((x: any) => x.category === 'san_tho')).toEqual([]);
+    expect(await prisma.student.findUnique({ where: { id: R }, select: { data: true } }).then((x: any) => x.data.sanTho)).toBeUndefined();   // không ghi vào hồ sơ
+  });
+
+  it('bật "Tự xếp sân thô cho mọi học viên": người chưa hỏi cũng được xếp, người ghi rõ không học thì không', async () => {
+    await prisma.student.update({ where: { id: R }, data: { data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-05T01:00:00.000Z' }, sanTho: { want: 'no', by: 'staff' } } } });
+    await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: true }).expect(200);
+    try {
+      const auto = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14 }).expect(201)).body;
+      expect(count(auto.items, P, 'san_tho')).toBe(2); expect(count(auto.items, Q, 'san_tho')).toBe(2); expect(count(auto.items, R, 'san_tho')).toBe(0);   // R đã ghi rõ không học
+    } finally {
+      await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }).expect(200);
+      await prisma.student.update({ where: { id: R }, data: { data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-05T01:00:00.000Z' } } } });
+    }
+  });
+
+  it('người sắp lịch tự quyết số buổi: counts giới hạn từng hạng mục, only=sân thô chỉ xếp sân thô (tab Chờ xếp sân thô)', async () => {
+    const own = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q], days: 14, only: ['san_tho'], sanThoIds: [P, Q], counts: { [P]: { san_tho: 1 }, [Q]: { san_tho: 1 } } }).expect(201)).body;
+    expect(own.items.every((x: any) => x.category === 'san_tho')).toBe(true);
+    expect(count(own.items, P, 'san_tho')).toBe(1); expect(count(own.items, Q, 'san_tho')).toBe(1);
+    expect(own.items[0].joinSessionId || own.items.every((x: any) => x.group)).toBeTruthy();   // P và Q vào chung một buổi nhóm
+    expect(own.students.find((x: any) => x.id === P).totals).toMatchObject({ sa_hinh: 2, duong_truong: 1 });
+    const few = (await sched.post('/api/practice/plan').send({ studentIds: [R], days: 14, counts: { [R]: { sa_hinh: 1, duong_truong: 0 } } }).expect(201)).body;
+    expect(count(few.items, R, 'sa_hinh')).toBe(1); expect(count(few.items, R, 'duong_truong')).toBe(0);
+  });
+
   it('lưu gói: tạo đủ buổi (buổi nhóm gộp đúng người), báo MỘT tin cho mỗi học viên và mỗi giáo viên; học viên chọn nhận Zalo vào hàng đợi báo tay', async () => {
     const r = (await sched.post('/api/practice/plan/confirm').send({ items: preview.items }).expect(201)).body;
     expect(r.results.filter((x: any) => !x.ok)).toEqual([]);
@@ -3369,6 +3400,30 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(r.manual).toBe(3); expect(r.message).toContain('3 học viên cần báo tay qua Zalo');
     for (const id of [P, Q, R]) { const task = await prisma.zaloTask.findFirstOrThrow({ where: { studentId: id, status: 'pending' } }); expect((task.items as any[]).filter((x) => String(x.key).startsWith('practice-plan-'))).toHaveLength(1); }   // mỗi học viên đúng MỘT tin gộp trong hàng đợi
     expect((await prisma.zaloTask.findFirstOrThrow({ where: { studentId: Q, status: 'pending' } })).reason).toBe('channel');
+  });
+
+  it('chọn lại ngày các buổi sân thô đã xếp: đổi được sang ngày trống, báo học viên; trùng giờ thầy/xe thì bị chặn và buổi giữ nguyên', async () => {
+    const gs = await prisma.session.findMany({ where: { category: 'san_tho', participants: { some: { studentId: { in: [P, Q] } } } }, orderBy: [{ date: 'asc' }] });
+    expect(gs).toHaveLength(2);
+    // lịch chung: chọn giờ bắt đầu cho cả nhóm khi xem trước (học viên R chưa xếp sân thô nên xem trước ra buổi mới)
+    const shared = (await sched.post('/api/practice/plan').send({ studentIds: [R], days: 14, only: ['san_tho'], sanThoIds: [R], counts: { [R]: { san_tho: 1 } }, startTime: '09:00' }).expect(201)).body;
+    expect(shared.items.length).toBeGreaterThan(0); expect(shared.items.every((x: any) => x.start === '09:00')).toBe(true);
+    const iso = (x: Date) => x.toISOString().slice(0, 10), plus = (x: Date, n: number) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };
+    // 1) dời buổi đầu sang một ngày còn trống (cách buổi cuối 2 ngày): được
+    const free = iso(plus(gs[1].date, 2));
+    const ok = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: free }] }).expect(201)).body;
+    expect(ok.results.map((r: any) => r.message).join()).toBe('Đã đổi');
+    expect(iso((await prisma.session.findUniqueOrThrow({ where: { id: gs[0].id } })).date)).toBe(free);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: { in: [P, Q] }, title: 'Đổi lịch thực hành' } })).toBe(2);
+    // 2) dời buổi đầu về đúng ngày giờ của buổi kia (cùng thầy, cùng xe): bị chặn, buổi giữ nguyên
+    const bad = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: iso(gs[1].date), startTime: gs[1].startTime }] }).expect(201)).body;
+    expect([bad.okCount, bad.failCount]).toEqual([0, 1]);
+    expect(iso((await prisma.session.findUniqueOrThrow({ where: { id: gs[0].id } })).date)).toBe(free);
+    // 3) chỉ người văn phòng được đổi
+    await teacher.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: free }] }).expect(403);
+    // 4) hoán đổi ngày hai buổi (buổi thứ hai đứng trước nhưng phải đợi buổi kia dời đi): được thử lại nên thành công
+    const swap = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[1].id, date: free, startTime: '10:00' }, { id: gs[0].id, date: iso(gs[1].date) }] }).expect(201)).body;
+    expect([swap.okCount, swap.failCount]).toEqual([2, 0]);
   });
 
   it('xem trước lại: phần đã có buổi sắp tới được trừ ra, không xếp trùng', async () => {

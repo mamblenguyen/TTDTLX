@@ -92,3 +92,39 @@ describe('Xếp trọn gói: học viên ở tỉnh', () => {
     expect(r.items).toHaveLength(1); expect(r.shortfalls).toEqual([]);
   });
 });
+
+describe('Xếp trọn gói: người sắp lịch tự quyết số buổi', () => {
+  const s = () => student(1, [need('sa_hinh', { sessions: 4 }), need('duong_truong', { km: 810, hours: 20 })], { sanThoRemaining: 3 });
+  const count = (r: ReturnType<typeof planPackage>, c: string) => r.items.filter((x) => x.category === c).length;
+  it('caps: chỉ xếp đúng số buổi đã chọn cho từng hạng mục (không vượt phần còn thiếu)', () => {
+    const r = planPackage(base([s()], { caps: { 1: { san_tho: 1, duong_truong: 2, sa_hinh: 99 } } }));
+    expect([count(r, 'san_tho'), count(r, 'sa_hinh'), count(r, 'duong_truong')]).toEqual([1, 4, 2]);
+    expect(r.shortfalls).toEqual([]);
+  });
+  it('caps = 0 thì bỏ hạng mục đó; only chỉ xếp hạng mục được chọn', () => {
+    expect(count(planPackage(base([s()], { caps: { 1: { duong_truong: 0 } } })), 'duong_truong')).toBe(0);
+    const r = planPackage(base([s()], { only: ['san_tho'], caps: { 1: { san_tho: 2 } } }));
+    expect(r.items.every((x) => x.category === 'san_tho')).toBe(true); expect(r.items).toHaveLength(2);
+  });
+});
+
+describe('Xếp trọn gói: học viên ở xa ghép buổi sân thô có sẵn', () => {
+  it('chưa có buổi DAT nào trong khoảng ngày thì vẫn ghép vào buổi nhóm còn chỗ (không mở buổi mới riêng)', () => {
+    const groups = [{ id: 77, date: DAYS[0], start: '08:00', end: '09:30', teacherId: 1, teacherName: 'Thầy A', vehicleId: 1, plate: '65A-1', members: [9] }];
+    const r = planPackage(base([student(1, [], { sanThoRemaining: 1, needsRide: true })], { groups }));
+    expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ joinSessionId: 77, seats: 2 });
+  });
+});
+
+describe('Xếp trọn gói: lịch chung (chọn thầy và giờ cho cả nhóm)', () => {
+  const two = (o: Partial<PlanInput> = {}) => base([student(1, [], { sanThoRemaining: 2, teachers: [teacher(1, 'Thầy A'), teacher(2, 'Thầy B')] as any }), student(2, [], { sanThoRemaining: 2, teachers: [teacher(1, 'Thầy A'), teacher(2, 'Thầy B')] as any })], { vehicles: [vehicle(1, '65A-1'), vehicle(2, '65A-2')] as any, ...o });
+  it('chọn thầy: mọi buổi đều của thầy đó và hai học viên vẫn vào chung buổi', () => {
+    const r = planPackage(two({ teacherId: 2 }));
+    expect(r.items).toHaveLength(4); expect(r.items.every((x) => x.teacherId === 2)).toBe(true);
+    const keys = new Set(r.items.map((x) => `${x.date}|${x.start}`)); expect(keys.size).toBe(2);   // 2 buổi chung, mỗi buổi 2 người
+  });
+  it('chọn giờ bắt đầu: mọi buổi bắt đầu đúng giờ đó', () => {
+    const r = planPackage(two({ startTime: '09:00' }));
+    expect(r.items).toHaveLength(4); expect(r.items.every((x) => x.start === '09:00')).toBe(true);
+  });
+});

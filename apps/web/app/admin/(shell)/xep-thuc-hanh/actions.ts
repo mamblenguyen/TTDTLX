@@ -20,6 +20,18 @@ export async function wantSanThoAction(form: FormData): Promise<void> {
   const r = await api<{ message?: string }>(`/practice/san-tho/${Number(f(form, 'studentId'))}`, { body: { want: f(form, 'want') } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
+/** Chọn lại ngày (và thầy, giờ) cho các buổi sa hình, đường trường đã tích; mỗi buổi được kiểm tra lại trùng giờ thầy, xe, học viên. */
+export async function reschedulePracticeAction(form: FormData): Promise<void> {
+  await office();
+  const ids = [...new Set(form.getAll('r').map(Number).filter((n) => n > 0))];
+  if (!ids.length) to({ msg: 'Hãy tích chọn ít nhất một buổi để đổi.', type: 'error' });
+  const teacherId = Number(form.get('teacherId')) || 0, startTime = String(form.get('startTime') ?? '');
+  const items = ids.map((id) => ({ id, date: String(form.get('d_' + id) ?? ''), ...(startTime ? { startTime } : {}), ...(teacherId ? { teacherId } : {}) }));
+  const r = await api<{ message?: string; failCount: number; results: { ok: boolean; message: string }[] }>('/practice/sessions/reschedule', { body: { items } });
+  if (r.status >= 400) to({ msg: (r.data as any)?.message || FAIL_MSG, type: 'error' });
+  const bad = r.data.results.filter((x) => !x.ok).slice(0, 3).map((x) => x.message);
+  to({ msg: r.data.message + (bad.length ? ' Lỗi: ' + [...new Set(bad)].join(' ') : ''), type: r.data.failCount ? 'error' : 'success' });
+}
 /** Bật / tắt cho học viên đang học lý thuyết được học sân thô và sa hình sớm. */
 export async function earlyPracticeAction(form: FormData): Promise<void> {
   await office();
@@ -30,7 +42,7 @@ export async function earlyPracticeAction(form: FormData): Promise<void> {
 export async function practiceConfigAction(form: FormData): Promise<void> {
   const me = await office();
   if (me.role !== 'admin') to({ msg: 'Chỉ quản trị viên được đổi cấu hình.', type: 'error' });
-  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f(form, 'sanThoMax')), sanThoDuration: Number(f(form, 'sanThoDuration')) } });
+  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f(form, 'sanThoMax')), sanThoDuration: Number(f(form, 'sanThoDuration')), sanThoAuto: f(form, 'sanThoAuto') === '1' } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
 /** Nhắc học viên phần thực hành còn thiếu. */

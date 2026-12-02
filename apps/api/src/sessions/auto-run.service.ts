@@ -47,7 +47,7 @@ export class AutoRunService {
     const report = {
       ran: { theory: doTheory, practice: doPractice, pickup: doPickup, days },
       theory: { approved: 0, noChoice: [] as { id: number; name: string }[], failed: [] as { name: string; message: string }[] },
-      practice: { students: 0, sessions: 0, skipped: [] as { name: string; reason: string }[], shortfalls: [] as { name: string; label: string; missing: number }[], failed: [] as { name: string; message: string }[], zaloManual: 0 },
+      practice: { students: 0, sessions: 0, days: undefined as number | undefined, skipped: [] as { name: string; reason: string }[], shortfalls: [] as { name: string; label: string; missing: number }[], failed: [] as { name: string; message: string }[], zaloManual: 0 },
       pickup: { assigned: 0, pending: 0 },
       check: { conflicts: [] as string[] },   // kiểm tra lại toàn bộ lịch sắp tới: rỗng nghĩa là không có chỗ nào trùng thầy, xe, học viên
       todo: [] as string[],
@@ -74,7 +74,9 @@ export class AutoRunService {
       const queue = (await this.practice.queue(u, {})).items as any[];
       const ids = queue.filter((x) => !x.upcoming).map((x) => Number(x.id));
       for (const part of chunk(ids, PLAN_MAX_STUDENTS)) {
-        const plan = await this.practice.planPreview(u, { studentIds: part, days });
+        // Thông minh: thử số ngày người dùng chọn trước; thiếu giờ trống thì tự nới dần (21, rồi 30 ngày) để mọi người đủ buổi mà không xếp dài hơn mức cần.
+        let plan = await this.practice.planPreview(u, { studentIds: part, days });
+        for (const wider of [21, 30]) { if (!plan.shortfalls.length || wider <= days) continue; plan = await this.practice.planPreview(u, { studentIds: part, days: wider }); report.practice.days = Math.max(report.practice.days ?? 0, wider); }
         report.practice.skipped.push(...plan.skipped.map((x) => ({ name: x.name, reason: x.reason })));
         report.practice.shortfalls.push(...plan.shortfalls.map((x: any) => ({ name: x.studentName, label: x.label, missing: x.missing })));
         if (!plan.items.length) continue;

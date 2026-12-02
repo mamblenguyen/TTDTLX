@@ -47,7 +47,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
         <table className="w-full border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr>
             <th className="px-3 py-2.5"><input type="checkbox" checked={pickable.length > 0 && sel.size === pickable.length} onChange={() => setSel(sel.size === pickable.length ? new Set() : new Set(pickable))} aria-label="Chọn tất cả học viên" className="size-4 accent-brand" /></th>
-            <th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Lớp</th><th className="px-3 py-2.5">Còn thiếu (bắt buộc)</th><th className="px-3 py-2.5">Sân thô (tự chọn)</th><th className="px-3 py-2.5">Đã xếp sắp tới</th><th className="px-3 py-2.5">Thao tác</th></tr></thead>
+            <th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Lớp</th><th className="px-3 py-2.5">Còn thiếu (bắt buộc)</th><th className="px-3 py-2.5">Đã xếp sắp tới</th><th className="px-3 py-2.5">Thao tác</th></tr></thead>
           <tbody>
             {items.map((s) => (
               <tr key={s.id} className="border-t border-slate-100 align-top">
@@ -55,19 +55,14 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
                 <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a>{s.early ? <Tag tone="info" className="ml-1.5">Học sớm · lý thuyết đến {s.theoryEnd ? dmy(s.theoryEnd) : '—'}</Tag> : null}<small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small>{s.early ? null : <small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small>}</td>
                 <td className="px-3 py-2.5">{s.classId ? s.className : <span className="text-slate-400">—</span>}</td>
                 <td className="px-3 py-2.5"><Needs n={s.needs} /></td>
-                <td className="px-3 py-2.5">{s.sanTho ? (
-                  <>
-                    <Tag tone={s.sanTho.complete ? 'ok' : s.sanTho.want === 'no' ? 'neutral' : 'info'}>{s.sanTho.done}/{s.sanTho.min}{s.sanTho.max > s.sanTho.min ? `–${s.sanTho.max}` : ''} buổi</Tag>{s.sanTho.upcoming ? <small className="ml-1">đã xếp {s.sanTho.upcoming}</small> : null}
-                    <div className="mt-1"><WantSelect studentId={s.id} value={s.sanTho.want} /></div>
-                    {s.sanTho.open && s.sanTho.want === 'yes' ? <a className="text-xs font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { id: s.id, loai: 'san_tho' })}>Gợi ý sân thô</a> : null}
-                  </>) : <small>—</small>}</td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
                   {CATS.filter(([k]) => !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
+                  {s.early ? <small className="text-slate-500" title="Học sớm chỉ được sân thô và sa hình; đường trường (DAT) mở khi xong lý thuyết">DAT mở sau {s.theoryEnd ? dmy(s.theoryEnd) : 'khi xong lý thuyết'}</small> : null}
                   <ConfirmForm action={remindPracticeAction} fields={{ studentId: s.id }} label="Nhắc học viên" variant="secondary" confirm={`Gửi nhắc phần thực hành còn thiếu cho ${s.name}?`} /></div></td>
               </tr>
             ))}
-            {!items.length ? <tr><td colSpan={7} className="p-6 text-center text-slate-500">Không có học viên nào đang chờ xếp thực hành.</td></tr> : null}
+            {!items.length ? <tr><td colSpan={6} className="p-6 text-center text-slate-500">Không có học viên nào đang chờ xếp thực hành.</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -88,6 +83,8 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
     return x;
   });
   const sids = [...new Set(rows.map((r) => r.studentId))];
+  /** Buổi sân thô nhóm mới trong gói: ghi rõ những ai học chung (cùng giờ, cùng thầy, cùng xe là MỘT buổi). */
+  const groupText = (r: PlanRow) => { const names = [...new Set(rows.filter((o) => o.group === r.group).map((o) => o.studentName))]; return names.length > 1 ? `1 buổi học chung: ${names.join(' + ')} (${names.length}/${max} học viên)` : `Mở buổi nhóm mới (chưa có ai ghép, tối đa ${max})`; };
   return (
     <div>
       <label className="mb-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={on.size === rows.length} onChange={(e) => setOn(e.target.checked ? new Set(rows.map((r) => r.key)) : new Set())} className="size-4 accent-brand" />Chọn hoặc bỏ chọn tất cả</label>
@@ -99,7 +96,7 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
               <label key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 py-2 text-sm first:border-t-0">
                 <input type="checkbox" name="pick" value={r.key} checked={on.has(r.key)} onChange={() => toggle(r)} className="size-4 accent-brand" />
                 <span className="min-w-[120px] font-semibold">{r.label}</span><span>{wdOf(r.date)} {dmy(r.date)} · {r.start}–{r.end}{r.night ? <Tag tone="info" className="ml-1.5">buổi tối</Tag> : null}</span><span className="text-slate-600">{r.teacherName} · {r.plate}</span>
-                <span className="text-xs text-slate-500">{r.category === 'san_tho' ? (r.joinSessionId ? `Ghép buổi đã có · ${r.seats}/${max} học viên` : r.seats === 1 ? `Mở buổi nhóm mới (tối đa ${max})` : `Ghép buổi nhóm · ${r.seats}/${max} học viên`) : ''}</span>
+                <span className="text-xs text-slate-500">{r.category === 'san_tho' ? (r.joinSessionId ? `Ghép vào buổi đã có · ${r.seats}/${max} học viên` : r.group ? groupText(r) : '') : ''}</span>
               </label>
             ))}
           </section>
