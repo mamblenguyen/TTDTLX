@@ -72,7 +72,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         {isNew ? <input type="hidden" name="operation_token" value={data.token} /> : null}{isNew ? <input type="hidden" name="quick" value="1" /> : null}<input type="hidden" name="revision" value={data.revision} />
         <input type="hidden" name="hang_dang_ky" value={hang} /><input type="hidden" name="course_id" value={picked ? picked.id : ''} />
         <div role="tablist" aria-label="Nhóm thông tin học viên" className="mb-4 flex gap-1 border-b border-slate-200">
-          {([['main', 'Thông tin chính'], ['docs', 'Giấy tờ và nguồn tuyển sinh']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px rounded-t-lg border border-b-0 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-slate-200 bg-white text-brand' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>)}
+          {([['main', 'Thông tin chính'], ['docs', 'Giấy tờ và thông tin bổ sung']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px rounded-t-lg border border-b-0 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-slate-200 bg-white text-brand' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>)}
         </div>
         <div hidden={tab !== 'main'} data-tab="main">
         {!isNew ? (
@@ -117,13 +117,6 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           {!isNew ? <div className="mb-4"><span className={lab}>Hồ sơ</span><input type="hidden" name="ho_so_du_f" value="1" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ho_so_du" value="1" defaultChecked={m('ho_so_du') === '1' || m('ho_so_du') === 1} className="size-4 accent-brand" />Hồ sơ đã đủ</label><p className="mb-0 mt-1 text-xs text-slate-500">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng, lớp và tick Hồ sơ đã đủ). Chi tiết giấy tờ điền sau, không bắt buộc.</p></div> : null}
         </div>
 
-        <details className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
-          <Grid><Sel name="gioi_tinh" label="Giới tính" value={String(m('gioi_tinh'))} blank="— Chọn —" options={['Nam', 'Nữ', 'Khác'].map((g) => [g, g])} /><BizField name="cccd_ngay_cap" f={{ label: 'Ngày cấp CCCD', type: 'date', value: m('cccd_ngay_cap') }} /></Grid>
-          <BizField name="cccd_noi_cap" f={{ label: 'Nơi cấp CCCD', value: m('cccd_noi_cap') }} />
-          <Grid><Sel name="quoc_tich" label="Quốc tịch" value={foreign ? 'Nước ngoài' : ''} onChange={(x) => setForeign(x === 'Nước ngoài')} options={[['', 'Việt Nam'], ['Nước ngoài', 'Người nước ngoài']]} />{foreign ? <BizField name="ho_chieu_so" f={{ label: 'Số hộ chiếu', value: m('ho_chieu_so') }} /> : null}</Grid>
-          {foreign ? <Grid><BizField name="cu_tru_loai" f={{ label: 'Loại giấy tờ cư trú (Thẻ tạm trú / thẻ thường trú)', value: m('cu_tru_loai') }} /><BizField name="cu_tru_so" f={{ label: 'Số giấy tờ cư trú', value: m('cu_tru_so') }} /></Grid> : null}
-        </details>
-
         <Sec title="Học phí và khoản phí khác">
           <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
             <div className="mb-4"><label htmlFor="hocphi" className={lab}>Tổng học phí (VNĐ)</label><input id="hocphi" type="number" step={1} name="hocphi_tong" value={total} onChange={(e) => setTotal(e.target.value)} className={select} /><p className="mb-0 mt-1 text-xs text-slate-500">Tự điền theo hạng đã chọn, có thể sửa.</p></div>
@@ -155,6 +148,13 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         </div>
 
         <div hidden={tab !== 'docs'} data-tab="docs">
+        <details className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
+          <Grid><Sel name="gioi_tinh" label="Giới tính" value={String(m('gioi_tinh'))} blank="— Chọn —" options={['Nam', 'Nữ', 'Khác'].map((g) => [g, g])} /><BizField name="cccd_ngay_cap" f={{ label: 'Ngày cấp CCCD', type: 'date', value: m('cccd_ngay_cap') }} /></Grid>
+          <BizField name="cccd_noi_cap" f={{ label: 'Nơi cấp CCCD', value: m('cccd_noi_cap') }} />
+          <Grid><Sel name="quoc_tich" label="Quốc tịch" value={foreign ? 'Nước ngoài' : ''} onChange={(x) => setForeign(x === 'Nước ngoài')} options={[['', 'Việt Nam'], ['Nước ngoài', 'Người nước ngoài']]} />{foreign ? <BizField name="ho_chieu_so" f={{ label: 'Số hộ chiếu', value: m('ho_chieu_so') }} /> : null}</Grid>
+          {foreign ? <Grid><BizField name="cu_tru_loai" f={{ label: 'Loại giấy tờ cư trú (Thẻ tạm trú / thẻ thường trú)', value: m('cu_tru_loai') }} /><BizField name="cu_tru_so" f={{ label: 'Số giấy tờ cư trú', value: m('cu_tru_so') }} /></Grid> : null}
+        </details>
+
         <Sec id="giay-to" title="Giấy tờ" hint="Chọn giấy tờ đã nhận, bổ sung thông tin và bản scan khi có. CCCD cần đủ hai mặt. Cấu hình giấy tờ tại Cài đặt → Giấy tờ theo hạng.">
           <div className="grid gap-3">{docItems(data.docForm.rows).map((d) => <div key={d.item.type} hidden={!d.visible}><DocIntake docs={[d.item]} start={d.i} /></div>)}</div>
         </Sec>
