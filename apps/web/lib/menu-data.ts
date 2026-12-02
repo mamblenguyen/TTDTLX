@@ -61,7 +61,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
     { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học' }] },
   ],
   lich: [
-    { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }, { slug: 'lich-ca-nhan', label: 'Lịch tuần' }] },
+    { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
     { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: true, perm: 'lich-nghiep-vu' },
