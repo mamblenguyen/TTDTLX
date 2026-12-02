@@ -33,6 +33,9 @@ export interface PlanInput {
   caps?: Record<number, Partial<Record<PlanCategory, number>>>;
   /** Chỉ xếp các hạng mục này (ví dụ chỉ sân thô). */
   only?: PlanCategory[];
+  /** "Lịch chung": người sắp lịch chọn một thầy và/hoặc một giờ bắt đầu cho cả nhóm; hệ thống chỉ xếp theo lựa chọn đó. */
+  teacherId?: number;
+  startTime?: string;
 }
 export interface PlanItem {
   key: string; studentId: number; category: PlanCategory;
@@ -102,6 +105,8 @@ export function planPackage(i: PlanInput): PlanResult {
       for (const g of groups) {
         if (g.date < from || busyDay(s.id, g.date) || g.members.includes(s.id) || g.members.length >= i.sanThoMax) continue;
         if (rideDays && !hasDat(g.date)) continue;
+        if (i.teacherId && g.teacherId !== i.teacherId) continue;
+        if (i.startTime && g.start !== i.startTime) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;
@@ -110,7 +115,7 @@ export function planPackage(i: PlanInput): PlanResult {
       }
     }
     // 2) mở buổi mới theo giờ rảnh của thầy và xe
-    const found: Suggestion | undefined = suggestSlots({ days, durationMin: dur, startTimes: startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
+    const found: Suggestion | undefined = suggestSlots({ days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
     if (!found) return null;
     const rowId = addRow(s, found.date, found.start, found.end, found.teacherId, found.vehicleId);
     mark(s.id, found.date); cursor.set(`${s.id}|${cat}`, addDay(found.date, 1));

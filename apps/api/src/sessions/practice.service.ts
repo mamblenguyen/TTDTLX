@@ -304,7 +304,8 @@ export class PracticeService {
     const only = Array.isArray(b?.only) ? (b.only as string[]).filter((c) => (PLAN_ORDER as string[]).includes(c)) as PlanCategory[] : undefined;
     const eligible = new Map((await this.candidates({ id: { in: ids } })).map((r) => [r.id, r]));
     const skipped: { id: number; name: string; reason: string }[] = [];
-    const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
+    const today = nowVN().date, fromIn = String(b?.fromDate ?? ''), first = isDate(fromIn) && fromIn > today ? fromIn : addDays(today, 1), days = Array.from({ length: nDays }, (_, i) => addDays(first, i));
+    const shared = { teacherId: Number(b?.teacherId) > 0 ? Number(b.teacherId) : undefined, startTime: /^d{2}:d{2}$/.test(String(b?.startTime ?? '')) ? String(b.startTime) : undefined };   // "lịch chung" cho cả nhóm
     const durations = { san_tho: cfg.sanThoDuration, sa_hinh: 120, duong_truong: 120 };
     const classes = new Map<number, any>(), teachersOf = new Map<number, any[]>();
     const students: PlanStudent[] = [], names = new Map<number, { name: string; className: string }>();
@@ -343,7 +344,7 @@ export class PracticeService {
     const groups = students.some((s) => s.sanThoRemaining > 0)
       ? (await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] })).filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
-    const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined }) : { items: [] as PlanItem[], shortfalls: [] };
+    const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined, ...shared }) : { items: [] as PlanItem[], shortfalls: [] };
     return {
       days: nDays, maxPerSession: cfg.sanThoMax, skipped,
       students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining, totals: (({ san_tho, sa_hinh, duong_truong }) => ({ san_tho, sa_hinh, duong_truong }))(sessionsToPlan(s, durations)) })),
