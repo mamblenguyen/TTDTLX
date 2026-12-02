@@ -115,7 +115,7 @@ export class CalendarService {
   /** flow_student_options(): học viên đang học (chọn trong hộp thoại) kèm số buổi đã học theo loại. */
   private async studentOptions(u: AuthUser) {
     const vis = await this.scope.visibleClassIds(u);
-    const rows = await this.prisma.student.findMany({ where: { status: { notIn: INACTIVE_STATUSES }, classId: vis === null ? { gt: 0 } : { in: vis.length ? vis : [0] } }, orderBy: { fullName: 'asc' }, take: 1000, select: { id: true, fullName: true, classId: true, status: true } });
+    const rows = await this.prisma.student.findMany({ where: { status: { notIn: INACTIVE_STATUSES }, ...(vis === null ? {} : { OR: [{ classId: { in: vis.length ? vis : [0] } }, { id: { in: await this.scope.taughtStudentIds(u) } }] }) }, orderBy: { fullName: 'asc' }, take: 1000, select: { id: true, fullName: true, classId: true, status: true } });
     const att = await this.prisma.attendance.findMany({ where: { attendanceStatus: 'co_mat', studentId: { in: rows.map((r) => r.id) } }, select: { studentId: true, session: { select: { type: true } } } });
     const done = new Map<number, Record<string, number>>();
     for (const a of att) { const m = done.get(a.studentId) ?? {}; m[a.session.type] = (m[a.session.type] ?? 0) + 1; done.set(a.studentId, m); }
@@ -206,7 +206,7 @@ export class CalendarService {
         if (typeof b.participants_csv !== 'string') input.participantIds = p.p;
         input.excludedIds = p.x; input.guestIds = p.g;
         if (before.type === 'Thực hành' && input.type !== 'Thực hành' && (p.p.length || before.studentId)) err(409, 'Buổi thực hành đã chọn học viên không đổi sang loại buổi khác.', 'type');
-        if (Number(input.classId) !== before.classId) err(409, 'Không đổi lớp của buổi học đã tạo. Hãy tạo buổi cho lớp mới và xử lý buổi cũ riêng để tránh chuyển nhầm danh sách điểm danh.', 'class_change');
+        if ((Number(input.classId) || 0) !== (before.classId ?? 0)) err(409, 'Không đổi lớp của buổi học đã tạo. Hãy tạo buổi cho lớp mới và xử lý buổi cũ riêng để tránh chuyển nhầm danh sách điểm danh.', 'class_change');
       }
       const ev = id ? await this.sessions.update(u, id, input) : await this.sessions.create(u, input);
       const after = await this.prisma.session.findUnique({ where: { id: ev.id }, include: CalendarService.INCLUDE });

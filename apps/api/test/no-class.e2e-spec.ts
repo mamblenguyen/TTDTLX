@@ -79,4 +79,13 @@ describe('Lớp là tùy chọn khi xếp thực hành', () => {
     const t = await teacher.get('/api/attendance/table').expect(200);
     expect(JSON.stringify(t.body)).toBeDefined();
   });
+  it('hộp thoại Xếp lịch: không chọn lớp vẫn thấy học viên không lớp và lưu được sân thô nhiều học viên', async () => {
+    const cfg = (await sched.get('/api/calendar/config').expect(200)).body;
+    const names = cfg.students.map((x: any) => x.name);
+    expect(names).toEqual(expect.arrayContaining(['HV Không Lớp A', 'HV Không Lớp B']));   // trước đây chỉ liệt kê học viên đã có lớp
+    const w = await sched.post('/api/calendar/write').send({ operation_token: cfg.token, calendar_action: 'save', lop_id: '', loai: 'Thực hành', hang_muc: 'san_tho', ngay: d(8), gio_bat_dau: '14:00', gio_ket_thuc: '15:30', giao_vien_id: ids.t1, xe_id: ids.v1, noi_dung: 'Sân thô', participants_csv: `${ids.a},${ids.b}`, grp_mode: 'pick' });
+    expect([200, 201]).toContain(w.status);
+    const row = await prisma.session.findFirstOrThrow({ where: { category: 'san_tho', date: dateToDb(d(8)) }, include: { participants: true } });
+    expect(row.classId).toBeNull(); expect(row.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId).sort()).toEqual([ids.a, ids.b].sort());
+  });
 });
