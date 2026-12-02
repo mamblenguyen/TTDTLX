@@ -7,7 +7,7 @@ import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { CurrentUser } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
-import { INACTIVE_STATUSES, SESSION_TYPES } from '../common/constants';
+import { INACTIVE_STATUSES, SESSION_CATEGORIES, SESSION_TYPES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
 import { sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
 import { changeParts, dayFull, recentChange, vnStamp } from '../common/schedule-change';
@@ -145,7 +145,8 @@ export class CalendarService {
       const m = after ?? before, cls = await this.prisma.class.findUnique({ where: { id: m.classId ?? 0 }, select: { name: true } });
       const tn = m.teacherId ? (await this.prisma.staff.findUnique({ where: { id: m.teacherId }, select: { fullName: true } }))?.fullName : '';
       const when = (x: any) => `${dayFull(x.date)}, ${x.startTime}–${x.endTime}`;
-      let msg = action === 'delete' ? `Buổi ${m.type} của lớp ${cls?.name ?? ''} vào ${when(m)} đã được hủy.` : `Lớp ${cls?.name ?? ''} · ${m.type}: ${when(m)}${tn ? '. Giáo viên: ' + tn : ''}${m.location ? '. Địa điểm: ' + m.location : ''}.`;
+      const what = SESSION_CATEGORIES[m.category ?? '']?.[0] ?? m.type, ofClass = cls?.name ? ` của lớp ${cls.name}` : '';
+      let msg = action === 'delete' ? `Buổi ${what}${ofClass} vào ${when(m)} đã được hủy.` : `${cls?.name ? 'Lớp ' + cls.name + ' · ' : ''}${what}: ${when(m)}${tn ? '. Giáo viên: ' + tn : ''}${m.location ? '. Địa điểm: ' + m.location : ''}.`;
       if (extra) msg += ' ' + extra;
       if (before && after && action !== 'delete') msg += ` Lịch cũ: ${when(before)}. Vui lòng sắp xếp thời gian đến học đúng lịch mới.`;
       const src = `calendar-${id}-${randomBytes(6).toString('hex')}`;
@@ -157,10 +158,19 @@ export class CalendarService {
           if (hit) await this.notify.send('hoc_vien', sid, 'schedule', label, msg, `${src}-hv-${sid}`);
         }
       }
+      // học viên học trực tiếp trong buổi (thực hành không thuộc lớp nào): người tham gia + học viên của buổi, trừ người đã báo theo lớp ở trên
+      const direct = new Set<number>();
+      for (const st of [before, after]) if (st && !st.classId) { for (const id of st.participants ?? []) direct.add(id); for (const id of st.guests ?? []) direct.add(id); if (st.studentId) direct.add(st.studentId); }
+      if (direct.size) {
+        const ok = new Set((await this.prisma.student.findMany({ where: { id: { in: [...direct] }, status: { notIn: INACTIVE_STATUSES } }, select: { id: true } })).map((x) => x.id));
+        for (const sid of ok) await this.notify.send('hoc_vien', sid, 'schedule', label, msg, `${src}-hv-${sid}`);
+      }
+      // buổi DAT bị hủy: học viên đang được rước theo buổi đó cần biết để sắp xếp lại
+      if (action === 'delete') for (const sid of before?.pickupStudents ?? []) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước cần sắp xếp lại', `Buổi DAT ${when(before)} đã hủy nên lượt rước của bạn trong ngày đó chưa còn. Trung tâm sẽ sắp xếp lại và báo bạn.`, `${src}-pk-${sid}`);
       for (const t of [...new Set([before?.teacherId, after?.teacherId].filter(Boolean))] as number[]) await this.notify.send('giao_vien', t, 'schedule', label, msg, `${src}-gv-${t}`);
     } catch (e) { console.error('Thông báo lịch lỗi:', (e as Error).message); }
   }
-  private snap(r: any) { const p = this.partsOf(r); return { classId: r.classId, teacherId: r.teacherId, date: dbToDate(r.date), startTime: r.startTime, endTime: r.endTime, type: r.type, location: r.location, participants: p.p, excluded: p.x, guests: p.g }; }
+  private snap(r: any) { const p = this.partsOf(r); return { classId: r.classId, teacherId: r.teacherId, date: dbToDate(r.date), startTime: r.startTime, endTime: r.endTime, type: r.type, location: r.location, participants: p.p, excluded: p.x, guests: p.g, studentId: r.studentId ?? null, category: r.category ?? '' }; }
 
   async write(u: AuthUser, b: Record<string, any>) {
     for (const v of Object.values(b)) if (typeof v === 'object' && v !== null) err(400, 'Dữ liệu lịch không hợp lệ.', 'input');
@@ -194,11 +204,12 @@ export class CalendarService {
       if (!revision || revision !== sessionRevision(r, this.partsOf(r))) err(409, 'Lịch đã được cập nhật. Hãy tải lại lịch trước khi thao tác.', 'stale');
       if (r!.attendance.length) err(409, 'Buổi đã điểm danh: không đổi hoặc hủy trực tiếp để giữ chính xác tiến độ học.', 'attendance');
       before = r; beforeSnap = this.snap(r);
+      if (action === 'delete') (beforeSnap as any).pickupStudents = (await this.prisma.pickupRequest.findMany({ where: { datSessionId: r!.id }, select: { studentId: true } })).map((x) => x.studentId);
       if (theoryRow) return this.theory.writeFromCalendar(u, action, r, b); // buổi lý thuyết chung không thuộc lớp: không qua kiểm tra lớp của form thường
     }
     let input: SessionInput | null = null;
     try {
-      if (action === 'delete') { await this.sessions.remove(u, id); await this.notice(id, beforeSnap, null, 'delete'); return id; }
+      if (action === 'delete') { await this.sessions.remove(u, id, { quiet: true }); await this.notice(id, beforeSnap, null, 'delete'); return id; }
       input = this.toInput(b);
       if (!input.teacherId) { const k = input.classId ? await this.prisma.class.findUnique({ where: { id: input.classId }, select: { theoryTeacherId: true, practiceTeacherId: true } }) : null; input.teacherId = isOffice(u) ? (input.type === 'Thực hành' ? k?.practiceTeacherId : k?.theoryTeacherId) ?? 0 : u.entityId; }
       if (action === 'move') {
