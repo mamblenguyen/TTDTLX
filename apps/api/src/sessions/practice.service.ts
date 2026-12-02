@@ -195,9 +195,9 @@ export class PracticeService {
   }
 
   /** Số buổi thực hành sắp tới đã xếp cho học viên và ngày gần nhất. */
-  private async upcoming(studentId: number, category = '') {
+  private async upcoming(studentId: number, category = '', exceptSanTho = false) {
     const today = dateToDb(nowVN().date);
-    const where = { type: 'Thực hành', ...(category ? { category } : {}), date: { gte: today }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] };
+    const where = { type: 'Thực hành', ...(category ? { category } : exceptSanTho ? { NOT: { category: SAN_THO } } : {}), date: { gte: today }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] };
     const [count, next] = await Promise.all([this.prisma.session.count({ where }), this.prisma.session.findFirst({ where, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], select: { date: true, startTime: true } })]);
     return { count, next: next ? `${dbToDate(next.date)} ${next.startTime}` : '' };
   }
@@ -212,7 +212,7 @@ export class PracticeService {
     for (const r of rows) {
       const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
-      const up = await this.upcoming(r.id), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
+      const up = await this.upcoming(r.id, '', true), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
       items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, upcoming: up.count, next: up.next,
         sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
     }
