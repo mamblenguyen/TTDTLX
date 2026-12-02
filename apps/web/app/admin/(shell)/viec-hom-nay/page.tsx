@@ -33,7 +33,7 @@ export default async function TodayPage() {
       <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="m-0 text-xl font-bold text-slate-800">Xin chào, {me.name}</h2><span className="text-sm text-slate-500">{weekdayOf(d.today)}, {dmy(d.today)} · Việc hôm nay</span></div>
       {!sections.length ? <Panel title="Không còn việc nào đang chờ" full><Empty>Mọi việc đã được xử lý. Học viên dùng app và Zalo OA nhận thông báo tự động.</Empty></Panel> : (
         <>
-          <p className="mb-3 mt-0 text-sm"><strong>{d.total}</strong> việc đang chờ. Việc gấp nằm trên cùng; mỗi việc có nút bấm ngay tại chỗ.</p>
+          <p className="mb-3 mt-0 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm"><span><strong>{d.total}</strong> việc đang chờ. Việc gấp nằm trên cùng; mỗi việc có nút bấm ngay tại chỗ.</span><LinkButton primary href={adminUrl('chay-tu-dong')}>Chạy tự động toàn bộ</LinkButton></p>
           <div className="grid items-start gap-4 md:grid-cols-2">
             {sections.map((s) => (
               <Panel key={s.key} title={s.title} count={s.count} tone={s.tone === 'bad' || s.tone === 'warn' ? s.tone : undefined} sub={s.hint} full={s.key === 'zalo'}>

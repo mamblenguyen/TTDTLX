@@ -10,10 +10,10 @@ export const WEEKDAY_LABEL = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N
 export const THEORY_LICENSES = ['B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 
 export interface TheoryModeCfg { weekday: number; start: string; end: string; place: string; joinUrl: string; passcode: string }
-export interface TheoryConfig { enabled: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
+export interface TheoryConfig { enabled: boolean; /** Tùy chọn: tự xếp lịch ngay khi chọn hình thức (bỏ qua bước duyệt của văn phòng). Mặc định tắt. */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
 
 export const DEFAULT_THEORY: TheoryConfig = {
-  enabled: true, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
+  enabled: true, autoApprove: false, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
   online: { weekday: 4, start: '18:00', end: '21:00', place: '', joinUrl: '', passcode: '' }, // online: thứ 5 lúc 18:00, 3 tiếng
   offline: { weekday: 7, start: '09:30', end: '12:30', place: '', joinUrl: '', passcode: '' }, // trực tiếp: Chủ nhật lúc 9:30, 3 tiếng
 };
@@ -37,6 +37,7 @@ export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
   const lic = Array.isArray(r.licenses) ? [...new Set(r.licenses.map((x: unknown) => String(x).toUpperCase()))].filter((x): x is string => THEORY_LICENSES.includes(x as string)) : null;
   const cfg: TheoryConfig = {
     enabled: r.enabled === undefined ? true : r.enabled === true || r.enabled === '1' || r.enabled === 'on',
+    autoApprove: r.autoApprove === undefined ? false : r.autoApprove === true || r.autoApprove === '1' || r.autoApprove === 'on',
     sessions: n >= 1 && n <= 24 ? n : DEFAULT_THEORY.sessions,
     licenses: lic && lic.length ? lic : [...DEFAULT_THEORY.licenses],
     leadHours: Number.isFinite(lead) && lead >= 0 && lead <= 168 ? lead : DEFAULT_THEORY.leadHours,
@@ -130,3 +131,22 @@ export function verifyConfirmToken(parsed: { studentId: number; sig: string } | 
   const a = Buffer.from(parsed.sig), b = Buffer.from(confirmSig(parsed.studentId, String(enrolledAt), secret));
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+/* ---------- Học thực hành trong lúc học lý thuyết ---------- */
+/**
+ * Quyền học thực hành của học viên:
+ * - 'full': đã xong lý thuyết, hoặc hạng không học lý thuyết theo lịch cố định → xếp mọi hạng mục;
+ * - 'early': đang học lý thuyết và người sắp lịch đã bật "học thực hành sớm" → chỉ sân thô và sa hình;
+ * - 'blocked': đang học lý thuyết, chưa được bật → chưa xếp thực hành.
+ * `unscheduled`: học viên chưa có lịch lý thuyết nào trong hệ thống (ví dụ học viên cũ học lý thuyết ngoài hệ thống): không chặn gì
+ * (giữ như trước đây), nhưng cũng không tự vào danh sách chờ xếp thực hành.
+ */
+export type PracticeAccess = 'full' | 'early' | 'blocked';
+export const EARLY_CATEGORIES: readonly string[] = ['san_tho', 'sa_hinh'];
+export function practiceAccess(cfg: TheoryConfig, license: string | null | undefined, th: { endDate?: string; endTime?: string } | null | undefined, early: boolean, now: { date: string; minutes: number }): { access: PracticeAccess; noTheory: boolean; unscheduled: boolean } {
+  if (!cfg.enabled || !theoryLicenseOk(cfg, license)) return { access: 'full', noTheory: true, unscheduled: false };
+  if (!th) return { access: 'full', noTheory: false, unscheduled: true };
+  if (theoryFinished(th, now)) return { access: 'full', noTheory: false, unscheduled: false };
+  return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
+}
+export const categoryAllowed = (access: PracticeAccess, category: string): boolean => access === 'full' || (access === 'early' && EARLY_CATEGORIES.includes(category));

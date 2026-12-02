@@ -1,4 +1,4 @@
-import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage } from './theory';
+import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, practiceAccess, categoryAllowed } from './theory';
 
 const on = { ...DEFAULT_THEORY.online, weekday: 7, start: '07:00', end: '10:00' }, off = { ...DEFAULT_THEORY.offline, weekday: 4, start: '07:00', end: '10:00' };
 // 2026-11-28 là thứ Bảy; 2026-11-29 là Chủ nhật; 2026-12-03 là thứ Năm
@@ -90,5 +90,23 @@ describe('link xác nhận không cần đăng nhập', () => {
     const ss = [{ date: '2026-11-29', start: '09:30', end: '12:30' }];
     expect(theoryMessage('offline', ss, { ...off, place: 'X' }, 'https://a.vn/admin/xac-nhan-ly-thuyet?t=1').message).toContain('https://a.vn/admin/xac-nhan-ly-thuyet?t=1');
     expect(theoryMessage('offline', ss, { ...off, place: 'X' }).message).toContain('Vào ứng dụng');
+  });
+});
+
+describe('quyền học thực hành trong lúc học lý thuyết', () => {
+  const cfg = normalizeTheoryConfig(null), now = { date: '2026-12-10', minutes: 600 };
+  const going = { endDate: '2026-12-31', endTime: '21:00' }, done = { endDate: '2026-12-01', endTime: '21:00' };
+  it('xong lý thuyết hoặc hạng không học lý thuyết cố định: đủ quyền', () => {
+    expect(practiceAccess(cfg, 'B', done, false, now)).toEqual({ access: 'full', noTheory: false, unscheduled: false });
+    expect(practiceAccess(cfg, 'A', null, false, now)).toEqual({ access: 'full', noTheory: true, unscheduled: false });
+    expect(practiceAccess({ ...cfg, enabled: false }, 'B', null, false, now).access).toBe('full');
+  });
+  it('đang học lý thuyết: chưa bật thì chặn; bật thì chỉ sân thô và sa hình', () => {
+    expect(practiceAccess(cfg, 'B', going, false, now).access).toBe('blocked');
+    expect(practiceAccess(cfg, 'B', null, false, now)).toEqual({ access: 'full', noTheory: false, unscheduled: true });   // chưa có lịch lý thuyết trong hệ thống: không chặn, nhưng không tự vào danh sách chờ
+    const e = practiceAccess(cfg, 'B', going, true, now).access; expect(e).toBe('early');
+    expect(['san_tho', 'sa_hinh'].every((c) => categoryAllowed(e, c))).toBe(true);
+    expect(['duong_truong', 'thi_thu', 'cam_ung'].some((c) => categoryAllowed(e, c))).toBe(false);
+    expect(categoryAllowed('blocked', 'san_tho')).toBe(false); expect(categoryAllowed('full', 'duong_truong')).toBe(true);
   });
 });

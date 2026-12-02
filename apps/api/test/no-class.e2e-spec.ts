@@ -6,7 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
-import { addDays, dateToDb, nowVN } from '../src/common/time';
+import { addDays, dateToDb, dbToDate, nowVN } from '../src/common/time';
 
 const PW = 'Mat-khau-test-1';
 const prisma = new PrismaClient();
@@ -78,5 +78,39 @@ describe('Lớp là tùy chọn khi xếp thực hành', () => {
     await teacher2.get(`/api/students/${ids.a}`).expect(403);   // thầy khác không dạy học viên này thì không xem được
     const t = await teacher.get('/api/attendance/table').expect(200);
     expect(JSON.stringify(t.body)).toBeDefined();
+  });
+  it('hộp thoại Xếp lịch: không chọn lớp vẫn thấy học viên không lớp và lưu được sân thô nhiều học viên', async () => {
+    const cfg = (await sched.get('/api/calendar/config').expect(200)).body;
+    const names = cfg.students.map((x: any) => x.name);
+    expect(names).toEqual(expect.arrayContaining(['HV Không Lớp A', 'HV Không Lớp B']));   // trước đây chỉ liệt kê học viên đã có lớp
+    const w = await sched.post('/api/calendar/write').send({ operation_token: cfg.token, calendar_action: 'save', lop_id: '', loai: 'Thực hành', hang_muc: 'san_tho', ngay: d(8), gio_bat_dau: '14:00', gio_ket_thuc: '15:30', giao_vien_id: ids.t1, xe_id: ids.v1, noi_dung: 'Sân thô', participants_csv: `${ids.a},${ids.b}`, grp_mode: 'pick' });
+    expect([200, 201]).toContain(w.status);
+    const row = await prisma.session.findFirstOrThrow({ where: { category: 'san_tho', date: dateToDb(d(8)) }, include: { participants: true } });
+    expect(row.classId).toBeNull(); expect(row.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId).sort()).toEqual([ids.a, ids.b].sort());
+  });
+
+  it('học viên KHÔNG có lớp vẫn tự đặt giờ và tự đề nghị đổi giờ trên app; người sắp lịch phụ trách duyệt một bước là chốt', async () => {
+    const course = await prisma.course.create({ data: { title: 'B (test đặt giờ)', licenseClass: 'B', curriculum: [{ id: 'sh', ten: 'Sa hình', loai: 'sa_hinh', so_luong: 4, don_vi: 'buoi', bat_buoc: true }] as any } });
+    const stu = await prisma.student.create({ data: { fullName: 'HV Tự Đặt Giờ', status: 'Đang học', licenseClass: 'B', courseId: course.id, ownerId: ids.sched, phone: '0922000001' } });
+    await prisma.account.create({ data: { username: '0922000001', passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: stu.id } });
+    const me = await login('0922000001');
+    const items = (await me.get('/api/booking/items').expect(200)).body;
+    expect(items.error ?? '').toBe(''); expect(items.items.sa_hinh.status).toBe('open');   // trước đây báo "chưa được xếp vào lớp"
+    const date = d(12);
+    const free = (await me.get(`/api/booking/slots?date=${date}&duration=60&hang_muc=sa_hinh`).expect(200)).body;
+    expect(free.slots.length).toBeGreaterThan(0);
+    const pick = (sl: any) => `${sl.teacher}|${sl.vehicle}|${sl.date}|${sl.start}|${sl.end}`;
+    const b = await me.post('/api/booking/book').send({ hangMuc: 'sa_hinh', slot: pick(free.slots[0]) }).expect(201);
+    const ok = await sched.post(`/api/booking/${b.body.id}/review`).send({ approve: true, stage: 'scheduler' }).expect(201);
+    expect(JSON.stringify(ok.body)).toBeDefined();
+    const made = await prisma.session.findFirstOrThrow({ where: { studentId: stu.id, category: 'sa_hinh' } });
+    expect(made.classId).toBeNull(); expect(made.startTime).toBe(free.slots[0].start);
+    // đề nghị đổi giờ buổi vừa xếp sang một khung khác cùng thời lượng
+    const free2 = (await me.get(`/api/booking/slots?date=${d(13)}&source=${made.id}`).expect(200)).body;
+    expect(free2.slots.length).toBeGreaterThan(0);
+    const mv = await me.post('/api/booking/move').send({ sourceSessionId: made.id, slot: pick(free2.slots[0]) }).expect(201);
+    await sched.post(`/api/booking/${mv.body.id}/review`).send({ approve: true, stage: 'scheduler' }).expect(201);
+    const moved = await prisma.session.findUniqueOrThrow({ where: { id: made.id } });
+    expect(dbToDate(moved.date)).toBe(d(13));
   });
 });

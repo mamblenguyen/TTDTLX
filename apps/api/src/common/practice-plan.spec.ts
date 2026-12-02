@@ -77,3 +77,18 @@ describe('Xếp trọn gói: sân thô nhóm', () => {
     expect(planPackage(base([san(1, 0)])).items).toEqual([]);
   });
 });
+
+describe('Xếp trọn gói: học viên ở tỉnh', () => {
+  const datRow = (date: string) => ({ id: 900, dat: true, label: 'DAT', date, classId: null, teacherId: 2, vehicleId: 4, start: '07:00', end: '09:00', studentId: null, participants: [99], excluded: [], guests: [], attended: [] });
+  it('sân thô ưu tiên ngày đã có buổi DAT (để ghép rước), học viên ở gần thì không bị ràng buộc', () => {
+    const rows = { [DAYS[3]]: [datRow(DAYS[3])] };
+    const far = planPackage(base([student(1, [], { sanThoRemaining: 1, needsRide: true })], { rowsByDay: rows as any }));
+    expect(far.items).toHaveLength(1); expect(far.items[0].date).toBe(DAYS[3]);
+    const near = planPackage(base([student(2, [], { sanThoRemaining: 1 })], { rowsByDay: rows as any }));
+    expect(near.items[0].date).toBe(DAYS[0]);   // ngày sớm nhất như cũ
+  });
+  it('không có ngày nào đã có DAT thì vẫn xếp sân thô (phần rước xử lý sau)', () => {
+    const r = planPackage(base([student(1, [], { sanThoRemaining: 1, needsRide: true })]));
+    expect(r.items).toHaveLength(1); expect(r.shortfalls).toEqual([]);
+  });
+});

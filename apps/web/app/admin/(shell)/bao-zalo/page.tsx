@@ -4,6 +4,8 @@ import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ZaloTask, UnlinkedContacts, type Unlinked, type ZaloItem } from '@/components/zalo/ZaloTask';
 import { Alert } from '@/components/ui/Alert';
+import { ConfirmForm } from '@/components/ui/ConfirmForm';
+import { zaloDoneAllAction } from './actions';
 import { cn } from '@/components/ui/cn';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
@@ -32,6 +34,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
       </nav>
       {un.length ? <UnlinkedContacts list={un} windowHours={oa.data.windowHours} /> : null}
       {!items.length ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">{status === 'pending' ? 'Không có học viên nào cần báo Zalo.' : 'Chưa có mục nào.'}</p> : null}
+      {status === 'pending' && items.length > 1 ? <div className="mb-3"><ConfirmForm action={zaloDoneAllAction} fields={{ ids: JSON.stringify(items.map((t) => t.id)) }} confirm={`Chỉ bấm khi bạn đã gửi Zalo cho cả ${items.length} học viên trong danh sách. Ghi nhận tất cả là đã báo?`} label={`Đã báo tất cả (${items.length})`} variant="secondary" /></div> : null}
       {items.map((t) => <ZaloTask key={t.id} t={t} />)}
     </>
   );

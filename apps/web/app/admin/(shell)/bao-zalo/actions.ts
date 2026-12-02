@@ -17,6 +17,15 @@ export async function zaloTaskAction(form: FormData): Promise<void> {
   to(act === 'done' ? 'Đã ghi nhận đã báo khách.' : 'Đã bỏ qua mục này.', true);
 }
 
+/** Ghi nhận đã báo cho tất cả học viên đang hiển thị trong danh sách chờ. */
+export async function zaloDoneAllAction(form: FormData): Promise<void> {
+  await authed();
+  let ids: number[] = [];
+  try { ids = JSON.parse(String(form.get('ids') ?? '[]')); } catch { /* bỏ qua */ }
+  const r = await api<{ message?: string }>('/zalo-tasks/done-all', { method: 'POST', body: { ids } });
+  to(r.status < 400 ? r.data?.message ?? 'Đã ghi nhận.' : r.data?.message ?? 'Không cập nhật được.', r.status < 400);
+}
+
 /** Gắn một người đã nhắn OA với hồ sơ học viên (mã hồ sơ hoặc số điện thoại). */
 export async function linkContactAction(form: FormData): Promise<void> {
   await authed();

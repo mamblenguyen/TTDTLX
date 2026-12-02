@@ -6,6 +6,14 @@ import { api, getMe } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 
+/** Chuyển học viên đủ nội dung học sang trạng thái Chờ thi bằng một nút. */
+export async function readyForExamAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0;
+  const r = await api<{ message?: string }>(`/students/${id}/cho-thi`, { body: {} });
+  redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
+}
+
 /** Lưu số giờ lý thuyết online đã hoàn thành của học viên (nhập ở trang Tiến độ). */
 export async function onlineHoursAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
   if (!(await getMe())) redirect('/admin/dang-nhap');

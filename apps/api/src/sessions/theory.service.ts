@@ -117,6 +117,10 @@ export class TheoryService {
         for (const id of ids) if ((await tx.sessionParticipant.count({ where: { sessionId: id, kind: 'guest' } })) === 0 && (await tx.attendance.count({ where: { sessionId: id } })) === 0) await tx.session.delete({ where: { id } });
       }
       const dates = theoryDates(now.date, now.minutes, m, remaining, cfg.leadHours);
+      // Không xếp lý thuyết đè lên buổi thực hành đã có của học viên (học thực hành sớm): báo rõ để dời buổi thực hành trước.
+      const clash = await tx.session.findMany({ where: { type: 'Thực hành', date: { in: dates.map((x: string) => dateToDb(x)) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] }, select: { date: true, startTime: true, endTime: true } });
+      const hit = clash.find((c: any) => toMinutes(c.startTime) < toMinutes(m.end) && toMinutes(m.start) < toMinutes(c.endTime));
+      if (hit) throw new BadRequestException(`Học viên có buổi thực hành ${hit.startTime}–${hit.endTime} ngày ${dbToDate(hit.date).split('-').reverse().join('/')} trùng giờ học lý thuyết. Hãy dời buổi thực hành đó trước rồi xếp lý thuyết.`);
       for (const date of dates) {
         const sid = await this.ensureSession(tx, date, mode, m.start, m.end, teacher?.id ?? null, placeOf(mode, cfg) || null);
         await tx.sessionParticipant.createMany({ data: [{ sessionId: sid, studentId, kind: 'guest' }], skipDuplicates: true });
@@ -167,7 +171,7 @@ export class TheoryService {
   }
 
   /**
-   * Ghi nhận hình thức học lý thuyết học viên (hoặc nhân viên) chọn. CHƯA xếp lịch: văn phòng duyệt mỗi thứ Hai, lúc đó mới xếp.
+   * Ghi nhận hình thức học lý thuyết học viên (hoặc nhân viên) chọn. CHƯA xếp lịch: văn phòng duyệt (ngày nào cũng được), lúc đó mới xếp.
    * Học viên đã được xếp lịch mà đổi hình thức thì chỉ văn phòng làm được và xếp lại ngay. mode rỗng = bỏ lựa chọn đang chờ.
    */
   async choose(u: AuthUser, studentId: number, modeIn: unknown) {
@@ -187,6 +191,8 @@ export class TheoryService {
       if (!isOffice(u)) throw new BadRequestException('Bạn đã được xếp lịch lý thuyết. Muốn đổi hình thức hãy liên hệ trung tâm.');
       return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     }
+    // Tùy chọn (mặc định tắt): chọn xong là xếp lịch và báo ngay, bỏ qua bước duyệt của văn phòng. Bật ở Cài đặt → Lịch lý thuyết.
+    if (cfg.autoApprove) return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     if (data.theoryChoice?.mode !== modeIn) {
       data.theoryChoice = { mode: modeIn, at: new Date().toISOString(), by: isStudent(u) ? 'student' : 'staff' };
       await this.prisma.student.update({ where: { id: studentId }, data: { data } });
@@ -201,7 +207,7 @@ export class TheoryService {
     return rows.filter((r) => !dataOf(r).theory);
   }
 
-  /** Danh sách chờ duyệt thứ Hai (theo chi nhánh người xem), kèm lựa chọn nếu đã chọn. */
+  /** Danh sách chờ duyệt (theo chi nhánh người xem), kèm lựa chọn nếu đã chọn. */
   async pending() {
     const cfg = await this.config(), now = nowVN();
     const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name])), def = await this.branches.defaultId();

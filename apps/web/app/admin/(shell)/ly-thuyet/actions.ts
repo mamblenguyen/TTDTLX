@@ -12,7 +12,7 @@ export async function enrollTheoryAction(form: FormData): Promise<void> {
   await authed();
   const r = await api<{ message?: string; pendingLabel?: string; modeLabel?: string }>('/theory/me/enroll', { body: { mode: String(form.get('mode') ?? '') } });
   redirect(adminUrl('ly-thuyet', r.status < 400
-    ? { msg: `Đã ghi nhận bạn chọn ${String(r.data.pendingLabel || r.data.modeLabel).toLowerCase()}. Trung tâm sẽ duyệt và xếp lịch vào thứ Hai.`, type: 'success' }
+    ? { msg: `Đã ghi nhận bạn chọn ${String(r.data.pendingLabel || r.data.modeLabel).toLowerCase()}. Trung tâm sẽ duyệt và xếp lịch sớm.`, type: 'success' }
     : { msg: r.data?.message || FAIL_MSG, type: 'error' }));
 }
 

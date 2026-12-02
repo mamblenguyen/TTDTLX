@@ -2,7 +2,8 @@ import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/forms/ActionForm';
 import { Field } from '@/components/ui/Field';
 import { isOffice } from '@/lib/permissions';
-import { onlineHoursAction } from './actions';
+import { ConfirmForm } from '@/components/ui/ConfirmForm';
+import { onlineHoursAction, readyForExamAction } from './actions';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -21,7 +22,7 @@ export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 type Bar = { pct: number | null; text: string } | null;
 interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean }
 interface Detail {
-  name: string; info: string; overall: number | null; ready: boolean; reasons: string[];
+  name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
   upcoming: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string }[];
@@ -48,6 +49,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{d.name}</h2><p className="mb-3 mt-0 text-sm text-slate-500">{d.info}</p>
           {d.overall === null ? <p className="text-sm text-slate-500">Khóa học của học viên chưa cấu hình nội dung học.</p> : <div className="mb-3 max-w-md"><Progress percent={d.overall} caption="Tổng tiến độ" /></div>}
           <Tag tone={d.ready ? 'ok' : 'neutral'}>{d.ready ? 'Đủ điều kiện dự thi' : 'Chưa đủ điều kiện dự thi'}</Tag>
+          {d.ready && d.status === 'Đang học' && isOffice(me) ? <div className="mt-3"><ConfirmForm action={readyForExamAction} fields={{ id }} confirm="Chuyển học viên này sang trạng thái Chờ thi?" label="Chuyển Chờ thi" variant="primary" /></div> : null}
+          {d.status === 'Chờ thi' ? <p className="mb-0 mt-3 text-sm text-slate-600">Học viên đang ở trạng thái <strong>Chờ thi</strong>.</p> : null}
           {!d.ready ? <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-brand">Xem {d.reasons.length} điều kiện còn thiếu</summary><ul className="mt-2 list-disc pl-5">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul></details> : null}
         </Card>
         {cu?.canEditOnline ? (

@@ -20,6 +20,12 @@ export async function wantSanThoAction(form: FormData): Promise<void> {
   const r = await api<{ message?: string }>(`/practice/san-tho/${Number(f(form, 'studentId'))}`, { body: { want: f(form, 'want') } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
+/** Bật / tắt cho học viên đang học lý thuyết được học sân thô và sa hình sớm. */
+export async function earlyPracticeAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string }>(`/practice/early/${Number(f(form, 'studentId'))}`, { body: { on: f(form, 'on') === '1' } });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}
 /** Cấu hình sân thô (chỉ quản trị viên): số học viên tối đa mỗi buổi và thời lượng gợi ý. */
 export async function practiceConfigAction(form: FormData): Promise<void> {
   const me = await office();
