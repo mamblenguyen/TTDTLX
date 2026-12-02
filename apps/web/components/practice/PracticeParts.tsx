@@ -2,6 +2,9 @@
 
 import { useRef, useState } from 'react';
 import { remindPracticeAction, wantSanThoAction } from '@/app/admin/(shell)/xep-thuc-hanh/actions';
+import { checkSlotAction } from '@/app/admin/(shell)/xep-thuc-hanh/picker-actions';
+import { DatePickDialog } from '@/components/practice/DatePickDialog';
+import { canMove, clashes, groupStudents, moveRows, movingKeys } from '@/lib/plan-edit';
 import { Tag } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
@@ -70,10 +73,20 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
   );
 }
 
-export interface PlanRow { key: string; studentId: number; studentName: string; label: string; date: string; start: string; end: string; night?: boolean; teacherName: string; plate: string; category: string; joinSessionId?: number; seats: number; group?: string }
+export interface PlanRow { teacherId?: number; vehicleId?: number; key: string; studentId: number; studentName: string; label: string; date: string; start: string; end: string; night?: boolean; teacherName: string; plate: string; category: string; joinSessionId?: number; seats: number; group?: string }
 
 /** Danh sách các buổi đề xuất của xếp trọn gói: tick/bỏ tick; bỏ người mở buổi nhóm thì người ghép cũng bỏ theo. */
-export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
+export function PlanPicker({ rows: initial, max }: { rows: PlanRow[]; max: number }) {
+  const [rows, setRows] = useState<PlanRow[]>(initial), [edit, setEdit] = useState<PlanRow | null>(null);
+  const today = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);   // ngày hôm nay theo giờ Việt Nam
+  const asEdit = (r: PlanRow) => ({ key: r.key, studentId: r.studentId, studentName: r.studentName, category: r.category, date: r.date, start: r.start, end: r.end, teacherId: r.teacherId ?? 0, teacherName: r.teacherName, vehicleId: r.vehicleId ?? 0, joinSessionId: r.joinSessionId, group: r.group, seats: r.seats });
+  /** Lý do không đổi sang `date` được: trùng với các buổi khác trong bản xem trước, hoặc trùng lịch thật (thầy, xe, học viên, khung dạy) theo máy chủ. */
+  const validate = async (r: PlanRow, date: string): Promise<string[]> => {
+    const local = clashes(rows.map(asEdit), r.key, date); if (local.length) return local;
+    const res = await checkSlotAction({ studentIds: groupStudents(rows.map(asEdit), r.key), teacherId: r.teacherId ?? 0, vehicleId: r.vehicleId ?? 0, category: r.category, date, start: r.start, end: r.end });
+    return res.ok ? [] : [res.message];
+  };
+  const slim = rows.map((i) => ({ key: i.key, studentId: i.studentId, category: i.category, date: i.date, start: i.start, end: i.end, teacherId: i.teacherId, vehicleId: i.vehicleId, joinSessionId: i.joinSessionId, group: i.group, seats: i.seats }));
   const [on, setOn] = useState<Set<string>>(new Set(rows.map((r) => r.key)));
   const lead = (g?: string) => rows.find((r) => r.group === g && r.seats === 1);
   const toggle = (r: PlanRow) => setOn((s) => {
@@ -87,6 +100,8 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
   const groupText = (r: PlanRow) => { const names = [...new Set(rows.filter((o) => o.group === r.group).map((o) => o.studentName))]; return names.length > 1 ? `1 buổi học chung: ${names.join(' + ')} (${names.length}/${max} học viên)` : `Mở buổi nhóm mới (chưa có ai ghép, tối đa ${max})`; };
   return (
     <div>
+      <input type="hidden" name="data" value={JSON.stringify(slim)} />
+      {edit ? <DatePickDialog teacherId={edit.teacherId ?? 0} teacherName={edit.teacherName} current={edit.date} today={today} title={`Chọn ngày khác: ${edit.label} của ${movingKeys(rows.map(asEdit), edit.key).length > 1 ? 'buổi nhóm' : edit.studentName}`} validate={(d) => validate(edit, d)} onClose={() => setEdit(null)} onPick={(d) => { setRows((cur) => moveRows(cur.map(asEdit), edit.key, d).map((x) => ({ ...cur.find((c) => c.key === x.key)!, date: x.date }))); setEdit(null); }} /> : null}
       <label className="mb-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={on.size === rows.length} onChange={(e) => setOn(e.target.checked ? new Set(rows.map((r) => r.key)) : new Set())} className="size-4 accent-brand" />Chọn hoặc bỏ chọn tất cả</label>
       {sids.map((sid) => {
         const mine = rows.filter((r) => r.studentId === sid);
@@ -95,7 +110,7 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
             {mine.map((r) => (
               <label key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 py-2 text-sm first:border-t-0">
                 <input type="checkbox" name="pick" value={r.key} checked={on.has(r.key)} onChange={() => toggle(r)} className="size-4 accent-brand" />
-                <span className="min-w-[120px] font-semibold">{r.label}</span><span>{wdOf(r.date)} {dmy(r.date)} · {r.start}–{r.end}{r.night ? <Tag tone="info" className="ml-1.5">buổi tối</Tag> : null}</span><span className="text-slate-600">{r.teacherName} · {r.plate}</span>
+                <span className="min-w-[120px] font-semibold">{r.label}</span><span>{r.teacherId && canMove(asEdit(r)) ? <button type="button" title="Bấm để chọn ngày khác (xem lịch thầy)" onClick={(e) => { e.preventDefault(); setEdit(r); }} className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 font-semibold text-brand hover:border-brand">{wdOf(r.date)} {dmy(r.date)} ✎</button> : <>{wdOf(r.date)} {dmy(r.date)}</>} · {r.start}–{r.end}{r.night ? <Tag tone="info" className="ml-1.5">buổi tối</Tag> : null}</span><span className="text-slate-600">{r.teacherName} · {r.plate}</span>
                 <span className="text-xs text-slate-500">{r.category === 'san_tho' ? (r.joinSessionId ? `Ghép vào buổi đã có · ${r.seats}/${max} học viên` : r.group ? groupText(r) : '') : ''}</span>
               </label>
             ))}

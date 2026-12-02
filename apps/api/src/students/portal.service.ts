@@ -8,6 +8,7 @@ import { AuthUser, isStudent } from '../auth/access';
 import { addDays, dbToDate, nowVN } from '../common/time';
 import { itemPercent, itemText } from '../common/progress-view';
 import { SessionsService } from '../sessions/sessions.service';
+import { PickupService } from '../sessions/pickup.service';
 import { EnrollmentService } from './enrollment.service';
 import { StudentFormService } from './student-form.service';
 
@@ -17,7 +18,7 @@ const UNIT_LABEL: Record<string, string> = { buoi: 'buổi', gio: 'giờ', km: '
 
 @Injectable()
 export class PortalService {
-  constructor(private prisma: PrismaService, private progress: ProgressService, private sessions: SessionsService, private form: StudentFormService, private enroll: EnrollmentService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private progress: ProgressService, private sessions: SessionsService, private form: StudentFormService, private enroll: EnrollmentService, private audit: AuditService, private pickup: PickupService) {}
 
   async home(u: AuthUser) {
     if (!isStudent(u)) throw new ForbiddenException('Dành cho học viên.');
@@ -27,6 +28,10 @@ export class PortalService {
     const enrollments = (await this.enroll.enrollmentsOf(this.prisma, s)).map((e: any) => ({ id: e.id, label: `${e.profileCode ?? ''} — ${e.licenseClass ?? ''}` }));
     const fees = (await this.form.detail(u, s.id)).fees;
     const upcoming = (await this.sessions.list(u, { from: today, to: addDays(today, 365) })).slice(0, 10).map((x) => ({ id: x.id, date: x.date, start: x.start, end: x.end, content: `${x.type} · ${x.content ?? ''}`, teacher: x.teacherName || '—', location: x.location || '—' }));
+    // buổi sân thô / cảm ứng của học viên ở tỉnh: kèm thông tin rước (đã ghép buổi DAT nào, điểm đón, thầy đón) ngay trong lịch
+    const pkRows = upcoming.length ? await this.prisma.session.findMany({ where: { id: { in: upcoming.map((x) => x.id) } }, select: { id: true, type: true, category: true, date: true, studentId: true, participants: { select: { kind: true, studentId: true } } } }) : [];
+    const pkInfo = await this.pickup.infoFor(u, pkRows).catch(() => new Map());
+    for (const x of upcoming as any[]) { const p = pkInfo.get(x.id); if (p?.source?.length) x.pickup = p.source[0]; }
     const feedback = (await this.prisma.studentFeedback.findMany({ where: { studentId: s.id }, orderBy: { id: 'desc' }, take: 5 })).map((f) => ({ date: dbToDate(f.feedbackDate), status: f.completionStatus ?? '', content: f.content }));
     const prog = await this.progress.forStudent(s.id);
     const results = (await this.prisma.examResult.findMany({ where: { studentId: s.id }, orderBy: [{ attemptNo: 'asc' }, { id: 'asc' }] })).map((r) => { const m = (r.data as any) ?? {}; return { attempt: r.attemptNo, cells: [...PARTS.map((k) => (m[k] === 'dat' ? 'Đạt' : 'Không đạt')), r.overallResult === 'dat' ? 'Đạt' : 'Không đạt'] }; });

@@ -74,6 +74,13 @@ describe('Chạy tự động toàn bộ', () => {
     expect(await prisma.auditLog.count({ where: { moduleName: 'chay-tu-dong' } })).toBe(1);
   });
 
+  it('cấu hình trước khi chạy: sân thô, thầy, giờ, ngày bắt đầu được nhận và ghi vào báo cáo', async () => {
+    const r = (await sched.post('/api/auto-run').send({ theory: false, pickup: false, practice: true, days: 7, sanTho: 'none', teacherId: ids.t1, startTime: '09:00', fromDate: '2030-01-01' }).expect(201)).body;
+    expect(r.ran).toMatchObject({ practice: true, theory: false, sanTho: 'none', teacherId: ids.t1, startTime: '09:00', fromDate: '2030-01-01' });
+    const bad = (await sched.post('/api/auto-run').send({ theory: false, pickup: false, practice: true, sanTho: 'xyz', startTime: 'x', fromDate: 'abc', teacherId: -3 }).expect(201)).body;
+    expect(bad.ran.sanTho).toBe('config'); expect(bad.ran.startTime).toBeUndefined(); expect(bad.ran.fromDate).toBeUndefined(); expect(bad.ran.teacherId).toBeUndefined();   // giá trị sai bị bỏ
+  });
+
   it('chạy lại không xếp trùng; có thể tắt từng giai đoạn', async () => {
     const again = (await sched.post('/api/auto-run').send({}).expect(201)).body;
     expect(again.theory.approved).toBe(0); expect(again.practice.sessions).toBe(0);

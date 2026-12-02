@@ -167,6 +167,13 @@ export class SessionsService {
     };
   }
 
+  /** Kiểm tra thử một buổi (chưa lưu): trả lỗi nếu trùng thầy, xe, học viên, ngoài khung dạy, thầy không đủ điều kiện… */
+  async dryValidate(u: AuthUser, input: SessionInput): Promise<{ ok: boolean; message: string }> {
+    if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) return { ok: false, message: 'Không thể xếp vào thời điểm đã qua.' };
+    try { await this.validate(this.prisma as any, u, input, 0); return { ok: true, message: '' }; }
+    catch (e: any) { return { ok: false, message: String(e?.response?.message ?? e?.message ?? 'Không xếp được') }; }
+  }
+
   private async hasAttendance(db: Db, id: number) { return (await db.attendance.count({ where: { sessionId: id } })) > 0; }
 
   /** Giờ bắt đầu đã qua (giờ Việt Nam) thì không xếp mới và không đổi sang mốc đó. */

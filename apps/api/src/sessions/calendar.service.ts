@@ -13,6 +13,7 @@ import { sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
 import { changeParts, dayFull, recentChange, vnStamp } from '../common/schedule-change';
 import { availabilityErrors, sessionConflicts, teacherIssues } from '../common/rules';
 import { SessionInput, SessionsService } from './sessions.service';
+import { PickupService } from './pickup.service';
 import { TheoryService } from './theory.service';
 import { confirmState } from '../common/theory';
 
@@ -26,7 +27,7 @@ export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: nu
 
 @Injectable()
 export class CalendarService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService, private pickup: PickupService) {}
 
   private namesCache: { at: number; t: Map<number, string>; v: Map<number, string> } | null = null;
   /** Tên giáo viên/xe để mô tả đổi lịch (nhớ 10 giây để không truy vấn lặp cho từng buổi). */
@@ -44,7 +45,7 @@ export class CalendarService {
   }
 
   /** calendar_event(): dạng sự kiện mà JS lịch cần. */
-  private async toEvent(u: AuthUser, r: any, visible: number[] | null) {
+  private async toEvent(u: AuthUser, r: any, visible: number[] | null, pk?: { pickups: any[]; source: any[] }) {
     const classOk = !isStudent(u) && (visible === null || (!r.classId ? r.teacherId === u.entityId : visible.includes(r.classId)));
     // Buổi lý thuyết chung (không thuộc lớp nào): không sửa bằng form buổi học thường; đổi giờ/link/giáo viên ở Cài đặt → Lịch lý thuyết.
     const theory = !r.classId && (r.data as any)?.theory === true;
@@ -57,6 +58,8 @@ export class CalendarService {
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
+    if (pk?.pickups.length) e.pickups = pk.pickups;          // buổi DAT: học viên thầy phải đi rước
+    if (pk?.source.length) e.pickup_source = pk.source;      // buổi sân thô / cảm ứng: học viên cần rước và đã ghép vào buổi DAT nào
     const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, m.v) }; }
     if (theory) {
       e.theory = true; e.can_manage = isOffice(u);
@@ -74,7 +77,7 @@ export class CalendarService {
 
   private async eventById(u: AuthUser, id: number) {
     const r = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
-    return r ? this.toEvent(u, r, await this.scope.visibleClassIds(u)) : null;
+    return r ? this.toEvent(u, r, await this.scope.visibleClassIds(u), (await this.pickup.infoFor(u, [r])).get(r.id)) : null;
   }
 
   /** Một buổi + token mới (form Thêm/Sửa buổi học của màn Điểm danh). */
@@ -95,7 +98,8 @@ export class CalendarService {
     const events = (await this.sessions.list(u, { from, to })).map((x) => x.id);
     const rows = events.length ? await this.prisma.session.findMany({ where: { id: { in: events } }, include: CalendarService.INCLUDE, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }) : [];
     const evs = [];
-    for (const r of rows) evs.push(await this.toEvent(u, r, visible));
+    const pk = await this.pickup.infoFor(u, rows);
+    for (const r of rows) evs.push(await this.toEvent(u, r, visible, pk.get(r.id)));
     const classes = student ? [] : await this.prisma.class.findMany({ where: visible === null ? {} : { id: { in: visible.length ? visible : [0] } }, orderBy: { name: 'asc' }, include: { teachers: true } });
     const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
     const vehicles = student ? [] : await this.prisma.vehicle.findMany({ orderBy: { name: 'asc' } });

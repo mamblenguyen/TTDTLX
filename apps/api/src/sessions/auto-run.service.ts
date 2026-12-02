@@ -17,7 +17,11 @@ import { SessionsService } from './sessions.service';
 import { nowVN } from '../common/time';
 import { TheoryService } from './theory.service';
 
-export interface AutoRunOptions { theory?: boolean; practice?: boolean; pickup?: boolean; days?: number }
+/**
+ * Cấu hình trước khi chạy (cửa sổ cấu hình): sanTho = 'config' theo Cấu hình sân thô | 'all' xếp cho mọi học viên | 'none' không xếp sân thô;
+ * teacherId / startTime / fromDate = lịch chung cho cả lượt (một thầy, một giờ bắt đầu, ngày bắt đầu); maxStudents = số học viên tối đa mỗi lượt.
+ */
+export interface AutoRunOptions { theory?: boolean; practice?: boolean; pickup?: boolean; days?: number; sanTho?: 'config' | 'all' | 'none'; teacherId?: number; startTime?: string; fromDate?: string }
 const flag = (v: unknown) => v !== false && v !== 'false' && v !== '0' && v !== 0;
 const chunk = <T,>(a: T[], n: number): T[][] => { const out: T[][] = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
 
@@ -44,8 +48,10 @@ export class AutoRunService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const doTheory = flag(opts.theory), doPractice = flag(opts.practice), doPickup = flag(opts.pickup);
     const days = [7, 14, 21, 30].includes(Number(opts.days)) ? Number(opts.days) : 14;
+    const sanMode = opts.sanTho === 'all' || opts.sanTho === 'none' ? opts.sanTho : 'config';
+    const shared = { ...(Number(opts.teacherId) > 0 ? { teacherId: Number(opts.teacherId) } : {}), ...(/^\d{2}:\d{2}$/.test(String(opts.startTime ?? '')) ? { startTime: String(opts.startTime) } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(String(opts.fromDate ?? '')) ? { fromDate: String(opts.fromDate) } : {}) };
     const report = {
-      ran: { theory: doTheory, practice: doPractice, pickup: doPickup, days },
+      ran: { theory: doTheory, practice: doPractice, pickup: doPickup, days, sanTho: sanMode, ...shared },
       theory: { approved: 0, noChoice: [] as { id: number; name: string }[], failed: [] as { name: string; message: string }[] },
       practice: { students: 0, sessions: 0, days: undefined as number | undefined, skipped: [] as { name: string; reason: string }[], shortfalls: [] as { name: string; label: string; missing: number }[], failed: [] as { name: string; message: string }[], zaloManual: 0 },
       pickup: { assigned: 0, pending: 0 },
@@ -75,8 +81,9 @@ export class AutoRunService {
       const ids = queue.filter((x) => !x.upcoming).map((x) => Number(x.id));
       for (const part of chunk(ids, PLAN_MAX_STUDENTS)) {
         // Thông minh: thử số ngày người dùng chọn trước; thiếu giờ trống thì tự nới dần (21, rồi 30 ngày) để mọi người đủ buổi mà không xếp dài hơn mức cần.
-        let plan = await this.practice.planPreview(u, { studentIds: part, days });
-        for (const wider of [21, 30]) { if (!plan.shortfalls.length || wider <= days) continue; plan = await this.practice.planPreview(u, { studentIds: part, days: wider }); report.practice.days = Math.max(report.practice.days ?? 0, wider); }
+        const planOpts = (d: number) => ({ studentIds: part, days: d, ...shared, ...(sanMode === 'all' ? { sanThoIds: part } : sanMode === 'none' ? { only: ['sa_hinh', 'duong_truong'] } : {}) });
+        let plan = await this.practice.planPreview(u, planOpts(days));
+        for (const wider of [21, 30]) { if (!plan.shortfalls.length || wider <= days) continue; plan = await this.practice.planPreview(u, planOpts(wider)); report.practice.days = Math.max(report.practice.days ?? 0, wider); }
         report.practice.skipped.push(...plan.skipped.map((x) => ({ name: x.name, reason: x.reason })));
         report.practice.shortfalls.push(...plan.shortfalls.map((x: any) => ({ name: x.studentName, label: x.label, missing: x.missing })));
         if (!plan.items.length) continue;

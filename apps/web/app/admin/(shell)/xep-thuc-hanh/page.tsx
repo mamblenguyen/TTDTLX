@@ -76,7 +76,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
           {d.shortfalls.map((s) => <Alert key={s.studentName}><strong>{s.studentName}</strong>: chưa đủ giờ trống cho {s.missing} buổi {String(s.label).toLowerCase()} trong {days} ngày tới. Thử chọn nhiều ngày hơn hoặc xếp tay phần còn lại.</Alert>)}
         </Card>
         {!rows.length ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Không có buổi nào để xếp.</p> : (
-          <form action={confirmPlanAction}><input type="hidden" name="data" value={JSON.stringify(slim)} />
+          <form action={confirmPlanAction}>
             <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Các buổi đề xuất ({rows.length})</h2><PlanPicker rows={rows} max={d.maxPerSession} /></form>
         )}
       </>
