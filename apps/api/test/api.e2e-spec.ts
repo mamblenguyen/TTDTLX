@@ -3349,6 +3349,15 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } })).toBe(0); // xem trước không lưu gì
   });
 
+  it('xem trước: người sắp lịch tích "kèm sân thô" ngay tại chỗ (không cần vào hồ sơ), bỏ tích thì không xếp', async () => {
+    const on = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14, sanThoIds: [R] }).expect(201)).body;
+    expect(count(on.items, R, 'san_tho')).toBe(2); expect(count(on.items, P, 'san_tho')).toBe(0); expect(count(on.items, Q, 'san_tho')).toBe(0);   // tích rõ ràng: chỉ R
+    expect(on.sanThoChoices.map((c: any) => [c.id, c.on]).sort()).toEqual([[P, false], [Q, false], [R, true]].sort());
+    const none = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14, sanThoIds: [] }).expect(201)).body;
+    expect(none.items.filter((x: any) => x.category === 'san_tho')).toEqual([]);
+    expect(await prisma.student.findUnique({ where: { id: R }, select: { data: true } }).then((x: any) => x.data.sanTho)).toBeUndefined();   // không ghi vào hồ sơ
+  });
+
   it('lưu gói: tạo đủ buổi (buổi nhóm gộp đúng người), báo MỘT tin cho mỗi học viên và mỗi giáo viên; học viên chọn nhận Zalo vào hàng đợi báo tay', async () => {
     const r = (await sched.post('/api/practice/plan/confirm').send({ items: preview.items }).expect(201)).body;
     expect(r.results.filter((x: any) => !x.ok)).toEqual([]);
