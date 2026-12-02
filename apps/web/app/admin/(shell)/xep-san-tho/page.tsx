@@ -14,7 +14,7 @@ import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
-import { addToGroupsAction, confirmSanThoAction } from './actions';
+import { addToGroupsAction, confirmSanThoAction, rescheduleAction } from './actions';
 
 export const metadata: Metadata = { title: 'Chờ xếp sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -35,7 +35,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
     if (!ids.length) back('Hãy tích chọn ít nhất một học viên.');
     const counts: Record<number, { san_tho: number }> = {};
     for (const i of ids) counts[i] = { san_tho: Math.max(0, Math.min(20, Math.trunc(Number(one('n_' + i))) || 0)) };
-    const teacherId = Number(one('teacherId')) || 0, startTime = /^d{2}:d{2}$/.test(one('startTime') ?? '') ? one('startTime')! : '', fromDate = /^d{4}-d{2}-d{2}$/.test(one('fromDate') ?? '') ? one('fromDate')! : '';
+    const teacherId = Number(one('teacherId')) || 0, startTime = /^\d{2}:\d{2}$/.test(one('startTime') ?? '') ? one('startTime')! : '', fromDate = /^\d{4}-\d{2}-\d{2}$/.test(one('fromDate') ?? '') ? one('fromDate')! : '';
     const cfgR = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
     const teachers = (cfgR.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? ''));
     const r = await api<{ items: PlanRow[]; maxPerSession: number; skipped: { name: string; reason: string }[]; shortfalls: { studentName: string; missing: number }[] }>('/practice/plan', { body: { studentIds: ids, days, only: ['san_tho'], sanThoIds: ids, counts, ...(teacherId ? { teacherId } : {}), ...(startTime ? { startTime } : {}), ...(fromDate ? { fromDate } : {}) } });
@@ -78,6 +78,8 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
   const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
   const gr = await api<{ max: number; items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; seatsLeft: number }[] }>('/practice/san-tho-groups');
   const groups = gr.status < 400 ? gr.data.items : [];
+  const cfgR = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
+  const teachers = (cfgR.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? ''));
   return (
     <>
       {head()}
@@ -137,6 +139,32 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
           </form>
         )}
       </Card>
+      {groups.length ? (
+        <Card className="mt-5">
+          <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Chọn lại ngày chạy sân thô</h2>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Đổi ngày của từng buổi (sửa ô ngày), và/hoặc đổi thầy, giờ bắt đầu cho tất cả buổi đã tích; một buổi đổi là đổi cho mọi học viên trong buổi đó. Hệ thống kiểm tra lại từng buổi, <strong>không cho trùng giờ thầy, xe hoặc lịch học viên</strong>; buổi nào trùng thì giữ nguyên và báo lý do. Học viên và thầy được báo lịch mới.</p>
+          <form action={rescheduleAction}>
+            <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2 text-sm">
+              <label className="grid gap-1 font-semibold text-slate-700">Đổi thầy (tất cả buổi đã tích)<select name="teacherId" defaultValue="" className={sel + ' font-normal'}><option value="">Giữ nguyên thầy</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+              <label className="grid gap-1 font-semibold text-slate-700">Đổi giờ bắt đầu<select name="startTime" defaultValue="" className={sel + ' font-normal'}><option value="">Giữ nguyên giờ</option>{['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[640px] border-collapse text-sm">
+                <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Ngày hiện tại</th><th className="p-2.5">Chọn ngày mới</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên</th></tr></thead>
+                <tbody>{groups.map((g) => (
+                  <tr key={g.id} className="border-t border-slate-100">
+                    <td className="p-2.5"><input type="checkbox" name="r" value={g.id} aria-label={`Chọn buổi ${dmy(g.date)} ${g.start}`} className="size-4 accent-brand" /></td>
+                    <td className="p-2.5">{wdOf(g.date)} {dmy(g.date)}</td>
+                    <td className="p-2.5"><input type="date" name={`d_${g.id}`} defaultValue={g.date} className={sel} aria-label={`Ngày mới của buổi ${dmy(g.date)}`} /></td>
+                    <td className="p-2.5">{g.start}–{g.end}</td><td className="p-2.5">{g.teacherName} · {g.plate}</td><td className="p-2.5">{g.members.map((m) => m.name).join(', ') || '—'}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <div className="mt-3"><Button type="submit">Lưu thay đổi các buổi đã chọn</Button></div>
+          </form>
+        </Card>
+      ) : null}
     </>
   );
 }
