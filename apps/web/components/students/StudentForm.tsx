@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { DocIntake, type DocItem, type DocStatus } from '@/components/documents/DocIntake';
 import { BizField } from '@/components/forms/BizForm';
@@ -52,7 +52,9 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
   const onCourse = (key: string) => { setCourseKey(key); const k = courseList.find((x) => String(x.id) === key), price = Number(k?.salePrice) || Number(k?.price) || 0; if (price > 0) setTotal(String(price)); };
   const onCap = (val: string) => { setCap(val); if (!val || (han && !hanAuto)) return; const p = val.split('-'); setHan(`${Number(p[0]) + 1}-${p[1]}-${p[1] === '02' && p[2] === '29' ? '28' : p[2]}`); setHanAuto(true); };
   const gen = () => { const chars = 'abcdefghjkmnpqrstuvwxyz23456789', rnd = new Uint32Array(8); crypto.getRandomValues(rnd); setPass(Array.from(rnd, (n) => chars[n % chars.length]).join('')); setShowPass(true); if (!user && phone) setUser(phone.replace(/\D+/g, '')); };
-  const openInvalid = (e: React.FormEvent) => { let d = (e.target as HTMLElement).closest('details'); while (d) { d.open = true; d = d.parentElement?.closest('details') ?? null; } };
+  const [tab, setTab] = useState<'main' | 'docs'>('main');   // Giấy tờ và nguồn tuyển sinh ở tab riêng (mọi ô vẫn nằm trong cùng một biểu mẫu nên không mất dữ liệu khi chuyển tab)
+  useEffect(() => { if (window.location.hash === '#giay-to') setTab('docs'); }, []);
+  const openInvalid = (e: React.FormEvent) => { if ((e.target as HTMLElement).closest('[data-tab="docs"]')) setTab('docs'); else setTab('main'); let d = (e.target as HTMLElement).closest('details'); while (d) { d.open = true; d = d.parentElement?.closest('details') ?? null; } };
 
   const docItems = (rows: FormDocRow[]) => rows.map((r, i) => {
     const show = r.def.show === '*' ? '*' : [...new Set([...r.def.show.split(','), ...r.required])].join(',');
@@ -69,6 +71,10 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
       <form ref={formRef} action={run} encType="multipart/form-data" onInvalidCapture={openInvalid} className="max-w-[1100px]">
         {isNew ? <input type="hidden" name="operation_token" value={data.token} /> : null}<input type="hidden" name="revision" value={data.revision} />
         <input type="hidden" name="hang_dang_ky" value={hang} /><input type="hidden" name="course_id" value={picked ? picked.id : ''} />
+        <div role="tablist" aria-label="Nhóm thông tin học viên" className="mb-4 flex gap-1 border-b border-slate-200">
+          {([['main', 'Thông tin chính'], ['docs', 'Giấy tờ và nguồn tuyển sinh']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px rounded-t-lg border border-b-0 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-slate-200 bg-white text-brand' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>{l}</button>)}
+        </div>
+        <div hidden={tab !== 'main'} data-tab="main">
         <section className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 p-4">
           <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Tài khoản đăng nhập học viên</h3>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Không bắt buộc. Khi thêm học viên mới, tên đăng nhập tự điền theo số điện thoại (sửa được; xoá trống nếu không muốn tạo tài khoản). Có tên đăng nhập mà bỏ trống mật khẩu thì hệ thống tự sinh mật khẩu 8 ký tự và chỉ hiện một lần sau khi lưu. Sau đó bấm “Soạn tin Zalo” để gửi tài khoản cho học viên.</p>
@@ -141,13 +147,20 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           </div>
         </Sec>
 
+        <Sec title="Ghi chú chung"><BizField name="ghi_chu" f={{ label: 'Ghi chú', type: 'textarea', value: m('ghi_chu') }} /></Sec>
+        </div>
+
+        <div hidden={tab !== 'docs'} data-tab="docs">
         <Sec id="giay-to" title="Giấy tờ" hint="Chọn giấy tờ đã nhận, bổ sung thông tin và bản scan khi có. CCCD cần đủ hai mặt. Cấu hình giấy tờ tại Cài đặt → Giấy tờ theo hạng.">
           <div className="grid gap-3">{docItems(data.docForm.rows).map((d) => <div key={d.item.type} hidden={!d.visible}><DocIntake docs={[d.item]} start={d.i} /></div>)}</div>
         </Sec>
 
-        <Sec title="Nguồn và ghi chú">
-          <BizField name="source" f={{ label: 'Nguồn tuyển sinh', value: m('source') }} /><BizField name="ghi_chu" f={{ label: 'Ghi chú', type: 'textarea', value: m('ghi_chu') }} />
+        <Sec title="Nguồn tuyển sinh">
+          <BizField name="source" f={{ label: 'Nguồn tuyển sinh', value: m('source') }} />
         </Sec>
+        </div>
+
+        <div hidden={tab !== 'main'} data-tab="main">
 
         <details id="more-rare" className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!!m('username')}><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin bổ sung (ít dùng): mã hồ sơ, email, liên hệ khẩn cấp, pháp lý, GPLX, giấy khám sức khỏe, tài khoản đăng nhập</summary>
           <Grid><BizField name="ma_ho_so" f={{ label: 'Mã hồ sơ (tự sinh nếu để trống)', value: m('ma_ho_so') }} /><BizField name="email" f={{ label: 'Thư điện tử', value: m('email') }} /></Grid>
@@ -175,6 +188,8 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
             <DocIntake docs={[{ type: 'Giấy khám sức khỏe', label: 'Giấy khám sức khỏe', note: 'Hồ sơ dự sát hạch.', required: !!hang && data.docForm.gksk.required.includes(hang), status: data.docForm.gksk.status }]} start={50} />
           </div>
         </details>
+
+        </div>
 
         <div className="mb-4"><BizField name="change_reason" f={{ label: 'Ghi chú thay đổi (không bắt buộc) — hệ thống vẫn lưu người đổi và thời điểm vào lịch sử hồ sơ', type: 'textarea' }} /></div>
         <div className="flex flex-wrap gap-2"><Submit>Lưu</Submit><LinkButton href={adminUrl('hoc-vien')}>Hủy</LinkButton></div>

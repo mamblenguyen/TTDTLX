@@ -65,7 +65,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
       <Card>
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p>
-        {!items.length ? <p className="m-0 text-sm text-slate-500">Chưa có học viên nào cần xếp sân thô.</p> : (
+        {!items.length ? <div className="text-sm text-slate-600"><p className="m-0">Chưa có học viên nào cần xếp sân thô.</p><p className="mb-0 mt-2 text-[13px] text-slate-500">Chỉ học viên <strong>đã xong lý thuyết</strong> hoặc <strong>được bật học thực hành sớm</strong> mới hiện ở đây. Học viên đang học lý thuyết (6 tuần) thì vào <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh')}>Chờ xếp thực hành</Link>, mục "Học viên đang học lý thuyết", bấm <strong>Cho học sớm</strong>. Học viên chưa được duyệt lịch lý thuyết thì duyệt ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('duyet-ly-thuyet')}>Duyệt lý thuyết</Link> trước.</p></div> : (
           <form method="get">
             <input type="hidden" name="plan" value="1" />
             <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
