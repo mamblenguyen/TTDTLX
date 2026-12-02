@@ -84,6 +84,13 @@ describe('Rước học viên ở tỉnh', () => {
     ids.dat = (await dat(d(3), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent)).id;
     const c = await sched.get(`/api/pickup/${ids.req}/candidates?extra=90`).expect(200);
     expect(c.body.items).toHaveLength(1); expect(c.body.items[0]).toMatchObject({ sessionId: ids.dat, newEnd: '11:30', ok: true, teacherName: 'Thầy An' });
+    // không nhập thời gian: hệ thống tự tính theo quãng đường (Bến Tre 100 phút một chiều → đi và về 200 phút) và cho biết giờ đón, giờ về, giờ học
+    const auto = (await sched.get(`/api/pickup/${ids.req}/candidates`).expect(200)).body.items[0];
+    expect(auto).toMatchObject({ ok: true, extra: 200, newEnd: '13:20', arriveAt: '13:20', pickupAt: '11:40', learnAt: '14:00', oneWay: 100 });
+    // đón không kịp: về tới 13:50, buổi sân thô 14:00 cần về trước ít nhất 15 phút → không cho ghép
+    const late = (await sched.get(`/api/pickup/${ids.req}/candidates?extra=230`).expect(200)).body.items[0];
+    expect(late.ok).toBe(false); expect(late.reasons.join(' ')).toContain('về tới trung tâm lúc 13:50');
+    await sched.post(`/api/pickup/${ids.req}/assign`).send({ datSessionId: ids.dat, extraMinutes: 230, address: 'Ấp 1, xã A, Bến Tre' }).expect(400);
     // thiếu điểm đón (hồ sơ chưa có địa chỉ) → từ chối
     await sched.post(`/api/pickup/${ids.req}/assign`).send({ datSessionId: ids.dat, extraMinutes: 90 }).expect(400);
     // thời gian rước ngoài khoảng cho phép
@@ -97,6 +104,29 @@ describe('Rước học viên ở tỉnh', () => {
     const q = await sched.get('/api/pickup/queue').expect(200);
     expect(q.body.items[0]).toMatchObject({ planned: true, extraMinutes: 90, broken: false }); expect(q.body.items[0].dat).toMatchObject({ start: '08:00', end: '11:30', teacherName: 'Thầy An' });
     await sched.post(`/api/pickup/${ids.req}/assign`).send({ datSessionId: ids.dat, extraMinutes: 90, address: 'x' }).expect(400);   // đã ghép
+  });
+
+  it('thầy và học viên nhìn thẳng vào lịch là biết có rước: kèm tên, điểm đón, SĐT; học viên chỉ thấy phần của mình', async () => {
+    const gv = await login('gv1');
+    const cfg = (await gv.get('/api/calendar/config').query({ ngay: d(3) }).expect(200)).body;
+    const datEv = cfg.events.find((e: any) => e.id === ids.dat);
+    expect(datEv.pickups).toHaveLength(1);
+    expect(datEv.pickups[0]).toMatchObject({ studentId: ids.far, name: 'HV Tỉnh', phone: '0900000001', address: 'Ấp 1, xã A, Bến Tre', extra: 90, planned: true });   // thầy liên hệ được học viên
+    const all = (await sched.get('/api/calendar/config').query({ ngay: d(3) }).expect(200)).body;
+    expect(all.events.some((e: any) => e.pickup_source?.some((p: any) => p.studentId === ids.far && p.planned && p.dat?.sessionId === ids.dat))).toBe(true);   // buổi sân thô báo học viên cần rước và đã ghép DAT nào
+    // văn phòng thấy như nhau; học viên (tài khoản riêng) chỉ thấy rước của chính mình
+    const sa = (await sched.get('/api/calendar/config').query({ ngay: d(3) }).expect(200)).body.events.find((e: any) => e.id === ids.dat);
+    expect(sa.pickups).toHaveLength(1);
+    await prisma.account.create({ data: { username: 'hvfar', passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: ids.far } });
+    await prisma.account.create({ data: { username: 'hvnear', passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: ids.near } });
+    const mine = (await (await login('hvfar')).get('/api/calendar/config').query({ ngay: d(3) }).expect(200)).body;
+    const mySan = mine.events.filter((e: any) => e.pickup_source?.length);
+    expect(mySan.length).toBeGreaterThan(0); expect(mySan.every((e: any) => e.pickup_source.every((p: any) => p.studentId === ids.far))).toBe(true);
+    expect(mine.events.every((e: any) => !e.pickups)).toBe(true);   // học viên không thấy danh sách người khác được đón
+    const other = (await (await login('hvnear')).get('/api/calendar/config').query({ ngay: d(3) }).expect(200)).body;
+    expect(other.events.every((e: any) => !e.pickups && !e.pickup_source)).toBe(true);
+    const home = (await (await login('hvfar')).get('/api/portal').expect(200)).body;
+    expect(home.upcoming.some((x: any) => x.pickup?.studentId === ids.far)).toBe(true);   // Tổng quan học viên cũng có thông tin rước
   });
 
   it('đã ghép thì không còn nằm trong mục chờ xếp của Việc hôm nay', async () => {
@@ -152,7 +182,7 @@ describe('Luồng: xếp gói rồi ghép rước từ lịch DAT bằng một n
 
     const a = await sched.post('/api/pickup/assign-all').expect(201);
     expect(a.body.assigned).toBe(1);
-    expect((await prisma.session.findUniqueOrThrow({ where: { id: dat9.id } })).endTime).toBe('11:30');   // DAT kéo dài đúng 90 phút
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: dat9.id } })).endTime).toBe('13:20');   // DAT 08:00-10:00 + 200 phút (Bến Tre: 100 phút một chiều, đi và về)
     const req = await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: farB } });
     expect(req.datSessionId).toBe(dat9.id); expect(req.address).toBe('Ấp 2, Trà Vinh');
     const mine = (await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: farB, notificationType: 'schedule' } })).filter((n) => /Rước đi sân thô/.test(n.message ?? ''));

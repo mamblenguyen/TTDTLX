@@ -1,5 +1,6 @@
 'use client';
 
+import { hasPickup } from '@/components/schedule/PickupBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { calendarWriteAction, type CalResult } from '@/app/admin/(shell)/lich-ca-nhan/actions';
@@ -104,7 +105,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     <button key={e.id} type="button" draggable={(!!e.editable || (cfg.student && canMove(e))) && !e.pending} title={[e.type, e.content, e.teacher_name, e.vehicle_name, e.location].filter(Boolean).join(' · ')}
       onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!resizing.current && !busy) setDialog({ event: e, day: e.date, time: '' }); }} onDragStart={(ev) => { if (busy || !(e.editable || (cfg.student && canMove(e))) || resizing.current) { ev.preventDefault(); return; } drag.current = e; ev.dataTransfer.setData('text/plain', String(e.id)); }} onDragEnd={() => { drag.current = null; }}
       className={cn('relative block w-full overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight', e.pending ? 'border-amber-500 bg-[repeating-linear-gradient(135deg,#fff3c4,#fff3c4_4px,#fff_4px,#fff_7px)] text-amber-950' : kindOf(e).cls, e.changed && 'ring-2 ring-amber-500', tl && 'h-full')}>
-      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · <b>{kindOf(e).label}</b>{e.class_name && e.class_name !== kindOf(e).label && e.class_name !== e.content ? ` · ${e.class_name}` : ''}{who(e) ? <span className="block truncate opacity-80">{who(e)}</span> : null}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
+      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · <b>{kindOf(e).label}</b>{hasPickup(e) ? <span title="Buổi này có rước học viên" aria-label="Có rước"> 🚗</span> : null}{e.class_name && e.class_name !== kindOf(e).label && e.class_name !== e.content ? ` · ${e.class_name}` : ''}{who(e) ? <span className="block truncate opacity-80">{who(e)}</span> : null}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
       {tl && e.editable ? <span aria-hidden="true" title="Kéo để đổi giờ kết thúc" className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize bg-black/10"
         onClick={(ev) => ev.stopPropagation()} onPointerDown={(ev) => {
           if (busy) return; ev.preventDefault(); ev.stopPropagation(); resizing.current = true;

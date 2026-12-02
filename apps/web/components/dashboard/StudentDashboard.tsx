@@ -1,3 +1,4 @@
+import { PickupBox, type PickupItem } from '@/components/schedule/PickupBox';
 import { Calendar } from '@/components/schedule/Calendar';
 import type { Panel } from '@/components/schedule/SelfBook';
 import { Tag } from '@/components/ui/Badge';
@@ -17,7 +18,7 @@ import { selectEnrollmentAction } from '@/app/admin/(shell)/enrollment-actions';
 
 export interface Portal {
   name: string; code?: string; license?: string; status?: string; debt: number; className?: string; gks?: string; pending: number; selected: number; enrollments: { id: number; label: string }[];
-  upcoming: { id: number; date: string; start: string; end: string; content: string; teacher: string; location: string }[]; feedback: { date: string; status: string; content: string }[];
+  upcoming: { id: number; date: string; start: string; end: string; content: string; teacher: string; location: string; pickup?: PickupItem }[]; feedback: { date: string; status: string; content: string }[];
   progress: { name: string; pct: number | null; text: string; remain?: string; required?: boolean }[]; fees: Fees; results: { attempt: number; cells: string[] }[];
 }
 export interface TheoryMe { enabled: boolean; eligible: boolean; mode?: string; modeLabel?: string; pendingMode?: string; pendingLabel?: string; total: number; confirmedCount: number; sessions?: { date: string; start: string; confirmed?: boolean; absent?: boolean; canConfirm?: boolean }[] }
@@ -75,7 +76,7 @@ export function StudentDashboard({ me, d, cfg, panel, theory, practice, contact 
       </Card>
 
       <Card className="mt-5"><h2 id="lich-sap-toi" className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Lịch học sắp tới</h2>
-        <DataTable empty="Chưa có lịch học sắp tới." head={['Ngày', 'Giờ', 'Nội dung', 'Giáo viên', 'Địa điểm', 'Thao tác']} rows={d.upcoming.map((s) => [s.date, `${s.start} - ${s.end}`, s.content, s.teacher, s.location, mv[String(s.id)] ? <LinkButton key="m" href={adminUrl('lich-ca-nhan', { event: s.id })}>Xin đổi giờ</LinkButton> : '—'])} /></Card>
+        <DataTable empty="Chưa có lịch học sắp tới." head={['Ngày', 'Giờ', 'Nội dung', 'Giáo viên', 'Địa điểm', 'Thao tác']} rows={d.upcoming.map((s) => [s.date, `${s.start} - ${s.end}`, <div key={`c${s.id}`}>{s.content}{s.pickup ? <PickupBox source={[s.pickup]} student /> : null}</div>, s.teacher, s.location, mv[String(s.id)] ? <LinkButton key="m" href={adminUrl('lich-ca-nhan', { event: s.id })}>Xin đổi giờ</LinkButton> : '—'])} /></Card>
 
       <Card className="mt-5">
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học phí và các lần thanh toán</h2>

@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { BookingService } from '../booking/booking.service';
 import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 import { InboxService } from './inbox.service';
+import { PickupService } from '../sessions/pickup.service';
 
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -18,7 +19,16 @@ const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDa
 /** Các thẻ phụ của trang Tổng quan + số đơn chờ trên menu (flow_pending_counts, load_idle_card, finance_summary, home_tasks). */
 @Injectable()
 export class DashboardExtrasService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService, private pickup: PickupService) {}
+
+  /** Gắn thông tin rước (học viên thầy phải đi rước, học viên cần rước) vào các buổi hiện trên Tổng quan. */
+  private async withPickup(u: AuthUser, lists: any[][]) {
+    const items = lists.flat().filter(Boolean), ids = [...new Set<number>(items.map((x: any) => x.id))];
+    if (!ids.length) return;
+    const rows = await this.prisma.session.findMany({ where: { id: { in: ids } }, select: { id: true, type: true, category: true, date: true, studentId: true, participants: { select: { kind: true, studentId: true } } } });
+    const info = await this.pickup.infoFor(u, rows);
+    for (const x of items) { const p = info.get(x.id); if (p?.pickups.length) x.pickups = p.pickups; if (p?.source.length) x.pickupSource = p.source; }
+  }
 
 
   /** scheduler_todo: học viên mình phụ trách cần xếp thêm lịch thực hành / hồ sơ chờ hoàn thiện (chỉ Sắp lịch). */
@@ -114,6 +124,7 @@ export class DashboardExtrasService {
       out.gaps = todayList.filter((x) => x.type === 'Thực hành' && (!x.teacher || !x.vehicle)).slice(0, 8);
       out.alerts = await this.earlyAlerts(today);
     }
+    await this.withPickup(u, [out.todayList ?? [], [out.next], out.agenda ?? [], out.missing ?? []]).catch(() => undefined);   // thầy / người sắp lịch thấy ngay buổi nào có rước
     return out;
   }
 

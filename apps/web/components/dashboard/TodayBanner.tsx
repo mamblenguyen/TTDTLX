@@ -1,3 +1,4 @@
+import { PickupBox } from '@/components/schedule/PickupBox';
 import { cn } from '@/components/ui/cn';
 import { dmy, weekdayOf } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
@@ -43,6 +44,7 @@ export function TodayCards({ items }: { items: MineSession[] }) {
             <div className="text-[22px] font-bold leading-none tabular-nums text-slate-800">{range(s)}</div>
             <div className="text-base font-semibold text-slate-800">{s.className || s.type}</div>
             <div className="flex flex-wrap gap-1.5">{chips.map((c) => <span key={c} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[13px] text-slate-700">{c}</span>)}</div>
+            <PickupBox pickups={s.pickups} source={s.pickupSource} />
             <a href={href} className={cn('flex min-h-[46px] items-center justify-center rounded-[10px] px-3.5 text-center text-[15px] font-bold', done ? 'bg-emerald-50 text-emerald-800' : 'bg-brand text-white hover:bg-brand-hover')}>
               {done ? '✓ Đã điểm danh — xem lại' : ready ? 'Điểm danh ngay' : 'Xem danh sách học viên'}
             </a>
