@@ -37,7 +37,7 @@ export function AutoRunPanel({ o }: { o: AutoOverview }) {
           {stage('pickup', '3. Ghép rước từ lịch DAT', o.pickup.waiting, `Yêu cầu rước của học viên ở tỉnh${o.pickup.noDat ? ` (${o.pickup.noDat} yêu cầu chưa có DAT trong ngày, sẽ bỏ qua)` : ''}; cần có điểm đón.`)}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <label className="flex items-center gap-1.5">Xếp thực hành trong <select value={opts.days} onChange={(e) => setOpts({ ...opts, days: Number(e.target.value) })} className={sel}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
+          <label className="flex items-center gap-1.5">Xếp thực hành trong (tự nới thêm nếu thiếu giờ trống) <select value={opts.days} onChange={(e) => setOpts({ ...opts, days: Number(e.target.value) })} className={sel}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
           <Button onClick={run} disabled={pending || nothing || !(opts.theory || opts.practice || opts.pickup)}>{pending ? 'Đang chạy…' : 'Chạy tự động toàn bộ'}</Button>
           {nothing ? <span className="text-slate-500">Không có việc nào để chạy ở các giai đoạn đã chọn.</span> : null}
         </div>
@@ -51,7 +51,7 @@ export function AutoRunPanel({ o }: { o: AutoOverview }) {
 function Report({ r }: { r: AutoReport }) {
   const rows: [string, string][] = [];
   if (r.ran.theory) rows.push(['Duyệt lý thuyết', `Đã duyệt ${r.theory.approved} học viên (mỗi người 6 buổi và đã báo).`]);
-  if (r.ran.practice) rows.push(['Xếp gói thực hành', `Đã xếp ${r.practice.sessions} buổi cho ${r.practice.students} học viên (trong ${r.ran.days} ngày tới).`]);
+  if (r.ran.practice) rows.push(['Xếp gói thực hành', `Đã xếp ${r.practice.sessions} buổi cho ${r.practice.students} học viên (trong ${(r.practice as any).days ?? r.ran.days} ngày tới).`]);
   if (r.ran.pickup) rows.push(['Ghép rước', `Đã ghép ${r.pickup.assigned} lượt${r.pickup.pending ? `, còn ${r.pickup.pending} yêu cầu chưa ghép được` : ''}.`]);
   const list = (title: string, items: string[]) => (items.length ? <div className="mb-3"><h3 className="mb-1 mt-0 text-sm font-bold text-slate-800">{title}</h3><ul className="m-0 list-disc pl-5 text-sm text-slate-700">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></div> : null);
   return (
