@@ -349,6 +349,26 @@ export class StudentFormService {
     return studentItems(m, { today: nowVN().date, createdDate, examDate, cfg, submitted: (t) => !!sub[t] });
   }
 
+  /** Chuyển "Đang học" → "Chờ thi" bằng một nút khi đã đủ nội dung học bắt buộc (cùng điều kiện với lưu hồ sơ). */
+  async markReadyForExam(u: AuthUser, id: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const out = await withNamedLock(this.prisma, 'student-save', async (tx) => {
+      const s = await tx.student.findUnique({ where: { id } });
+      if (!s) throw new NotFoundException('Không tìm thấy học viên.');
+      if (s.status !== 'Đang học') fail('Chỉ chuyển Chờ thi cho học viên đang học.');
+      const prog = await this.progress.forStudent(id), rows = await this.progress.curriculumFor(s);
+      const reasons = curriculumReasons(prog?.items ?? [], rows.length > 0);
+      if (reasons.length) fail('Chưa đủ điều kiện: ' + reasons.join('; '));
+      const data = dataOf(s), events = Array.isArray(data.events) ? [...data.events] : [];
+      events.push({ at: new Date().toISOString(), name: s.fullName, actor: u.entityId, reason: 'Đủ nội dung học, chuyển Chờ thi', changes: { 'Trạng thái': { from: 'Đang học', to: 'Chờ thi' } } });
+      data.events = events; data.studentRevision = (Number(data.studentRevision) || 0) + 1;
+      await tx.student.update({ where: { id }, data: { status: 'Chờ thi', data } });
+      return s.fullName;
+    });
+    await this.audit.log(u, 'update', 'hoc-vien', id, 'Chuyển sang Chờ thi (đủ nội dung học)');
+    return { message: `Đã chuyển ${out} sang Chờ thi. Hồ sơ giấy tờ sẽ được kiểm tra khi lập đợt sát hạch.` };
+  }
+
   /** flow_online_post: nhập số giờ lý thuyết online (chỉ quản trị). */
   async setOnlineHours(u: AuthUser, id: number, b: any) {
     if (!isAdmin(u)) fail('Chỉ tài khoản quản lý cập nhật giờ học online.');

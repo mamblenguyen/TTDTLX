@@ -10,6 +10,8 @@ import { TheoryService } from '../sessions/theory.service';
 import { ZaloQueueService } from '../common/zalo-queue.service';
 import { NotifyService } from '../common/notify.service';
 import { AuditService } from '../common/audit.service';
+import { ProgressService } from '../common/progress.service';
+import { curriculumReasons } from '../common/eligibility';
 import { InboxSection, inboxTotal, needsTeacherReport, orderSections, remindText } from '../common/inbox';
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -18,7 +20,7 @@ const TOP = 5;
 
 @Injectable()
 export class InboxService {
-  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private pickup: PickupService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private pickup: PickupService, private progress: ProgressService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
 
   async get(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -74,6 +76,11 @@ export class InboxService {
     sections.push({ key: 'pickup', title: 'Học viên tỉnh chờ xếp rước', tone: pkReady.some((x) => x.daysLeft <= 3) ? 'bad' : 'warn', count: pkReady.length, hint: 'Ghép vào buổi DAT có sẵn cùng ngày: thầy tự sắp tuyến, thời gian đi rước được cộng vào buổi DAT.',
       items: pkReady.slice(0, TOP).map((x) => ({ title: x.name, meta: `${pkMeta(x)}${x.daysLeft <= 3 ? ' · còn ' + Math.max(0, x.daysLeft) + ' ngày' : ''}`, open: { page: 'xep-ruoc', args: { id: x.id } } })), cta: { label: 'Mở danh sách chờ rước', link: { page: 'xep-ruoc' } }, more: { page: 'xep-ruoc' } });
 
+    // 7c) Học viên đã đủ nội dung học bắt buộc: chuyển Chờ thi bằng một nút ở trang Tiến độ
+    const exam = await this.examReady();
+    sections.push({ key: 'exam-ready', title: 'Học viên đủ nội dung học, chuyển Chờ thi', tone: 'info', count: exam.length, hint: 'Mở Tiến độ của học viên rồi bấm "Chuyển Chờ thi". Hồ sơ giấy tờ được kiểm tra lại khi lập đợt sát hạch.',
+      items: exam.slice(0, TOP).map((x) => ({ title: x.name, meta: `Hạng ${x.license || '—'}`, open: { page: 'tien-do', args: { action: 'xem', id: x.id } } })), cta: { label: 'Mở tiến độ học', link: { page: 'tien-do' } } });
+
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
     const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
     sections.push({ key: 'intake', title: 'Hồ sơ mới cần tiếp nhận', tone: 'info', count: files.length, hint: 'Tick "Hồ sơ đã đủ" và chuyển sang Đang học. Học viên tự đăng ký qua biểu mẫu được đánh dấu.',
@@ -81,6 +88,20 @@ export class InboxService {
 
     const ordered = orderSections(sections);
     return { today, total: inboxTotal(ordered), sections: ordered };
+  }
+
+  private examCache: { at: number; list: { id: number; name: string; license: string }[] } | null = null;
+  /** Học viên đang học đã đủ mọi nội dung bắt buộc (lưu tạm 60 giây vì phải tính tiến độ từng người). */
+  private async examReady() {
+    if (this.examCache && Date.now() - this.examCache.at < (process.env.NODE_ENV === 'test' ? 0 : 60_000)) return this.examCache.list;
+    const rows = await this.prisma.student.findMany({ where: { status: 'Đang học' }, orderBy: { id: 'desc' }, take: 150, select: { id: true, fullName: true, licenseClass: true } });
+    const list: { id: number; name: string; license: string }[] = [];
+    for (const s of rows) {
+      const p = await this.progress.forStudent(s.id).catch(() => null);
+      if (p && p.rows.length && !curriculumReasons(p.items, true).length) list.push({ id: s.id, name: s.fullName, license: s.licenseClass ?? '' });
+    }
+    this.examCache = { at: Date.now(), list };
+    return list;
   }
 
   /** Nhắc giáo viên báo cáo/điểm danh một buổi (mỗi buổi tối đa một lần mỗi ngày). */

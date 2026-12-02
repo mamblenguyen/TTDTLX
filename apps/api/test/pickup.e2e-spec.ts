@@ -172,3 +172,49 @@ describe('Gộp bước: xếp gói tự ghép rước và gộp một tin; "Đ�
     await sched.post('/api/zalo-tasks/done-all').send({ ids: [] }).expect(400);
   });
 });
+
+describe('Lý thuyết: tự xếp khi học viên chọn hình thức', () => {
+  const mkStudent = async (name: string, phone: string) => {
+    const st = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone } });
+    await prisma.account.create({ data: { username: phone, passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: st.id } });
+    return { id: st.id, agent: await login(phone) };
+  };
+  const setAuto = (on: boolean) => admin.put('/api/theory/config').send({ autoApprove: on }).expect(200);
+
+  it('bật tự xếp (mặc định): chọn xong là có lịch 6 buổi, không còn ở danh sách chờ duyệt', async () => {
+    const cfg = (await admin.get('/api/theory/config').expect(200)).body.config; expect(cfg.autoApprove).toBe(true);
+    const a = await mkStudent('HV Tự Xếp', '0911000001');
+    const r = await a.agent.post('/api/theory/me/enroll').send({ mode: 'online' }).expect(201);
+    expect(r.body.pending).toBe(false); expect(r.body.sessions).toHaveLength(6);
+    const pend = (await sched.get('/api/theory/pending').expect(200)).body;
+    expect(JSON.stringify(pend)).not.toContain('HV Tự Xếp');
+  });
+
+  it('tắt tự xếp: chọn xong chỉ ghi nhận, chờ văn phòng duyệt như trước', async () => {
+    await setAuto(false);
+    const b = await mkStudent('HV Chờ Duyệt', '0911000002');
+    const r = await b.agent.post('/api/theory/me/enroll').send({ mode: 'online' }).expect(201);
+    expect(r.body.pending).toBe(true); expect(r.body.sessions ?? []).toHaveLength(0);
+    expect(JSON.stringify((await sched.get('/api/theory/pending').expect(200)).body)).toContain('HV Chờ Duyệt');
+    await sched.post('/api/theory/approve').send({ items: [{ studentId: b.id, mode: 'online' }] }).expect(201);
+    await setAuto(true);
+  });
+});
+
+describe('Chuyển Chờ thi bằng một nút', () => {
+  const rows = (n: number) => [{ id: 'lt', ten: 'Lý thuyết tại lớp', loai: 'ly_thuyet', so_luong: n, don_vi: 'buoi', bat_buoc: true }];
+  it('đủ nội dung học: hiện nhắc ở Việc hôm nay rồi chuyển Chờ thi; chưa đủ thì bị chặn', async () => {
+    const course = await prisma.course.create({ data: { title: 'B số sàn (test)', licenseClass: 'B', curriculum: rows(6) as any } });
+    const done = await prisma.student.create({ data: { fullName: 'HV Đủ Học', status: 'Đang học', licenseClass: 'B', courseId: course.id, data: { theory: { mode: 'online', count: 6, startDate: '2026-01-05', endDate: '2026-02-09', endTime: '21:00', enrolledAt: new Date().toISOString() } } } });
+    const notYet = await prisma.student.create({ data: { fullName: 'HV Chưa Đủ', status: 'Đang học', licenseClass: 'B', courseId: course.id, data: {} } });
+    const inbox = (await sched.get('/api/inbox').expect(200)).body.sections.find((x: any) => x.key === 'exam-ready');
+    expect(inbox).toBeTruthy(); expect(inbox.items.map((i: any) => i.title)).toContain('HV Đủ Học'); expect(inbox.items.map((i: any) => i.title)).not.toContain('HV Chưa Đủ');
+    const bad = await sched.post(`/api/students/${notYet.id}/cho-thi`).expect(400);
+    expect(bad.body.message).toMatch(/Chưa đủ điều kiện/);
+    const ok = await sched.post(`/api/students/${done.id}/cho-thi`).expect(201);
+    expect(ok.body.message).toContain('Chờ thi');
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: done.id } })).status).toBe('Chờ thi');
+    await sched.post(`/api/students/${done.id}/cho-thi`).expect(400);   // đã Chờ thi rồi
+    await (await login('gv1')).post(`/api/students/${done.id}/cho-thi`).expect(403);   // giáo viên không được chuyển
+  });
+});

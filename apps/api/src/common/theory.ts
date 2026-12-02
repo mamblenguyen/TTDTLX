@@ -10,10 +10,10 @@ export const WEEKDAY_LABEL = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N
 export const THEORY_LICENSES = ['B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 
 export interface TheoryModeCfg { weekday: number; start: string; end: string; place: string; joinUrl: string; passcode: string }
-export interface TheoryConfig { enabled: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
+export interface TheoryConfig { enabled: boolean; /** Tự xếp lịch ngay khi chọn hình thức (không chờ văn phòng duyệt thứ Hai). */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
 
 export const DEFAULT_THEORY: TheoryConfig = {
-  enabled: true, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
+  enabled: true, autoApprove: true, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
   online: { weekday: 4, start: '18:00', end: '21:00', place: '', joinUrl: '', passcode: '' }, // online: thứ 5 lúc 18:00, 3 tiếng
   offline: { weekday: 7, start: '09:30', end: '12:30', place: '', joinUrl: '', passcode: '' }, // trực tiếp: Chủ nhật lúc 9:30, 3 tiếng
 };
@@ -37,6 +37,7 @@ export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
   const lic = Array.isArray(r.licenses) ? [...new Set(r.licenses.map((x: unknown) => String(x).toUpperCase()))].filter((x): x is string => THEORY_LICENSES.includes(x as string)) : null;
   const cfg: TheoryConfig = {
     enabled: r.enabled === undefined ? true : r.enabled === true || r.enabled === '1' || r.enabled === 'on',
+    autoApprove: r.autoApprove === undefined ? true : r.autoApprove === true || r.autoApprove === '1' || r.autoApprove === 'on',
     sessions: n >= 1 && n <= 24 ? n : DEFAULT_THEORY.sessions,
     licenses: lic && lic.length ? lic : [...DEFAULT_THEORY.licenses],
     leadHours: Number.isFinite(lead) && lead >= 0 && lead <= 168 ? lead : DEFAULT_THEORY.leadHours,

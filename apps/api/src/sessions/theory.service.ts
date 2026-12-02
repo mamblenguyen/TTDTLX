@@ -187,6 +187,8 @@ export class TheoryService {
       if (!isOffice(u)) throw new BadRequestException('Bạn đã được xếp lịch lý thuyết. Muốn đổi hình thức hãy liên hệ trung tâm.');
       return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     }
+    // Tự xếp: chọn xong là xếp lịch và báo ngay (không còn bước "duyệt thứ Hai" của văn phòng). Tắt trong Cài đặt → Lịch lý thuyết nếu muốn duyệt theo lô.
+    if (cfg.autoApprove) return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     if (data.theoryChoice?.mode !== modeIn) {
       data.theoryChoice = { mode: modeIn, at: new Date().toISOString(), by: isStudent(u) ? 'student' : 'staff' };
       await this.prisma.student.update({ where: { id: studentId }, data: { data } });
