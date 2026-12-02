@@ -107,9 +107,9 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   // ---- Danh sách chờ xếp ----
   const mine = one('mine') === '1';
   const ts = await api<{ items: { id: number; name: string; code: string; license: string; owner: string; theoryEnd: string; early: boolean; upcoming: number }[] }>('/practice/theory-students');
-  const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number }>('/practice/config')]);
+  const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
-  const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90 }, admin = isAdmin(me);
+  const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }, admin = isAdmin(me);
   return (
     <>
       {head()}
@@ -134,9 +134,10 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
         <form action={practiceConfigAction} className="flex flex-wrap items-end gap-3 text-sm">
           <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
+          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className="size-4 accent-brand" />Tự xếp sân thô cho mọi học viên</label>
           {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}
         </form>
-        <p className="mb-0 mt-3 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Học viên có thể tự chọn học hoặc không ở trang Sân thô của họ.</p>
+        <p className="mb-0 mt-3 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
       </Card>
     </>
   );
