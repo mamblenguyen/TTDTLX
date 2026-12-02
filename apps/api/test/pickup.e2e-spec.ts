@@ -135,3 +135,97 @@ describe('Rước học viên ở tỉnh', () => {
     await admin.get('/api/pickup/queue').expect(200);
   });
 });
+
+describe('Luồng: xếp gói rồi ghép rước từ lịch DAT bằng một nút', () => {
+  it('xếp gói sân thô cho học viên ở tỉnh: lưu gói KHÔNG tự ghép rước; bấm ghép rước tự động thì ghép vào DAT cùng ngày và báo một tin', async () => {
+    const t2 = (await prisma.staff.create({ data: { fullName: 'Thầy Hai', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } })).id;
+    await prisma.account.create({ data: { username: 'gv2', passwordHash: hashPassword(PW), role: 'giao_vien', entityId: t2 } });
+    const farB = (await prisma.student.create({ data: { fullName: 'HV Tỉnh B', status: 'Đang học', licenseClass: 'B', province: 'Trà Vinh', phone: '0900000009', address: 'Ấp 2, Trà Vinh' } })).id;
+    const dat9 = await dat(d(9), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent);
+    const r = await sched.post('/api/practice/plan/confirm').send({ items: [{ key: 'p1', studentId: farB, category: 'san_tho', date: d(9), start: '14:00', end: '15:30', teacherId: t2, vehicleId: ids.vehicle2 }] }).expect(201);
+    expect(r.body.okCount).toBe(1); expect(r.body.rides).toBeUndefined();
+    await sched.get('/api/pickup/queue').expect(200);   // mở danh sách Chờ xếp rước: yêu cầu rước tự sinh từ buổi sân thô
+    const before = await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: farB } });
+    expect(before.datSessionId).toBeNull();   // rước là một bước riêng, không tự ghép khi lưu gói
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: dat9.id } })).endTime).toBe('10:00');
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: farB, notificationType: 'schedule' } })).toBe(1);   // tin lịch thực hành
+
+    const a = await sched.post('/api/pickup/assign-all').expect(201);
+    expect(a.body.assigned).toBe(1);
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: dat9.id } })).endTime).toBe('11:30');   // DAT kéo dài đúng 90 phút
+    const req = await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: farB } });
+    expect(req.datSessionId).toBe(dat9.id); expect(req.address).toBe('Ấp 2, Trà Vinh');
+    const mine = (await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: farB, notificationType: 'schedule' } })).filter((n) => /Rước đi sân thô/.test(n.message ?? ''));
+    expect(mine).toHaveLength(1); expect(mine[0].message).toContain('điểm đón: Ấp 2, Trà Vinh');
+    const th = await prisma.notification.findMany({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, title: { contains: 'kèm rước' } } });
+    expect(th.some((n) => /HV Tỉnh B/.test(n.message ?? ''))).toBe(true);
+    expect((await sched.post('/api/pickup/assign-all').expect(201)).body.assigned).toBe(0);   // bấm lại không ghép trùng
+  });
+
+  it('thiếu điểm đón thì không tự ghép, giữ ở Chờ xếp rước để ghép tay', async () => {
+    const noAddr = (await prisma.student.create({ data: { fullName: 'HV Tỉnh C', status: 'Đang học', licenseClass: 'B', province: 'Bến Tre', phone: '0900000010' } })).id;
+    const t2 = (await prisma.staff.findFirstOrThrow({ where: { fullName: 'Thầy Hai' } })).id;
+    await sched.post('/api/practice/plan/confirm').send({ items: [{ key: 'p1', studentId: noAddr, category: 'san_tho', date: d(9), start: '16:00', end: '17:30', teacherId: t2, vehicleId: ids.vehicle2 }] }).expect(201);
+    const a = await sched.post('/api/pickup/assign-all').expect(201);
+    expect(a.body).toMatchObject({ assigned: 0, pending: 1 });
+    expect((await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: noAddr } })).datSessionId).toBeNull();
+  });
+
+  it('"Đã báo tất cả": chỉ đóng đúng các việc được gửi lên', async () => {
+    const mk = (studentId: number) => prisma.zaloTask.create({ data: { studentId, ownerId: 0, branchId: 0, reason: 'channel', items: [{ type: 'schedule', title: 't', message: 'm', key: 'k' + studentId, at: new Date().toISOString() }] as any } });
+    const a = await mk(ids.near), b = await mk(ids.dayStudent), c = await mk(ids.far);
+    const r = await sched.post('/api/zalo-tasks/done-all').send({ ids: [a.id, b.id] }).expect(201);
+    expect(r.body.count).toBe(2);
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('done');
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('pending');   // việc không có trong danh sách giữ nguyên
+    await sched.post('/api/zalo-tasks/done-all').send({ ids: [] }).expect(400);
+  });
+});
+
+describe('Lý thuyết: văn phòng duyệt (ngày nào cũng được); tự xếp chỉ là tùy chọn', () => {
+  const mkStudent = async (name: string, phone: string) => {
+    const st = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone } });
+    await prisma.account.create({ data: { username: phone, passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: st.id } });
+    return { id: st.id, agent: await login(phone) };
+  };
+  const setAuto = (on: boolean) => admin.put('/api/theory/config').send({ autoApprove: on }).expect(200);
+
+  it('mặc định: chọn hình thức chỉ ghi nhận, văn phòng duyệt vào bất kỳ ngày nào thì mới xếp lịch', async () => {
+    const cfg = (await admin.get('/api/theory/config').expect(200)).body.config; expect(cfg.autoApprove).toBe(false);
+    const b = await mkStudent('HV Chờ Duyệt', '0911000002');
+    const r = await b.agent.post('/api/theory/me/enroll').send({ mode: 'online' }).expect(201);
+    expect(r.body.pending).toBe(true); expect(r.body.sessions ?? []).toHaveLength(0);
+    expect(JSON.stringify((await sched.get('/api/theory/pending').expect(200)).body)).toContain('HV Chờ Duyệt');
+    const ok = await sched.post('/api/theory/approve').send({ items: [{ studentId: b.id, mode: 'online' }] }).expect(201);   // không phụ thuộc thứ trong tuần
+    expect(ok.body.okCount).toBe(1);
+    expect(await prisma.sessionParticipant.count({ where: { studentId: b.id, kind: 'guest' } })).toBe(6);
+  });
+
+  it('bật tùy chọn tự xếp: chọn xong là có lịch 6 buổi, không còn ở danh sách chờ duyệt', async () => {
+    await setAuto(true);
+    try {
+      const a = await mkStudent('HV Tự Xếp', '0911000001');
+      const r = await a.agent.post('/api/theory/me/enroll').send({ mode: 'online' }).expect(201);
+      expect(r.body.pending).toBe(false); expect(r.body.sessions).toHaveLength(6);
+      expect(JSON.stringify((await sched.get('/api/theory/pending').expect(200)).body)).not.toContain('HV Tự Xếp');
+    } finally { await setAuto(false); }
+  });
+});
+
+describe('Chuyển Chờ thi bằng một nút', () => {
+  const rows = (n: number) => [{ id: 'lt', ten: 'Lý thuyết tại lớp', loai: 'ly_thuyet', so_luong: n, don_vi: 'buoi', bat_buoc: true }];
+  it('đủ nội dung học: hiện nhắc ở Việc hôm nay rồi chuyển Chờ thi; chưa đủ thì bị chặn', async () => {
+    const course = await prisma.course.create({ data: { title: 'B số sàn (test)', licenseClass: 'B', curriculum: rows(6) as any } });
+    const done = await prisma.student.create({ data: { fullName: 'HV Đủ Học', status: 'Đang học', licenseClass: 'B', courseId: course.id, data: { theory: { mode: 'online', count: 6, startDate: '2026-01-05', endDate: '2026-02-09', endTime: '21:00', enrolledAt: new Date().toISOString() } } } });
+    const notYet = await prisma.student.create({ data: { fullName: 'HV Chưa Đủ', status: 'Đang học', licenseClass: 'B', courseId: course.id, data: {} } });
+    const inbox = (await sched.get('/api/inbox').expect(200)).body.sections.find((x: any) => x.key === 'exam-ready');
+    expect(inbox).toBeTruthy(); expect(inbox.items.map((i: any) => i.title)).toContain('HV Đủ Học'); expect(inbox.items.map((i: any) => i.title)).not.toContain('HV Chưa Đủ');
+    const bad = await sched.post(`/api/students/${notYet.id}/cho-thi`).expect(400);
+    expect(bad.body.message).toMatch(/Chưa đủ điều kiện/);
+    const ok = await sched.post(`/api/students/${done.id}/cho-thi`).expect(201);
+    expect(ok.body.message).toContain('Chờ thi');
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: done.id } })).status).toBe('Chờ thi');
+    await sched.post(`/api/students/${done.id}/cho-thi`).expect(400);   // đã Chờ thi rồi
+    await (await login('gv1')).post(`/api/students/${done.id}/cho-thi`).expect(403);   // giáo viên không được chuyển
+  });
+});

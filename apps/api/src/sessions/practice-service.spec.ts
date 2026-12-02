@@ -11,7 +11,7 @@ function make(rows: any[], done: Record<number, number>, upcoming: Record<number
     session: { count: async ({ where }: any) => upcoming[where.OR[0].studentId] ?? 0, findFirst: async () => null },
   };
   const progress: any = { forStudent: async (id: number) => ({ items: items(done[id] ?? 0) }) };
-  const theory: any = { config: async () => ({ licenses: ['B'] }) };
+  const theory: any = { config: async () => ({ enabled: true, licenses: ['B'] }) };
   const svc = new PracticeService(prisma, progress, { send } as any, { log: async () => undefined } as any, {} as any, theory, { get: async () => null, set: async () => undefined } as any);
   return { svc, send };
 }
@@ -23,6 +23,17 @@ describe('chờ xếp thực hành', () => {
     const r = await svc.queue(office, {});
     expect(r.items.map((x: any) => x.id)).toEqual([4, 1]);          // 2 đủ thực hành, 3 chưa xong lý thuyết; 4 chưa có buổi sắp tới
     expect(r.items[1]).toMatchObject({ upcoming: 2, needs: [expect.objectContaining({ text: 'Thực hành sa hình: còn 4 buổi' })] });
+  });
+  it('học viên đang học lý thuyết chỉ vào danh sách khi được bật học sớm (và đang học); hạng không học lý thuyết cố định vào ngay', async () => {
+    const ongoing = (id: number, extra: any = {}, lic = 'B') => ({ ...stu(id, { endDate: '2999-01-01' }), licenseClass: lic, status: 'Đang học', ...extra });
+    const early = ongoing(10); early.data = { ...early.data, practiceEarly: true } as any;
+    const earlyButPaused = ongoing(11, { status: 'Bảo lưu' }); earlyButPaused.data = { ...earlyButPaused.data, practiceEarly: true } as any;
+    const noTheory = { ...stu(12), licenseClass: 'A', status: 'Đang học', data: {} };
+    const { svc } = make([ongoing(9), early, earlyButPaused, noTheory], {});
+    const r = await svc.queue(office, {});
+    expect(r.items.map((x: any) => x.id).sort()).toEqual([10, 12]);   // 9 chưa bật; 11 đang bảo lưu
+    expect(r.items.find((x: any) => x.id === 10)).toMatchObject({ early: true, access: 'early' });
+    expect(r.items.find((x: any) => x.id === 12)).toMatchObject({ early: false, access: 'full' });   // hạng A: không có lịch lý thuyết cố định
   });
   it('"chỉ của tôi" lọc theo người sắp lịch phụ trách', async () => {
     const { svc } = make([stu(1, { ownerId: 7 }), stu(2, { ownerId: 8 })], {});

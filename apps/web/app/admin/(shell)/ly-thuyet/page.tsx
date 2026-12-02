@@ -31,8 +31,8 @@ export default async function TheoryPage() {
     return (
       <>{head}
         <Card>
-          {p.pendingMode ? <p className="mt-0 text-sm">Bạn đã chọn <strong>{p.pendingLabel}</strong>. Trung tâm duyệt và xếp lịch vào thứ Hai hằng tuần, bạn sẽ nhận thông báo kèm ngày giờ và link học. Bạn vẫn có thể đổi lựa chọn trước khi được duyệt.</p> : null}
-          <p className="mt-0 text-sm">{p.pendingMode ? 'Đổi hình thức học:' : 'Chọn hình thức học lý thuyết. Trung tâm sẽ duyệt và xếp lịch cho bạn vào thứ Hai hằng tuần.'}</p>
+          {p.pendingMode ? <p className="mt-0 text-sm">Bạn đã chọn <strong>{p.pendingLabel}</strong>. Trung tâm duyệt và xếp lịch sớm, bạn sẽ nhận thông báo kèm ngày giờ và link học. Bạn vẫn có thể đổi lựa chọn trước khi được duyệt.</p> : null}
+          <p className="mt-0 text-sm">{p.pendingMode ? 'Đổi hình thức học:' : 'Chọn hình thức học lý thuyết. Trung tâm sẽ duyệt và xếp lịch cho bạn sớm.'}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             {modes.map(([m, l]) => (
               <div key={m} className="rounded-xl border border-slate-200 p-4">

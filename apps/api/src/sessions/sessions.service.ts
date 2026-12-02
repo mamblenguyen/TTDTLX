@@ -70,11 +70,32 @@ export class SessionsService {
       .then((rows: any[]) => rows.map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })));
   }
 
+  /**
+   * Quét các buổi từ `fromDate` trở đi và liệt kê mọi trường hợp TRÙNG GIỜ: cùng giáo viên, cùng xe, hoặc cùng một học viên ở hai buổi.
+   * Dùng làm lưới an toàn sau khi xếp hàng loạt; kết quả rỗng nghĩa là lịch không có chỗ nào trùng.
+   */
+  async findConflicts(fromDate: string, limit = 50): Promise<string[]> {
+    const rows = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(fromDate) } }, include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] });
+    const members = (r: any): number[] => [...new Set<number>([...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p: any) => p.kind === 'participant' || p.kind === 'guest' || p.kind === 'confirmed').map((p: any) => p.studentId)])];
+    const byDay = new Map<string, any[]>(); for (const r of rows) { const k = dbToDate(r.date); byDay.set(k, [...(byDay.get(k) ?? []), r]); }
+    const out: string[] = [], label = (r: any) => `#${r.id} ${r.startTime}–${r.endTime}`;
+    for (const [day, list] of byDay) for (let i = 0; i < list.length && out.length < limit; i++) for (let j = i + 1; j < list.length && out.length < limit; j++) {
+      const a = list[i], b = list[j];
+      if (!(toMinutes(a.startTime) < toMinutes(b.endTime) && toMinutes(b.startTime) < toMinutes(a.endTime))) continue;
+      const d = day.split('-').reverse().join('/');
+      if (a.teacherId && a.teacherId === b.teacherId) out.push(`Giáo viên ${a.teacher?.fullName ?? a.teacherId} bị trùng giờ ngày ${d}: buổi ${label(a)} và ${label(b)}.`);
+      if (a.vehicleId && a.vehicleId === b.vehicleId) out.push(`Xe ${a.vehicle?.plateNumber ?? a.vehicleId} bị trùng giờ ngày ${d}: buổi ${label(a)} và ${label(b)}.`);
+      const ma = members(a), shared = members(b).filter((x) => ma.includes(x));
+      if (shared.length) out.push(`Học viên #${shared[0]} có hai buổi trùng giờ ngày ${d}: ${label(a)} và ${label(b)}.`);
+    }
+    return out;
+  }
+
   /** Các buổi trong ngày dưới dạng RowSession (để kiểm tra xung đột). */
   async dayRows(db: Db, date: string, excludeId = 0): Promise<RowSession[]> {
     const rows = await db.session.findMany({ where: { date: dateToDb(date), ...(excludeId ? { id: { not: excludeId } } : {}) }, include: { participants: true, attendance: { select: { studentId: true } }, class: { select: { name: true } } } });
     return rows.map((r: any) => ({
-      id: r.id, label: `${r.class?.name ?? 'buổi #' + r.id} ${r.startTime}–${r.endTime}`, date, classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, start: r.startTime, end: r.endTime, room: r.room,
+      id: r.id, dat: r.type === 'Thực hành' && r.category === 'duong_truong', label: `${r.class?.name ?? 'buổi #' + r.id} ${r.startTime}–${r.endTime}`, date, classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, start: r.startTime, end: r.endTime, room: r.room,
       studentId: r.studentId, participants: r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId), excluded: r.participants.filter((p: any) => p.kind === 'excluded').map((p: any) => p.studentId),
       guests: r.participants.filter((p: any) => p.kind === 'guest').map((p: any) => p.studentId), attended: r.attendance.map((a: any) => a.studentId),
     }));

@@ -22,13 +22,15 @@ describe('phân quyền (chuyển từ co_quyen_module)', () => {
 
 describe('menu theo vai trò', () => {
   const labels = (x: AuthUser) => buildMenu(x).flatMap((g) => g.items.map((i) => i.slug));
-  it('Sắp lịch không thấy tài chính/hệ thống', () => { const l = labels(u('sap_lich')); expect(l).toEqual(expect.arrayContaining(['dashboard', 'hoc-vien', 'lop-hoc'])); for (const no of ['hoc-phi', 'thu-chi', 'nhan-vien', 'cong-cu', 'nhat-ky']) expect(l).not.toContain(no); });
+  it('Sắp lịch không thấy tài chính/hệ thống', () => { const l = labels(u('sap_lich')); expect(l).toEqual(expect.arrayContaining(['dashboard', 'viec-hom-nay', 'hoc-vien'])); for (const no of ['hoc-phi', 'thu-chi', 'nhan-vien', 'cong-cu', 'nhat-ky']) expect(l).not.toContain(no); });
   it('mục Lịch học trỏ tới Lịch tổng cho văn phòng, Lịch tuần cho giáo viên', () => {
-    expect(buildMenu(u('admin')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-tong');
+    expect(buildMenu(u('admin')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-ca-nhan');   // quản trị mở thẳng Lịch tuần
+    expect(buildMenu(u('sap_lich')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-tong');
     expect(buildMenu(u('giao_vien')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-ca-nhan');
   });
-  it('tab Duyệt đơn của Sắp lịch chỉ có Đăng ký lịch học', () => { const t = tabsFor(u('sap_lich'), 'lich'); const duyet = t.find((x) => x.label === 'Duyệt đơn'); expect(duyet?.pages.map((p) => p.slug)).toEqual(['dang-ky-lich']); });
-  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'ly-thuyet', 'yeu-cau', 'thong-bao', 'hop-dong', 'thanh-toan']); });
+  it('tab Duyệt đơn của Sắp lịch chỉ có Đăng ký lịch học và Xin nghỉ dạy', () => { const t = tabsFor(u('sap_lich'), 'lich'); const duyet = t.find((x) => x.label === 'Duyệt đơn'); expect(duyet?.pages.map((p) => p.slug)).toEqual(['dang-ky-lich', 'xin-nghi']); });
+  it('Sắp lịch: chờ xếp, báo Zalo, tiến độ và lớp gộp vào mục Học viên', () => { const t = tabsFor(u('sap_lich'), 'hoc-vien'); expect(t.map((x) => x.label)).toEqual(['Học viên', 'Chờ xếp', 'Tiến độ và lớp']); expect(t[1].pages.map((p) => p.slug)).toEqual(['chay-tu-dong', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']); });
+  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'yeu-cau', 'thong-bao', 'thanh-toan']); });
 });
 
 describe('mật khẩu', () => {

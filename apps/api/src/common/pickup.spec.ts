@@ -1,4 +1,4 @@
-import { cleanProvince, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from './pickup';
+import { teacherTitle, cleanProvince, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from './pickup';
 
 describe('rước học viên ở tỉnh', () => {
   it('chỉ học viên có tỉnh mới cần rước', () => {
@@ -27,5 +27,12 @@ describe('rước học viên ở tỉnh', () => {
     expect(s.message).toContain('thi ngày T7 05/12/2026'); expect(s.message).toContain('Điểm đón: Rạch Giá'); expect(s.message).toContain('Thầy An');
     const t = teacherPickupMessage('2026-12-05', '08:00', '11:30', [{ studentName: 'A', kind: 'san_tho', address: 'Bến Tre', phone: '09' }]);
     expect(t.title).toContain('1 học viên'); expect(t.message).toContain('• A (Sân thô) – Bến Tre · 09');
+  });
+});
+
+describe('danh xưng giáo viên trong tin nhắn', () => {
+  it('không lặp chữ "Thầy" khi tên đã có danh xưng', () => {
+    expect(teacherTitle('Thầy Dũng')).toBe('Thầy Dũng'); expect(teacherTitle('Cô Lan')).toBe('Cô Lan'); expect(teacherTitle('Dũng')).toBe('Thầy Dũng');
+    expect(studentPickupMessage({ kind: 'thi', date: '2026-12-05', teacherName: 'Thầy An', address: 'X', extra: 90, start: '08:00' }).message).toContain('Giáo viên phụ trách: Thầy An.');
   });
 });

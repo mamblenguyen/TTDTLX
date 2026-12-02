@@ -17,7 +17,7 @@ export function profileReady(m: { foreign: boolean; cu_tru_so?: string; cccd?: s
 }
 
 export function curriculumReasons(items: ProgressItem[], hasRows: boolean): string[] {
-  if (!hasRows) return ['Khóa học của lớp chưa cấu hình nội dung học.'];
+  if (!hasRows) return ['Khóa học chưa cấu hình nội dung học.'];
   return items.filter((p) => p.row.bat_buoc && !p.ok).map((p) => `Chưa hoàn thành nội dung học: ${p.row.ten} (${viNumber(p.value)}/${viNumber(Number(p.row.so_luong))} ${UNITS[p.row.don_vi] ?? p.row.don_vi})`);
 }
 

@@ -11,6 +11,8 @@ export const PICKUP_KIND_LABEL: Record<PickupKind, string> = { san_tho: 'Sân th
 export const PICKUP_MIN = 15, PICKUP_MAX = 360, PICKUP_DEFAULT = 90;
 
 /** Học viên có tỉnh = ở xa, cần rước. */
+/** Tên thầy/cô kèm danh xưng, không thêm "Thầy" nếu tên đã có sẵn danh xưng. */
+export const teacherTitle = (name: string): string => (/^(Thầy|Cô)\s/i.test(String(name).trim()) ? String(name).trim() : 'Thầy ' + String(name).trim());
 export const needsPickup = (province: unknown): boolean => String(province ?? '').trim().length > 0;
 export const cleanProvince = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
 
@@ -46,7 +48,7 @@ export interface PickupLine { studentName: string; kind: PickupKind; address: st
 export function studentPickupMessage(p: { kind: PickupKind; date: string; teacherName: string; address: string; extra: number; start: string }): { title: string; message: string } {
   return {
     title: 'Lịch rước học viên',
-    message: [`Trung tâm sẽ rước bạn để đi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}.`, `Điểm đón: ${p.address}.`, p.teacherName ? `Thầy phụ trách: ${p.teacherName}.` : '', 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].filter(Boolean).join('\n'),
+    message: [`Trung tâm sẽ rước bạn để đi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}.`, `Điểm đón: ${p.address}.`, p.teacherName ? `Giáo viên phụ trách: ${teacherTitle(p.teacherName)}.` : '', 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].filter(Boolean).join('\n'),
   };
 }
 /** Tin cho thầy: danh sách người cần rước trong buổi DAT. */

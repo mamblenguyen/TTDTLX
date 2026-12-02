@@ -70,7 +70,7 @@ describe('eligibility (workflow.php / training-flow.php)', () => {
   it('lý do theo đúng thứ tự gốc, gồm nội dung học bắt buộc chưa đạt', () => {
     const items: any[] = [{ row: { ten: 'Cabin', so_luong: 10, don_vi: 'gio', bat_buoc: true }, value: 2.5, ok: false }, { row: { ten: 'DAT', so_luong: 3, don_vi: 'km', bat_buoc: false }, value: 0, ok: false }, { row: { ten: 'LT', so_luong: 5, don_vi: 'buoi', bat_buoc: true }, value: 5, ok: true }];
     expect(curriculumReasons(items, true)).toEqual(['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
-    expect(curriculumReasons([], false)).toEqual(['Khóa học của lớp chưa cấu hình nội dung học.']);
+    expect(curriculumReasons([], false)).toEqual(['Khóa học chưa cấu hình nội dung học.']);
     const e = eligibility({ classId: 0, profileOk: false, status: 'Chờ thi', legalBlocking: ['Giấy khám sức khỏe'], curriculum: ['Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)'] });
     expect(e.ready).toBe(false); expect(e.reasons).toEqual(['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn', 'Giấy khám sức khỏe', 'Chưa hoàn thành nội dung học: Cabin (2,5/10 giờ)']);
     expect(eligibility({ classId: 3, profileOk: true, status: 'Chờ thi', legalBlocking: [], curriculum: [] }).ready).toBe(true);

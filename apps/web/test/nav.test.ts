@@ -13,7 +13,7 @@ const student = { ...base, role: 'hoc_vien' as const, isStudent: true };
 const labels = (m: any) => buildNav(m).flatMap((g) => g.items.map((i) => i.label));
 
 test('menu: học viên chỉ thấy các mục của cổng học viên', () => {
-  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi', 'Lịch lý thuyết', 'Đơn trực tuyến', 'Thông báo', 'Hợp đồng của tôi', 'Đóng học phí', 'Cài đặt & Trợ giúp'].filter((x) => x !== 'Hợp đồng của tôi'));
+  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi', 'Đơn trực tuyến', 'Thông báo', 'Đóng học phí', 'Cài đặt & Trợ giúp']);
 });
 
 test('menu: "Việc hôm nay" chỉ cho quản trị và Sắp lịch; Chi nhánh chỉ cho quản trị cấp cao', () => {
@@ -26,6 +26,24 @@ test('menu: quản trị hạn chế chỉ thấy mô-đun được cấp; trang
   const l = labels(limited);
   assert.ok(l.includes('Xe tập lái')); assert.ok(!l.includes('Nhân viên / Giáo viên')); assert.ok(!l.includes('Học phí / Công nợ'));
   for (const hidden of ['Thu chi', 'Tài sản / công nợ', 'Hợp đồng đào tạo']) assert.ok(!labels(superAdmin).includes(hidden), hidden);
+});
+
+test('menu gọn: ít mục ở ngoài cùng, nhóm một mục không thành menu thả xuống', () => {
+  const top = (m: any) => buildNav(m).length;
+  assert.ok(top(student) <= 6); assert.ok(top(sched) <= 6); assert.ok(top(teacher) <= 5);
+  assert.deepEqual(buildNav(sched).filter((g) => g.id), []);   // Sắp lịch không còn menu thả xuống nào
+  const admin = { ...superAdmin, access: ['noi-dung-website', 'sat-hach', 'nhan-vien', 'xe-tap-lai', 'hoc-phi', 'bao-cao', 'cai-dat', 'nhat-ky'] };
+  assert.ok(buildNav(admin).filter((g) => g.id).length <= 3);
+});
+
+test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Học viên, duyệt đơn vào hub Lịch', () => {
+  const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp', 'Tiến độ và lớp']);
+  assert.deepEqual(hv[1].pages.map((p) => p.slug), ['chay-tu-dong', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']);   // nút chạy tự động đứng đầu, rồi đúng thứ tự công việc: duyệt lý thuyết → xếp thực hành → rước → báo
+  assert.equal(buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-ca-nhan');   // quản trị mở thẳng Lịch tuần
+  assert.equal(buildNav(sched).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-tong');
+  assert.deepEqual(tabsOf(sched, 'lich').map((t) => t.label), ['Lịch', 'Điểm danh', 'Duyệt đơn']);
+  for (const slug of ['chay-tu-dong', 'duyet-ly-thuyet', 'xep-ruoc', 'bao-zalo', 'tien-do', 'lop-hoc']) assert.equal(tabGroupOf(slug), 'hoc-vien', slug);
+  for (const slug of ['xin-nghi', 'gio-day', 'lich-ca-nhan']) assert.equal(tabGroupOf(slug), 'lich', slug);
 });
 
 test('menu: mục "Học viên" là hub, trỏ vào tab đầu tiên và sáng cho mọi tab của nó', () => {
@@ -43,7 +61,7 @@ test('tab: Sắp lịch chỉ thấy các tab trong danh sách trang của mình
 test('thanh tab dưới điện thoại: tối đa 4 mục theo vai trò, có huy hiệu cho Duyệt đơn của Sắp lịch', () => {
   assert.deepEqual(buildTabBar(student).map((t) => t.label), ['Tổng quan', 'Lịch học', 'Học phí', 'Thông báo']);
   assert.deepEqual(buildTabBar(teacher).map((t) => t.href), ['/admin', '/admin/lich-ca-nhan', '/admin/lich-hoc?bang=1', '/admin/thong-bao']);
-  const s = buildTabBar(sched); assert.equal(s.length, 4); assert.ok(s.find((t) => t.slug === 'dang-ky-lich')!.badge);
+  const s = buildTabBar(sched); assert.equal(s.length, 4); assert.deepEqual(s.map((t) => t.slug), ['viec-hom-nay', 'hoc-vien', 'lich-tong', 'thong-bao']); assert.ok(s.find((t) => t.slug === 'viec-hom-nay')!.badge);
   assert.equal(buildTabBar(superAdmin).length, 4); assert.equal(buildTabBar(null).length, 0);
 });
 

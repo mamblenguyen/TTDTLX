@@ -9,6 +9,8 @@ export interface RowSession {
   id: number; label: string; date: string; classId: number | null; teacherId: number | null; vehicleId: number | null;
   start: string; end: string; room?: string | null; studentId?: number | null;
   participants: number[]; excluded: number[]; guests: number[]; attended: number[];
+  /** Buổi đường trường (DAT): dùng để xếp sân thô của học viên ở tỉnh vào ngày đã có DAT (ghép rước). */
+  dat?: boolean;
 }
 export interface Candidate { classId: number | null; teacherId: number | null; vehicleId?: number | null; date: string; start: string; end: string; room?: string | null; studentIds: number[] }
 export interface StudentCtx { id: number; name: string; classId: number | null; joinedAt?: string | null }

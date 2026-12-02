@@ -123,7 +123,7 @@ export class PickupService {
       const others = await this.prisma.pickupRequest.findMany({ where: { datSessionId: d.id }, include: { student: { select: { province: true } } } });
       items.push({
         sessionId: d.id, start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '',
-        students: [d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean), pickups: others.length,
+        students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))], pickups: others.length,
         sameProvince: others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')), ok: [...new Set(reasons)].length === 0, reasons: [...new Set(reasons)],
       });
     }
@@ -148,7 +148,7 @@ export class PickupService {
   }
 
   /** Ghép yêu cầu rước vào một buổi DAT có sẵn: kéo dài buổi, báo học viên và thầy. */
-  async assign(u: AuthUser, id: number, b: Record<string, any>) {
+  async assign(u: AuthUser, id: number, b: Record<string, any>, opts: { quiet?: boolean } = {}) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const extra = normExtra(b?.extraMinutes), dsId = Number(b?.datSessionId) || 0, bad = extraError(extra);
     if (bad) throw new BadRequestException(bad);
@@ -176,8 +176,53 @@ export class PickupService {
       return { kind: req.kind as PickupKind, date, address, studentId: req.studentId, name: req.student.fullName, dsId: ds.id, newEnd };
     });
     await this.audit.log(u, 'update', 'xep-ruoc', id, `Ghép rước ${out.name} vào buổi DAT #${out.dsId} (+${extra} phút)`);
-    await this.notifyAll(out.dsId, out.studentId, { kind: out.kind, date: out.date, address: out.address, extra });
-    return { message: `Đã ghép rước ${out.name} vào buổi DAT, giờ kết thúc mới ${out.newEnd}. Đã báo học viên và thầy.` };
+    if (!opts.quiet) await this.notifyAll(out.dsId, out.studentId, { kind: out.kind, date: out.date, address: out.address, extra });
+    return { message: `Đã ghép rước ${out.name} vào buổi DAT, giờ kết thúc mới ${out.newEnd}.${opts.quiet ? '' : ' Đã báo học viên và thầy.'}`, ...out };
+  }
+
+  /**
+   * Sau khi xếp gói thực hành: tự ghép rước cho các yêu cầu của học viên vừa được xếp, khi đã có điểm đón và có buổi DAT cùng ngày ghép được.
+   * KHÔNG báo riêng: trả về các dòng điểm đón để gộp vào đúng một tin cho học viên; thầy nhận một tin gộp cho mỗi buổi DAT.
+   * Phần không tự ghép được (thiếu điểm đón, chưa có DAT trong ngày) giữ nguyên ở "Chờ xếp rước" và "Việc hôm nay".
+   */
+  async autoAssign(u: AuthUser, studentIds: number[], extra = PICKUP_DEFAULT): Promise<{ lines: Map<number, string[]>; assigned: number; pending: number }> {
+    const lines = new Map<number, string[]>(); let assigned = 0, pending = 0;
+    const ids = [...new Set(studentIds.filter((x) => x > 0))];
+    if (!ids.length) return { lines, assigned, pending };
+    await this.sync();
+    const reqs = await this.prisma.pickupRequest.findMany({ where: { studentId: { in: ids }, datSessionId: null, date: { gte: dateToDb(nowVN().date) } }, include: { student: { select: { address: true } } }, orderBy: [{ date: 'asc' }, { id: 'asc' }] });
+    const dsIds = new Set<number>();
+    for (const r of reqs) {
+      const address = (r.address || r.student.address || '').trim();
+      if (!address) { pending++; continue; }
+      try {
+        const pick = (await this.candidates(u, r.id, extra)).items.find((c) => c.ok);
+        if (!pick) { pending++; continue; }
+        const out: any = await this.assign(u, r.id, { datSessionId: pick.sessionId, extraMinutes: extra, address }, { quiet: true });
+        assigned++; dsIds.add(out.dsId);
+        const d = String(out.date).split('-').reverse().join('/');
+        lines.set(r.studentId, [...(lines.get(r.studentId) ?? []), `• Rước đi ${PICKUP_KIND_LABEL[out.kind as PickupKind].toLowerCase()} ngày ${d} · điểm đón: ${address}`]);
+      } catch { pending++; }
+    }
+    for (const dsId of dsIds) await this.notifyTeacher(dsId);
+    return { lines, assigned, pending };
+  }
+
+  /**
+   * Bước "sắp lịch rước từ lịch chạy DAT" cho mọi học viên ở tỉnh trong một lần bấm: ghép các yêu cầu đã có điểm đón và có buổi DAT cùng ngày ghép được.
+   * Mỗi học viên nhận MỘT tin liệt kê các lượt rước; mỗi thầy một tin cho mỗi buổi DAT. Phần còn lại giữ nguyên để xử lý tay.
+   */
+  async assignAll(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    await this.sync();
+    const pending = await this.prisma.pickupRequest.findMany({ where: { datSessionId: null, date: { gte: dateToDb(nowVN().date) } }, select: { studentId: true } });
+    const r = await this.autoAssign(u, [...new Set(pending.map((x) => x.studentId))]);
+    for (const [sid, ls] of r.lines) {
+      const msg = ['Trung tâm sẽ rước bạn:', ...ls, 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].join('\n');
+      await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước học viên', msg, `pickup-all-${sid}-${createHash('md5').update(msg).digest('hex').slice(0, 10)}`).catch(() => false);
+    }
+    if (r.assigned) await this.audit.log(u, 'update', 'xep-ruoc', 0, `Ghép rước tự động ${r.assigned} lượt`);
+    return { assigned: r.assigned, pending: r.pending, message: r.assigned || r.pending ? `Đã ghép rước ${r.assigned} lượt, đã báo học viên và thầy.${r.pending ? ` Còn ${r.pending} yêu cầu cần xử lý tay (thiếu điểm đón hoặc chưa có buổi DAT ghép được trong ngày).` : ''}` : 'Không có yêu cầu rước nào chờ ghép.' };
   }
 
   /** Gỡ ghép: trả lại giờ kết thúc của buổi DAT và báo thầy. */
@@ -205,6 +250,7 @@ export class PickupController {
   constructor(private s: PickupService) {}
   @Get('queue') queue(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
   @Get(':id/candidates') candidates(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Query('extra') extra?: string) { return this.s.candidates(u, id, extra); }
+  @Post('assign-all') assignAll(@CurrentUser() u: AuthUser) { return this.s.assignAll(u); }
   @Post(':id/assign') assign(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.assign(u, id, b); }
   @Post(':id/cancel') cancel(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.cancel(u, id); }
 }

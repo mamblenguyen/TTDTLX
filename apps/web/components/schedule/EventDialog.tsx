@@ -33,10 +33,12 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
     san_tap: event?.location ?? '', so_km: String(event?.distance ?? 0), adjust_reason: '', sync_hours: false,
   });
   const [f, setF] = useState<FormVals>(initial), [adjusting, setAdjusting] = useState(false), [err, setErr] = useState(''), [tab, setTab] = useState<'info' | 'students'>('info');
-  const [free, setFree] = useState<Record<string, { free: boolean; reason?: string }>>({});
+  const [free, setFree] = useState<Record<string, { free: boolean; reason?: string }>>({}), [find, setFind] = useState('');
   const set = (p: Partial<FormVals>) => setF((x) => ({ ...x, ...p }));
   const locked = !!event?.attendance_locked, canEdit = (editable && !locked) || adjusting, practice = f.loai === 'Thực hành';
   const cls = cfg.classes.find((c) => String(c.id) === f.lop_id);
+  // Buổi thực hành luôn chọn học viên cụ thể; lớp là tùy chọn (không chọn lớp thì chọn trong mọi học viên đang học).
+  useEffect(() => { if (practice && f.grp_mode !== 'pick') setF((x) => ({ ...x, grp_mode: 'pick' })); }, [practice]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { dlg.current?.showModal(); }, []);
   // Mặc định khi chọn lớp (thêm mới): giáo viên và sân tập theo lớp
@@ -65,7 +67,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
     return () => clearTimeout(t);
   }, [f.ngay, f.gio_bat_dau, f.gio_ket_thuc, f.lop_id, f.loai, f.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const roster = cfg.students.filter((s) => cls && s.class_id === cls.id);
+  const roster = cls ? cfg.students.filter((s) => s.class_id === cls.id) : practice ? cfg.students.filter((s) => !find.trim() || s.name.toLowerCase().includes(find.trim().toLowerCase())) : [];
   const prog = (s: (typeof roster)[number]) => {
     if (!practice) return `đã học ${s.done?.[f.loai] ?? 0} buổi`;
     const parts = (KEYS[f.hang_muc] ?? ['duong_truong', 'sa_hinh']).filter((k) => s.prog?.[k]).map((k) => { const p = s.prog![k]; return `${PROG[k]} ${fmt(p.have)}/${fmt(p.need)} ${p.unit}${p.have >= p.need ? ' ✓' : ''}`; });
@@ -95,7 +97,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
           <fieldset disabled={!canEdit && !adjusting ? true : false} className="m-0 grid min-w-0 gap-3 border-0 p-0">
             {!theory ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                <div><label htmlFor="ev-lop" className={lab}>Lớp *</label><select id="ev-lop" required value={f.lop_id} disabled={!canEdit || adjusting} onChange={(e) => pickClass(e.target.value)} className={inp}><option value="">— Chọn lớp —</option>{cfg.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}{event && event.class_id && !cfg.classes.some((c) => c.id === event.class_id) ? <option value={event.class_id}>{event.class_name}</option> : null}</select></div>
+                <div><label htmlFor="ev-lop" className={lab}>{practice ? 'Lớp (tùy chọn)' : 'Lớp *'}</label><select id="ev-lop" required={!practice} value={f.lop_id} disabled={!canEdit || adjusting} onChange={(e) => pickClass(e.target.value)} className={inp}><option value="">{practice ? '— Không chọn lớp —' : '— Chọn lớp —'}</option>{cfg.classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}{event && event.class_id && !cfg.classes.some((c) => c.id === event.class_id) ? <option value={event.class_id}>{event.class_name}</option> : null}</select></div>
                 <div><label htmlFor="ev-loai" className={lab}>Loại *</label><select id="ev-loai" required value={f.loai} disabled={!canEdit || adjusting} onChange={(e) => set({ loai: e.target.value, picked: [], ...(e.target.value === 'Thực hành' ? { grp_mode: 'pick' as const } : {}) })} className={inp}>{TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
               </div>
             ) : null}
@@ -123,12 +125,12 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
               : <label className={lab}>Phòng học / link<input maxLength={100} value={f.phong} disabled={!canEdit || adjusting} onChange={(e) => set({ phong: e.target.value })} placeholder="VD: Phòng 1" className={cn(inp, 'font-normal')} /></label>}
             <div className="grid gap-3 sm:grid-cols-2"><label className={lab}>Sân tập / địa điểm<input value={f.san_tap} disabled={!canEdit || adjusting} onChange={(e) => set({ san_tap: e.target.value })} className={cn(inp, 'font-normal')} /></label>
               {practice ? <label className={lab}>Số km<input type="number" min={0} step="any" value={f.so_km} disabled={!canEdit || adjusting} onChange={(e) => set({ so_km: e.target.value })} className={cn(inp, 'font-normal')} /></label> : null}</div>
-            {!theory && cls ? (
+            {!theory && (cls || practice) ? (
               <fieldset disabled={!canEdit || adjusting} className="m-0 rounded-lg border border-slate-200 px-3 pb-2"><legend className="px-1 text-[13px] font-bold text-slate-700">Học viên tham gia</legend>
                 <div className="mb-1 flex gap-4 text-sm">{!practice ? <label className="flex items-center gap-1.5"><input type="radio" name="grp" checked={f.grp_mode === 'all'} onChange={() => set({ grp_mode: 'all' })} className="accent-brand" />Cả lớp</label> : null}<label className="flex items-center gap-1.5"><input type="radio" name="grp" checked={f.grp_mode === 'pick'} onChange={() => set({ grp_mode: 'pick' })} className="accent-brand" />Chọn học viên</label></div>
                 {f.grp_mode === 'pick' ? (
-                  <div><Button size="sm" variant="secondary" onClick={() => set({ picked: f.picked.length === roster.length ? [] : roster.map((s) => String(s.id)) })}>Chọn / bỏ chọn tất cả</Button>
-                    <div className="mt-2 max-h-[200px] overflow-auto text-sm">{roster.length ? roster.map((s) => <label key={s.id} className="flex items-start gap-2 py-0.5"><input type="checkbox" checked={f.picked.includes(String(s.id))} onChange={(e) => set({ picked: e.target.checked ? [...f.picked, String(s.id)] : f.picked.filter((x) => x !== String(s.id)) })} className="mt-0.5 size-4 accent-brand" /><span>{s.name} · <span className="text-slate-500">{prog(s)}</span></span></label>) : 'Lớp chưa có học viên.'}</div></div>
+                  <div>{practice && !cls ? <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tìm học viên theo tên…" aria-label="Tìm học viên" className={cn(inp, 'mb-2 font-normal')} /> : null}<Button size="sm" variant="secondary" onClick={() => set({ picked: f.picked.length === roster.length ? [] : roster.map((s) => String(s.id)) })}>Chọn / bỏ chọn tất cả</Button>
+                    <div className="mt-2 max-h-[200px] overflow-auto text-sm">{roster.length ? roster.map((s) => <label key={s.id} className="flex items-start gap-2 py-0.5"><input type="checkbox" checked={f.picked.includes(String(s.id))} onChange={(e) => set({ picked: e.target.checked ? [...f.picked, String(s.id)] : f.picked.filter((x) => x !== String(s.id)) })} className="mt-0.5 size-4 accent-brand" /><span>{s.name} · <span className="text-slate-500">{prog(s)}</span></span></label>) : (cls ? 'Lớp chưa có học viên.' : 'Chưa có học viên nào phù hợp.')}</div></div>
                 ) : null}
               </fieldset>
             ) : null}
