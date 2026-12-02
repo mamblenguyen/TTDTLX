@@ -1,3 +1,4 @@
+import { SanThoRowService } from './san-tho-row.service';
 import { Global, Module } from '@nestjs/common';
 import { ScopeService } from './scope.service';
 import { AuditService } from './audit.service';
@@ -11,5 +12,5 @@ import { ZaloQueueController, ZaloQueueService } from './zalo-queue.service';
 import { ZaloContactController, ZaloContactService } from './zalo-contact.service';
 
 @Global()
-@Module({ controllers: [BranchController, PushController, ZaloQueueController, ZaloContactController], providers: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService], exports: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
+@Module({ controllers: [BranchController, PushController, ZaloQueueController, ZaloContactController], providers: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService, SanThoRowService], exports: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
 export class CommonModule {}
