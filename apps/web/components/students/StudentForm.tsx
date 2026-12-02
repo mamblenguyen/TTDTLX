@@ -28,7 +28,7 @@ const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
 const select = 'block min-h-[45px] w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px]';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 const Sec = ({ title, hint, children, id }: { title: string; hint?: string; children: React.ReactNode; id?: string }) => <section id={id} className="mb-5 scroll-mt-20"><h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">{title}</h2>{hint ? <p className="mb-3 mt-0 text-[13px] text-slate-500">{hint}</p> : null}{children}</section>;
-const Grid = ({ children }: { children: React.ReactNode }) => <div className="grid gap-x-5 sm:grid-cols-2">{children}</div>;
+const Grid = ({ children }: { children: React.ReactNode }) => <div className="grid items-start gap-x-5 sm:grid-cols-2">{children}</div>;
 function Submit({ children }: { children: string }) { const { pending } = useFormStatus(); return <Button type="submit" disabled={pending}>{pending ? 'Đang lưu…' : children}</Button>; }
 function Sel({ name, label, options, value, blank, onChange, id }: { name: string; label: string; options: [string, string][]; value?: string; blank?: string; onChange?: (v: string) => void; id?: string }) {
   return <div className="mb-4"><label htmlFor={id ?? name} className={lab}>{label}</label><select id={id ?? name} name={name} {...(onChange ? { value, onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value) } : { defaultValue: value ?? '' })} className={select}>{blank !== undefined ? <option value="">{blank}</option> : null}{options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>;
@@ -94,28 +94,28 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <AccountMessage site={data.siteName} user={user} pass={pass} phone={phone} getName={() => String(new FormData(formRef.current!).get('ho_ten') ?? '')} />
         </section>
         ) : <p className="mb-4 mt-0 rounded-lg bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-600">Tài khoản đăng nhập học viên được <strong>tự tạo theo số điện thoại</strong>, mật khẩu tự sinh và hiện một lần sau khi lưu. Không cần nhập gì thêm.</p>}
-        <Grid>
-          {data.branches.length > 1 ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
-          {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}
-        </Grid>
+        <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Thông tin học viên</h3>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
           <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
-          <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt)" value={String(m('ly_thuyet_mode') || (isNew ? 'online' : ''))} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
-          {!isNew ? <Sel name="kenh_nhan_tin" label="Kênh nhận thông báo" value={String(m('kenh_nhan_tin') || 'auto')} options={[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']]} /> : null}
+          <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
+          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD</label><input id="cccd" name="cccd" maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
+        <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
           <div className="mb-4"><label htmlFor="tinh" className={lab}>Tỉnh (học viên ở xa, cần rước)</label><input id="tinh" name="tinh" list="tinh-list" maxLength={100} defaultValue={m('tinh')} placeholder="Để trống nếu học viên ở gần" className={select} />
             <datalist id="tinh-list">{['Bến Tre', 'Trà Vinh', 'Kiên Giang (Rạch Giá)', 'Sóc Trăng', 'Vĩnh Long', 'Hậu Giang', 'An Giang', 'Đồng Tháp', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang', 'Long An'].map((t) => <option key={t} value={t} />)}</datalist>
             <p className="m-0 mt-1 text-xs text-slate-500">Có chọn tỉnh thì khi tập sân thô, cảm ứng và thi, hệ thống sẽ đưa vào danh sách chờ xếp rước.</p></div>
-          <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
-          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD</label><input id="cccd" name="cccd" maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
         </Grid>
-        <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
-        <Grid>
+        <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Đăng ký học</h3>
+        <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
           <Sel name="khoa_hoc_ui" id="khoa-hoc" label="Hạng đăng ký học" value={courseKey} onChange={onCourse} blank="— Chọn hạng —" options={[...courseList.map((k): [string, string] => [String(k.id), `${k.title} (${k.licenseClass})`]), ...(curLic && !courseList.some((k) => k.licenseClass === curLic) ? [[`lic:${curLic}`, `${curLic} (đang lưu trong hồ sơ)`] as [string, string]] : [])]} />
+          <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt)" value={String(m('ly_thuyet_mode') || (isNew ? 'online' : ''))} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
+          {data.branches.length > 1 ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
+          {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}
+          {!isNew ? <Sel name="kenh_nhan_tin" label="Kênh nhận thông báo" value={String(m('kenh_nhan_tin') || 'auto')} options={[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']]} /> : null}
           {!isNew ? <Sel name="lop_id" label="Lớp học" value={String(Number(m('lop_id')) || '')} blank="— Chưa xếp lớp —" options={data.classes.map((k) => [String(k.id), k.name])} /> : null}
           {!isNew ? <Sel name="trang_thai" label="Trạng thái" value={String(m('trang_thai') || 'Mới tiếp nhận')} options={STUDENT_STATUS.map((t) => [t, t])} /> : null}
           {!isNew ? <div className="mb-4"><span className={lab}>Hồ sơ</span><input type="hidden" name="ho_so_du_f" value="1" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ho_so_du" value="1" defaultChecked={m('ho_so_du') === '1' || m('ho_so_du') === 1} className="size-4 accent-brand" />Hồ sơ đã đủ</label><p className="mb-0 mt-1 text-xs text-slate-500">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng, lớp và tick Hồ sơ đã đủ). Chi tiết giấy tờ điền sau, không bắt buộc.</p></div> : null}
-        </Grid>
+        </div>
 
         <details className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin định danh bổ sung (giới tính, ngày/nơi cấp CCCD…)</summary>
           <Grid><Sel name="gioi_tinh" label="Giới tính" value={String(m('gioi_tinh'))} blank="— Chọn —" options={['Nam', 'Nữ', 'Khác'].map((g) => [g, g])} /><BizField name="cccd_ngay_cap" f={{ label: 'Ngày cấp CCCD', type: 'date', value: m('cccd_ngay_cap') }} /></Grid>
@@ -125,10 +125,10 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         </details>
 
         <Sec title="Học phí và khoản phí khác">
-          <Grid>
+          <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
             <div className="mb-4"><label htmlFor="hocphi" className={lab}>Tổng học phí (VNĐ)</label><input id="hocphi" type="number" step={1} name="hocphi_tong" value={total} onChange={(e) => setTotal(e.target.value)} className={select} /><p className="mb-0 mt-1 text-xs text-slate-500">Tự điền theo hạng đã chọn, có thể sửa.</p></div>
             {!isNew ? <div className="mb-4"><label className={lab}>Đã đóng (VNĐ)</label><input readOnly disabled value={data.paid.toLocaleString('vi-VN')} className={select} /><p className="mb-0 mt-1 text-xs text-slate-500">Tính tự động từ các phiếu thu đã lập ở mục <a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-phi')}>Học phí / Công nợ</a>, không sửa tay ở đây được.</p></div> : null}
-          </Grid>
+          </div>
           <details className="mb-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!isNew && (extra.length > 0 || Number(m('fee_deposit')) > 0 || (Array.isArray(m('fee_schedule')) && (m('fee_schedule') as unknown[]).length > 0))}><summary className="cursor-pointer py-3 font-bold text-brand">Lịch đóng học phí và khoản phí khác (kế toán, không bắt buộc)</summary>
           <FeeSchedule total={total} existing={(Array.isArray(m('fee_schedule')) ? m('fee_schedule') : []) as FeeRow[]} initialDeposit={String(m('fee_deposit'))} initialDepositDate={String(m('fee_deposit_date'))} />
           <div className="rounded-lg border border-slate-200 p-4">
