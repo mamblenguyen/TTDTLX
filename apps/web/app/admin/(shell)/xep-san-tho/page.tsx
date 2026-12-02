@@ -1,0 +1,97 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { PlanPicker, type PlanRow, type QueueItem } from '@/components/practice/PracticeParts';
+import { Alert } from '@/components/ui/Alert';
+import { Tag } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { FAIL_MSG } from '@/lib/biz';
+import { requirePage } from '@/lib/guard';
+import { isOffice } from '@/lib/permissions';
+import { api } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+import { confirmSanThoAction } from './actions';
+
+export const metadata: Metadata = { title: 'Chờ xếp sân thô' };
+const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
+
+/** Chờ xếp sân thô: người sắp lịch chọn học viên và số buổi; hệ thống tự chia giờ và thầy trong đúng khung dạy, ghép nhiều học viên vào chung buổi. */
+export default async function SanThoQueuePage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
+  const { me, shell } = await requirePage('xep-san-tho');
+  if (!isOffice(me)) redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này.', type: 'error' }));
+  const one = (k: string) => { const v = searchParams[k]; return Array.isArray(v) ? v[0] : v; };
+  const head = (t = 'Chờ xếp sân thô') => <PageHeader me={me} slug="xep-san-tho" title={t} pending={shell.pending} />;
+  const back = (msg: string): never => redirect(adminUrl('xep-san-tho', { msg, type: 'error' }));
+  const days = [7, 14, 21, 30].includes(Number(one('days'))) ? Number(one('days')) : 7;
+
+  // ---- Xem trước ----
+  if (one('plan') === '1') {
+    const raw = searchParams.ids, list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const ids = [...new Set(list.map(Number).filter((n) => n > 0))];
+    if (!ids.length) back('Hãy tích chọn ít nhất một học viên.');
+    const counts: Record<number, { san_tho: number }> = {};
+    for (const i of ids) counts[i] = { san_tho: Math.max(0, Math.min(20, Math.trunc(Number(one('n_' + i))) || 0)) };
+    const r = await api<{ items: PlanRow[]; maxPerSession: number; skipped: { name: string; reason: string }[]; shortfalls: { studentName: string; missing: number }[] }>('/practice/plan', { body: { studentIds: ids, days, only: ['san_tho'], sanThoIds: ids, counts } });
+    if (r.status >= 400) back((r.data as any)?.message || FAIL_MSG);
+    const d = r.data, rows = [...d.items].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || String(a.studentName).localeCompare(String(b.studentName), 'vi'));
+    const slim = d.items.map((i: any) => ({ key: i.key, studentId: i.studentId, category: i.category, date: i.date, start: i.start, end: i.end, teacherId: i.teacherId, vehicleId: i.vehicleId, joinSessionId: i.joinSessionId, group: i.group, seats: i.seats }));
+    return (
+      <>
+        {head()}
+        <Card className="mb-5">
+          <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Xếp sân thô — xem trước</h2>
+          <p className="mb-3 mt-0 text-sm"><Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-san-tho')}>← Danh sách chờ xếp sân thô</Link></p>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Hệ thống chia giờ và thầy trong đúng khung thầy nhận dạy, không trùng thầy, xe hoặc lịch của học viên, và ghép nhiều học viên vào chung một buổi (tối đa {d.maxPerSession} người). Bỏ chọn buổi nào không muốn rồi bấm <strong>Xếp và báo học viên</strong>.</p>
+          {d.skipped.map((s) => <p key={s.name} className="my-1 text-sm text-slate-600"><strong>{s.name}:</strong> {s.reason}</p>)}
+          {d.shortfalls.map((s) => <Alert key={s.studentName}><strong>{s.studentName}</strong>: chưa đủ giờ trống cho {s.missing} buổi sân thô trong {days} ngày tới. Thử chọn nhiều ngày hơn.</Alert>)}
+        </Card>
+        {!rows.length ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Không có buổi nào để xếp (số buổi bằng 0 hoặc học viên đã đủ buổi sắp tới).</p> : (
+          <form action={confirmSanThoAction}><input type="hidden" name="data" value={JSON.stringify(slim)} />
+            <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Các buổi sân thô đề xuất ({rows.length})</h2><PlanPicker rows={rows} max={d.maxPerSession} /></form>
+        )}
+      </>
+    );
+  }
+
+  // ---- Danh sách ----
+  const r = await api<{ items: QueueItem[] }>('/practice/queue');
+  if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+  const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
+  return (
+    <>
+      {head()}
+      <Card>
+        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
+        <p className="mb-3 mt-0 text-[13px] text-slate-500">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p>
+        {!items.length ? <p className="m-0 text-sm text-slate-500">Chưa có học viên nào cần xếp sân thô.</p> : (
+          <form method="get">
+            <input type="hidden" name="plan" value="1" />
+            <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+              <label className="flex items-center gap-1.5">Xếp trong <select name="days" defaultValue={days} className={sel}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
+              <Button type="submit">Xem trước xếp sân thô</Button>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[640px] border-collapse text-sm">
+                <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Học viên</th><th className="p-2.5">Tiến độ sân thô</th><th className="p-2.5">Đã xếp sắp tới</th><th className="p-2.5">Số buổi xếp lần này</th></tr></thead>
+                <tbody>{items.map((s) => {
+                  const st = s.sanTho!, left = Math.max(0, Math.ceil(st.min - st.done - 1e-9) - (st.upcoming ?? 0));
+                  return (
+                    <tr key={s.id} className="border-t border-slate-100">
+                      <td className="p-2.5"><input type="checkbox" name="ids" value={s.id} defaultChecked={st.want !== 'no'} className="size-4 accent-brand" aria-label={`Chọn ${s.name}`} /></td>
+                      <td className="p-2.5"><strong>{s.name}</strong><br /><span className="text-xs text-slate-500">{[s.code, `Hạng ${s.license}`].filter(Boolean).join(' · ')}</span></td>
+                      <td className="p-2.5">{st.done}/{st.min}{st.max > st.min ? ` (tối đa ${st.max})` : ''} buổi {st.want === 'no' ? <Tag>Không học</Tag> : st.want === 'yes' ? <Tag tone="ok">Có học</Tag> : null}</td>
+                      <td className="p-2.5">{st.upcoming ? `${st.upcoming} buổi` : '—'}</td>
+                      <td className="p-2.5"><input type="number" name={`n_${s.id}`} min={0} max={st.max || 20} defaultValue={left || 1} className={`${sel} w-20`} aria-label={`Số buổi sân thô của ${s.name}`} /></td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          </form>
+        )}
+      </Card>
+    </>
+  );
+}

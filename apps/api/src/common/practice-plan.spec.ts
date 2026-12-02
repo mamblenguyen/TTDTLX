@@ -92,3 +92,18 @@ describe('Xếp trọn gói: học viên ở tỉnh', () => {
     expect(r.items).toHaveLength(1); expect(r.shortfalls).toEqual([]);
   });
 });
+
+describe('Xếp trọn gói: người sắp lịch tự quyết số buổi', () => {
+  const s = () => student(1, [need('sa_hinh', { sessions: 4 }), need('duong_truong', { km: 810, hours: 20 })], { sanThoRemaining: 3 });
+  const count = (r: ReturnType<typeof planPackage>, c: string) => r.items.filter((x) => x.category === c).length;
+  it('caps: chỉ xếp đúng số buổi đã chọn cho từng hạng mục (không vượt phần còn thiếu)', () => {
+    const r = planPackage(base([s()], { caps: { 1: { san_tho: 1, duong_truong: 2, sa_hinh: 99 } } }));
+    expect([count(r, 'san_tho'), count(r, 'sa_hinh'), count(r, 'duong_truong')]).toEqual([1, 4, 2]);
+    expect(r.shortfalls).toEqual([]);
+  });
+  it('caps = 0 thì bỏ hạng mục đó; only chỉ xếp hạng mục được chọn', () => {
+    expect(count(planPackage(base([s()], { caps: { 1: { duong_truong: 0 } } })), 'duong_truong')).toBe(0);
+    const r = planPackage(base([s()], { only: ['san_tho'], caps: { 1: { san_tho: 2 } } }));
+    expect(r.items.every((x) => x.category === 'san_tho')).toBe(true); expect(r.items).toHaveLength(2);
+  });
+});
