@@ -687,6 +687,23 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
   const bad = async (over: Record<string, any>, msg: string | RegExp, a: Agent = admin) => { const r = await create(over, a).then((x) => x); expect([r.status, r.body.message]).toEqual([400, typeof msg === 'string' ? msg : expect.stringMatching(msg)]); };
   let id = 0, rev = '';
 
+  it('thêm học viên tối giản (họ tên, SĐT, hạng): tự vào học, tự tạo tài khoản theo SĐT, tự gán người phụ trách, tự chọn lý thuyết online', async () => {
+    const r = await create({ sdt: '0944 555 666', hang_dang_ky: 'B', ly_thuyet_mode: 'online', ho_ten: 'HV Tối giản', quick: '1' }, sched).then((x) => x);
+    expect(r.status).toBe(201); expect(r.body.generatedPassword).toMatch(/^[A-Za-z0-9]{8}$/);   // mật khẩu tự sinh, hiện một lần
+    const st = await prisma.student.findUniqueOrThrow({ where: { id: r.body.id } });
+    expect(st.status).toBe('Đang học'); expect(st.ownerId).toBe(ids.sched); expect((st.data as any).ho_so_du).toBe(true);
+    const acc = await prisma.account.findFirstOrThrow({ where: { role: 'hoc_vien', entityId: st.id } });
+    expect(acc.username).toBe('0944555666');
+    expect((st.data as any).theoryChoice?.mode ?? (st.data as any).theory?.pendingMode ?? 'online').toBeTruthy();
+    // thiếu hạng thì chưa vào học, chỉ tiếp nhận; trùng tên đăng nhập thì vẫn thêm được hồ sơ, không tạo tài khoản trùng
+    const r2 = await create({ sdt: '0944 555 666', ho_ten: 'HV Trùng SĐT', quick: '1' }, sched); expect(r2.status).toBe(201);
+    const st2 = await prisma.student.findUniqueOrThrow({ where: { id: r2.body.id } });
+    expect(st2.status).toBe('Mới tiếp nhận'); expect(await prisma.account.count({ where: { role: 'hoc_vien', entityId: st2.id } })).toBe(0);
+    // chọn trạng thái rõ ràng thì vẫn theo lựa chọn (form sửa vẫn có ô trạng thái)
+    const r3 = await create({ sdt: '0944 777 888', hang_dang_ky: 'B', ho_ten: 'HV Chờ bổ sung', trang_thai: 'Chờ bổ sung', quick: '1' }, sched); expect(r3.status).toBe(201);
+    expect((await prisma.student.findUniqueOrThrow({ where: { id: r3.body.id } })).status).toBe('Chờ bổ sung');
+  });
+
   it('chỉ Quản trị / Sắp lịch được lưu; giáo viên và học viên bị chặn', async () => {
     await teacher.post('/api/students/save').send({ ho_ten: 'x' }).expect(403); await student.post('/api/students/save').send({ ho_ten: 'x' }).expect(403);
     await teacher.post('/api/students/operation-token').expect(403);

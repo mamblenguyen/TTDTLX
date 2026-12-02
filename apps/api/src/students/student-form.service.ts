@@ -182,7 +182,10 @@ export class StudentFormService {
       if (signed && classId !== (before.classId ?? 0)) fail('Chuyển lớp sau khi ký hợp đồng cần đối soát chương trình và lập phụ lục trước.');
       if (signed && (tuition !== oldTuition || license !== (before.licenseClass ?? ''))) fail('Hồ sơ có hợp đồng đã ký. Không được sửa trực tiếp học phí hoặc hạng học.');
 
-      const username = sanitizeUser(b.username);
+      const quick = String(b.quick ?? '') === '1';   // biểu mẫu thêm học viên gọn: tự tạo tài khoản, tự vào học khi đủ SĐT và hạng
+      let username = sanitizeUser(b.username);
+      // Thêm học viên mới mà không nhập tài khoản: tự tạo tài khoản theo số điện thoại (mật khẩu tự sinh, hiện một lần sau khi lưu); trùng tên đăng nhập thì bỏ qua, không chặn việc thêm hồ sơ.
+      if (!id && quick && b.username === undefined && phone) { const cand = sanitizeUser(String(phone).replace(/\D+/g, '')); if (cand && !(await tx.account.findFirst({ where: { username: cand }, select: { id: true } }))) username = cand; }
       let password = String(b.password ?? '');
       let generatedPassword = '';
       if (!username && password !== '') fail('Cần tên đăng nhập khi tạo hoặc đổi mật khẩu học viên.');
@@ -194,13 +197,14 @@ export class StudentFormService {
         if (!account && password === '') { generatedPassword = genPassword(); password = generatedPassword; }
         if ((!account || password !== '') && password.length < 6) fail('Mật khẩu phải có ít nhất 6 ký tự.');
       }
-      const status = sanitizeText(b.trang_thai ?? 'Mới tiếp nhận');
+      // Thêm mới mà không chọn trạng thái: đủ số điện thoại và hạng thì cho vào học luôn (Sắp lịch/quản trị), không thì để Mới tiếp nhận.
+      const status = sanitizeText(b.trang_thai ?? (!id && quick && isOffice(u) && phone && license ? 'Đang học' : 'Mới tiếp nhận'));
       if (!STUDENT_STATUS_LIST.includes(status)) fail('Trạng thái hồ sơ không hợp lệ.');
       const from = before?.status ?? '';
       if (!studentTransition(from, status)) fail('Chuyển trạng thái không đúng trình tự. Hãy tiếp nhận, duyệt hồ sơ rồi mới chuyển sang đang học.');
       const reason = sanitizeTextarea(b.change_reason);   // không bắt buộc: nhật ký vẫn ghi người đổi và thời điểm
       // Ô tick "Hồ sơ đã đủ": thay cho việc kiểm từng giấy tờ. Biểu mẫu gửi kèm cờ để biết ô bỏ tick; gọi không kèm cờ thì giữ giá trị cũ.
-      const docsOk = b.ho_so_du_f !== undefined ? !!b.ho_so_du && String(b.ho_so_du) !== '0' : !!bd.ho_so_du;
+      const docsOk = b.ho_so_du_f !== undefined ? !!b.ho_so_du && String(b.ho_so_du) !== '0' : (!id && quick && b.trang_thai === undefined && status === 'Đang học') || !!bd.ho_so_du;   // thêm mới tự vào học: coi như hồ sơ đã đủ (giấy tờ chỉ cảnh báo)
 
       const photo = !!before?.photoFileId || !!bd.anh_the_private || !!(bd.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in bd.nhan_truc_tiep['Ảnh 3×4']) || bd.nhan_truc_tiep['Ảnh 3×4'].verified));
       const asInput = (o: { cccd: string; dob: string; phone: string; address: string; license: string; foreign: boolean; residence: string }) => ({ cccd: o.cccd, dob: o.dob, phone: o.phone, address: o.address, licenseClass: o.license, foreign: o.foreign, residenceNo: o.residence, hasPhoto: photo });
