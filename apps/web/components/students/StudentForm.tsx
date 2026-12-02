@@ -65,7 +65,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
 
   return (
     <Card>
-      <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{isNew ? 'Thêm học viên' : 'Sửa thông tin học viên'} — Thông tin chính</h2>
+      <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{isNew ? 'Thêm học viên' : 'Sửa thông tin học viên'}</h2>
       <p className="mb-4 mt-0 text-[13px] text-slate-500">Điền thông tin chính ở đây; các mục ít dùng nằm trong phần thu gọn bên dưới (bấm để mở, không mất trường nào). Khi biểu mẫu báo lỗi, các trường đã nhập được giữ lại; file và mật khẩu cần chọn lại.</p>
       {state?.error ? <Alert>{state.error}</Alert> : null}
       <form ref={formRef} action={run} encType="multipart/form-data" onInvalidCapture={openInvalid} className="max-w-[1100px]">
@@ -158,9 +158,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         <Sec title="Nguồn tuyển sinh">
           <BizField name="source" f={{ label: 'Nguồn tuyển sinh', value: m('source') }} />
         </Sec>
-        </div>
 
-        <div hidden={tab !== 'main'} data-tab="main">
 
         <details id="more-rare" className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!!m('username')}><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin bổ sung (ít dùng): mã hồ sơ, email, liên hệ khẩn cấp, pháp lý, GPLX, giấy khám sức khỏe, tài khoản đăng nhập</summary>
           <Grid><BizField name="ma_ho_so" f={{ label: 'Mã hồ sơ (tự sinh nếu để trống)', value: m('ma_ho_so') }} /><BizField name="email" f={{ label: 'Thư điện tử', value: m('email') }} /></Grid>
@@ -189,9 +187,9 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           </div>
         </details>
 
+        <div className="mb-4"><BizField name="change_reason" f={{ label: 'Ghi chú thay đổi (không bắt buộc) — hệ thống vẫn lưu người đổi và thời điểm vào lịch sử hồ sơ', type: 'textarea' }} /></div>
         </div>
 
-        <div className="mb-4"><BizField name="change_reason" f={{ label: 'Ghi chú thay đổi (không bắt buộc) — hệ thống vẫn lưu người đổi và thời điểm vào lịch sử hồ sơ', type: 'textarea' }} /></div>
         <div className="flex flex-wrap gap-2"><Submit>Lưu</Submit><LinkButton href={adminUrl('hoc-vien')}>Hủy</LinkButton></div>
       </form>
     </Card>
