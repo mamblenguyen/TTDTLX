@@ -29,4 +29,25 @@ export interface CalConfig {
   classes: CalClass[]; teachers: { id: number; name: string; type?: string }[]; vehicles: { id: number; name: string; off?: boolean }[]; students: CalStudent[]; practice_categories: Record<string, string>;
 }
 export const TYPE_CLS: Record<string, string> = { 'Lý thuyết': 'border-emerald-300 bg-emerald-100 text-emerald-950', 'Thực hành': 'border-blue-300 bg-blue-100 text-blue-950', Thi: 'border-rose-300 bg-rose-100 text-rose-950' };
+/** Mỗi loại buổi học một màu và một tên riêng để nhìn lịch là biết ngay đó là buổi gì. */
+export const KIND_LIST: { key: string; label: string; cls: string; dot: string }[] = [
+  { key: 'ly_thuyet_online', label: 'Lý thuyết online', cls: 'border-emerald-400 bg-emerald-100 text-emerald-950', dot: 'bg-emerald-500' },
+  { key: 'ly_thuyet_offline', label: 'Lý thuyết trực tiếp', cls: 'border-teal-400 bg-teal-100 text-teal-950', dot: 'bg-teal-500' },
+  { key: 'san_tho', label: 'Sân thô', cls: 'border-orange-400 bg-orange-100 text-orange-950', dot: 'bg-orange-500' },
+  { key: 'sa_hinh', label: 'Sa hình', cls: 'border-blue-400 bg-blue-100 text-blue-950', dot: 'bg-blue-500' },
+  { key: 'duong_truong', label: 'Đường trường (DAT)', cls: 'border-violet-400 bg-violet-100 text-violet-950', dot: 'bg-violet-500' },
+  { key: 'thi_thu', label: 'Thi thử', cls: 'border-pink-400 bg-pink-100 text-pink-950', dot: 'bg-pink-500' },
+  { key: 'cam_ung', label: 'Cảm ứng (mô phỏng)', cls: 'border-cyan-400 bg-cyan-100 text-cyan-950', dot: 'bg-cyan-500' },
+  { key: 'thi', label: 'Thi', cls: 'border-rose-400 bg-rose-100 text-rose-950', dot: 'bg-rose-500' },
+  { key: 'khac', label: 'Khác', cls: 'border-amber-300 bg-amber-100 text-amber-950', dot: 'bg-amber-500' },
+];
+export function kindOf(e: { type: string; category?: string; theory?: boolean; content?: string }): { key: string; label: string; cls: string; dot: string } {
+  const c = e.category ?? '';
+  let key = 'khac';
+  if (c === 'ly_thuyet' || e.type === 'Lý thuyết' || e.theory) key = /online/i.test(e.content ?? '') ? 'ly_thuyet_online' : 'ly_thuyet_offline';
+  else if (c === 'san_tho' || c === 'sa_hinh' || c === 'duong_truong' || c === 'thi_thu') key = c;
+  else if (c === 'cam_ung' || c === 'cam_ung_duong_truong' || e.type === 'Mô phỏng') key = 'cam_ung';
+  else if (c === 'thi' || e.type === 'Thi') key = 'thi';
+  return KIND_LIST.find((k) => k.key === key) ?? KIND_LIST[KIND_LIST.length - 1];
+}
 export const typeCls = (t: string): string => TYPE_CLS[t] ?? 'border-amber-300 bg-amber-100 text-amber-950';
