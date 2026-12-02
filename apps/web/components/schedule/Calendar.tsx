@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { calendarWriteAction, type CalResult } from '@/app/admin/(shell)/lich-ca-nhan/actions';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/components/ui/cn';
-import { addDays, addMonths, display, monthRange, parseDate, shift, typeCls, weekStart, type CalConfig, type CalEvent } from '@/lib/calendar';
+import { addDays, addMonths, display, monthRange, parseDate, shift, typeCls, kindOf, KIND_LIST, weekStart, type CalConfig, type CalEvent } from '@/lib/calendar';
 import { clock, mins } from '@/lib/schedule';
 import { adminUrl } from '@/lib/urls';
 import { EventDialog } from './EventDialog';
@@ -94,11 +94,17 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     change(ev, shift(ev, day, t));
   };
 
+  const names = new Map(cfg.students.map((s) => [s.id, s.name]));
+  /** Dòng phụ trên ô lịch: giáo viên và học viên (tối đa 2 tên, còn lại ghi +n). */
+  const who = (e: CalEvent) => {
+    const st = (e.participants ?? []).map((id) => names.get(id)).filter(Boolean) as string[], sn = st.length ? st : e.student_name ? [e.student_name] : [];
+    return [e.teacher_name ? e.teacher_name.replace(/^(Thầy|Cô)s+/i, '') : '', sn.length ? sn.slice(0, 2).join(', ') + (sn.length > 2 ? ` +${sn.length - 2}` : '') : ''].filter(Boolean).join(' · ');
+  };
   const chip = (e: CalEvent, tl: boolean) => (
     <button key={e.id} type="button" draggable={(!!e.editable || (cfg.student && canMove(e))) && !e.pending} title={[e.type, e.content, e.teacher_name, e.vehicle_name, e.location].filter(Boolean).join(' · ')}
       onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!resizing.current && !busy) setDialog({ event: e, day: e.date, time: '' }); }} onDragStart={(ev) => { if (busy || !(e.editable || (cfg.student && canMove(e))) || resizing.current) { ev.preventDefault(); return; } drag.current = e; ev.dataTransfer.setData('text/plain', String(e.id)); }} onDragEnd={() => { drag.current = null; }}
-      className={cn('relative block w-full overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight', e.pending ? 'border-amber-500 bg-[repeating-linear-gradient(135deg,#fff3c4,#fff3c4_4px,#fff_4px,#fff_7px)] text-amber-950' : typeCls(e.type), e.changed && 'ring-2 ring-amber-500', tl && 'h-full')}>
-      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · {e.class_name}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
+      className={cn('relative block w-full overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight', e.pending ? 'border-amber-500 bg-[repeating-linear-gradient(135deg,#fff3c4,#fff3c4_4px,#fff_4px,#fff_7px)] text-amber-950' : kindOf(e).cls, e.changed && 'ring-2 ring-amber-500', tl && 'h-full')}>
+      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · <b>{kindOf(e).label}</b>{e.class_name && e.class_name !== kindOf(e).label && e.class_name !== e.content ? ` · ${e.class_name}` : ''}{who(e) ? <span className="block truncate opacity-80">{who(e)}</span> : null}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
       {tl && e.editable ? <span aria-hidden="true" title="Kéo để đổi giờ kết thúc" className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize bg-black/10"
         onClick={(ev) => ev.stopPropagation()} onPointerDown={(ev) => {
           if (busy) return; ev.preventDefault(); ev.stopPropagation(); resizing.current = true;
@@ -145,9 +151,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     );
   };
   const agendaItem = (e: CalEvent) => (
-    <button key={e.id} type="button" onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!busy) setDialog({ event: e, day: e.date, time: '' }); }} className={cn('mt-2 flex w-full gap-3 rounded-lg border px-3 py-2 text-left text-sm', typeCls(e.type), e.changed && 'ring-2 ring-amber-500')}>
+    <button key={e.id} type="button" onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!busy) setDialog({ event: e, day: e.date, time: '' }); }} className={cn('mt-2 flex w-full gap-3 rounded-lg border px-3 py-2 text-left text-sm', kindOf(e).cls, e.changed && 'ring-2 ring-amber-500')}>
       <b className="w-24 shrink-0">{e.start || '--'}{e.end ? `–${e.end}` : ''}</b>
-      <span className="min-w-0"><strong>{e.class_name}</strong><span className="block text-xs">{[e.type, e.content].filter(Boolean).join(' · ')}</span>
+      <span className="min-w-0"><strong>{kindOf(e).label}{e.class_name && e.class_name !== kindOf(e).label ? ` · ${e.class_name}` : ''}</strong><span className="block text-xs">{[e.content !== kindOf(e).label ? e.content : ''].filter(Boolean).join(' · ')}</span>
         <span className="block text-xs">{[e.teacher_name ? `GV: ${e.teacher_name}` : '', e.vehicle_name ? `Xe: ${e.vehicle_name}` : '', e.participants?.length ? `${e.participants.length} học viên` : e.student_name, e.room ? `Phòng ${e.room}` : '', e.location].filter(Boolean).join(' · ')}</span>
         {e.attendance_locked ? <span className="block text-xs text-slate-500">Đã điểm danh</span> : null}{e.changed ? <span className="block text-xs font-semibold text-amber-800">✱ Vừa đổi ({e.changed.at}): {e.changed.parts.join('; ')}</span> : null}</span>
     </button>
@@ -159,7 +165,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     return (
       <>
         <div className="grid grid-cols-7 gap-1">{NAMES.map((n) => <div key={n} className="text-center text-xs font-bold text-slate-500">{n}</div>)}
-          {days.map((d) => { const it = list(d); return <button key={d} type="button" aria-label={`${display(d)}: ${it.length} buổi`} onClick={() => setSelDay(d)} className={cn('flex min-h-[48px] flex-col items-center rounded-lg border py-1 text-xs', d === sel ? 'border-brand bg-brand-soft' : 'border-slate-200 bg-white', view === 'month' && parseDate(d).getMonth() !== d0.getMonth() && 'text-slate-400', d === cfg.today && 'font-bold')}><span>{parseDate(d).getDate()}</span><span className="flex gap-0.5">{it.slice(0, 3).map((e) => <i key={e.id} className={cn('block size-1.5 rounded-full', e.type === 'Thực hành' ? 'bg-blue-500' : e.type === 'Lý thuyết' ? 'bg-emerald-500' : e.type === 'Thi' ? 'bg-rose-500' : 'bg-amber-500')} />)}{it.length > 3 ? <b>+{it.length - 3}</b> : null}</span></button>; })}</div>
+          {days.map((d) => { const it = list(d); return <button key={d} type="button" aria-label={`${display(d)}: ${it.length} buổi`} onClick={() => setSelDay(d)} className={cn('flex min-h-[48px] flex-col items-center rounded-lg border py-1 text-xs', d === sel ? 'border-brand bg-brand-soft' : 'border-slate-200 bg-white', view === 'month' && parseDate(d).getMonth() !== d0.getMonth() && 'text-slate-400', d === cfg.today && 'font-bold')}><span>{parseDate(d).getDate()}</span><span className="flex gap-0.5">{it.slice(0, 3).map((e) => <i key={e.id} className={cn('block size-1.5 rounded-full', kindOf(e).dot)} />)}{it.length > 3 ? <b>+{it.length - 3}</b> : null}</span></button>; })}</div>
         <div className="mt-3">{agendaDay(sel)}</div>
       </>
     );
@@ -185,6 +191,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
         <label className="flex items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
         <button type="button" onClick={() => setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' })} className={selectCls}>Xóa lọc</button>
       </div>
+      <div aria-label="Chú thích màu" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">{KIND_LIST.slice(0, -1).map((k) => <span key={k.key} className="flex items-center gap-1.5"><i className={cn('block size-2.5 rounded-sm', k.dot)} />{k.label}</span>)}</div>
       {mobile ? (view === 'day' ? agendaDay(date) : mobileCal()) : view === 'month' ? monthGrid() : timeline()}
       <p className="mb-0 mt-3 text-xs text-slate-500">Lịch đã điểm danh được khóa đổi/hủy. Trên điện thoại, bấm buổi rồi sửa ngày/giờ thay cho kéo thả.</p>
 
