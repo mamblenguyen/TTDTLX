@@ -10,7 +10,7 @@ import { SettingsService } from '../common/settings.service';
 import { INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { sessionConflicts, teacherIssues, vehicleTraits } from '../common/rules';
-import { theoryFinished } from '../common/theory';
+import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from '../common/theory';
 import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
@@ -22,6 +22,11 @@ import { needsPickup } from '../common/pickup';
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
 const dmy = (d: string) => d.split('-').reverse().join('/');
+/** Học viên chỉ được học sớm sân thô và sa hình: bỏ các nội dung còn lại khỏi phần cần xếp. */
+const restrictNeeds = (needs: Need[], access: PracticeAccess): Need[] => (access === 'early' ? needs.filter((n) => n.loai === 'sa_hinh') : needs);
+const ACTIVE = ['Đang học', 'Chờ thi'];
+const BLOCKED_MSG = 'Học viên đang học lý thuyết và chưa được bật học thực hành sớm. Hãy bật ở Chờ xếp thực hành → Học viên đang học lý thuyết.';
+const EARLY_MSG = 'Học viên đang học lý thuyết: chỉ xếp được sân thô và sa hình. DAT và các nội dung khác xếp sau khi xong lý thuyết.';
 const isCategory = (v: unknown): v is SuggestCategory => (SUGGEST_CATEGORIES as readonly string[]).includes(String(v));
 
 @Injectable()
@@ -65,6 +70,65 @@ export class PracticeService {
     return rows.filter((r) => theoryFinished(dataOf(r).theory, now));
   }
 
+  /**
+   * Học viên được xếp thực hành: đã xong lý thuyết, hoặc hạng không học lý thuyết cố định, hoặc đang học lý thuyết mà người sắp lịch đã bật học sớm.
+   * Kèm `access` (full | early) để biết phải giới hạn hạng mục.
+   */
+  private async candidates(where: Record<string, any> = {}) {
+    const cfg = await this.theory.config(), now = nowVN();
+    const rows = await this.prisma.student.findMany({ where: { status: { notIn: DONE_STATUSES }, ...where }, orderBy: { id: 'asc' }, take: 2000, select: { id: true, fullName: true, profileCode: true, licenseClass: true, classId: true, ownerId: true, phone: true, province: true, status: true, data: true, class: { select: { name: true } }, owner: { select: { fullName: true } } } });
+    const out: ((typeof rows)[number] & { access: PracticeAccess })[] = [];
+    for (const r of rows) {
+      const d = dataOf(r), a = practiceAccess(cfg, r.licenseClass, d.theory, d.practiceEarly === true, now);
+      if (a.access === 'blocked' || a.unscheduled) continue;   // chưa có lịch lý thuyết trong hệ thống: không tự vào danh sách chờ (như trước)
+      if ((a.access === 'early' || a.noTheory) && !ACTIVE.includes(r.status)) continue;   // học sớm / hạng không có lý thuyết: phải đang học
+      out.push({ ...r, access: a.access });
+    }
+    return out;
+  }
+  /** Quyền học thực hành hiện tại của một học viên (kiểm tra ở mọi đường xếp lịch). */
+  private async accessOf(studentId: number): Promise<PracticeAccess> {
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { licenseClass: true, status: true, data: true } });
+    if (!st) return 'blocked';
+    const d = dataOf(st), a = practiceAccess(await this.theory.config(), st.licenseClass, d.theory, d.practiceEarly === true, nowVN());
+    if ((a.access === 'early' || a.noTheory) && !ACTIVE.includes(st.status)) return 'blocked';
+    return a.access;
+  }
+
+  /** Bật / tắt "học thực hành sớm" (sân thô, sa hình) cho học viên đang học lý thuyết. Chỉ người sắp lịch / quản trị. */
+  async setEarly(u: AuthUser, studentId: number, on: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, licenseClass: true, status: true, data: true } });
+    if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+    const d = dataOf(st), want = on === true || on === 'true' || on === '1' || on === 1;
+    if (want) {
+      if (!ACTIVE.includes(st.status)) throw new BadRequestException('Chỉ bật cho học viên đang học.');
+      if (!d.theory) throw new BadRequestException('Cần duyệt lịch lý thuyết cho học viên trước (để biết giờ học lý thuyết và tránh xếp trùng giờ).');
+      if (theoryFinished(d.theory, nowVN())) throw new BadRequestException('Học viên đã xong lý thuyết, không cần bật học sớm.');
+    }
+    if ((d.practiceEarly === true) === want) return { message: want ? 'Đã bật học thực hành sớm từ trước.' : 'Đang tắt.', early: want };
+    if (want) d.practiceEarly = true; else delete d.practiceEarly;
+    await this.prisma.student.update({ where: { id: studentId }, data: { data: d } });
+    await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, want ? 'Cho học thực hành sớm (sân thô, sa hình)' : 'Tắt học thực hành sớm');
+    return { message: want ? `Đã cho ${st.fullName} học sân thô và sa hình trong lúc học lý thuyết.` : `Đã tắt học thực hành sớm của ${st.fullName}. Các buổi đã xếp giữ nguyên.`, early: want };
+  }
+
+  /** Học viên đang học lý thuyết (chưa xong): để người sắp lịch bật / tắt học thực hành sớm. */
+  async theoryStudents(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const cfg = await this.theory.config(), now = nowVN();
+    if (!cfg.enabled) return { items: [] };
+    const rows = await this.prisma.student.findMany({ where: { licenseClass: { in: cfg.licenses }, status: { in: ACTIVE } }, orderBy: { id: 'desc' }, take: 500, select: { id: true, fullName: true, profileCode: true, licenseClass: true, data: true, owner: { select: { fullName: true } } } });
+    const items = [];
+    for (const r of rows) {
+      const d = dataOf(r);
+      if (!d.theory || theoryFinished(d.theory, now)) continue;
+      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(d.theory.endDate ?? ''), early: d.practiceEarly === true, upcoming: (await this.upcoming(r.id)).count });
+    }
+    items.sort((a, b) => a.theoryEnd.localeCompare(b.theoryEnd));
+    return { items };
+  }
+
   /** Số buổi thực hành sắp tới đã xếp cho học viên và ngày gần nhất. */
   private async upcoming(studentId: number, category = '') {
     const today = dateToDb(nowVN().date);
@@ -78,13 +142,13 @@ export class PracticeService {
   /** Danh sách "Chờ xếp thực hành": đã xong lý thuyết, còn thiếu nội dung thực hành bắt buộc. Chưa có buổi sắp tới được đưa lên đầu. */
   async queue(u: AuthUser, q: { mine?: string }) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const rows = await this.finishedTheory(q.mine === '1' ? { ownerId: u.entityId } : {});
+    const rows = await this.candidates(q.mine === '1' ? { ownerId: u.entityId } : {});
     const items = [];
     for (const r of rows) {
-      const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = practiceNeeds(items0), st = sanThoInfo(items0), want = this.wantOf(r);
+      const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
       const up = await this.upcoming(r.id), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
-      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), needs, upcoming: up.count, next: up.next,
+      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, upcoming: up.count, next: up.next,
         sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
     }
     items.sort((a, b) => Number(a.upcoming > 0) - Number(b.upcoming > 0) || a.theoryEnd.localeCompare(b.theoryEnd));
@@ -118,6 +182,9 @@ export class PracticeService {
     const base = { student: { id: st.id, name: st.fullName, license: st.licenseClass ?? '', classId: st.classId }, category, label: SESSION_CATEGORIES[category][0], durationMin, days: nDays, needs, upcoming: up.count, next: up.next,
       sanTho: sanTho ? { text: sanThoText(sanTho), complete: sanTho.complete } : null, maxPerSession: cfg.sanThoMax, joins: [] as any[] };
     if (INACTIVE_STATUSES.includes(st.status)) return { ...base, suggestions: [], warning: 'Học viên đang bảo lưu/nghỉ.' };
+    const acc = await this.accessOf(studentId);
+    if (acc === 'blocked') return { ...base, suggestions: [], warning: BLOCKED_MSG };
+    if (!categoryAllowed(acc, category)) return { ...base, suggestions: [], warning: EARLY_MSG };
     // Lớp là tùy chọn: có lớp thì ưu tiên thầy của lớp; không có thì lấy mọi thầy thực hành đang làm việc và xét theo hạng học viên đăng ký.
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
     if (st.classId && !cls) return { ...base, suggestions: [], warning: 'Không tìm thấy lớp của học viên.' };
@@ -153,6 +220,8 @@ export class PracticeService {
     if (!isCategory(category)) throw new BadRequestException('Hạng mục thực hành không hợp lệ.');
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true, fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+    const acc = await this.accessOf(studentId);
+    if (!categoryAllowed(acc, category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
     const joinId = Number(b.joinSessionId) || 0;
     if (joinId) {
       if (category !== SAN_THO) throw new BadRequestException('Chỉ buổi sân thô mới ghép nhiều học viên.');
@@ -219,7 +288,7 @@ export class PracticeService {
     const ids = [...new Set((Array.isArray(b?.studentIds) ? b.studentIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, PLAN_MAX_STUDENTS) as number[];
     if (!ids.length) throw new BadRequestException('Chưa chọn học viên nào.');
     const nDays = Math.min(31, Math.max(3, Math.trunc(Number(b?.days)) || 14)), cfg = await this.config();
-    const eligible = new Map((await this.finishedTheory({ id: { in: ids } })).map((r) => [r.id, r]));
+    const eligible = new Map((await this.candidates({ id: { in: ids } })).map((r) => [r.id, r]));
     const skipped: { id: number; name: string; reason: string }[] = [];
     const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
     const durations = { san_tho: cfg.sanThoDuration, sa_hinh: 120, duong_truong: 120 };
@@ -227,7 +296,7 @@ export class PracticeService {
     const students: PlanStudent[] = [], names = new Map<number, { name: string; className: string }>();
     for (const id of ids) {
       const r = eligible.get(id);
-      if (!r) { const st = await this.prisma.student.findUnique({ where: { id }, select: { fullName: true } }); skipped.push({ id, name: st?.fullName ?? `#${id}`, reason: 'Chưa xong lý thuyết hoặc không còn trong danh sách chờ.' }); continue; }
+      if (!r) { const st = await this.prisma.student.findUnique({ where: { id }, select: { fullName: true } }); skipped.push({ id, name: st?.fullName ?? `#${id}`, reason: 'Chưa xong lý thuyết (và chưa được bật học thực hành sớm) hoặc không còn trong danh sách chờ.' }); continue; }
       if (r.classId && !classes.has(r.classId)) {
         const cls = await this.prisma.class.findUnique({ where: { id: r.classId }, include: { teachers: true } });
         if (!cls) { skipped.push({ id, name: r.fullName, reason: 'Không tìm thấy lớp của học viên.' }); continue; }
@@ -236,7 +305,7 @@ export class PracticeService {
       const cls = r.classId ? classes.get(r.classId) : null, items0 = (await this.progress.forStudent(id))?.items ?? [];
       const up = await this.upcomingBy(id), upSan = up[SAN_THO]?.count ?? 0;
       // trừ phần đã có buổi sắp tới
-      const needs = practiceNeeds(items0).map((n) => {
+      const needs = restrictNeeds(practiceNeeds(items0), r.access).map((n) => {
         if (n.loai === 'sa_hinh') return { ...n, sessions: Math.max(0, n.sessions - (up['sa_hinh']?.count ?? 0)) };
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
         return n;
@@ -278,7 +347,7 @@ export class PracticeService {
     if (!raw.length) throw new BadRequestException('Chưa chọn buổi nào để xếp.');
     const items: (PlanItem & { seats?: number })[] = raw.map((x) => ({ key: String(x?.key ?? ''), studentId: Number(x?.studentId) || 0, category: x?.category, date: String(x?.date ?? ''), start: String(x?.start ?? ''), end: String(x?.end ?? ''), teacherId: Number(x?.teacherId) || 0, teacherName: '', vehicleId: Number(x?.vehicleId) || 0, plate: '', night: false, joinSessionId: Number(x?.joinSessionId) || undefined, group: x?.group ? String(x.group).slice(0, 20) : undefined, seats: Number(x?.seats) || undefined }));
     for (const it of items) if (!it.studentId || !(PLAN_ORDER as string[]).includes(it.category) || !isDate(it.date) || !/^\d{2}:\d{2}$/.test(it.start) || !/^\d{2}:\d{2}$/.test(it.end)) throw new BadRequestException('Dữ liệu gói thực hành không hợp lệ. Hãy xem lại gói rồi thử lại.');
-    const results: { key: string; studentId: number; ok: boolean; message: string }[] = [];
+    const results: { key: string; studentId: number; ok: boolean; message: string }[] = [], accessCache = new Map<number, PracticeAccess>();
     const okRows: { it: PlanItem; ev: any }[] = [], groupSession = new Map<string, number>(), students = new Map<number, { fullName: string; classId: number | null; phone: string | null }>(), locations = new Map<number, string | null>();
     for (const it of items) {
       try {
@@ -289,6 +358,8 @@ export class PracticeService {
           students.set(it.studentId, st);
         }
         const st = students.get(it.studentId)!;
+        let acc = accessCache.get(it.studentId); if (!acc) { acc = await this.accessOf(it.studentId); accessCache.set(it.studentId, acc); }
+        if (!categoryAllowed(acc, it.category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
         let ev: any;
         const joinId = it.category === SAN_THO ? (it.joinSessionId || (it.group ? groupSession.get(it.group) : 0) || 0) : 0;
         if (joinId) ev = await this.sessions.joinGroup(u, joinId, it.studentId);
@@ -339,6 +410,8 @@ export class PracticeController {
   @Post('schedule') schedule(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.schedule(u, b); }
   @Post('plan') plan(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planPreview(u, b); }
   @Post('plan/confirm') planConfirm(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planConfirm(u, b); }
+  @Get('theory-students') theoryStudents(@CurrentUser() u: AuthUser) { return this.s.theoryStudents(u); }
+  @Post('early/:id') early(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setEarly(u, id, b?.on); }
   @Post('remind/:id') remind(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remind(u, id); }
   @Post('san-tho/:id') want(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setWant(u, id, b?.want); }
   @Get('config') config() { return this.s.config(); }

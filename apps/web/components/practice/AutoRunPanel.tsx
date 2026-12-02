@@ -58,6 +58,7 @@ function Report({ r }: { r: AutoReport }) {
     <Card className="mb-5">
       <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Kết quả lần chạy</h2>
       <ul className="mb-4 mt-0 list-none p-0 text-sm">{rows.map(([a, b]) => <li key={a} className="mb-1"><strong>{a}:</strong> {b}</li>)}</ul>
+      {r.check.conflicts.length ? <Alert>{list('Kiểm tra trùng lịch: CÓ chỗ trùng, cần sửa ngay', r.check.conflicts)}</Alert> : <p className="mb-3 mt-0 text-sm font-semibold text-emerald-700">✓ Đã kiểm tra lại toàn bộ lịch sắp tới: không có chỗ nào trùng giáo viên, xe hay học viên.</p>}
       {list('Việc còn lại phải xử lý tay', r.todo)}
       {list('Chưa chọn hình thức lý thuyết (bỏ qua)', r.theory.noChoice.map((x) => x.name))}
       {list('Duyệt lý thuyết không được', r.theory.failed.map((x) => `${x.name}: ${x.message}`))}

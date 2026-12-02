@@ -10,6 +10,7 @@ export interface AutoReport {
   theory: { approved: number; noChoice: { id: number; name: string }[]; failed: { name: string; message: string }[] };
   practice: { students: number; sessions: number; skipped: { name: string; reason: string }[]; shortfalls: { name: string; label: string; missing: number }[]; failed: { name: string; message: string }[]; zaloManual: number };
   pickup: { assigned: number; pending: number };
+  check: { conflicts: string[] };
   todo: string[];
 }
 export type AutoResult = { ok: true; report: AutoReport } | { ok: false; message: string };

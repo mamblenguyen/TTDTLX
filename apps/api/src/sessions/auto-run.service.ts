@@ -13,6 +13,8 @@ import { AuditService } from '../common/audit.service';
 import { PLAN_MAX_STUDENTS } from '../common/practice-plan';
 import { PickupService } from './pickup.service';
 import { PracticeService } from './practice.service';
+import { SessionsService } from './sessions.service';
+import { nowVN } from '../common/time';
 import { TheoryService } from './theory.service';
 
 export interface AutoRunOptions { theory?: boolean; practice?: boolean; pickup?: boolean; days?: number }
@@ -21,7 +23,7 @@ const chunk = <T,>(a: T[], n: number): T[][] => { const out: T[][] = []; for (le
 
 @Injectable()
 export class AutoRunService {
-  constructor(private theory: TheoryService, private practice: PracticeService, private pickup: PickupService, private audit: AuditService) {}
+  constructor(private theory: TheoryService, private practice: PracticeService, private pickup: PickupService, private audit: AuditService, private sessions: SessionsService) {}
 
   /** Số việc mỗi giai đoạn sẽ xử lý (hiện trước khi bấm chạy). */
   async overview(u: AuthUser) {
@@ -47,6 +49,7 @@ export class AutoRunService {
       theory: { approved: 0, noChoice: [] as { id: number; name: string }[], failed: [] as { name: string; message: string }[] },
       practice: { students: 0, sessions: 0, skipped: [] as { name: string; reason: string }[], shortfalls: [] as { name: string; label: string; missing: number }[], failed: [] as { name: string; message: string }[], zaloManual: 0 },
       pickup: { assigned: 0, pending: 0 },
+      check: { conflicts: [] as string[] },   // kiểm tra lại toàn bộ lịch sắp tới: rỗng nghĩa là không có chỗ nào trùng thầy, xe, học viên
       todo: [] as string[],
     };
 
@@ -86,6 +89,9 @@ export class AutoRunService {
     /* 3) Ghép rước từ lịch DAT */
     if (doPickup) { const r = await this.pickup.assignAll(u); report.pickup = { assigned: r.assigned, pending: r.pending }; }
 
+    /* Lưới an toàn: quét lại toàn bộ lịch từ hôm nay, báo mọi chỗ trùng thầy / xe / học viên */
+    report.check.conflicts = await this.sessions.findConflicts(nowVN().date);
+
     /* Việc còn lại phải làm tay */
     const t = report.theory, p = report.practice;
     if (t.noChoice.length) report.todo.push(`${t.noChoice.length} học viên chưa chọn hình thức lý thuyết: chốt hình thức rồi duyệt (Chờ xếp → Duyệt lý thuyết).`);
@@ -93,6 +99,7 @@ export class AutoRunService {
     if (p.shortfalls.length) report.todo.push('Một số học viên còn thiếu buổi vì hết giờ trống: tăng số ngày xem, nhờ giáo viên khai thêm lịch rảnh hoặc xếp tay (Chờ xếp thực hành).');
     if (p.failed.length) report.todo.push(`${p.failed.length} buổi không lưu được (thầy, xe hoặc lịch vừa bị chiếm): xếp lại tay.`);
     if (p.skipped.length) report.todo.push(`${p.skipped.length} học viên bị bỏ qua: xem lý do ở bảng.`);
+    if (report.check.conflicts.length) report.todo.unshift(`PHÁT HIỆN ${report.check.conflicts.length} chỗ trùng lịch: xem bảng kiểm tra và sửa ngay trên Lịch.`);
     if (report.pickup.pending) report.todo.push(`${report.pickup.pending} yêu cầu rước chưa ghép được (thiếu điểm đón hoặc chưa có buổi DAT trong ngày): xử lý ở Chờ xếp rước.`);
     if (p.zaloManual || t.approved) report.todo.push('Gửi Zalo cho học viên không dùng app (Chờ xếp → Cần báo Zalo), rồi bấm Đã báo hoặc Đã báo tất cả.');
     await this.audit.log(u, 'update', 'chay-tu-dong', 0, `Chạy tự động: lý thuyết ${t.approved}, thực hành ${p.sessions} buổi cho ${p.students} học viên, rước ${report.pickup.assigned}`);

@@ -8,6 +8,8 @@ import { AuthUser, isAdmin, isScheduler, isStudent } from '../auth/access';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { RowSession, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors } from '../common/rules';
 import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toMinutes } from '../common/time';
+import { TheoryService } from '../sessions/theory.service';
+import { categoryAllowed, practiceAccess } from '../common/theory';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
 
 export const SETTINGS = { leadMinutes: 120, horizonDays: 30, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
@@ -24,7 +26,7 @@ export const parseSlot = (s: unknown): Slot => {
 
 @Injectable()
 export class BookingService {
-  constructor(private prisma: PrismaService, private sessions: SessionsService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private sessions: SessionsService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private theory: TheoryService) {}
 
   /* ---------- tiến độ: hạng mục nào còn đặt được ---------- */
   async planned(studentId: number) {
@@ -62,6 +64,9 @@ export class BookingService {
       items[cat] = open ? { label, name: open.name, status: 'open', note: open.note } : { label, name: label, status: full ? 'full' : 'done', note: notes.join(' ') };
     }
     if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử.`; break; }
+    // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
+    const acc = practiceAccess(await this.theory.config(), st.licenseClass, (st.data as any)?.theory, (st.data as any)?.practiceEarly === true, nowVN()).access;
+    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat)) items[cat] = { ...it, status: 'locked', note: acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.' };
     return { error: '', items };
   }
 

@@ -117,6 +117,10 @@ export class TheoryService {
         for (const id of ids) if ((await tx.sessionParticipant.count({ where: { sessionId: id, kind: 'guest' } })) === 0 && (await tx.attendance.count({ where: { sessionId: id } })) === 0) await tx.session.delete({ where: { id } });
       }
       const dates = theoryDates(now.date, now.minutes, m, remaining, cfg.leadHours);
+      // Không xếp lý thuyết đè lên buổi thực hành đã có của học viên (học thực hành sớm): báo rõ để dời buổi thực hành trước.
+      const clash = await tx.session.findMany({ where: { type: 'Thực hành', date: { in: dates.map((x: string) => dateToDb(x)) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] }, select: { date: true, startTime: true, endTime: true } });
+      const hit = clash.find((c: any) => toMinutes(c.startTime) < toMinutes(m.end) && toMinutes(m.start) < toMinutes(c.endTime));
+      if (hit) throw new BadRequestException(`Học viên có buổi thực hành ${hit.startTime}–${hit.endTime} ngày ${dbToDate(hit.date).split('-').reverse().join('/')} trùng giờ học lý thuyết. Hãy dời buổi thực hành đó trước rồi xếp lý thuyết.`);
       for (const date of dates) {
         const sid = await this.ensureSession(tx, date, mode, m.start, m.end, teacher?.id ?? null, placeOf(mode, cfg) || null);
         await tx.sessionParticipant.createMany({ data: [{ sessionId: sid, studentId, kind: 'guest' }], skipDuplicates: true });
