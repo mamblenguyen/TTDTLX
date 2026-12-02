@@ -211,15 +211,25 @@ export class SessionsService {
     return this.get(u, id);
   }
 
-  async remove(u: AuthUser, id: number) {
+  /** quiet: nơi gọi (Lịch) tự gửi thông báo theo lớp và học viên nên không báo thêm lần nữa. */
+  async remove(u: AuthUser, id: number, opts: { quiet?: boolean } = {}) {
+    let gone: any = null;
     await this.withLock(async (tx) => {
       const cur = await tx.session.findUnique({ where: { id } });
       if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
       if (!isOffice(u) && cur.teacherId !== u.entityId) throw new ForbiddenException('Không có quyền hủy buổi này.');
       if (await this.hasAttendance(tx, id)) throw new BadRequestException('Buổi đã điểm danh không thể hủy.');
+      const ps = await tx.sessionParticipant.findMany({ where: { sessionId: id, kind: { in: ['participant', 'guest'] } }, select: { studentId: true } });
+      gone = { ...cur, students: [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...ps.map((p: any) => p.studentId)])] };
       await tx.session.delete({ where: { id } });
     });
     await this.audit.log(u, 'delete', 'lich-hoc', id);
+    // báo học viên và thầy của buổi vừa hủy (trước đây hủy qua đường này không báo ai)
+    if (gone && !opts.quiet) {
+      const msg = `Buổi ${SESSION_CATEGORIES[gone.category ?? '']?.[0] ?? gone.type} ngày ${dbToDate(gone.date).split('-').reverse().join('/')} ${gone.startTime}–${gone.endTime} đã được hủy.`, key = `session-cancel-${id}`;
+      for (const sid of gone.students) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch học đã hủy', msg, `${key}-${sid}`).catch(() => false);
+      if (gone.teacherId) await this.notify.send('giao_vien', gone.teacherId, 'schedule', 'Lịch học đã hủy', msg, `${key}-t`).catch(() => false);
+    }
     return { ok: true };
   }
 
