@@ -29,7 +29,7 @@ describe('menu theo vai trò', () => {
     expect(buildMenu(u('giao_vien')).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.slug).toBe('lich-ca-nhan');
   });
   it('tab Duyệt đơn của Sắp lịch chỉ có Đăng ký lịch học và Xin nghỉ dạy', () => { const t = tabsFor(u('sap_lich'), 'lich'); const duyet = t.find((x) => x.label === 'Duyệt đơn'); expect(duyet?.pages.map((p) => p.slug)).toEqual(['dang-ky-lich', 'xin-nghi']); });
-  it('Sắp lịch: chờ xếp, báo Zalo, tiến độ và lớp gộp vào mục Học viên', () => { const t = tabsFor(u('sap_lich'), 'hoc-vien'); expect(t.map((x) => x.label)).toEqual(['Học viên', 'Chờ xếp', 'Tiến độ và lớp']); expect(t[1].pages.map((p) => p.slug)).toEqual(['duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']); });
+  it('Sắp lịch: chờ xếp, báo Zalo, tiến độ và lớp gộp vào mục Học viên', () => { const t = tabsFor(u('sap_lich'), 'hoc-vien'); expect(t.map((x) => x.label)).toEqual(['Học viên', 'Chờ xếp', 'Tiến độ và lớp']); expect(t[1].pages.map((p) => p.slug)).toEqual(['chay-tu-dong', 'duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']); });
   it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'yeu-cau', 'thong-bao', 'thanh-toan']); });
 });
 
