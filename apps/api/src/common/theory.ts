@@ -10,10 +10,13 @@ export const WEEKDAY_LABEL = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N
 export const THEORY_LICENSES = ['B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 
 export interface TheoryModeCfg { weekday: number; start: string; end: string; place: string; joinUrl: string; passcode: string }
-export interface TheoryConfig { enabled: boolean; /** Tùy chọn: tự xếp lịch ngay khi chọn hình thức (bỏ qua bước duyệt của văn phòng). Mặc định tắt. */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
+/** Học online 120 giờ tại trung tâm (hệ thống học trực tuyến riêng): link, cách đăng nhập và mật khẩu mặc định gửi cho học viên. */
+export interface LmsCfg { url: string; account: string; password: string }
+export const DEFAULT_LMS: LmsCfg = { url: 'https://shlxcgdbtaydo.huelms.com', account: 'số CCCD của học viên', password: '123456' };
+export interface TheoryConfig { lms: LmsCfg; enabled: boolean; /** Tùy chọn: tự xếp lịch ngay khi chọn hình thức (bỏ qua bước duyệt của văn phòng). Mặc định tắt. */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
 
 export const DEFAULT_THEORY: TheoryConfig = {
-  enabled: true, autoApprove: false, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
+  lms: { ...DEFAULT_LMS }, enabled: true, autoApprove: false, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
   online: { weekday: 4, start: '18:00', end: '21:00', place: '', joinUrl: '', passcode: '' }, // online: thứ 5 lúc 18:00, 3 tiếng
   offline: { weekday: 7, start: '09:30', end: '12:30', place: '', joinUrl: '', passcode: '' }, // trực tiếp: Chủ nhật lúc 9:30, 3 tiếng
 };
@@ -29,6 +32,18 @@ function cleanMode(raw: any, def: TheoryModeCfg): TheoryModeCfg {
     place: text(r.place, 500), joinUrl: text(r.joinUrl, 500), passcode: text(r.passcode, 100),
   };
 }
+function cleanLms(raw: any): LmsCfg {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(r, k);
+  const url = has('url') ? text(r.url, 300) : DEFAULT_LMS.url;
+  return { url: url && !/^https?:\/\//i.test(url) ? 'https://' + url : url, account: has('account') ? text(r.account, 200) : DEFAULT_LMS.account, password: has('password') ? text(r.password, 100) : DEFAULT_LMS.password };
+}
+/** Các dòng thông tin học online 120 giờ đưa vào tin nhắn cho học viên (rỗng nếu chưa cấu hình link). */
+export function lmsLines(lms: LmsCfg | undefined, cccd?: string | null): string[] {
+  if (!lms?.url) return [];
+  const acc = lms.account ? (cccd && /số\s*CCCD/i.test(lms.account) ? `số CCCD của bạn (${cccd})` : lms.account) : '';
+  return ['Học online 120 giờ tại trung tâm:', `Link học: ${lms.url}`, ...(acc ? [`Tài khoản: ${acc}`] : []), ...(lms.password ? [`Mật khẩu mặc định: ${lms.password}`] : []), 'Học xong 120 giờ, bạn báo cho người sắp lịch để được ghi nhận hoàn thành.'];
+}
 /** Chuẩn hóa cấu hình đọc từ CSDL / form; giá trị sai quay về mặc định. */
 export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {};
@@ -37,6 +52,7 @@ export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
   const lic = Array.isArray(r.licenses) ? [...new Set(r.licenses.map((x: unknown) => String(x).toUpperCase()))].filter((x): x is string => THEORY_LICENSES.includes(x as string)) : null;
   const cfg: TheoryConfig = {
     enabled: r.enabled === undefined ? true : r.enabled === true || r.enabled === '1' || r.enabled === 'on',
+    lms: cleanLms(r.lms),
     autoApprove: r.autoApprove === undefined ? false : r.autoApprove === true || r.autoApprove === '1' || r.autoApprove === 'on',
     sessions: n >= 1 && n <= 24 ? n : DEFAULT_THEORY.sessions,
     licenses: lic && lic.length ? lic : [...DEFAULT_THEORY.licenses],
@@ -109,12 +125,12 @@ const dmyOf = (d: string) => d.split('-').reverse().join('/');
 export function sessionLine(s: PlanSession): string { return `${WEEKDAY_LABEL[weekdayOf(s.date)]} ${dmyOf(s.date)} lúc ${s.start}`; }
 
 /** Nội dung thông báo / tin Zalo gửi tay kèm link học hoặc địa chỉ. */
-export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = ''): { title: string; message: string } {
+export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = '', lms?: LmsCfg, cccd?: string | null): { title: string; message: string } {
   const where = mode === 'online'
     ? (m.joinUrl ? `Link học: ${m.joinUrl}${m.passcode ? ` (mật khẩu: ${m.passcode})` : ''}` : 'Link học online sẽ được gửi sau.')
     : (m.place ? `Địa điểm: ${m.place}` : 'Địa điểm học sẽ được thông báo sau.');
   const lines = sessions.map((s, i) => `Buổi ${i + 1}: ${sessionLine(s)}`);
-  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [`${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.')].join('\n') };
+  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [`${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.'), ...lmsLines(lms, cccd)].join('\n') };
 }
 
 /* ---------- Link xác nhận tham gia không cần đăng nhập (gửi qua Zalo / tin nhắn) ---------- */

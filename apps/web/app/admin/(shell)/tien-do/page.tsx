@@ -3,7 +3,7 @@ import { ActionForm } from '@/components/forms/ActionForm';
 import { Field } from '@/components/ui/Field';
 import { isOffice } from '@/lib/permissions';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
-import { onlineHoursAction, readyForExamAction } from './actions';
+import { onlineDoneAction, onlineHoursAction, onlineInfoAction, readyForExamAction } from './actions';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 type Bar = { pct: number | null; text: string } | null;
 interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean }
 interface Detail {
-  name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string;
+  name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
   upcoming: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string }[];
@@ -53,6 +53,17 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           {d.status === 'Chờ thi' ? <p className="mb-0 mt-3 text-sm text-slate-600">Học viên đang ở trạng thái <strong>Chờ thi</strong>.</p> : null}
           {!d.ready ? <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-brand">Xem {d.reasons.length} điều kiện còn thiếu</summary><ul className="mt-2 list-disc pl-5">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul></details> : null}
         </Card>
+        {d.online && isOffice(me) ? (
+          <Card className="mb-5">
+            <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Học online {d.online.required} giờ tại trung tâm</h2>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên học trên hệ thống học online của trung tâm. Học viên học xong thì báo cho người sắp lịch; người sắp lịch bấm tick bên dưới để ghi nhận hoàn thành. Có thể gửi lại link học và tài khoản đăng nhập cho học viên.</p>
+            <p className="my-2 text-sm"><Tag tone={d.online.done ? 'ok' : 'warn'}>{d.online.done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</Tag> <span className="ml-1.5">{Number(d.online.hours)}/{d.online.required} giờ</span></p>
+            <div className="flex flex-wrap gap-2.5">
+              {d.online.done ? <ConfirmForm action={onlineDoneAction} fields={{ id, on: 0 }} confirm="Bỏ ghi nhận hoàn thành học online?" label="Bỏ tick hoàn thành" variant="secondary" /> : <ConfirmForm action={onlineDoneAction} fields={{ id, on: 1 }} confirm={`Học viên đã học xong ${d.online.required} giờ online? Hệ thống sẽ ghi nhận hoàn thành.`} label={`Đã học xong ${d.online.required} giờ: tick hoàn thành`} variant="primary" />}
+              <ConfirmForm action={onlineInfoAction} fields={{ id }} label="Gửi link học và tài khoản cho học viên" variant="secondary" />
+            </div>
+          </Card>
+        ) : null}
         {cu?.canEditOnline ? (
           <Card className="mb-5">
             <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Giờ lý thuyết online</h2>
