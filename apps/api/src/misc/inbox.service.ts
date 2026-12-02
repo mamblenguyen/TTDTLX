@@ -57,7 +57,7 @@ export class InboxService {
     // 6) Chọn hình thức + duyệt lịch lý thuyết
     const th = await this.theory.pending().catch(() => ({ enabled: false, items: [] as any[] }));
     const thItems = th.enabled ? (th.items as any[]) : [];
-    sections.push({ key: 'theory', title: 'Học viên chờ duyệt lịch lý thuyết', tone: 'warn', count: thItems.length, hint: 'Duyệt cả lô vào thứ Hai: hệ thống xếp lịch và báo học viên một lượt.',
+    sections.push({ key: 'theory', title: 'Học viên chờ duyệt lịch lý thuyết', tone: 'warn', count: thItems.length, hint: 'Duyệt cả lô một lần, ngày nào cũng được: hệ thống xếp lịch và báo học viên một lượt.',
       items: thItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.license ? 'Hạng ' + x.license + ' · ' : ''}${x.choice === 'online' ? 'Chọn học online' : x.choice === 'offline' ? 'Chọn học trực tiếp' : 'Chưa chọn hình thức'}` })), cta: { label: 'Duyệt lịch lý thuyết', link: { page: 'duyet-ly-thuyet' } } });
 
     // 7) Học viên xong lý thuyết, chờ xếp thực hành: xếp tự động cả lô, xem lại rồi duyệt một lần

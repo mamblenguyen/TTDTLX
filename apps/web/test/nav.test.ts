@@ -38,7 +38,9 @@ test('menu gọn: ít mục ở ngoài cùng, nhóm một mục không thành me
 
 test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Học viên, duyệt đơn vào hub Lịch', () => {
   const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp', 'Tiến độ và lớp']);
-  assert.deepEqual(hv[1].pages.map((p) => p.slug), ['xep-thuc-hanh', 'duyet-ly-thuyet', 'xep-ruoc', 'bao-zalo']);
+  assert.deepEqual(hv[1].pages.map((p) => p.slug), ['duyet-ly-thuyet', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']);   // đúng thứ tự công việc: duyệt lý thuyết → xếp thực hành → rước → báo
+  assert.equal(buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-ca-nhan');   // quản trị mở thẳng Lịch tuần
+  assert.equal(buildNav(sched).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-tong');
   assert.deepEqual(tabsOf(sched, 'lich').map((t) => t.label), ['Lịch', 'Điểm danh', 'Duyệt đơn']);
   for (const slug of ['duyet-ly-thuyet', 'xep-ruoc', 'bao-zalo', 'tien-do', 'lop-hoc']) assert.equal(tabGroupOf(slug), 'hoc-vien', slug);
   for (const slug of ['xin-nghi', 'gio-day', 'lich-ca-nhan']) assert.equal(tabGroupOf(slug), 'lich', slug);

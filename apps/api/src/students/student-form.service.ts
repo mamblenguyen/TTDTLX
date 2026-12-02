@@ -306,7 +306,7 @@ export class StudentFormService {
       return { id: saved.id, receiptId, generatedPassword };
     }).catch(async (e) => { await this.pfiles.cleanup(created); throw e; });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
-    // Chọn học lý thuyết online/trực tiếp → ghi nhận, văn phòng duyệt thứ Hai mới xếp (lỗi không làm mất hồ sơ đã lưu).
+    // Chọn học lý thuyết online/trực tiếp → ghi nhận, văn phòng duyệt (ngày nào cũng được) mới xếp (lỗi không làm mất hồ sơ đã lưu).
     let theoryNote = '';
     if (b.ly_thuyet_mode !== undefined && (isTheoryMode(b.ly_thuyet_mode) || b.ly_thuyet_mode === "")) {
       try {

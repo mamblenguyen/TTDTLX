@@ -53,7 +53,7 @@ export default async function TheoryConfigPage() {
             </div>
             <p className="-mt-2 mb-3 text-xs text-slate-500">Ít hơn mức “cần trước giờ học” thì buổi đầu lùi sang tuần sau.</p>
             <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" value="1" defaultChecked={g.enabled} className="size-4 accent-brand" />Bật xếp lịch lý thuyết tự động</label>
-            <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="autoApprove" value="1" defaultChecked={g.autoApprove !== false} className="size-4 accent-brand" />Tự xếp lịch ngay khi học viên chọn hình thức (không chờ duyệt thứ Hai)</label>
+            <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="autoApprove" value="1" defaultChecked={g.autoApprove === true} className="size-4 accent-brand" />Tự xếp lịch ngay khi học viên chọn hình thức (bỏ qua bước duyệt của văn phòng; để tắt thì văn phòng duyệt ngày nào cũng được)</label>
             <p className="m-0 text-[13px] text-slate-500">Áp dụng cho hạng: {g.licenses.join(', ')}.{teacher ? '' : <strong> Chưa có giáo viên lý thuyết đang làm việc — các buổi sẽ chưa gán giáo viên.</strong>}</p>
           </Card>
           {mode('online', 'Học online')}{mode('offline', 'Học trực tiếp')}

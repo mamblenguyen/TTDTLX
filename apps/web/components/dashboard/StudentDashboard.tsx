@@ -57,7 +57,7 @@ export function StudentDashboard({ me, d, cfg, panel, theory, practice, contact 
         {theory?.enabled && theory.eligible ? (
           <Box title="Lịch học lý thuyết">
             {theory.mode ? <p className="mt-0 text-sm">{theory.modeLabel} · đã xác nhận {theory.confirmedCount}/{theory.total} buổi{nextTheory ? <><br />Buổi tiếp theo: <strong>{weekdayOf(nextTheory.date)} {dmy(nextTheory.date)} lúc {nextTheory.start}</strong></> : null}</p>
-              : theory.pendingMode ? <p className="mt-0 text-sm">Bạn đã chọn <strong>{theory.pendingLabel}</strong>, đang chờ trung tâm duyệt và xếp lịch (thứ Hai hằng tuần).</p> : <p className="mt-0 text-sm">Bạn chưa chọn hình thức học lý thuyết (online / trực tiếp).</p>}
+              : theory.pendingMode ? <p className="mt-0 text-sm">Bạn đã chọn <strong>{theory.pendingLabel}</strong>, đang chờ trung tâm duyệt và xếp lịch.</p> : <p className="mt-0 text-sm">Bạn chưa chọn hình thức học lý thuyết (online / trực tiếp).</p>}
             <LinkButton href={adminUrl('ly-thuyet')}>{nextTheory?.canConfirm ? 'Xác nhận tham gia' : theory.mode ? 'Xem lịch lý thuyết' : theory.pendingMode ? 'Xem lựa chọn' : 'Chọn hình thức học'}</LinkButton>
           </Box>
         ) : null}

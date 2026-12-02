@@ -23,7 +23,7 @@ export function TheoryOfficeCard({ studentId, p }: { studentId: number; p: Theor
       <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-4 py-3 text-[15px] font-bold text-slate-800">Lịch học lý thuyết <Tag>Online / trực tiếp</Tag></summary>
       <div className="px-4 pb-4 text-sm">
         {!p.mode ? (
-          <p className="m-0">{p.pendingMode ? <>Đã chọn <strong>{p.pendingLabel}</strong>, đang chờ duyệt xếp lịch vào thứ Hai.</> : 'Chưa chọn hình thức học lý thuyết (online / trực tiếp).'} Duyệt ở mục <a className="font-semibold text-brand hover:underline" href={adminUrl('duyet-ly-thuyet')}>Duyệt lịch lý thuyết</a> để hệ thống xếp {p.total} buổi.</p>
+          <p className="m-0">{p.pendingMode ? <>Đã chọn <strong>{p.pendingLabel}</strong>, đang chờ duyệt xếp lịch.</> : 'Chưa chọn hình thức học lý thuyết (online / trực tiếp).'} Duyệt ở mục <a className="font-semibold text-brand hover:underline" href={adminUrl('duyet-ly-thuyet')}>Duyệt lịch lý thuyết</a> để hệ thống xếp {p.total} buổi.</p>
         ) : (
           <>
             <p className="mt-0"><strong>{p.modeLabel}</strong> · đã xác nhận {p.confirmedCount}/{p.total} buổi{p.finished ? <> · <strong>đã hết chuỗi buổi — tiến độ lý thuyết mặc định hoàn thành</strong></> : null}</p>

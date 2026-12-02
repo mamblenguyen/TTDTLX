@@ -17,7 +17,6 @@ import { isDate, toMinutes } from '../common/time';
 import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
 import { TheoryService } from './theory.service';
-import { PickupService } from './pickup.service';
 import { needsPickup } from '../common/pickup';
 
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
@@ -27,7 +26,7 @@ const isCategory = (v: unknown): v is SuggestCategory => (SUGGEST_CATEGORIES as 
 
 @Injectable()
 export class PracticeService {
-  constructor(private prisma: PrismaService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private sessions: SessionsService, private theory: TheoryService, private settings: SettingsService, private pickup: PickupService) {}
+  constructor(private prisma: PrismaService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private sessions: SessionsService, private theory: TheoryService, private settings: SettingsService) {}
 
   /* ---------- cấu hình sân thô ---------- */
   async config() { return this.sessions.practiceConfig(); }
@@ -307,14 +306,12 @@ export class PracticeService {
     const line = (r: { it: PlanItem; ev: any }, forTeacher = false) => `• ${SESSION_CATEGORIES[r.it.category][0]} ${wd(r.ev.date)} ${dmy(r.ev.date)} ${r.ev.start}–${r.ev.end}${forTeacher ? '' : (r.ev.teacherName ? ' · Thầy ' + r.ev.teacherName : '')}${forTeacher ? '' : (r.ev.vehicleName ? ' · Xe ' + r.ev.vehicleName : '')}${r.ev.location ? ' · ' + r.ev.location : ''}${r.it.category === SAN_THO ? ' (học nhóm)' : ''}`;
     const byStudent = new Map<number, { it: PlanItem; ev: any }[]>(), byTeacher = new Map<number, { it: PlanItem; ev: any }[]>();
     for (const r of okRows) { byStudent.set(r.it.studentId, [...(byStudent.get(r.it.studentId) ?? []), r]); if (r.ev.teacherId) byTeacher.set(r.ev.teacherId, [...(byTeacher.get(r.ev.teacherId) ?? []), r]); }
-    // Học viên ở tỉnh: tự ghép rước vào buổi DAT cùng ngày (khi đã có điểm đón); điểm đón gộp vào đúng MỘT tin dưới đây.
-    const ride = await this.pickup.autoAssign(u, [...byStudent.keys()]).catch(() => ({ lines: new Map<number, string[]>(), assigned: 0, pending: 0 }));
     const keys = new Map<number, string>(), notified: number[] = [];
     for (const [sid, rows] of byStudent) {
-      const sorted = [...rows].sort((a, c) => (a.ev.date + a.ev.start).localeCompare(c.ev.date + c.ev.start)), lines = sorted.map((r) => line(r)), rideLines = ride.lines.get(sid) ?? [];
-      const key = `practice-plan-${sid}-${createHash('md5').update([...lines, ...rideLines].join('|')).digest('hex').slice(0, 12)}`;
+      const sorted = [...rows].sort((a, c) => (a.ev.date + a.ev.start).localeCompare(c.ev.date + c.ev.start)), lines = sorted.map((r) => line(r));
+      const key = `practice-plan-${sid}-${createHash('md5').update(lines.join('|')).digest('hex').slice(0, 12)}`;
       keys.set(sid, key);
-      if (await this.notify.send('hoc_vien', sid, 'schedule', `Lịch thực hành mới (${rows.length} buổi)`, [`Trung tâm vừa xếp ${rows.length} buổi thực hành cho bạn:`, ...lines, ...rideLines].join('\n'), key).catch(() => false)) notified.push(sid);
+      if (await this.notify.send('hoc_vien', sid, 'schedule', `Lịch thực hành mới (${rows.length} buổi)`, [`Trung tâm vừa xếp ${rows.length} buổi thực hành cho bạn:`, ...lines].join('\n'), key).catch(() => false)) notified.push(sid);
     }
     for (const [tid, rows] of byTeacher) {
       const lines = [...rows].sort((a, c) => (a.ev.date + a.ev.start).localeCompare(c.ev.date + c.ev.start)).map((r) => `${line(r, true)} · ${students.get(r.it.studentId)?.fullName ?? ''}`);
@@ -328,8 +325,7 @@ export class PracticeService {
     return {
       results, okCount, failCount, students: byStudent.size, notified: notified.length - manualIds.size, manual: manualIds.size,
       manualStudents: [...manualIds].map((id) => ({ id, name: students.get(id)?.fullName ?? '', phone: students.get(id)?.phone ?? '' })),
-      rides: { assigned: ride.assigned, pending: ride.pending },
-      message: `Đã xếp ${okCount} buổi cho ${byStudent.size} học viên${failCount ? `, ${failCount} buổi không xếp được` : ''}${ride.assigned ? `; đã tự ghép rước ${ride.assigned} lượt` : ''}${ride.pending ? `; ${ride.pending} yêu cầu rước cần xử lý ở Chờ xếp rước` : ''}. Đã báo tự động ${notified.length - manualIds.size} học viên${manualIds.size ? `; ${manualIds.size} học viên cần báo tay qua Zalo` : ''}.`,
+      message: `Đã xếp ${okCount} buổi cho ${byStudent.size} học viên${failCount ? `, ${failCount} buổi không xếp được` : ''}. Đã báo tự động ${notified.length - manualIds.size} học viên${manualIds.size ? `; ${manualIds.size} học viên cần báo tay qua Zalo` : ''}.`,
     };
   }
 }

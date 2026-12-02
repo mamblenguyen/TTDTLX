@@ -15,7 +15,7 @@ import { isOffice } from '@/lib/permissions';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { assignPickupAction, cancelPickupAction } from './actions';
+import { assignAllPickupAction, assignPickupAction, cancelPickupAction } from './actions';
 
 export const metadata: Metadata = { title: 'Chờ xếp rước' };
 
@@ -84,6 +84,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Recor
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên tỉnh cần rước ({d.items.length})</h2>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi buổi sân thô, cảm ứng hoặc thi của học viên có chọn <strong>Tỉnh</strong> sẽ tự vào danh sách này (lý thuyết thì không cần rước). Ghép vào buổi DAT có sẵn trong đúng ngày; thầy tự sắp tuyến, thời gian đi rước tính vào giờ và km DAT.</p>
         <p className="mb-3 mt-0"><Link href={adminUrl('xep-ruoc', mine ? {} : { mine: 1 })} aria-pressed={mine} className={`inline-flex min-h-[36px] items-center rounded-full border px-3.5 text-[13px] font-semibold ${mine ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>Chỉ học viên của tôi</Link></p>
+        {d.pending - d.noDat > 0 ? <div className="mb-3"><ConfirmForm action={assignAllPickupAction} fields={{}} confirm="Ghép rước tự động cho các yêu cầu đã có điểm đón và có buổi DAT cùng ngày? Học viên và thầy sẽ được báo." label="Ghép rước tự động cho tất cả" variant="primary" /><p className="mb-0 mt-1.5 text-[13px] text-slate-500">Chỉ ghép những yêu cầu đã có điểm đón và có buổi DAT cùng ngày ghép được (thầy, xe không trùng); còn lại ghép tay ở từng dòng.</p></div> : null}
         {d.noDat ? <Alert><strong>{d.noDat}</strong> yêu cầu ở ngày chưa có buổi DAT nào. Hãy xếp thêm một buổi DAT cho ngày đó ở Lịch tổng rồi ghép rước.</Alert> : null}
         {d.broken ? <Alert><strong>{d.broken}</strong> yêu cầu đã ghép nhưng buổi DAT bị đổi sang ngày khác. Hãy gỡ rồi ghép lại.</Alert> : null}
         <DataTable empty="Chưa có học viên nào cần rước. Chọn Tỉnh ở hồ sơ học viên ở xa để hệ thống tự tạo yêu cầu."

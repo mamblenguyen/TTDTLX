@@ -7,7 +7,7 @@ export interface MenuGroup { id?: string; label?: string; desc?: string; items: 
 export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; label: string; module?: string; office?: boolean }[] }[]> = {
   'hoc-vien': [
     { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
-    { label: 'Chờ xếp', pages: [{ slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
+    { label: 'Chờ xếp', pages: [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
     { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học' }] },
   ],
   lich: [
@@ -83,7 +83,8 @@ export function buildMenu(u: AuthUser): MenuGroup[] {
     const items: MenuItem[] = [];
     for (const it of g.items) {
       if (it.hub) {
-        const first = tabsFor(u, it.hub).flatMap((t) => t.pages)[0];
+        const pages = tabsFor(u, it.hub).flatMap((t) => t.pages);
+        const first = (it.hub === 'lich' && u.role === 'admin' ? pages.find((p) => p.slug === 'lich-ca-nhan') : null) ?? pages[0];   // quản trị vào Lịch là mở Lịch tuần
         if (first) items.push({ ...it, slug: first.slug });
       } else if (canOpenPage(u, it.slug) && !(it.office && !(u.role === 'admin' || isScheduler(u)))) items.push(it);
     }

@@ -167,7 +167,7 @@ export class TheoryService {
   }
 
   /**
-   * Ghi nhận hình thức học lý thuyết học viên (hoặc nhân viên) chọn. CHƯA xếp lịch: văn phòng duyệt mỗi thứ Hai, lúc đó mới xếp.
+   * Ghi nhận hình thức học lý thuyết học viên (hoặc nhân viên) chọn. CHƯA xếp lịch: văn phòng duyệt (ngày nào cũng được), lúc đó mới xếp.
    * Học viên đã được xếp lịch mà đổi hình thức thì chỉ văn phòng làm được và xếp lại ngay. mode rỗng = bỏ lựa chọn đang chờ.
    */
   async choose(u: AuthUser, studentId: number, modeIn: unknown) {
@@ -187,7 +187,7 @@ export class TheoryService {
       if (!isOffice(u)) throw new BadRequestException('Bạn đã được xếp lịch lý thuyết. Muốn đổi hình thức hãy liên hệ trung tâm.');
       return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     }
-    // Tự xếp: chọn xong là xếp lịch và báo ngay (không còn bước "duyệt thứ Hai" của văn phòng). Tắt trong Cài đặt → Lịch lý thuyết nếu muốn duyệt theo lô.
+    // Tùy chọn (mặc định tắt): chọn xong là xếp lịch và báo ngay, bỏ qua bước duyệt của văn phòng. Bật ở Cài đặt → Lịch lý thuyết.
     if (cfg.autoApprove) return { pending: false, ...(await this.enroll(u, studentId, modeIn)) };
     if (data.theoryChoice?.mode !== modeIn) {
       data.theoryChoice = { mode: modeIn, at: new Date().toISOString(), by: isStudent(u) ? 'student' : 'staff' };
@@ -203,7 +203,7 @@ export class TheoryService {
     return rows.filter((r) => !dataOf(r).theory);
   }
 
-  /** Danh sách chờ duyệt thứ Hai (theo chi nhánh người xem), kèm lựa chọn nếu đã chọn. */
+  /** Danh sách chờ duyệt (theo chi nhánh người xem), kèm lựa chọn nếu đã chọn. */
   async pending() {
     const cfg = await this.config(), now = nowVN();
     const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name])), def = await this.branches.defaultId();

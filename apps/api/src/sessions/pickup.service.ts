@@ -208,6 +208,23 @@ export class PickupService {
     return { lines, assigned, pending };
   }
 
+  /**
+   * Bước "sắp lịch rước từ lịch chạy DAT" cho mọi học viên ở tỉnh trong một lần bấm: ghép các yêu cầu đã có điểm đón và có buổi DAT cùng ngày ghép được.
+   * Mỗi học viên nhận MỘT tin liệt kê các lượt rước; mỗi thầy một tin cho mỗi buổi DAT. Phần còn lại giữ nguyên để xử lý tay.
+   */
+  async assignAll(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    await this.sync();
+    const pending = await this.prisma.pickupRequest.findMany({ where: { datSessionId: null, date: { gte: dateToDb(nowVN().date) } }, select: { studentId: true } });
+    const r = await this.autoAssign(u, [...new Set(pending.map((x) => x.studentId))]);
+    for (const [sid, ls] of r.lines) {
+      const msg = ['Trung tâm sẽ rước bạn:', ...ls, 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].join('\n');
+      await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước học viên', msg, `pickup-all-${sid}-${createHash('md5').update(msg).digest('hex').slice(0, 10)}`).catch(() => false);
+    }
+    if (r.assigned) await this.audit.log(u, 'update', 'xep-ruoc', 0, `Ghép rước tự động ${r.assigned} lượt`);
+    return { assigned: r.assigned, pending: r.pending, message: r.assigned || r.pending ? `Đã ghép rước ${r.assigned} lượt, đã báo học viên và thầy.${r.pending ? ` Còn ${r.pending} yêu cầu cần xử lý tay (thiếu điểm đón hoặc chưa có buổi DAT ghép được trong ngày).` : ''}` : 'Không có yêu cầu rước nào chờ ghép.' };
+  }
+
   /** Gỡ ghép: trả lại giờ kết thúc của buổi DAT và báo thầy. */
   async cancel(u: AuthUser, id: number) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -233,6 +250,7 @@ export class PickupController {
   constructor(private s: PickupService) {}
   @Get('queue') queue(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
   @Get(':id/candidates') candidates(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Query('extra') extra?: string) { return this.s.candidates(u, id, extra); }
+  @Post('assign-all') assignAll(@CurrentUser() u: AuthUser) { return this.s.assignAll(u); }
   @Post(':id/assign') assign(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.assign(u, id, b); }
   @Post(':id/cancel') cancel(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.cancel(u, id); }
 }
