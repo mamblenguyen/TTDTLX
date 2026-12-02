@@ -129,7 +129,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   const sessions = sr.status < 400 ? sr.data.items : [];
   const tr = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
   const teachers = (tr.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? ''));
-  const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }, admin = isAdmin(me);
+  const items = r.data.items.filter((x) => (x.needs?.length ?? 0) > 0), zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }, admin = isAdmin(me);
   return (
     <>
       {head()}
