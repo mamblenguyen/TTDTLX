@@ -3370,6 +3370,16 @@ describe('Xếp trọn gói + báo một lượt', () => {
     }
   });
 
+  it('người sắp lịch tự quyết số buổi: counts giới hạn từng hạng mục, only=sân thô chỉ xếp sân thô (tab Chờ xếp sân thô)', async () => {
+    const own = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q], days: 14, only: ['san_tho'], sanThoIds: [P, Q], counts: { [P]: { san_tho: 1 }, [Q]: { san_tho: 1 } } }).expect(201)).body;
+    expect(own.items.every((x: any) => x.category === 'san_tho')).toBe(true);
+    expect(count(own.items, P, 'san_tho')).toBe(1); expect(count(own.items, Q, 'san_tho')).toBe(1);
+    expect(own.items[0].joinSessionId || own.items.every((x: any) => x.group)).toBeTruthy();   // P và Q vào chung một buổi nhóm
+    expect(own.students.find((x: any) => x.id === P).totals).toMatchObject({ sa_hinh: 2, duong_truong: 1 });
+    const few = (await sched.post('/api/practice/plan').send({ studentIds: [R], days: 14, counts: { [R]: { sa_hinh: 1, duong_truong: 0 } } }).expect(201)).body;
+    expect(count(few.items, R, 'sa_hinh')).toBe(1); expect(count(few.items, R, 'duong_truong')).toBe(0);
+  });
+
   it('lưu gói: tạo đủ buổi (buổi nhóm gộp đúng người), báo MỘT tin cho mỗi học viên và mỗi giáo viên; học viên chọn nhận Zalo vào hàng đợi báo tay', async () => {
     const r = (await sched.post('/api/practice/plan/confirm').send({ items: preview.items }).expect(201)).body;
     expect(r.results.filter((x: any) => !x.ok)).toEqual([]);

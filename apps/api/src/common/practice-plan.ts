@@ -29,6 +29,10 @@ export interface PlanInput {
   rowsByDay: Record<string, RowSession[]>;
   slotsByTeacherDay: Record<string, SlotLite[]>;
   groups: PlanGroup[];                                     // buổi sân thô đã có (chưa điểm danh) để ghép thêm
+  /** Người sắp lịch tự quyết số buổi: tối đa bao nhiêu buổi cho từng học viên và hạng mục (không có = theo phần còn thiếu). */
+  caps?: Record<number, Partial<Record<PlanCategory, number>>>;
+  /** Chỉ xếp các hạng mục này (ví dụ chỉ sân thô). */
+  only?: PlanCategory[];
 }
 export interface PlanItem {
   key: string; studentId: number; category: PlanCategory;
@@ -71,7 +75,9 @@ export function planPackage(i: PlanInput): PlanResult {
   const want = new Map<string, { s: PlanStudent; n: number }>();
   const need = new Map<number, ReturnType<typeof sessionsToPlan>>();
   for (const s of i.students) {
-    const n = sessionsToPlan(s, i.durations); need.set(s.id, n);
+    const n = sessionsToPlan(s, i.durations), cap = i.caps?.[s.id];
+    for (const c of PLAN_ORDER) { if (i.only && !i.only.includes(c)) n[c] = 0; else if (cap && cap[c] !== undefined) n[c] = Math.min(n[c], Math.max(0, Math.trunc(Number(cap[c])) || 0)); }
+    need.set(s.id, n);
     for (const c of PLAN_ORDER) if (n[c] > 0) want.set(`${s.id}|${c}`, { s, n: n[c] });
   }
 

@@ -12,7 +12,7 @@ import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { sessionConflicts, teacherIssues, vehicleTraits } from '../common/rules';
 import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from '../common/theory';
 import { createHash } from 'crypto';
-import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel } from '../common/practice-plan';
+import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
 import { teacherTitle } from '../common/pickup';
 import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
@@ -290,6 +290,10 @@ export class PracticeService {
     if (!ids.length) throw new BadRequestException('Chưa chọn học viên nào.');
     const nDays = Math.min(31, Math.max(3, Math.trunc(Number(b?.days)) || 14)), cfg = await this.config();
     const sanYes = new Set((Array.isArray(b?.sanThoIds) ? b.sanThoIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0)), sanExplicit = Array.isArray(b?.sanThoIds), sanOpt = new Map<number, { name: string; on: boolean }>();   // người sắp lịch tích "kèm sân thô" ngay ở bước xem trước
+    // số buổi do người sắp lịch chọn (counts) và/hoặc chỉ một số hạng mục (only)
+    const caps: Record<number, Partial<Record<PlanCategory, number>>> = {};
+    if (b?.counts && typeof b.counts === 'object') for (const [k, v] of Object.entries(b.counts as Record<string, any>)) { const sid = Number(k); if (!Number.isInteger(sid) || !v || typeof v !== 'object') continue; caps[sid] = {}; for (const c of PLAN_ORDER) if (v[c] !== undefined && v[c] !== '') caps[sid][c] = Math.min(60, Math.max(0, Math.trunc(Number(v[c])) || 0)); }
+    const only = Array.isArray(b?.only) ? (b.only as string[]).filter((c) => (PLAN_ORDER as string[]).includes(c)) as PlanCategory[] : undefined;
     const eligible = new Map((await this.candidates({ id: { in: ids } })).map((r) => [r.id, r]));
     const skipped: { id: number; name: string; reason: string }[] = [];
     const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
@@ -314,7 +318,7 @@ export class PracticeService {
       }).filter((n) => n.sessions > 0 || n.km > 0 || n.hours > 0);
       const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
-      const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil(st.min - st.done - 1e-9) - upSan) : 0;
+      const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
       if (!teachers) { teachers = await this.teachersOfClass({ practiceTeacherId: null, teachers: [] }); teachersOf.set(0, teachers); }
@@ -331,10 +335,10 @@ export class PracticeService {
     const groups = students.some((s) => s.sanThoRemaining > 0)
       ? (await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] })).filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
-    const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups }) : { items: [] as PlanItem[], shortfalls: [] };
+    const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined }) : { items: [] as PlanItem[], shortfalls: [] };
     return {
       days: nDays, maxPerSession: cfg.sanThoMax, skipped,
-      students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining })),
+      students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining, totals: (({ san_tho, sa_hinh, duong_truong }) => ({ san_tho, sa_hinh, duong_truong }))(sessionsToPlan(s, durations)) })),
       sanThoChoices: [...sanOpt].map(([id, v]) => ({ id, name: v.name, on: v.on })),
       items: plan.items.map((it) => ({ ...it, studentName: names.get(it.studentId)?.name ?? '', label: planLabel[it.category] })),
       shortfalls: plan.shortfalls.map((x) => ({ ...x, studentName: names.get(x.studentId)?.name ?? '', label: planLabel[x.category] })),
