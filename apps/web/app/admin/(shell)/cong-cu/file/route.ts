@@ -1,3 +1,4 @@
+import { publicUrl } from '@/lib/public-url';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { getMe } from '@/lib/server-api';
@@ -8,8 +9,8 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.ch
 
 /** Tải CSV / bản sao lưu (chuyển tiếp từ API) hoặc trang báo cáo in (PDF) với phiên đăng nhập hiện tại. */
 export async function GET(req: Request) {
-  const back = (msg: string) => NextResponse.redirect(new URL(`/admin/cong-cu?msg=${encodeURIComponent(msg)}&type=error`, req.url), 303);
-  if (!(await getMe())) return NextResponse.redirect(new URL('/admin/dang-nhap', req.url), 303);
+  const back = (msg: string) => NextResponse.redirect(publicUrl(req, `/admin/cong-cu?msg=${encodeURIComponent(msg)}&type=error`), 303);
+  if (!(await getMe())) return NextResponse.redirect(publicUrl(req, '/admin/dang-nhap'), 303);
   const q = new URL(req.url).searchParams, kind = q.get('kind');
   const opts = { headers: { cookie: cookies().toString() }, cache: 'no-store' as const };
   if (kind === 'pdf') {
