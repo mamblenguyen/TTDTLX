@@ -16,6 +16,8 @@ export interface PlanStudent {
   needs: Need[]; sanThoRemaining: number;                 // số buổi sân thô nên xếp thêm (0 = không học sân thô)
   teachers: (TeacherLite & { name: string })[];            // thầy của lớp (ưu tiên) hoặc mọi thầy thực hành
   preferAuto: boolean;
+  /** Học viên ở tỉnh (cần rước): sân thô ưu tiên xếp vào ngày đã có buổi DAT để ghép rước. */
+  needsRide?: boolean;
 }
 export interface PlanGroup { id: number; date: string; start: string; end: string; teacherId: number; teacherName: string; vehicleId: number; plate: string; members: number[] }
 export interface PlanInput {
@@ -61,6 +63,7 @@ export function planPackage(i: PlanInput): PlanResult {
   const studentDays = new Map<number, Set<string>>();
   const cursor = new Map<string, string>();                 // `${studentId}|${category}` → ngày sớm nhất được xếp tiếp
   const busyDay = (id: number, d: string) => studentDays.get(id)?.has(d) ?? false;
+  const hasDat = (d: string) => (rowsByDay[d] ?? []).some((r) => r.dat && r.teacherId && r.vehicleId);
   const mark = (id: number, d: string) => { if (!studentDays.has(id)) studentDays.set(id, new Set()); studentDays.get(id)!.add(d); };
   const ctx = (s: PlanStudent): StudentCtx => ({ id: s.id, name: s.name, classId: s.classId, joinedAt: s.joinedAt ?? null });
   const left = new Map<string, number>();                    // số buổi chưa xếp được
@@ -84,12 +87,15 @@ export function planPackage(i: PlanInput): PlanResult {
   /** Một buổi cho học viên `s` ở hạng mục `cat`; null nếu không còn giờ phù hợp trong khoảng ngày. */
   const place = (s: PlanStudent, cat: PlanCategory, nightFirst: boolean): PlanItem | null => {
     const from = cursor.get(`${s.id}|${cat}`) ?? i.days[0];
-    const days = i.days.filter((d) => d >= from && !busyDay(s.id, d));
+    let days = i.days.filter((d) => d >= from && !busyDay(s.id, d));
+    const ride = cat === SAN_THO && !!s.needsRide;
+    if (ride) { const withDat = days.filter(hasDat); if (withDat.length) days = withDat; }   // ưu tiên ngày đã có DAT; không có thì vẫn xếp, phần rước xử lý sau
     const dur = i.durations[cat];
     if (cat === SAN_THO) {
       // 1) ghép vào buổi nhóm còn chỗ (đã có hoặc vừa đề xuất cho người trước)
       for (const g of groups) {
         if (g.date < from || busyDay(s.id, g.date) || g.members.includes(s.id) || g.members.length >= i.sanThoMax) continue;
+        if (ride && !hasDat(g.date)) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;

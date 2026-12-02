@@ -81,6 +81,15 @@ export class ZaloQueueService {
     return { ok: true, pending: await this.pendingCount() };
   }
   done(u: AuthUser, id: number, note = '') { return this.close(u, id, 'done', note); }
+  /** Ghi nhận đã báo cho nhiều học viên một lượt: chỉ đóng đúng các việc được gửi lên (không đóng tin mới đến sau khi mở trang). */
+  async doneMany(u: AuthUser, idsIn: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const ids = [...new Set((Array.isArray(idsIn) ? idsIn : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 500);
+    if (!ids.length) throw new BadRequestException('Chưa có việc nào để ghi nhận.');
+    const r = await this.prisma.zaloTask.updateMany({ where: { id: { in: ids }, status: 'pending' }, data: { status: 'done', doneBy: u.entityId, doneAt: new Date() } });
+    if (r.count) await this.audit.log(u, 'update', 'bao-zalo', 0, `Đã báo khách qua Zalo (${r.count} học viên một lượt)`);
+    return { ok: true, count: r.count, pending: await this.pendingCount(), message: r.count ? `Đã ghi nhận đã báo ${r.count} học viên.` : 'Các việc này không còn chờ xử lý.' };
+  }
   skip(u: AuthUser, id: number, note: string) { return this.close(u, id, 'skipped', note); }
 
   /** Đặt kênh nhận tin của học viên (auto | zalo | app). */
@@ -98,6 +107,7 @@ export class ZaloQueueController {
   constructor(private s: ZaloQueueService) {}
   @Get() @StaffOnly() list(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
   @Get('count') @StaffOnly() async count() { return { pending: await this.s.pendingCount() }; }
+  @Post('done-all') @StaffOnly() doneAll(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.doneMany(u, b?.ids); }
   @Post(':id/done') @StaffOnly() done(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.done(u, id, String(b?.note ?? '')); }
   @Post(':id/skip') @StaffOnly() skip(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.skip(u, id, String(b?.note ?? '')); }
   @Post('channel/:studentId') @StaffOnly() channel(@CurrentUser() u: AuthUser, @Param('studentId', ParseIntPipe) id: number, @Body() b: any) { return this.s.setChannel(u, id, b?.channel); }

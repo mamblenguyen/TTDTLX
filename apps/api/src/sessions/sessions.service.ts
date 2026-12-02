@@ -74,7 +74,7 @@ export class SessionsService {
   async dayRows(db: Db, date: string, excludeId = 0): Promise<RowSession[]> {
     const rows = await db.session.findMany({ where: { date: dateToDb(date), ...(excludeId ? { id: { not: excludeId } } : {}) }, include: { participants: true, attendance: { select: { studentId: true } }, class: { select: { name: true } } } });
     return rows.map((r: any) => ({
-      id: r.id, label: `${r.class?.name ?? 'buổi #' + r.id} ${r.startTime}–${r.endTime}`, date, classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, start: r.startTime, end: r.endTime, room: r.room,
+      id: r.id, dat: r.type === 'Thực hành' && r.category === 'duong_truong', label: `${r.class?.name ?? 'buổi #' + r.id} ${r.startTime}–${r.endTime}`, date, classId: r.classId, teacherId: r.teacherId, vehicleId: r.vehicleId, start: r.startTime, end: r.endTime, room: r.room,
       studentId: r.studentId, participants: r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId), excluded: r.participants.filter((p: any) => p.kind === 'excluded').map((p: any) => p.studentId),
       guests: r.participants.filter((p: any) => p.kind === 'guest').map((p: any) => p.studentId), attended: r.attendance.map((a: any) => a.studentId),
     }));

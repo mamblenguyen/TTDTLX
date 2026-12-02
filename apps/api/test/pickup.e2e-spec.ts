@@ -135,3 +135,40 @@ describe('Rước học viên ở tỉnh', () => {
     await admin.get('/api/pickup/queue').expect(200);
   });
 });
+
+describe('Gộp bước: xếp gói tự ghép rước và gộp một tin; "Đã báo tất cả"', () => {
+  it('xếp gói sân thô cho học viên ở tỉnh: tự ghép rước vào DAT cùng ngày, báo MỘT tin có điểm đón', async () => {
+    const t2 = (await prisma.staff.create({ data: { fullName: 'Thầy Hai', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } })).id;
+    await prisma.account.create({ data: { username: 'gv2', passwordHash: hashPassword(PW), role: 'giao_vien', entityId: t2 } });
+    const farB = (await prisma.student.create({ data: { fullName: 'HV Tỉnh B', status: 'Đang học', licenseClass: 'B', province: 'Trà Vinh', phone: '0900000009', address: 'Ấp 2, Trà Vinh' } })).id;
+    const dat9 = await dat(d(9), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent);
+    const r = await sched.post('/api/practice/plan/confirm').send({ items: [{ key: 'p1', studentId: farB, category: 'san_tho', date: d(9), start: '14:00', end: '15:30', teacherId: t2, vehicleId: ids.vehicle2 }] }).expect(201);
+    expect(r.body.okCount).toBe(1); expect(r.body.rides).toEqual({ assigned: 1, pending: 0 });
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: dat9.id } })).endTime).toBe('11:30');   // buổi DAT được kéo dài đúng 90 phút
+    const req = await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: farB } });
+    expect(req.datSessionId).toBe(dat9.id); expect(req.address).toBe('Ấp 2, Trà Vinh');
+    const mine = await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: farB, notificationType: 'schedule' } });
+    expect(mine).toHaveLength(1);   // gộp: không còn tin "Lịch rước" riêng
+    expect(mine[0].message).toContain('Rước đi sân thô'); expect(mine[0].message).toContain('điểm đón: Ấp 2, Trà Vinh');
+    const th = await prisma.notification.findMany({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, title: { contains: 'kèm rước' } } });
+    expect(th.some((n) => /HV Tỉnh B/.test(n.message ?? ''))).toBe(true);
+  });
+
+  it('thiếu điểm đón hoặc chưa có DAT cùng ngày thì không tự ghép, giữ ở Chờ xếp rước', async () => {
+    const noAddr = (await prisma.student.create({ data: { fullName: 'HV Tỉnh C', status: 'Đang học', licenseClass: 'B', province: 'Bến Tre', phone: '0900000010' } })).id;
+    const t2 = (await prisma.staff.findFirstOrThrow({ where: { fullName: 'Thầy Hai' } })).id;
+    const r = await sched.post('/api/practice/plan/confirm').send({ items: [{ key: 'p1', studentId: noAddr, category: 'san_tho', date: d(9), start: '16:00', end: '17:30', teacherId: t2, vehicleId: ids.vehicle2 }] }).expect(201);
+    expect(r.body.rides).toEqual({ assigned: 0, pending: 1 });
+    expect((await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: noAddr } })).datSessionId).toBeNull();
+  });
+
+  it('"Đã báo tất cả": chỉ đóng đúng các việc được gửi lên', async () => {
+    const mk = (studentId: number) => prisma.zaloTask.create({ data: { studentId, ownerId: 0, branchId: 0, reason: 'channel', items: [{ type: 'schedule', title: 't', message: 'm', key: 'k' + studentId, at: new Date().toISOString() }] as any } });
+    const a = await mk(ids.near), b = await mk(ids.dayStudent), c = await mk(ids.far);
+    const r = await sched.post('/api/zalo-tasks/done-all').send({ ids: [a.id, b.id] }).expect(201);
+    expect(r.body.count).toBe(2);
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('done');
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: c.id } })).status).toBe('pending');   // việc không có trong danh sách giữ nguyên
+    await sched.post('/api/zalo-tasks/done-all').send({ ids: [] }).expect(400);
+  });
+});
