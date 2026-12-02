@@ -107,3 +107,11 @@ describe('Xếp trọn gói: người sắp lịch tự quyết số buổi', ()
     expect(r.items.every((x) => x.category === 'san_tho')).toBe(true); expect(r.items).toHaveLength(2);
   });
 });
+
+describe('Xếp trọn gói: học viên ở xa ghép buổi sân thô có sẵn', () => {
+  it('chưa có buổi DAT nào trong khoảng ngày thì vẫn ghép vào buổi nhóm còn chỗ (không mở buổi mới riêng)', () => {
+    const groups = [{ id: 77, date: DAYS[0], start: '08:00', end: '09:30', teacherId: 1, teacherName: 'Thầy A', vehicleId: 1, plate: '65A-1', members: [9] }];
+    const r = planPackage(base([student(1, [], { sanThoRemaining: 1, needsRide: true })], { groups }));
+    expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ joinSessionId: 77, seats: 2 });
+  });
+});

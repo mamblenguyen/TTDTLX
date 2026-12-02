@@ -7,6 +7,21 @@ import { adminUrl } from '@/lib/urls';
 
 const to = (args: Record<string, string | number | undefined>): never => redirect(adminUrl('xep-san-tho', args));
 
+/** Thêm các học viên đã tích vào các buổi sân thô đã chọn (mỗi cặp học viên × buổi được kiểm tra lại đủ quy tắc: trùng lịch, số chỗ, thầy, xe). */
+export async function addToGroupsAction(form: FormData): Promise<void> {
+  const me = await getMe();
+  if (!me) redirect('/admin/dang-nhap');
+  if (me.role !== 'admin' && me.role !== 'sap_lich') redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này.', type: 'error' }));
+  const gs = [...new Set(form.getAll('g').map(Number).filter((n) => n > 0))], ss = [...new Set(form.getAll('s').map(Number).filter((n) => n > 0))];
+  if (!gs.length || !ss.length) to({ msg: 'Hãy tích chọn ít nhất một buổi sân thô và một học viên để thêm.', type: 'error' });
+  let ok = 0; const bad: string[] = [];
+  for (const g of gs) for (const s of ss) {
+    const r = await api<{ message?: string }>('/practice/schedule', { body: { studentId: s, category: 'san_tho', joinSessionId: g } });
+    if (r.status < 400) ok++; else if (bad.length < 3) bad.push(String((r.data as any)?.message ?? FAIL_MSG));
+  }
+  to({ msg: `Đã thêm ${ok}/${gs.length * ss.length} lượt học viên vào buổi sân thô và báo học viên.${bad.length ? ' Không thêm được: ' + [...new Set(bad)].join(' ') : ''}`, type: ok === gs.length * ss.length ? 'success' : ok ? 'error' : 'error' });
+}
+
 /** Lưu các buổi sân thô đã chọn trong bản xem trước và báo học viên, thầy một lượt. */
 export async function confirmSanThoAction(form: FormData): Promise<void> {
   const me = await getMe();

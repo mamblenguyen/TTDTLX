@@ -7,7 +7,7 @@ export interface MenuGroup { id?: string; label?: string; desc?: string; items: 
 export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; label: string; module?: string; office?: boolean }[] }[]> = {
   'hoc-vien': [
     { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
-    { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
+    { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
     { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học' }] },
   ],
   lich: [

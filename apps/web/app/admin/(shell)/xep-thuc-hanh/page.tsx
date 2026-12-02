@@ -17,7 +17,7 @@ import { isAdmin, isOffice } from '@/lib/permissions';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { confirmPlanAction, earlyPracticeAction, practiceConfigAction, schedulePracticeAction } from './actions';
+import { confirmPlanAction, practiceConfigAction, schedulePracticeAction } from './actions';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
 
@@ -108,7 +108,6 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
 
   // ---- Danh sách chờ xếp ----
   const mine = one('mine') === '1';
-  const ts = await api<{ items: { id: number; name: string; code: string; license: string; owner: string; theoryEnd: string; early: boolean; upcoming: number }[] }>('/practice/theory-students');
   const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
   const items = r.data.items, zPending = Number(zt.data?.pending) || 0, ready = items.filter((s) => !s.upcoming).length, c = cfg.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }, admin = isAdmin(me);
@@ -123,14 +122,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
         {ready ? <p className="mb-3 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm"><strong>{ready}</strong> học viên chưa có buổi thực hành sắp tới. <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { plan: 1, all: 1, days: 14 })}>Xếp tự động cho tất cả ({ready})</Link> <small className="text-slate-500">Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></p> : null}
         <QueueTable items={items} />
       </Card>
-      <Card className="mb-5">
-        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên đang học lý thuyết ({ts.data?.items?.length ?? 0})</h2>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên nào muốn học thực hành sớm thì bấm <strong>Cho học sớm</strong>: trong lúc còn học lý thuyết họ được xếp <strong>sân thô và sa hình</strong> (DAT đợi xong lý thuyết). Học viên được bật sẽ hiện ở bảng chờ xếp phía trên, và buổi thực hành không bao giờ trùng giờ học lý thuyết. Chưa bật thì học viên chưa được xếp thực hành.</p>
-        <DataTable empty="Chưa có học viên nào đang học lý thuyết (cần duyệt lịch lý thuyết trước)." head={['Học viên', 'Phụ trách', 'Lý thuyết kết thúc', 'Đã xếp sắp tới', 'Trạng thái', '']}
-          rows={(ts.data?.items ?? []).map((s) => [<span key="n"><strong>{s.name}</strong><br /><span className="text-xs text-slate-500">{[s.code, `Hạng ${s.license}`].filter(Boolean).join(' · ')}</span></span>, s.owner || '—', s.theoryEnd ? dmy(s.theoryEnd) : '—', s.upcoming ? `${s.upcoming} buổi` : '—',
-            s.early ? <Tag key="t" tone="ok">Được học sớm</Tag> : <Tag key="t">Chờ xong lý thuyết</Tag>,
-            <ConfirmForm key="a" action={earlyPracticeAction} fields={{ studentId: s.id, on: s.early ? 0 : 1 }} label={s.early ? 'Tắt học sớm' : 'Cho học sớm'} variant={s.early ? 'secondary' : 'primary'} confirm={s.early ? 'Tắt học thực hành sớm? Các buổi đã xếp giữ nguyên.' : undefined} />])} />
-      </Card>
+      <p className="mb-5 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm">Học viên còn đang học lý thuyết muốn học thực hành sớm: bật ở tab <Link className="font-semibold text-brand hover:underline" href={adminUrl('hoc-som')}>Cho học sớm</Link>.</p>
       <Card>
         <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Cấu hình sân thô</h2>
         <form action={practiceConfigAction} className="flex flex-wrap items-end gap-3 text-sm">

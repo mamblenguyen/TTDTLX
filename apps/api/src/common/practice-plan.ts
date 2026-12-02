@@ -94,14 +94,14 @@ export function planPackage(i: PlanInput): PlanResult {
   const place = (s: PlanStudent, cat: PlanCategory, nightFirst: boolean): PlanItem | null => {
     const from = cursor.get(`${s.id}|${cat}`) ?? i.days[0];
     let days = i.days.filter((d) => d >= from && !busyDay(s.id, d));
-    const ride = cat === SAN_THO && !!s.needsRide;
+    const ride = cat === SAN_THO && !!s.needsRide, rideDays = ride && i.days.some(hasDat);   // chưa có buổi DAT nào thì không ép theo ngày DAT (vẫn ghép được vào buổi nhóm có sẵn)
     if (ride) { const withDat = days.filter(hasDat); if (withDat.length) days = withDat; }   // ưu tiên ngày đã có DAT; không có thì vẫn xếp, phần rước xử lý sau
     const dur = i.durations[cat];
     if (cat === SAN_THO) {
       // 1) ghép vào buổi nhóm còn chỗ (đã có hoặc vừa đề xuất cho người trước)
       for (const g of groups) {
         if (g.date < from || busyDay(s.id, g.date) || g.members.includes(s.id) || g.members.length >= i.sanThoMax) continue;
-        if (ride && !hasDat(g.date)) continue;
+        if (rideDays && !hasDat(g.date)) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;
