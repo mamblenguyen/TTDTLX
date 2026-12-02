@@ -16,6 +16,8 @@ export class StudentFormController {
   @Get(':id/form') @OfficeOnly() form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.formValues(u, id); }
   @Get(':id/detail') @StaffOnly() detail(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.detail(u, id); }
   @Post(':id/cho-thi') @OfficeOnly() choThi(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.markReadyForExam(u, id); }
+  @Post(':id/online-done') @OfficeOnly() onlineDone(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.markOnlineDone(u, id, b?.on); }
+  @Post(':id/online-info') @OfficeOnly() onlineInfo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.sendOnlineInfo(u, id); }
   @Post(':id/online-hours') @OfficeOnly() online(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setOnlineHours(u, id, b); }
   @Get(':id/print') @StaffOnly() print(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.printData(u, id); }
   @Post('save') @OfficeOnly() @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024 } })) create(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() files: Express.Multer.File[]) { return this.f.save(u, null, b, files); }

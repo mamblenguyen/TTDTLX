@@ -1,4 +1,4 @@
-import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, practiceAccess, categoryAllowed } from './theory';
+import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, lmsLines, DEFAULT_LMS, practiceAccess, categoryAllowed } from './theory';
 
 const on = { ...DEFAULT_THEORY.online, weekday: 7, start: '07:00', end: '10:00' }, off = { ...DEFAULT_THEORY.offline, weekday: 4, start: '07:00', end: '10:00' };
 // 2026-11-28 là thứ Bảy; 2026-11-29 là Chủ nhật; 2026-12-03 là thứ Năm
@@ -108,5 +108,20 @@ describe('quyền học thực hành trong lúc học lý thuyết', () => {
     expect(['san_tho', 'sa_hinh'].every((c) => categoryAllowed(e, c))).toBe(true);
     expect(['duong_truong', 'thi_thu', 'cam_ung'].some((c) => categoryAllowed(e, c))).toBe(false);
     expect(categoryAllowed('blocked', 'san_tho')).toBe(false); expect(categoryAllowed('full', 'duong_truong')).toBe(true);
+  });
+});
+
+describe('học online 120 giờ (LMS)', () => {
+  it('ghi sẵn số CCCD của học viên', () => {
+    const t = lmsLines(DEFAULT_LMS, '079123456789').join('\n');
+    expect(t).toContain('https://shlxcgdbtaydo.huelms.com');
+    expect(t).toContain('079123456789');
+    expect(t).toContain('123456');
+  });
+  it('chưa cấu hình link thì không gửi', () => { expect(lmsLines({ url: '', account: '', password: '' }, '1')).toEqual([]); });
+  it('tự thêm https và gắn vào tin lịch lý thuyết', () => {
+    const c = normalizeTheoryConfig({ lms: { url: 'abc.vn', account: 'CCCD', password: 'x' } });
+    expect(c.lms.url).toBe('https://abc.vn');
+    expect(theoryMessage('online', [{ date: '2026-12-03', start: '07:00', end: '10:00' }], c.online, '', c.lms, '1').message).toContain('https://abc.vn');
   });
 });
