@@ -14,6 +14,7 @@ import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from 
 import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
+import { teacherTitle } from '../common/pickup';
 import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
 import { TheoryService } from './theory.service';
@@ -226,13 +227,13 @@ export class PracticeService {
     if (joinId) {
       if (category !== SAN_THO) throw new BadRequestException('Chỉ buổi sân thô mới ghép nhiều học viên.');
       const ev = await this.sessions.joinGroup(u, joinId, studentId);
-      const msg = `${SESSION_CATEGORIES[SAN_THO][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · Thầy ' + ev.teacherName : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
+      const msg = `${SESSION_CATEGORIES[SAN_THO][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
       await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${ev.id}-${studentId}`).catch(() => false);
       return { message: `Đã ghép ${st.fullName} vào buổi sân thô ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.`, session: ev };
     }
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }) : null;
     const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
-    const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · Thầy ' + ev.teacherName : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''}.`;
+    const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''}.`;
     await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-new-${ev.id}-${studentId}`).catch(() => false);
     return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.`, session: ev };
   }
@@ -374,7 +375,7 @@ export class PracticeService {
     }
     // ---- Báo một lượt ----
     const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], wd = (d: string) => WD[new Date(d + 'T12:00:00Z').getUTCDay()];
-    const line = (r: { it: PlanItem; ev: any }, forTeacher = false) => `• ${SESSION_CATEGORIES[r.it.category][0]} ${wd(r.ev.date)} ${dmy(r.ev.date)} ${r.ev.start}–${r.ev.end}${forTeacher ? '' : (r.ev.teacherName ? ' · Thầy ' + r.ev.teacherName : '')}${forTeacher ? '' : (r.ev.vehicleName ? ' · Xe ' + r.ev.vehicleName : '')}${r.ev.location ? ' · ' + r.ev.location : ''}${r.it.category === SAN_THO ? ' (học nhóm)' : ''}`;
+    const line = (r: { it: PlanItem; ev: any }, forTeacher = false) => `• ${SESSION_CATEGORIES[r.it.category][0]} ${wd(r.ev.date)} ${dmy(r.ev.date)} ${r.ev.start}–${r.ev.end}${forTeacher ? '' : (r.ev.teacherName ? ' · ' + teacherTitle(r.ev.teacherName) : '')}${forTeacher ? '' : (r.ev.vehicleName ? ' · Xe ' + r.ev.vehicleName : '')}${r.ev.location ? ' · ' + r.ev.location : ''}${r.it.category === SAN_THO ? ' (học nhóm)' : ''}`;
     const byStudent = new Map<number, { it: PlanItem; ev: any }[]>(), byTeacher = new Map<number, { it: PlanItem; ev: any }[]>();
     for (const r of okRows) { byStudent.set(r.it.studentId, [...(byStudent.get(r.it.studentId) ?? []), r]); if (r.ev.teacherId) byTeacher.set(r.ev.teacherId, [...(byTeacher.get(r.ev.teacherId) ?? []), r]); }
     const keys = new Map<number, string>(), notified: number[] = [];

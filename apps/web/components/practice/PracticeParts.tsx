@@ -52,7 +52,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
             {items.map((s) => (
               <tr key={s.id} className="border-t border-slate-100 align-top">
                 <td className="px-3 py-2.5"><input type="checkbox" checked={sel.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
-                <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a>{s.early ? <Tag tone="info" className="ml-1.5">Học sớm · lý thuyết đến {s.theoryEnd ? dmy(s.theoryEnd) : '—'}</Tag> : null}<small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small><small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small></td>
+                <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a>{s.early ? <Tag tone="info" className="ml-1.5">Học sớm · lý thuyết đến {s.theoryEnd ? dmy(s.theoryEnd) : '—'}</Tag> : null}<small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small>{s.early ? null : <small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small>}</td>
                 <td className="px-3 py-2.5">{s.classId ? s.className : <span className="text-slate-400">—</span>}</td>
                 <td className="px-3 py-2.5"><Needs n={s.needs} /></td>
                 <td className="px-3 py-2.5">{s.sanTho ? (
@@ -63,7 +63,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
                   </>) : <small>—</small>}</td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
-                  {CATS.map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
+                  {CATS.filter(([k]) => !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
                   <ConfirmForm action={remindPracticeAction} fields={{ studentId: s.id }} label="Nhắc học viên" variant="secondary" confirm={`Gửi nhắc phần thực hành còn thiếu cho ${s.name}?`} /></div></td>
               </tr>
             ))}

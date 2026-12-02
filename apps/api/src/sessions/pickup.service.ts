@@ -123,7 +123,7 @@ export class PickupService {
       const others = await this.prisma.pickupRequest.findMany({ where: { datSessionId: d.id }, include: { student: { select: { province: true } } } });
       items.push({
         sessionId: d.id, start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '',
-        students: [d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean), pickups: others.length,
+        students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))], pickups: others.length,
         sameProvince: others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')), ok: [...new Set(reasons)].length === 0, reasons: [...new Set(reasons)],
       });
     }
