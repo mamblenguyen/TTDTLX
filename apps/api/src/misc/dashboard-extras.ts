@@ -9,9 +9,7 @@ import { changeParts, recentChange, vnStamp } from '../common/schedule-change';
 import { Prisma } from '@prisma/client';
 import { BookingService } from '../booking/booking.service';
 import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
-import { TheoryService } from '../sessions/theory.service';
-import { PracticeService } from '../sessions/practice.service';
-import { PickupService } from '../sessions/pickup.service';
+import { InboxService } from './inbox.service';
 
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -20,31 +18,8 @@ const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDa
 /** Các thẻ phụ của trang Tổng quan + số đơn chờ trên menu (flow_pending_counts, load_idle_card, finance_summary, home_tasks). */
 @Injectable()
 export class DashboardExtrasService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private theory: TheoryService, private practice: PracticeService, private pickup: PickupService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService) {}
 
-  private stepCache = new Map<number, { at: number; v: Record<string, number> }>();
-  /**
-   * Số việc đang chờ ở từng bước của người sắp lịch (hiện thành badge trên các tab Chờ xếp). Cùng cách đếm với danh sách của từng trang.
-   * Nhớ 20 giây để không tính lại ở mọi lần mở trang.
-   */
-  async stepCounts(u: AuthUser): Promise<Record<string, number>> {
-    const hit = this.stepCache.get(u.accountId); if (hit && Date.now() - hit.at < 20_000 && process.env.NODE_ENV !== 'test') return hit.v;
-    const v: Record<string, number> = { 'duyet-ly-thuyet': 0, 'hoc-som': 0, 'xep-san-tho': 0, 'xep-thuc-hanh': 0, 'xep-ruoc': 0 };
-    const [th, ts, q, pk] = await Promise.all([
-      this.theory.pending().catch(() => ({ enabled: false, items: [] as any[] })),
-      this.practice.theoryStudents(u).catch(() => ({ items: [] as any[] })),
-      this.practice.queue(u, {}).catch(() => ({ items: [] as any[] })),
-      this.pickup.list(u).catch(() => ({ items: [] as any[] })),
-    ]);
-    v['duyet-ly-thuyet'] = th.enabled ? (th.items as any[]).length : 0;
-    v['hoc-som'] = ((ts as any).items as any[]).filter((x) => !x.early).length;
-    const qi = (q as any).items as any[];
-    v['xep-thuc-hanh'] = qi.filter((x) => (x.needs?.length ?? 0) > 0).length;
-    v['xep-san-tho'] = qi.filter((x) => x.sanTho && !x.sanTho.complete && x.sanTho.want !== 'no' && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0).length;
-    v['xep-ruoc'] = ((pk as any).items as any[]).filter((x) => !x.planned).length;
-    this.stepCache.set(u.accountId, { at: Date.now(), v });
-    return v;
-  }
 
   /** scheduler_todo: học viên mình phụ trách cần xếp thêm lịch thực hành / hồ sơ chờ hoàn thiện (chỉ Sắp lịch). */
   async schedulerTodo(u: AuthUser) {
@@ -62,12 +37,12 @@ export class DashboardExtrasService {
 
   /** flow_pending_counts: đơn đang chờ bạn xử lý theo trang. */
   async pending(u: AuthUser) {
-    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, 'bao-zalo': 0, 'duyet-ly-thuyet': 0, 'hoc-som': 0, 'xep-san-tho': 0, 'xep-thuc-hanh': 0, 'xep-ruoc': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
+    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, 'bao-zalo': 0, 'duyet-ly-thuyet': 0, 'hoc-som': 0, 'xep-san-tho': 0, 'xep-thuc-hanh': 0, 'xep-ruoc': 0, 'hoc-vien': 0, 'tien-do': 0, 'lich-hoc': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
     if (isStudent(u) || !u.entityId) return out;
     const admin = isAdmin(u), today = nowVN().date;
     if (isOffice(u)) {
       out['bao-zalo'] = await this.prisma.zaloTask.count({ where: { status: 'pending' } });   // việc "Cần báo Zalo" đang chờ
-      Object.assign(out, await this.stepCounts(u).catch(() => ({})));                          // số việc từng bước Chờ xếp (không cộng vào total)
+      Object.assign(out, await this.inbox.stepCounts(u).catch(() => ({})));                          // số việc từng bước Chờ xếp (không cộng vào total)
     }
     const push = (page: string, id: number, student: string, text: string) => { (out as any)[page]++; out.total++; if (out.items.length < 6) out.items.push({ id, student, text, page }); };
     if (admin) {

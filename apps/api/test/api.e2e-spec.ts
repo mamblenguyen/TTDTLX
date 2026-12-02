@@ -3351,7 +3351,7 @@ describe('Xếp trọn gói + báo một lượt', () => {
 
   it('badge từng bước Chờ xếp: có số việc đang chờ (không cộng vào tổng đơn chờ của menu)', async () => {
     const pend = (await sched.get('/api/dashboard/pending').expect(200)).body;
-    for (const k of ['duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc']) expect(typeof pend[k]).toBe('number');
+    for (const k of ['duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'hoc-vien', 'tien-do', 'lich-hoc']) expect(typeof pend[k]).toBe('number');
     expect(pend['xep-thuc-hanh']).toBeGreaterThanOrEqual(3);   // P, Q, R đã xong lý thuyết và còn thiếu thực hành
     expect(pend['xep-san-tho']).toBeGreaterThanOrEqual(2);     // P, Q chọn học sân thô
     expect(pend.total).toBe(pend['lich-nghiep-vu'] + pend['dang-ky-lich'] + pend['xin-nghi'] + pend['yeu-cau'] + pend['giao-vien-nghiep-vu']);
