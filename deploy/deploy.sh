@@ -46,5 +46,13 @@ echo "$TAG" > .current-tag
 echo "$IMAGE_PREFIX" > .image-prefix
 if [ -n "$PREV_TAG" ] && [ "$PREV_TAG" != "$TAG" ]; then echo "$PREV_TAG" > .previous-tag; fi
 docker image prune -f --filter "until=168h" >/dev/null || true
+# Dọn image cũ của chính dự án (api, web): giữ KEEP_IMAGES bản mới nhất mỗi loại + bản hiện tại/trước đó (để rollback); không đụng image dự án khác
+KEEP_IMAGES="${KEEP_IMAGES:-3}"
+for repo in "$IMAGE_PREFIX-api" "$IMAGE_PREFIX-web"; do
+  docker image ls "$repo" --format '{{.Tag}}' 2>/dev/null | grep -v '^<none>$' | tail -n +$((KEEP_IMAGES + 1)) | while read -r t; do
+    [ "$t" = "$TAG" ] || [ "$t" = "$PREV_TAG" ] && continue
+    docker rmi "$repo:$t" >/dev/null 2>&1 || true
+  done
+done
 $DC ps
 echo ">> Xong: $TAG"
