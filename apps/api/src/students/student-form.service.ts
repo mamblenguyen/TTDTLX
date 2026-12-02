@@ -25,7 +25,8 @@ import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
-import { isTheoryMode } from '../common/theory';
+import { isTheoryMode, lmsLines } from '../common/theory';
+import { NotifyService } from '../common/notify.service';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'gplx_cu_truc_tiep', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
@@ -37,7 +38,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService, private notify: NotifyService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -367,6 +368,31 @@ export class StudentFormService {
     });
     await this.audit.log(u, 'update', 'hoc-vien', id, 'Chuyển sang Chờ thi (đủ nội dung học)');
     return { message: `Đã chuyển ${out} sang Chờ thi. Hồ sơ giấy tờ sẽ được kiểm tra khi lập đợt sát hạch.` };
+  }
+
+  /** Học online 120 giờ tại trung tâm: người sắp lịch tick "đã học xong" (ghi đủ giờ yêu cầu) hoặc bỏ tick. */
+  async markOnlineDone(u: AuthUser, id: number, on: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const row = (await this.progress.curriculumFor(s)).find((r) => r.loai === 'ly_thuyet_online');
+    if (!row) fail('Khóa học của học viên không có nội dung học online.');
+    const want = on === true || on === 'true' || on === '1' || on === 1, hours = want ? Number(row!.so_luong) : 0;
+    await this.prisma.student.update({ where: { id }, data: { onlineHours: hours } });
+    await this.audit.log(u, 'update', 'hoc-vien', id, want ? `Xác nhận học xong lý thuyết online ${hours} giờ` : 'Bỏ xác nhận học xong lý thuyết online', { before: Number(s.onlineHours), after: hours });
+    return { message: want ? `Đã ghi nhận ${s.fullName} học xong ${hours} giờ lý thuyết online.` : `Đã bỏ ghi nhận học xong lý thuyết online của ${s.fullName}.`, done: want };
+  }
+
+  /** Gửi học viên link học online 120 giờ kèm tài khoản đăng nhập (qua app hoặc hàng đợi Zalo). */
+  async sendOnlineInfo(u: AuthUser, id: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const lines = lmsLines((await this.theory.config()).lms, s.cccd);
+    if (!lines.length) fail('Chưa cấu hình link học online (Cài đặt → Lịch lý thuyết).');
+    const sent = await this.notify.send('hoc_vien', id, 'schedule', 'Học lý thuyết online 120 giờ', lines.join('\n'), `lms-${id}-${nowVN().date}`);
+    if (sent) await this.audit.log(u, 'update', 'hoc-vien', id, 'Gửi thông tin học online 120 giờ');
+    return { message: sent ? `Đã gửi thông tin học online cho ${s.fullName}. Học viên không dùng app sẽ nằm ở Cần báo Zalo để bạn gửi tin.` : 'Hôm nay đã gửi thông tin học online cho học viên này rồi.' };
   }
 
   /** flow_online_post: nhập số giờ lý thuyết online (chỉ quản trị). */
