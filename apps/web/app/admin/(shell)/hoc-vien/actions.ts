@@ -43,7 +43,7 @@ export async function saveStudentAction(id: number, _p: FormState, form: FormDat
   for (const [k, v] of form.entries()) if (!k.startsWith('$ACTION') && k !== 'khoa_hoc_ui') fd.append(k, v);
   const r = await apiForm<{ message?: string; generatedPassword?: string; receiptId?: number }>(id ? `/students/${id}/save` : '/students/save', fd);
   if (r.status >= 400) return { error: r.data?.message || 'Không thể lưu hồ sơ học viên.' };
-  if (!id && r.data.generatedPassword) await api('/drafts/note-save', { body: { text: encodeAccountNote({ phone: String(form.get('sdt') ?? ''), user: String(form.get('username') ?? '').trim(), pass: r.data.generatedPassword, name: String(form.get('ho_ten') ?? '') }) } }).catch(() => undefined);
+  if (!id && r.data.generatedPassword) await api('/drafts/note-save', { body: { text: encodeAccountNote({ phone: String(form.get('sdt') ?? ''), user: String(form.get('username') ?? '').trim() || String(form.get('sdt') ?? '').replace(/\D+/g, ''), pass: r.data.generatedPassword, name: String(form.get('ho_ten') ?? '') }) } }).catch(() => undefined);
   if (!id && r.data.receiptId) redirect(adminUrl('phieu-thu', { id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
   redirect(adminUrl('hoc-vien', { msg: r.data.message ?? 'Đã lưu hồ sơ.', type: 'success' }));
 }
