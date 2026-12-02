@@ -289,6 +289,7 @@ export class PracticeService {
     const ids = [...new Set((Array.isArray(b?.studentIds) ? b.studentIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, PLAN_MAX_STUDENTS) as number[];
     if (!ids.length) throw new BadRequestException('Chưa chọn học viên nào.');
     const nDays = Math.min(31, Math.max(3, Math.trunc(Number(b?.days)) || 14)), cfg = await this.config();
+    const sanYes = new Set((Array.isArray(b?.sanThoIds) ? b.sanThoIds : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0)), sanExplicit = Array.isArray(b?.sanThoIds), sanOpt = new Map<number, { name: string; on: boolean }>();   // người sắp lịch tích "kèm sân thô" ngay ở bước xem trước
     const eligible = new Map((await this.candidates({ id: { in: ids } })).map((r) => [r.id, r]));
     const skipped: { id: number; name: string; reason: string }[] = [];
     const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
@@ -311,7 +312,8 @@ export class PracticeService {
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
         return n;
       }).filter((n) => n.sessions > 0 || n.km > 0 || n.hours > 0);
-      const st = sanThoInfo(items0), want = this.wantOf(r);
+      const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : this.wantOf(r);
+      if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil(st.min - st.done - 1e-9) - upSan) : 0;
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
@@ -333,6 +335,7 @@ export class PracticeService {
     return {
       days: nDays, maxPerSession: cfg.sanThoMax, skipped,
       students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining })),
+      sanThoChoices: [...sanOpt].map(([id, v]) => ({ id, name: v.name, on: v.on })),
       items: plan.items.map((it) => ({ ...it, studentName: names.get(it.studentId)?.name ?? '', label: planLabel[it.category] })),
       shortfalls: plan.shortfalls.map((x) => ({ ...x, studentName: names.get(x.studentId)?.name ?? '', label: planLabel[x.category] })),
     };
