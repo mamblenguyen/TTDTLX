@@ -5,6 +5,7 @@ import { AdminDashboard } from '@/components/dashboard/AdminDashboard';
 import { StaffDashboard } from '@/components/dashboard/StaffDashboard';
 import { StudentDashboard, type Portal, type PracticeMe, type TheoryMe } from '@/components/dashboard/StudentDashboard';
 import type { Panel } from '@/components/schedule/SelfBook';
+import { Calendar } from '@/components/schedule/Calendar';
 import type { CalConfig } from '@/lib/calendar';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -36,11 +37,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Re
 
 /** Tổng quan của Giáo viên và Sắp lịch. */
 async function StaffHome({ me }: { me: Me }) {
-  const [mine, inbox, shell] = await Promise.all([api<Mine>('/dashboard/mine'), me.role === 'sap_lich' ? api<Inbox>('/inbox') : Promise.resolve(null), getShellData(me)]);
+  const [mine, inbox, shell, cal] = await Promise.all([api<Mine>('/dashboard/mine'), me.role === 'sap_lich' ? api<Inbox>('/inbox') : Promise.resolve(null), getShellData(me), api<CalConfig>('/calendar/config?che_do=month')]);
   return (
     <>
       <PageHeader me={me} slug="dashboard" title="Tổng quan" pending={shell.pending} />
       {mine.status !== 200 ? <Alert>{(mine.data as any)?.message || 'Không tải được Tổng quan.'}</Alert> : <StaffDashboard me={me} d={mine.data} inbox={inbox && inbox.status === 200 ? inbox.data : null} />}
+      {cal.status === 200 ? <section className="mt-5"><h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Lịch tháng</h2><Calendar cfg={cal.data} pendingList={[]} panel={null} /></section> : null}
     </>
   );
 }
