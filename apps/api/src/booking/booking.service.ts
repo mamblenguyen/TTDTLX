@@ -40,7 +40,6 @@ export class BookingService {
     const st = await this.prisma.student.findUnique({ where: { id: studentId } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     if (!ACTIVE_FOR_TRAINING.includes(st.status)) return { error: 'Hồ sơ của bạn chưa ở trạng thái đang học nên chưa tự đặt giờ được. Hãy liên hệ trung tâm.', items: {} as Record<string, any> };
-    if (!st.classId) return { error: 'Bạn chưa được xếp vào lớp nên chưa tự đặt giờ được.', items: {} };
     const pr = await this.progress.forStudent(studentId);
     if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa cấu hình nội dung học. Hãy liên hệ trung tâm.', items: {} };
     const planned = await this.planned(studentId);
@@ -96,11 +95,11 @@ export class BookingService {
     const st = await db.student.findUnique({ where: { id: studentId } });
     if (!st || !ACTIVE_FOR_TRAINING.includes(st.status)) return ['Hồ sơ chưa ở trạng thái đang học.'];
     const cls = st.classId ? await db.class.findUnique({ where: { id: st.classId } }) : null;
-    if (!cls) return ['Học viên chưa thuộc lớp nào.'];
+    const hang = cls?.licenseClass ?? st.licenseClass ?? null;   // hạng để kiểm tra thầy / xe: theo lớp, không lớp thì theo hạng học viên đăng ký
     const t = await db.staff.findUnique({ where: { id: s.teacher } });
-    const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', cls.licenseClass, s.date);
+    const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, s.date);
     const v = await db.vehicle.findUnique({ where: { id: s.vehicle } });
-    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, s.date);
+    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, s.date);
     const av = availabilityErrors(await this.sessions.slotsOf(db, s.teacher, s.date), s.date, s.start, s.end);
     if (issues.length || ve.length || av.length) return [...new Set([...issues, ...ve, ...av])];
     if (category === SAN_THO) {
@@ -111,11 +110,11 @@ export class BookingService {
         if (g.seats <= 0) return [`Buổi sân thô này đã đủ ${g.max} học viên.`];
         const rows = [...(await this.sessions.dayRows(db, s.date, g.group?.id ?? excludeSession)), ...(await this.holdRows(db, s.date, excludeRequest)).filter((h) => !g.holdIds.includes(-h.id))];
         // có buổi sẵn: thầy/xe là của buổi đó; chỉ có đề nghị đang chờ: thầy/xe vẫn phải rảnh với các buổi khác
-        return sessionConflicts({ classId: cls.id, teacherId: g.group ? null : s.teacher, vehicleId: g.group ? null : s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
+        return sessionConflicts({ classId: cls?.id ?? null, teacherId: g.group ? null : s.teacher, vehicleId: g.group ? null : s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
       }
     }
     const rows = [...(await this.sessions.dayRows(db, s.date, excludeSession)), ...(await this.holdRows(db, s.date, excludeRequest))];
-    return sessionConflicts({ classId: cls.id, teacherId: s.teacher, vehicleId: s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
+    return sessionConflicts({ classId: cls?.id ?? null, teacherId: s.teacher, vehicleId: s.vehicle, date: s.date, start: s.start, end: s.end, studentIds: [studentId] }, rows, await this.sessions.studentsCtx(db, [studentId]));
   }
 
   /** Bảng giờ theo giáo viên cho 1 ngày: mỗi ô còn trống hoặc lý do không chọn được. source > 0: đổi giờ buổi đó. */
@@ -131,11 +130,11 @@ export class BookingService {
     } else if (!SETTINGS.durations.includes(duration)) return { teachers: [], rows: [], slots: [], message: 'Thời lượng không hợp lệ.' };
     const st = await this.prisma.student.findUnique({ where: { id: studentId } });
     const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
-    if (!cls) return { teachers: [], rows: [], slots: [], message: 'Bạn chưa thuộc lớp nào.' };
-    const pool = new Set([cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean) as number[]);
+    const hang = cls?.licenseClass ?? st?.licenseClass ?? null;
+    const pool = new Set(cls ? ([cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean) as number[]) : []);   // không lớp: mọi thầy thực hành đang làm việc
     let teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, take: 40 });
     if (pool.size) teachers = teachers.filter((t) => pool.has(t.id));
-    const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, cls.licenseClass, q.date).length);
+    const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, q.date).length);
     if (!teachers.length || !vehicles.length) return { teachers: [], rows: [], slots: [], message: 'Hiện chưa có giáo viên hoặc xe phù hợp để đặt giờ.' };
     const rows = [...(await this.sessions.dayRows(this.prisma, q.date, source)), ...(await this.holdRows(this.prisma, q.date))];
     const ctx = await this.sessions.studentsCtx(this.prisma, [studentId]);
@@ -157,7 +156,7 @@ export class BookingService {
       const row: any = { start, end, cells: {} };
       for (const t of teachers) {
         const cell: any = { ok: false, reason: '' };
-        const base = { classId: cls.id, teacherId: t.id, date: q.date, start, end, studentIds: [studentId] };
+        const base = { classId: cls?.id ?? null, teacherId: t.id, date: q.date, start, end, studentIds: [studentId] };
         const grp = groups.get(`${t.id}|${start}|${end}`);
         if (grp) {
           const rowsNoGroup = rows.filter((x) => x.id !== grp.sessionId);
@@ -169,7 +168,7 @@ export class BookingService {
         }
         if (cur && dbToDate(cur.date) === q.date && cur.startTime === start && cur.teacherId === t.id) cell.reason = 'Giờ hiện tại';
         else if (sessionConflicts({ ...base, vehicleId: null }, rows, ctx).length) cell.reason = 'Có lịch';
-        else if (teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', cls.licenseClass, q.date).length || availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).length) cell.reason = 'Nghỉ';
+        else if (teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, q.date).length || availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).length) cell.reason = 'Nghỉ';
         else {
           cell.reason = 'Hết xe';
           for (const v of vehicles) if (!sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
