@@ -3434,6 +3434,22 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect([swap.okCount, swap.failCount]).toEqual([2, 0]);
   });
 
+  it('chọn ngày bằng lịch thầy: xem ngày bận của thầy và kiểm tra thử ngày mới (không lưu)', async () => {
+    const gs = await prisma.session.findMany({ where: { category: 'san_tho', participants: { some: { studentId: { in: [P, Q] } } } }, orderBy: [{ date: 'asc' }] });
+    const t = gs[0].teacherId!, iso = (x: Date) => x.toISOString().slice(0, 10);
+    const from = iso(gs[0].date), to = iso(new Date(gs[1].date.getTime() + 20 * 86400000));
+    const busy = (await sched.get('/api/practice/teacher-busy').query({ teacherId: t, from, to }).expect(200)).body;
+    expect(busy.teacher.id).toBe(t); expect(busy.sessions.map((x: any) => x.date)).toContain(iso(gs[1].date)); expect(Array.isArray(busy.off)).toBe(true);
+    await sched.get('/api/practice/teacher-busy').query({ from, to }).expect(400);
+    await teacher.get('/api/practice/teacher-busy').query({ teacherId: t, from, to }).expect(403);
+    // đúng ngày giờ buổi đã có của thầy này: bị chặn (trùng thầy / xe / học viên)
+    const clash = (await sched.post('/api/practice/check-slot').send({ studentIds: [P], teacherId: t, vehicleId: gs[1].vehicleId, category: 'san_tho', date: iso(gs[1].date), start: gs[1].startTime, end: gs[1].endTime }).expect(201)).body;
+    expect(clash.ok).toBe(false); expect(clash.message).toMatch(/trùng/);
+    await sched.post('/api/practice/check-slot').send({ category: 'xyz' }).expect(400);
+    await teacher.post('/api/practice/check-slot').send({ category: 'san_tho' }).expect(403);
+    expect(await prisma.session.count({ where: { id: { in: gs.map((g) => g.id) } } })).toBe(2);   // kiểm tra thử không ghi gì
+  });
+
   it('xem trước lại: phần đã có buổi sắp tới được trừ ra, không xếp trùng', async () => {
     const r = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14 }).expect(201)).body;
     expect(r.items).toEqual([]); expect(r.skipped.map((x: any) => x.id).sort()).toEqual([P, Q, R].sort());
