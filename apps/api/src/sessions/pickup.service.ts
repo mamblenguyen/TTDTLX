@@ -9,11 +9,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotifyService } from '../common/notify.service';
 import { AuditService } from '../common/audit.service';
 import { CurrentUser, OfficeOnly } from '../auth/decorators';
-import { AuthUser, isOffice } from '../auth/access';
+import { AuthUser, isOffice, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { dateToDb, dbToDate, nowVN, toMinutes } from '../common/time';
 import { availabilityErrors } from '../common/rules';
-import { PICKUP_DEFAULT, PICKUP_KIND_LABEL, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
+import { ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
 import { SessionsService } from './sessions.service';
 
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
@@ -70,6 +70,49 @@ export class PickupService {
     return rows.filter((r: any) => date > now.date || toMinutes(r.startTime) > now.minutes);
   }
 
+  /**
+   * Thông tin rước gắn vào các buổi để hiện thẳng trên lịch (thầy, học viên không cần mở thông báo):
+   * - buổi DAT: danh sách học viên thầy phải đi rước (tên, SĐT, điểm đón, thời gian cộng thêm);
+   * - buổi sân thô / cảm ứng: học viên ở tỉnh cần rước, đã ghép vào buổi DAT nào (hoặc còn chờ xếp).
+   * Học viên chỉ thấy thông tin rước của chính mình.
+   */
+  async infoFor(u: AuthUser, rows: any[]): Promise<Map<number, { pickups: any[]; source: any[] }>> {
+    const out = new Map<number, { pickups: any[]; source: any[] }>(), slot = (id: number) => { let x = out.get(id); if (!x) { x = { pickups: [], source: [] }; out.set(id, x); } return x; };
+    const ids = rows.map((r) => r.id as number), me = isStudent(u) ? u.entityId : 0;
+    if (!ids.length) return out;
+    const kindOf = new Map<number, PickupKind | null>(rows.map((r) => [r.id, r.type === 'Thực hành' || r.type === 'Mô phỏng' ? pickupKindOfSession({ type: r.type, category: r.category }) : null]));
+    const reqs = await this.prisma.pickupRequest.findMany({ where: { OR: [{ datSessionId: { in: ids } }, { sourceId: { in: ids }, kind: { in: ['san_tho', 'cam_ung'] } }] }, include: { student: { select: { fullName: true, phone: true, address: true, province: true } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } } } } });
+    // giờ đón: tính từ giờ kết thúc gốc của buổi DAT, cộng dần thời gian rước từng học viên theo thứ tự ghép; mốc là giờ học của học viên
+    const dsIds = [...new Set(reqs.map((r) => r.datSessionId).filter((x): x is number => !!x))];
+    const allOfDat = dsIds.length ? await this.prisma.pickupRequest.findMany({ where: { datSessionId: { in: dsIds } }, select: { id: true, extraMinutes: true, datSessionId: true }, orderBy: { id: 'asc' } }) : [];
+    const arrive = new Map<number, string>();
+    for (const dsId of dsIds) {
+      const ds = reqs.find((r) => r.datSessionId === dsId)!.datSession!, mine = allOfDat.filter((p) => p.datSessionId === dsId);
+      let t = toMinutes(ds.endTime) - mine.reduce((n, p) => n + p.extraMinutes, 0);
+      for (const p of mine) { t += p.extraMinutes; arrive.set(p.id, `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); }
+    }
+    const srcIds = [...new Set(reqs.filter((r) => r.kind === 'san_tho' || r.kind === 'cam_ung').map((r) => r.sourceId))];
+    const learnOf = new Map((srcIds.length ? await this.prisma.session.findMany({ where: { id: { in: srcIds } }, select: { id: true, startTime: true } }) : []).map((x) => [x.id, x.startTime]));
+    const have = new Set<string>();
+    for (const r of reqs) {
+      if (me && r.studentId !== me) continue;
+      const ds = r.datSession, item = { id: r.id, studentId: r.studentId, name: r.student.fullName, phone: r.student.phone ?? '', address: r.address ?? r.student.address ?? '', kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, extra: r.extraMinutes, date: dbToDate(r.date), planned: !!ds, ...(arrive.get(r.id) ? (() => { const t = pickupTiming(arrive.get(r.id)!, r.student.province, learnOf.get(r.sourceId) ?? null); return { arriveAt: t.arriveAt, pickupAt: t.pickupAt, learnAt: t.learnAt }; })() : { arriveAt: '', pickupAt: '', learnAt: learnOf.get(r.sourceId) ?? '' }),
+        dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: ds.vehicle?.plateNumber ?? '' } : null };
+      if (r.datSessionId && ids.includes(r.datSessionId) && !me) slot(r.datSessionId).pickups.push(item);
+      if (ids.includes(r.sourceId) && (r.kind === 'san_tho' || r.kind === 'cam_ung')) { slot(r.sourceId).source.push(item); have.add(r.sourceId + ':' + r.studentId); }
+    }
+    // học viên ở tỉnh có buổi sân thô / cảm ứng nhưng chưa có yêu cầu rước (người sắp lịch chưa mở Chờ xếp rước): vẫn báo "cần rước, đang chờ xếp"
+    const need = rows.filter((r) => kindOf.get(r.id)), sids = [...new Set<number>(need.flatMap((r) => [...(r.studentId ? [r.studentId] : []), ...(r.participants ?? []).filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)]))].filter((id) => !me || id === me);
+    if (need.length && sids.length) {
+      const st = new Map((await this.prisma.student.findMany({ where: { id: { in: sids } }, select: { id: true, fullName: true, phone: true, address: true, province: true } })).map((x) => [x.id, x]));
+      for (const r of need) for (const id of new Set<number>([...(r.studentId ? [r.studentId] : []), ...(r.participants ?? []).filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])) {
+        const x = st.get(id); if (!x || !needsPickup(x.province) || have.has(r.id + ':' + id) || (me && id !== me)) continue;
+        slot(r.id).source.push({ id: 0, studentId: id, name: x.fullName, phone: x.phone ?? '', address: x.address ?? '', kind: kindOf.get(r.id), kindLabel: PICKUP_KIND_LABEL[kindOf.get(r.id) as PickupKind] ?? '', extra: 0, date: dbToDate(r.date), planned: false, dat: null });
+      }
+    }
+    return out;
+  }
+
   async list(u: AuthUser, q: { mine?: string } = {}) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     await this.sync();
@@ -94,21 +137,32 @@ export class PickupService {
     return { items, pending: items.filter((i) => !i.planned).length, noDat: items.filter((i) => i.noDat).length, broken: items.filter((i) => i.broken).length };
   }
 
+  /** Giờ bắt đầu buổi sân thô / cảm ứng của học viên: mốc học viên phải về tới trung tâm trước (thi thì không có giờ cụ thể). */
+  private async learnStartOf(req: { kind: string; sourceId: number }): Promise<string | null> {
+    if (req.kind !== 'san_tho' && req.kind !== 'cam_ung') return null;
+    return (await this.prisma.session.findUnique({ where: { id: req.sourceId }, select: { startTime: true } }))?.startTime ?? null;
+  }
+
   /** Các buổi DAT có sẵn trong ngày có thể ghép rước, kèm lý do nếu không ghép được. */
   async candidates(u: AuthUser, id: number, extraIn?: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const req = await this.prisma.pickupRequest.findUnique({ where: { id }, include: { student: { select: { fullName: true, phone: true, address: true, province: true } } } });
     if (!req) throw new NotFoundException('Không tìm thấy yêu cầu rước.');
-    const date = dbToDate(req.date), extra = extraIn === undefined || extraIn === '' ? (req.extraMinutes || PICKUP_DEFAULT) : normExtra(extraIn);
+    const date = dbToDate(req.date), explicit = extraIn === undefined || extraIn === '' ? null : normExtra(extraIn), learnStart = await this.learnStartOf(req);
     const dats = await this.datOf(date);
     const day = await this.sessions.dayRows(this.prisma, date);
     const slotCache = new Map<number, any[]>();
     const items = [];
     for (const d of dats) {
       const reasons: string[] = [];
+      const others = await this.prisma.pickupRequest.findMany({ where: { datSessionId: d.id }, include: { student: { select: { province: true } } } });
+      // thời gian đi rước: người nhập tay thì theo người nhập, không thì gợi ý theo quãng đường tới tỉnh (cùng tỉnh đã có trong buổi thì chỉ thêm điểm dừng)
+      const extra = explicit ?? suggestExtra(req.student.province, others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')));
       const newEnd = shiftEnd(d.startTime, d.endTime, extra);
+      const timing = newEnd ? pickupTiming(newEnd, req.student.province, learnStart) : null;
       if (!newEnd) reasons.push('Kéo dài sẽ vượt 23:59.');
       else {
+        if (timing?.late) reasons.push(`Học viên về tới trung tâm lúc ${timing.arriveAt}, quá sát hoặc sau giờ học ${timing.learnAt} (cần về trước ít nhất ${ARRIVE_BUFFER} phút).`);
         const s = toMinutes(d.startTime), e = toMinutes(newEnd);
         for (const r of day) {
           if (r.id === d.id) continue;
@@ -120,29 +174,35 @@ export class PickupService {
         if (!slotCache.has(d.teacherId)) slotCache.set(d.teacherId, await this.sessions.slotsOf(this.prisma, d.teacherId, date));
         reasons.push(...availabilityErrors(slotCache.get(d.teacherId)!, date, d.startTime, newEnd));
       }
-      const others = await this.prisma.pickupRequest.findMany({ where: { datSessionId: d.id }, include: { student: { select: { province: true } } } });
       items.push({
-        sessionId: d.id, start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '',
+        sessionId: d.id, start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', extra, pickupAt: timing?.pickupAt ?? '', arriveAt: timing?.arriveAt ?? '', learnAt: learnStart ?? '', oneWay: oneWayMinutes(req.student.province), teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '',
         students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))], pickups: others.length,
         sameProvince: others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')), ok: [...new Set(reasons)].length === 0, reasons: [...new Set(reasons)],
       });
     }
     items.sort((a, b) => Number(b.ok) - Number(a.ok) || Number(b.sameProvince) - Number(a.sameProvince) || a.start.localeCompare(b.start));
-    return { request: { id: req.id, name: req.student.fullName, phone: req.student.phone ?? '', province: req.student.province ?? '', kindLabel: PICKUP_KIND_LABEL[req.kind as PickupKind] ?? req.kind, label: req.label, date, address: req.address ?? req.student.address ?? '', planned: !!req.datSessionId }, extra, items };
+    return { request: { id: req.id, name: req.student.fullName, phone: req.student.phone ?? '', province: req.student.province ?? '', kindLabel: PICKUP_KIND_LABEL[req.kind as PickupKind] ?? req.kind, label: req.label, date, address: req.address ?? req.student.address ?? '', planned: !!req.datSessionId }, extra: explicit, items };
   }
 
-  private async notifyAll(dsId: number, studentId: number, req: { kind: PickupKind; date: string; address: string; extra: number }) {
+  private async notifyAll(dsId: number, studentId: number, req: { kind: PickupKind; date: string; address: string; extra: number; pickupAt?: string; learnAt?: string }) {
     const ds = await this.prisma.session.findUnique({ where: { id: dsId }, include: { teacher: { select: { fullName: true } } } });
     if (!ds) return;
-    const m = studentPickupMessage({ kind: req.kind, date: req.date, teacherName: ds.teacher?.fullName ?? '', address: req.address, extra: req.extra, start: ds.startTime });
+    const m = studentPickupMessage({ kind: req.kind, date: req.date, teacherName: ds.teacher?.fullName ?? '', address: req.address, extra: req.extra, start: ds.startTime, pickupAt: req.pickupAt, learnAt: req.learnAt });
     await this.notify.send('hoc_vien', studentId, 'schedule', m.title, m.message, `pickup-s-${studentId}-${dsId}-${createHash('md5').update(m.message).digest('hex').slice(0, 10)}`).catch(() => false);
     await this.notifyTeacher(dsId);
   }
   /** Tin gộp cho thầy: toàn bộ học viên đang được rước trong buổi DAT. */
   private async notifyTeacher(dsId: number) {
-    const ds = await this.prisma.session.findUnique({ where: { id: dsId }, include: { pickups: { include: { student: { select: { fullName: true, phone: true } } }, orderBy: { id: 'asc' } } } });
+    const ds = await this.prisma.session.findUnique({ where: { id: dsId }, include: { pickups: { include: { student: { select: { fullName: true, phone: true, province: true } } }, orderBy: { id: 'asc' } } } });
     if (!ds?.teacherId || !ds.pickups.length) return;
-    const lines: PickupLine[] = ds.pickups.map((p) => ({ studentName: p.student.fullName, kind: p.kind as PickupKind, address: p.address ?? '', phone: p.student.phone ?? '' }));
+    // giờ đón từng học viên: từ giờ kết thúc gốc của buổi DAT, cộng dần thời gian rước theo thứ tự ghép
+    let t = toMinutes(ds.endTime) - ds.pickups.reduce((n, p) => n + p.extraMinutes, 0);
+    const srcIds = ds.pickups.filter((p) => p.kind === 'san_tho' || p.kind === 'cam_ung').map((p) => p.sourceId);
+    const learnOf = new Map((srcIds.length ? await this.prisma.session.findMany({ where: { id: { in: srcIds } }, select: { id: true, startTime: true } }) : []).map((x) => [x.id, x.startTime]));
+    const lines: PickupLine[] = ds.pickups.map((p) => {
+      t += p.extraMinutes; const tm = pickupTiming(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`, p.student.province, learnOf.get(p.sourceId) ?? null);
+      return { studentName: p.student.fullName, kind: p.kind as PickupKind, address: p.address ?? '', phone: p.student.phone ?? '', pickupAt: tm.pickupAt, learnAt: tm.learnAt };
+    });
     const m = teacherPickupMessage(dbToDate(ds.date), ds.startTime, ds.endTime, lines);
     await this.notify.send('giao_vien', ds.teacherId, 'schedule', m.title, m.message, `pickup-t-${dsId}-${createHash('md5').update(m.message).digest('hex').slice(0, 10)}`).catch(() => false);
   }
@@ -150,19 +210,24 @@ export class PickupService {
   /** Ghép yêu cầu rước vào một buổi DAT có sẵn: kéo dài buổi, báo học viên và thầy. */
   async assign(u: AuthUser, id: number, b: Record<string, any>, opts: { quiet?: boolean } = {}) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const extra = normExtra(b?.extraMinutes), dsId = Number(b?.datSessionId) || 0, bad = extraError(extra);
+    const explicit = b?.extraMinutes === undefined || b?.extraMinutes === '' || b?.extraMinutes === null ? null : normExtra(b.extraMinutes), dsId = Number(b?.datSessionId) || 0, bad = explicit === null ? null : extraError(explicit);
     if (bad) throw new BadRequestException(bad);
     if (!dsId) throw new BadRequestException('Hãy chọn buổi DAT để ghép.');
     const out = await this.sessions.withLock(async (tx) => {
-      const req = await tx.pickupRequest.findUnique({ where: { id }, include: { student: { select: { fullName: true, address: true } } } });
+      const req = await tx.pickupRequest.findUnique({ where: { id }, include: { student: { select: { fullName: true, address: true, province: true } } } });
       if (!req) throw new NotFoundException('Không tìm thấy yêu cầu rước.');
       if (req.datSessionId) throw new BadRequestException('Yêu cầu này đã được ghép vào một buổi DAT. Hãy gỡ trước khi ghép lại.');
       const address = String(b?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || req.address || req.student.address || '';
       if (!address) throw new BadRequestException('Cần nhập điểm đón (địa chỉ) của học viên để báo cho thầy.');
       const date = dbToDate(req.date), ds = (await this.datOf(date, tx)).find((x: any) => x.id === dsId);
       if (!ds) throw new BadRequestException('Chỉ ghép được vào buổi DAT có sẵn trong đúng ngày, đã có thầy và xe, chưa điểm danh và chưa bắt đầu.');
+      const others = await tx.pickupRequest.findMany({ where: { datSessionId: ds.id }, include: { student: { select: { province: true } } } });
+      const extra = explicit ?? suggestExtra(req.student.province, others.some((o: any) => (o.student.province ?? '') === (req.student.province ?? '')));
+      const bad2 = extraError(extra); if (bad2) throw new BadRequestException(bad2);
       const newEnd = shiftEnd(ds.startTime, ds.endTime, extra);
       if (!newEnd) throw new BadRequestException('Kéo dài buổi DAT sẽ vượt 23:59.');
+      const timing = pickupTiming(newEnd, req.student.province, await this.learnStartOf(req));
+      if (timing.late) throw new BadRequestException(`Học viên về tới trung tâm lúc ${timing.arriveAt}, quá sát hoặc sau giờ học ${timing.learnAt} (cần về trước ít nhất ${ARRIVE_BUFFER} phút). Chọn buổi DAT sớm hơn hoặc rút ngắn thời gian rước.`);
       const s = toMinutes(ds.startTime), e = toMinutes(newEnd), errors: string[] = [];
       for (const r of await this.sessions.dayRows(tx, date, ds.id)) {
         if (!overlaps(s, e, toMinutes(r.start), toMinutes(r.end))) continue;
@@ -173,10 +238,10 @@ export class PickupService {
       if (errors.length) throw new BadRequestException([...new Set(errors)].join(' '));
       await tx.session.update({ where: { id: ds.id }, data: { endTime: newEnd } });
       await tx.pickupRequest.update({ where: { id }, data: { datSessionId: ds.id, extraMinutes: extra, address } });
-      return { kind: req.kind as PickupKind, date, address, studentId: req.studentId, name: req.student.fullName, dsId: ds.id, newEnd };
+      return { kind: req.kind as PickupKind, date, address, studentId: req.studentId, name: req.student.fullName, dsId: ds.id, newEnd, extra, pickupAt: timing.pickupAt, learnAt: timing.learnAt };
     });
-    await this.audit.log(u, 'update', 'xep-ruoc', id, `Ghép rước ${out.name} vào buổi DAT #${out.dsId} (+${extra} phút)`);
-    if (!opts.quiet) await this.notifyAll(out.dsId, out.studentId, { kind: out.kind, date: out.date, address: out.address, extra });
+    await this.audit.log(u, 'update', 'xep-ruoc', id, `Ghép rước ${out.name} vào buổi DAT #${out.dsId} (+${out.extra} phút)`);
+    if (!opts.quiet) await this.notifyAll(out.dsId, out.studentId, { kind: out.kind, date: out.date, address: out.address, extra: out.extra, pickupAt: out.pickupAt, learnAt: out.learnAt });
     return { message: `Đã ghép rước ${out.name} vào buổi DAT, giờ kết thúc mới ${out.newEnd}.${opts.quiet ? '' : ' Đã báo học viên và thầy.'}`, ...out };
   }
 
@@ -185,7 +250,7 @@ export class PickupService {
    * KHÔNG báo riêng: trả về các dòng điểm đón để gộp vào đúng một tin cho học viên; thầy nhận một tin gộp cho mỗi buổi DAT.
    * Phần không tự ghép được (thiếu điểm đón, chưa có DAT trong ngày) giữ nguyên ở "Chờ xếp rước" và "Việc hôm nay".
    */
-  async autoAssign(u: AuthUser, studentIds: number[], extra = PICKUP_DEFAULT): Promise<{ lines: Map<number, string[]>; assigned: number; pending: number }> {
+  async autoAssign(u: AuthUser, studentIds: number[], extra?: number): Promise<{ lines: Map<number, string[]>; assigned: number; pending: number }> {
     const lines = new Map<number, string[]>(); let assigned = 0, pending = 0;
     const ids = [...new Set(studentIds.filter((x) => x > 0))];
     if (!ids.length) return { lines, assigned, pending };
@@ -198,10 +263,10 @@ export class PickupService {
       try {
         const pick = (await this.candidates(u, r.id, extra)).items.find((c) => c.ok);
         if (!pick) { pending++; continue; }
-        const out: any = await this.assign(u, r.id, { datSessionId: pick.sessionId, extraMinutes: extra, address }, { quiet: true });
+        const out: any = await this.assign(u, r.id, { datSessionId: pick.sessionId, extraMinutes: pick.extra, address }, { quiet: true });
         assigned++; dsIds.add(out.dsId);
         const d = String(out.date).split('-').reverse().join('/');
-        lines.set(r.studentId, [...(lines.get(r.studentId) ?? []), `• Rước đi ${PICKUP_KIND_LABEL[out.kind as PickupKind].toLowerCase()} ngày ${d} · điểm đón: ${address}`]);
+        lines.set(r.studentId, [...(lines.get(r.studentId) ?? []), `• Rước đi ${PICKUP_KIND_LABEL[out.kind as PickupKind].toLowerCase()} ngày ${d} · điểm đón: ${address}${out.pickupAt ? ` · dự kiến đón khoảng ${out.pickupAt}${out.learnAt ? `, học ${out.learnAt}` : ''}` : ''}`]);
       } catch { pending++; }
     }
     for (const dsId of dsIds) await this.notifyTeacher(dsId);

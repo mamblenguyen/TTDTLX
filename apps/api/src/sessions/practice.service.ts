@@ -44,6 +44,33 @@ export class PracticeService {
     const names = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set<number>(rows.flatMap((g: any) => g.members))] } }, select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
     return { max: cfg.sanThoMax, items: rows.map((g: any) => ({ id: g.id, teacherId: g.teacherId, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherName: g.teacher?.fullName ?? '', plate: g.vehicle?.plateNumber ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? '#' + id })), seatsLeft: Math.max(0, cfg.sanThoMax - g.members.length) })) };
   }
+  /** Lịch bận của một thầy trong khoảng ngày (buổi đã xếp, lịch nghỉ, khung nhận dạy đã khai báo) để chọn ngày khác trong cửa sổ lịch. */
+  async teacherBusy(u: AuthUser, q: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const teacherId = Number(q?.teacherId) || 0, from = isDate(String(q?.from)) ? String(q.from) : nowVN().date, to = isDate(String(q?.to)) ? String(q.to) : addDays(from, 41);
+    if (!teacherId) throw new BadRequestException('Chưa chọn thầy.');
+    if (to < from || Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) > 120) throw new BadRequestException('Khoảng ngày không hợp lệ (tối đa 120 ngày).');
+    const t = await this.prisma.staff.findUnique({ where: { id: teacherId }, select: { id: true, fullName: true } });
+    if (!t) throw new NotFoundException('Không tìm thấy thầy.');
+    const [rows, slots] = await Promise.all([
+      this.prisma.session.findMany({ where: { teacherId, date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 500, select: { id: true, date: true, startTime: true, endTime: true, category: true, type: true } }),
+      this.prisma.teacherSlot.findMany({ where: { teacherId, status: 'approved', dateFrom: { lte: dateToDb(to) }, dateTo: { gte: dateToDb(from) } }, select: { slotType: true, dateFrom: true, dateTo: true, timeFrom: true, timeTo: true, weekdays: true, reason: true } }),
+    ]);
+    return { teacher: t, from, to,
+      sessions: rows.map((r) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, label: SESSION_CATEGORIES[r.category ?? '']?.[0] ?? r.type })),
+      off: slots.filter((x) => x.slotType === 'unavailable').map((x) => ({ dateFrom: dbToDate(x.dateFrom), dateTo: dbToDate(x.dateTo), timeFrom: x.timeFrom, timeTo: x.timeTo, weekdays: x.weekdays ?? '', reason: x.reason ?? '' })),
+      available: slots.filter((x) => x.slotType === 'available').map((x) => ({ dateFrom: dbToDate(x.dateFrom), dateTo: dbToDate(x.dateTo), timeFrom: x.timeFrom, timeTo: x.timeTo, weekdays: x.weekdays ?? '' })) };
+  }
+
+  /** Kiểm tra thử một buổi đề xuất đổi sang ngày/giờ khác (chưa lưu): không cho chọn ngày thầy bận, xe trùng, học viên trùng. */
+  async checkSlot(u: AuthUser, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const category = String(b?.category ?? '');
+    if (!(PLAN_ORDER as string[]).includes(category)) throw new BadRequestException('Hạng mục không hợp lệ.');
+    const studentIds = (Array.isArray(b?.studentIds) ? b.studentIds : []).map(Number).filter((n: number) => n > 0);
+    return this.sessions.dryValidate(u, { classId: null, teacherId: Number(b?.teacherId) || null, vehicleId: Number(b?.vehicleId) || null, date: String(b?.date ?? ''), startTime: String(b?.start ?? ''), endTime: String(b?.end ?? ''), type: 'Thực hành', category, participantIds: studentIds, content: SESSION_CATEGORIES[category]?.[0] ?? '' });
+  }
+
   /** Các buổi thực hành sắp tới (chưa điểm danh) theo hạng mục (sa hình, đường trường…) để chọn lại ngày/thầy/giờ hàng loạt. */
   async practiceSessionsList(u: AuthUser, catsIn: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -478,6 +505,8 @@ export class PracticeService {
 @OfficeOnly()
 export class PracticeController {
   constructor(private s: PracticeService) {}
+  @Get('teacher-busy') teacherBusy(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.teacherBusy(u, q); }
+  @Post('check-slot') checkSlot(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.checkSlot(u, b); }
   @Get('sessions') practiceSessionsList(@CurrentUser() u: AuthUser, @Query('cats') cats: string) { return this.s.practiceSessionsList(u, cats); }
   @Post('sessions/reschedule') reschedulePractice(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.rescheduleSanTho(u, b); }
   @Post('san-tho-groups/reschedule') rescheduleSanTho(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.rescheduleSanTho(u, b); }

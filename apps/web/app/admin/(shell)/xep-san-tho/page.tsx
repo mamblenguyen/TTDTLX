@@ -65,7 +65,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
           {d.shortfalls.map((s) => <Alert key={s.studentName}><strong>{s.studentName}</strong>: chưa đủ giờ trống cho {s.missing} buổi sân thô trong {days} ngày tới. Thử chọn nhiều ngày hơn.</Alert>)}
         </Card>
         {!rows.length ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Không có buổi nào để xếp (số buổi bằng 0 hoặc học viên đã đủ buổi sắp tới).</p> : (
-          <form action={confirmSanThoAction}><input type="hidden" name="data" value={JSON.stringify(slim)} />
+          <form action={confirmSanThoAction}>
             <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Các buổi sân thô đề xuất ({rows.length})</h2><PlanPicker rows={rows} max={d.maxPerSession} /></form>
         )}
       </>

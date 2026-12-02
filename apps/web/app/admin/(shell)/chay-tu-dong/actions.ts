@@ -13,10 +13,12 @@ export interface AutoReport {
   check: { conflicts: string[] };
   todo: string[];
 }
+/** Cấu hình gửi lên khi chạy: các bước, số ngày, sân thô (theo cấu hình / mọi học viên / không), thầy, giờ và ngày bắt đầu chung. */
+export interface AutoOptions { theory: boolean; practice: boolean; pickup: boolean; days: number; sanTho: 'config' | 'all' | 'none'; teacherId: number; startTime: string; fromDate: string }
 export type AutoResult = { ok: true; report: AutoReport } | { ok: false; message: string };
 
 /** Chạy tự động toàn bộ: duyệt lý thuyết → xếp gói thực hành → ghép rước, trả báo cáo để hiện ngay trên trang. */
-export async function runAutoAction(opts: { theory: boolean; practice: boolean; pickup: boolean; days: number }): Promise<AutoResult> {
+export async function runAutoAction(opts: AutoOptions): Promise<AutoResult> {
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');
   if (me.role !== 'admin' && me.role !== 'sap_lich') redirect(adminUrl('dashboard', { msg: 'Bạn không có quyền truy cập mục này.', type: 'error' }));

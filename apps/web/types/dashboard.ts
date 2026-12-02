@@ -24,6 +24,7 @@ export interface Extras {
 export interface MineSession {
   id: number; date: string; start: string; end: string; type: string; className: string; teacher: string; vehicle: string; place: string;
   students?: number; attended?: boolean; ended?: boolean;
+  pickups?: PickupItem[]; pickupSource?: PickupItem[];   // thông tin rước: học viên thầy phải đi rước (buổi DAT) / học viên cần rước (sân thô, cảm ứng)
 }
 export interface MineChange extends MineSession { changedAt: string; by: string; parts: string[] }
 export interface MineAlert { name: string; what: string; date: string; over: boolean }
@@ -41,4 +42,5 @@ export interface Mine {
   gaps?: MineSession[];
   alerts?: { counts: { vehicles: number; teachers: number; students: number; unattended: number }; unattended: (MineSession & { teacher: string })[]; vehicles: MineAlert[]; teachers: MineAlert[]; students: MineAlert[] };
 }
-export interface Inbox { total: number; sections: { title: string; count: number }[] }
+export interface Inbox { total: number; sections: { title: string; count: number }[] }import type { PickupItem } from '@/components/schedule/PickupBox';
+

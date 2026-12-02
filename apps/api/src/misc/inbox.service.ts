@@ -90,6 +90,39 @@ export class InboxService {
     return { today, total: inboxTotal(ordered), sections: ordered };
   }
 
+  private stepCache = new Map<number, { at: number; v: Record<string, number> }>();
+  /**
+   * Số việc đang chờ ở từng bước của người sắp lịch (hiện thành badge trên các tab Chờ xếp). Cùng cách đếm với danh sách của từng trang.
+   * Nhớ 20 giây để không tính lại ở mọi lần mở trang.
+   */
+  async stepCounts(u: AuthUser): Promise<Record<string, number>> {
+    const hit = this.stepCache.get(u.accountId); if (hit && Date.now() - hit.at < 20_000 && process.env.NODE_ENV !== 'test') return hit.v;
+    const v: Record<string, number> = { 'duyet-ly-thuyet': 0, 'hoc-som': 0, 'xep-san-tho': 0, 'xep-thuc-hanh': 0, 'xep-ruoc': 0, 'hoc-vien': 0, 'tien-do': 0, 'lich-hoc': 0 };
+    const [th, ts, q, pk] = await Promise.all([
+      this.theory.pending().catch(() => ({ enabled: false, items: [] as any[] })),
+      this.practice.theoryStudents(u).catch(() => ({ items: [] as any[] })),
+      this.practice.queue(u, {}).catch(() => ({ items: [] as any[] })),
+      this.pickup.list(u).catch(() => ({ items: [] as any[] })),
+    ]);
+    v['duyet-ly-thuyet'] = th.enabled ? (th.items as any[]).length : 0;
+    v['hoc-som'] = ((ts as any).items as any[]).filter((x) => !x.early).length;
+    const qi = (q as any).items as any[];
+    v['xep-thuc-hanh'] = qi.filter((x) => (x.needs?.length ?? 0) > 0).length;
+    v['xep-san-tho'] = qi.filter((x) => x.sanTho && !x.sanTho.complete && x.sanTho.want !== 'no' && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0).length;
+    v['xep-ruoc'] = ((pk as any).items as any[]).filter((x) => !x.planned).length;
+    // các tab khác: hồ sơ mới cần tiếp nhận, học viên đủ nội dung chờ chuyển thi, buổi đã dạy giáo viên chưa báo cáo
+    const { date: today, minutes: nowMin } = nowVN();
+    const [intake, exam, past] = await Promise.all([
+      this.prisma.student.count({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } } }),
+      this.examReady().catch(() => []),
+      this.prisma.session.findMany({ where: { type: 'Thực hành', date: { gte: dateToDb(addDays(today, -14)), lte: dateToDb(today) }, attendance: { none: {} } }, take: 120, select: { date: true, endTime: true, type: true, category: true } }),
+    ]);
+    v['hoc-vien'] = intake; v['tien-do'] = exam.length;
+    v['lich-hoc'] = (past as any[]).filter((s) => needsTeacherReport(s) && (dbToDate(s.date) < today || (/^\d{2}:\d{2}$/.test(s.endTime ?? '') && +s.endTime.slice(0, 2) * 60 + +s.endTime.slice(3) <= nowMin))).length;
+    this.stepCache.set(u.accountId, { at: Date.now(), v });
+    return v;
+  }
+
   private examCache: { at: number; list: { id: number; name: string; license: string }[] } | null = null;
   /** Học viên đang học đã đủ mọi nội dung bắt buộc (lưu tạm 60 giây vì phải tính tiến độ từng người). */
   private async examReady() {

@@ -1,4 +1,5 @@
 import { mins, clock } from './schedule';
+import type { PickupItem } from '@/components/schedule/PickupBox';
 
 /** Ngày địa phương (giờ trưa) để tránh lệch múi giờ khi cộng trừ ngày. */
 export const parseDate = (v: string): Date => { const a = v.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2], 12); };
@@ -19,6 +20,7 @@ export function shift(ev: { start: string; end: string }, date: string, time?: s
 export interface CalEvent {
   id: number; date: string; start: string; end: string; type: string; class_id?: number; class_name: string; teacher_id?: number; teacher_name?: string; vehicle_id?: number; vehicle_name?: string;
   location?: string; content?: string; distance?: number; participants?: number[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
+  pickups?: PickupItem[]; pickup_source?: PickupItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
   adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; pending?: boolean; request_id?: number; kind?: string;
 }
 export interface CalClass { id: number; name: string; license?: string; location?: string; teachers_th?: number[]; teachers_lt?: number[]; practice_teacher?: number; theory_teacher?: number }

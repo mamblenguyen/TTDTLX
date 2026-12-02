@@ -9,6 +9,8 @@ import { changeParts, recentChange, vnStamp } from '../common/schedule-change';
 import { Prisma } from '@prisma/client';
 import { BookingService } from '../booking/booking.service';
 import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
+import { InboxService } from './inbox.service';
+import { PickupService } from '../sessions/pickup.service';
 
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -17,7 +19,17 @@ const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDa
 /** Các thẻ phụ của trang Tổng quan + số đơn chờ trên menu (flow_pending_counts, load_idle_card, finance_summary, home_tasks). */
 @Injectable()
 export class DashboardExtrasService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService, private pickup: PickupService) {}
+
+  /** Gắn thông tin rước (học viên thầy phải đi rước, học viên cần rước) vào các buổi hiện trên Tổng quan. */
+  private async withPickup(u: AuthUser, lists: any[][]) {
+    const items = lists.flat().filter(Boolean), ids = [...new Set<number>(items.map((x: any) => x.id))];
+    if (!ids.length) return;
+    const rows = await this.prisma.session.findMany({ where: { id: { in: ids } }, select: { id: true, type: true, category: true, date: true, studentId: true, participants: { select: { kind: true, studentId: true } } } });
+    const info = await this.pickup.infoFor(u, rows);
+    for (const x of items) { const p = info.get(x.id); if (p?.pickups.length) x.pickups = p.pickups; if (p?.source.length) x.pickupSource = p.source; }
+  }
+
 
   /** scheduler_todo: học viên mình phụ trách cần xếp thêm lịch thực hành / hồ sơ chờ hoàn thiện (chỉ Sắp lịch). */
   async schedulerTodo(u: AuthUser) {
@@ -35,10 +47,13 @@ export class DashboardExtrasService {
 
   /** flow_pending_counts: đơn đang chờ bạn xử lý theo trang. */
   async pending(u: AuthUser) {
-    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, 'bao-zalo': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
+    const out = { 'lich-nghiep-vu': 0, 'dang-ky-lich': 0, 'xin-nghi': 0, 'yeu-cau': 0, 'giao-vien-nghiep-vu': 0, 'bao-zalo': 0, 'duyet-ly-thuyet': 0, 'hoc-som': 0, 'xep-san-tho': 0, 'xep-thuc-hanh': 0, 'xep-ruoc': 0, 'hoc-vien': 0, 'tien-do': 0, 'lich-hoc': 0, total: 0, items: [] as { id: number; student: string; text: string; page: string }[] };
     if (isStudent(u) || !u.entityId) return out;
     const admin = isAdmin(u), today = nowVN().date;
-    if (isOffice(u)) { out['bao-zalo'] = await this.prisma.zaloTask.count({ where: { status: 'pending' } }); }   // việc "Cần báo Zalo" đang chờ
+    if (isOffice(u)) {
+      out['bao-zalo'] = await this.prisma.zaloTask.count({ where: { status: 'pending' } });   // việc "Cần báo Zalo" đang chờ
+      Object.assign(out, await this.inbox.stepCounts(u).catch(() => ({})));                          // số việc từng bước Chờ xếp (không cộng vào total)
+    }
     const push = (page: string, id: number, student: string, text: string) => { (out as any)[page]++; out.total++; if (out.items.length < 6) out.items.push({ id, student, text, page }); };
     if (admin) {
       const rows = await this.prisma.request.findMany({ where: { status: 'pending' }, orderBy: { id: 'desc' }, take: 300, include: { student: { select: { fullName: true } } } });
@@ -109,6 +124,7 @@ export class DashboardExtrasService {
       out.gaps = todayList.filter((x) => x.type === 'Thực hành' && (!x.teacher || !x.vehicle)).slice(0, 8);
       out.alerts = await this.earlyAlerts(today);
     }
+    await this.withPickup(u, [out.todayList ?? [], [out.next], out.agenda ?? [], out.missing ?? []]).catch(() => undefined);   // thầy / người sắp lịch thấy ngay buổi nào có rước
     return out;
   }
 
