@@ -36,6 +36,14 @@ export class PracticeService {
 
   /* ---------- cấu hình sân thô ---------- */
   async config() { return this.sessions.practiceConfig(); }
+  /** Các buổi sân thô sắp tới (chưa điểm danh) kèm học viên đã có và số chỗ còn trống, để thêm học viên vào nhanh. */
+  async sanThoGroupsList(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const cfg = await this.config(), today = nowVN().date;
+    const rows = (await this.sessions.sanThoGroups(this.prisma, { from: today, to: addDays(today, 60) })).filter((g: any) => g.teacherId && g.vehicleId);
+    const names = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set<number>(rows.flatMap((g: any) => g.members))] } }, select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
+    return { max: cfg.sanThoMax, items: rows.map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherName: g.teacher?.fullName ?? '', plate: g.vehicle?.plateNumber ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? '#' + id })), seatsLeft: Math.max(0, cfg.sanThoMax - g.members.length) })) };
+  }
   async saveConfig(u: AuthUser, b: any) {
     if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được đổi cấu hình.');
     const cfg = normalizePracticeConfig({ ...(await this.config()), ...(b ?? {}) });
@@ -413,6 +421,7 @@ export class PracticeService {
 @OfficeOnly()
 export class PracticeController {
   constructor(private s: PracticeService) {}
+  @Get('san-tho-groups') sanThoGroupsList(@CurrentUser() u: AuthUser) { return this.s.sanThoGroupsList(u); }
   @Get('queue') queue(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.queue(u, q); }
   @Get('suggest/:id') suggest(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Query() q: any) { return this.s.suggest(u, id, q.loai, q.dur, q.days); }
   @Post('schedule') schedule(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.schedule(u, b); }

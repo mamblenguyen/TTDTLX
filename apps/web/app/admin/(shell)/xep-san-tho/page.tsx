@@ -12,7 +12,9 @@ import { requirePage } from '@/lib/guard';
 import { isOffice } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { confirmSanThoAction } from './actions';
+import { dmy } from '@/lib/format';
+import { wdOf } from '@/lib/schedule';
+import { addToGroupsAction, confirmSanThoAction } from './actions';
 
 export const metadata: Metadata = { title: 'Chờ xếp sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -59,6 +61,8 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
   const r = await api<{ items: QueueItem[] }>('/practice/queue');
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
   const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
+  const gr = await api<{ max: number; items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; seatsLeft: number }[] }>('/practice/san-tho-groups');
+  const groups = gr.status < 400 ? gr.data.items : [];
   return (
     <>
       {head()}
@@ -89,6 +93,32 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
                 })}</tbody>
               </table>
             </div>
+          </form>
+        )}
+      </Card>
+      <Card className="mt-5">
+        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Thêm học viên vào buổi sân thô đã xếp ({groups.length})</h2>
+        <p className="mb-3 mt-0 text-[13px] text-slate-500">Buổi sân thô nhóm tối đa {gr.data?.max ?? 3} học viên. Tích các buổi muốn thêm người, tích học viên cần thêm rồi bấm nút. Hệ thống kiểm tra lại từng buổi (trùng lịch, hết chỗ…) và báo học viên.</p>
+        {!groups.length ? <p className="m-0 text-sm text-slate-500">Chưa có buổi sân thô nào sắp tới.</p> : (
+          <form action={addToGroupsAction}>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full min-w-[640px] border-collapse text-sm">
+                <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Ngày</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên đã có</th><th className="p-2.5">Chỗ trống</th></tr></thead>
+                <tbody>{groups.map((g) => (
+                  <tr key={g.id} className="border-t border-slate-100">
+                    <td className="p-2.5"><input type="checkbox" name="g" value={g.id} disabled={!g.seatsLeft} aria-label={`Chọn buổi ${dmy(g.date)} ${g.start}`} className="size-4 accent-brand" /></td>
+                    <td className="p-2.5">{wdOf(g.date)} {dmy(g.date)}</td><td className="p-2.5">{g.start}–{g.end}</td><td className="p-2.5">{g.teacherName} · {g.plate}</td>
+                    <td className="p-2.5">{g.members.map((m) => m.name).join(', ') || '—'}</td>
+                    <td className="p-2.5">{g.seatsLeft ? <Tag tone="ok">còn {g.seatsLeft}</Tag> : <Tag>đầy</Tag>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="mb-2 mt-4 text-sm font-semibold">Học viên cần thêm vào các buổi đã tích:</p>
+            {!items.length ? <p className="m-0 text-sm text-slate-500">Chưa có học viên nào đủ điều kiện học sân thô.</p> : (
+              <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">{items.map((s) => <label key={s.id} className="flex items-center gap-1.5"><input type="checkbox" name="s" value={s.id} className="size-4 accent-brand" />{s.name}</label>)}</div>
+            )}
+            <Button type="submit">Thêm học viên vào các buổi đã chọn</Button>
           </form>
         )}
       </Card>

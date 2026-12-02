@@ -2,7 +2,7 @@ import type { Config } from 'tailwindcss';
 
 /** Cấu hình Tailwind chuẩn cho giao diện Next.js mới (preflight bật). Hệ cũ dùng tailwind.config.js riêng. */
 const config: Config = {
-  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './hooks/**/*.{ts,tsx}'],
+  content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './hooks/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
