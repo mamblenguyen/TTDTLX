@@ -88,6 +88,8 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
     return x;
   });
   const sids = [...new Set(rows.map((r) => r.studentId))];
+  /** Buổi sân thô nhóm mới trong gói: ghi rõ những ai học chung (cùng giờ, cùng thầy, cùng xe là MỘT buổi). */
+  const groupText = (r: PlanRow) => { const names = [...new Set(rows.filter((o) => o.group === r.group).map((o) => o.studentName))]; return names.length > 1 ? `1 buổi học chung: ${names.join(' + ')} (${names.length}/${max} học viên)` : `Mở buổi nhóm mới (chưa có ai ghép, tối đa ${max})`; };
   return (
     <div>
       <label className="mb-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={on.size === rows.length} onChange={(e) => setOn(e.target.checked ? new Set(rows.map((r) => r.key)) : new Set())} className="size-4 accent-brand" />Chọn hoặc bỏ chọn tất cả</label>
@@ -99,7 +101,7 @@ export function PlanPicker({ rows, max }: { rows: PlanRow[]; max: number }) {
               <label key={r.key} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-100 py-2 text-sm first:border-t-0">
                 <input type="checkbox" name="pick" value={r.key} checked={on.has(r.key)} onChange={() => toggle(r)} className="size-4 accent-brand" />
                 <span className="min-w-[120px] font-semibold">{r.label}</span><span>{wdOf(r.date)} {dmy(r.date)} · {r.start}–{r.end}{r.night ? <Tag tone="info" className="ml-1.5">buổi tối</Tag> : null}</span><span className="text-slate-600">{r.teacherName} · {r.plate}</span>
-                <span className="text-xs text-slate-500">{r.category === 'san_tho' ? (r.joinSessionId ? `Ghép buổi đã có · ${r.seats}/${max} học viên` : r.seats === 1 ? `Mở buổi nhóm mới (tối đa ${max})` : `Ghép buổi nhóm · ${r.seats}/${max} học viên`) : ''}</span>
+                <span className="text-xs text-slate-500">{r.category === 'san_tho' ? (r.joinSessionId ? `Ghép vào buổi đã có · ${r.seats}/${max} học viên` : r.group ? groupText(r) : '') : ''}</span>
               </label>
             ))}
           </section>
