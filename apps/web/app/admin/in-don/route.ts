@@ -1,3 +1,4 @@
+import { publicUrl } from '@/lib/public-url';
 import { NextResponse } from 'next/server';
 import { esc } from '@/lib/print/esc';
 import { studentFormHtml } from '@/lib/print/student-form';
@@ -11,9 +12,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams, id = parseInt(q.get('id') ?? '0', 10) || 0, mau = q.get('mau') === 'xi' ? 'xi' : 'x';
   const me = await getMe();
-  if (!me || isStudent(me)) return NextResponse.redirect(new URL(me ? '/admin' : '/admin/dang-nhap', req.url), 303);
+  if (!me || isStudent(me)) return NextResponse.redirect(publicUrl(req, me ? '/admin' : '/admin/dang-nhap'), 303);
   const r = await api<{ name: string; meta: Record<string, string> }>(`/students/${id}/print`);
-  if (r.status !== 200) return NextResponse.redirect(new URL(adminUrl('hoc-vien', { msg: 'Không tìm thấy học viên.', type: 'error' }), req.url), 303);
+  if (r.status !== 200) return NextResponse.redirect(publicUrl(req, adminUrl('hoc-vien', { msg: 'Không tìm thấy học viên.', type: 'error' })), 303);
   const back = adminUrl('hoc-vien', { action: 'xem', id });
   const body = studentFormHtml(r.data.name, r.data.meta, process.env.SITE_NAME || 'Trung tâm đào tạo lái xe', mau);
   const title = mau === 'xi' ? 'Bản khai thời gian lái xe an toàn' : 'Đơn đề nghị học lái xe';

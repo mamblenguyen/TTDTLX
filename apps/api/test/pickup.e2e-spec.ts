@@ -166,6 +166,26 @@ describe('Rước học viên ở tỉnh', () => {
   });
 });
 
+describe('Hủy buổi: học viên và thầy luôn được báo (kể cả buổi thực hành không thuộc lớp nào)', () => {
+  it('hủy buổi sân thô không có lớp qua Lịch: báo học viên trong buổi và thầy; hủy buổi DAT đang có rước: báo người được rước', async () => {
+    const cal = async () => (await sched.get('/api/calendar/config').query({ ngay: d(9) }).expect(200)).body;
+    const hv = await prisma.student.create({ data: { fullName: 'HV Hủy buổi', status: 'Đang học', phone: '0900000099' } });
+    const san = await sanTho(d(9), hv.id); await prisma.session.update({ where: { id: san.id }, data: { teacherId: ids.teacher, vehicleId: ids.vehicle2 } });
+    const c0 = await cal(); const ev = c0.events.find((e: any) => e.id === san.id); expect(ev?.revision).toBeTruthy();
+    await sched.post('/api/calendar/write').send({ calendar_action: 'delete', id: san.id, revision: ev.revision, operation_token: c0.token }).expect(201);
+    expect(await prisma.session.count({ where: { id: san.id } })).toBe(0);
+    const mine = await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: hv.id, title: 'Lịch học đã hủy' } });
+    expect(mine).toHaveLength(1); expect(mine[0].message).toContain('Thực hành sân thô'); expect(mine[0].message).toContain('đã được hủy');
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.teacher, title: 'Lịch học đã hủy', message: { contains: 'Thực hành sân thô' } } })).toBeGreaterThan(0);
+    // buổi DAT có học viên được rước: hủy thì người được rước nhận tin
+    const datS = await dat(d(10), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent);
+    const rq = await prisma.pickupRequest.create({ data: { studentId: hv.id, kind: 'san_tho', sourceId: 999, date: dateToDb(d(10)), label: 'x', datSessionId: datS.id, extraMinutes: 100 } });
+    const c1 = await cal(); const ev2 = (await sched.get('/api/calendar/config').query({ ngay: d(10) }).expect(200)).body; const e2 = ev2.events.find((e: any) => e.id === datS.id);
+    await sched.post('/api/calendar/write').send({ calendar_action: 'delete', id: datS.id, revision: e2.revision, operation_token: ev2.token }).expect(201); void c1; void rq;
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: hv.id, title: 'Lịch rước cần sắp xếp lại' } })).toBe(1);
+  });
+});
+
 describe('Luồng: xếp gói rồi ghép rước từ lịch DAT bằng một nút', () => {
   it('xếp gói sân thô cho học viên ở tỉnh: lưu gói KHÔNG tự ghép rước; bấm ghép rước tự động thì ghép vào DAT cùng ngày và báo một tin', async () => {
     const t2 = (await prisma.staff.create({ data: { fullName: 'Thầy Hai', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } })).id;

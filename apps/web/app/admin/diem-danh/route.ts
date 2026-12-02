@@ -1,3 +1,4 @@
+import { publicUrl } from '@/lib/public-url';
 import { NextResponse } from 'next/server';
 import { api, apiForm, getMe } from '@/lib/server-api';
 import { FAIL_MSG } from '@/lib/biz';
@@ -10,9 +11,9 @@ export const dynamic = 'force-dynamic';
  * Là route riêng (không phải server action) vì hàng đợi offline gửi lại bằng POST thường khi có mạng.
  */
 export async function POST(req: Request) {
-  if (!(await getMe())) return NextResponse.redirect(new URL('/admin/dang-nhap', req.url), 303);
+  if (!(await getMe())) return NextResponse.redirect(publicUrl(req, '/admin/dang-nhap'), 303);
   const form = await req.formData(), sid = String(form.get('session_id') ?? '');
-  const back = (ok: boolean, msg: string) => NextResponse.redirect(new URL(adminUrl('lich-nghiep-vu', { session_id: sid, msg, type: ok ? 'success' : 'error' }), req.url), 303);
+  const back = (ok: boolean, msg: string) => NextResponse.redirect(publicUrl(req, adminUrl('lich-nghiep-vu', { session_id: sid, msg, type: ok ? 'success' : 'error' })), 303);
   if (form.get('is_dat') === '1') {   // buổi chạy DAT: gửi nguyên biểu mẫu (kèm ảnh) lên API
     const fd = new FormData();
     for (const [k, v] of form.entries()) {
