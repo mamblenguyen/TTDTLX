@@ -41,7 +41,7 @@ export class PracticeService {
     const cfg = normalizePracticeConfig({ ...(await this.config()), ...(b ?? {}) });
     await this.settings.set(u, PRACTICE_CONFIG_KEY, cfg);
     await this.audit.log(u, 'config', 'xep-thuc-hanh', 0, 'Cấu hình sân thô');
-    return { message: `Đã lưu: buổi sân thô tối đa ${cfg.sanThoMax} học viên, thời lượng gợi ý ${cfg.sanThoDuration} phút.`, config: cfg };
+    return { message: `Đã lưu: buổi sân thô tối đa ${cfg.sanThoMax} học viên, thời lượng gợi ý ${cfg.sanThoDuration} phút; ${cfg.sanThoAuto ? 'tự xếp sân thô cho mọi học viên' : 'chỉ xếp sân thô cho người chọn học'}.`, config: cfg };
   }
 
   /* ---------- học viên có học sân thô (tự chọn) không ---------- */
@@ -312,7 +312,7 @@ export class PracticeService {
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
         return n;
       }).filter((n) => n.sessions > 0 || n.km > 0 || n.hours > 0);
-      const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : this.wantOf(r);
+      const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil(st.min - st.done - 1e-9) - upSan) : 0;
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }

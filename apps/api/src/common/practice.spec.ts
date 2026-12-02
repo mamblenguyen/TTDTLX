@@ -61,8 +61,8 @@ describe('sân thô (tự chọn)', () => {
     expect(sanThoOpen(null, 'yes')).toBe(false);
   });
   it('cấu hình: mặc định 3 học viên / 90 phút; giá trị sai quay về mặc định', () => {
-    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
-    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60 })).toEqual({ sanThoMax: 2, sanThoDuration: 60 });
-    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
+    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
+    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60, sanThoAuto: true })).toEqual({ sanThoMax: 2, sanThoDuration: 60, sanThoAuto: true });
+    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
   });
 });

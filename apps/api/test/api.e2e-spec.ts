@@ -3142,7 +3142,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
 
   it('cấu hình chỉ quản trị viên sửa; mục sân thô là tự chọn, không tính "còn thiếu bắt buộc"', async () => {
     await sched.put('/api/practice/config').send({ sanThoMax: 3 }).expect(403);
-    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90 });
+    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
     const me = (await sched.get('/api/practice/queue').expect(200)).body.items.find((x: any) => x.id === X);
     expect(me.needs.map((n: any) => n.loai)).toEqual(['sa_hinh']);
     expect(me.sanTho).toMatchObject({ done: 0, min: 4, max: 6, want: '', open: true });
@@ -3356,6 +3356,18 @@ describe('Xếp trọn gói + báo một lượt', () => {
     const none = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14, sanThoIds: [] }).expect(201)).body;
     expect(none.items.filter((x: any) => x.category === 'san_tho')).toEqual([]);
     expect(await prisma.student.findUnique({ where: { id: R }, select: { data: true } }).then((x: any) => x.data.sanTho)).toBeUndefined();   // không ghi vào hồ sơ
+  });
+
+  it('bật "Tự xếp sân thô cho mọi học viên": người chưa hỏi cũng được xếp, người ghi rõ không học thì không', async () => {
+    await prisma.student.update({ where: { id: R }, data: { data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-05T01:00:00.000Z' }, sanTho: { want: 'no', by: 'staff' } } } });
+    await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: true }).expect(200);
+    try {
+      const auto = (await sched.post('/api/practice/plan').send({ studentIds: [P, Q, R], days: 14 }).expect(201)).body;
+      expect(count(auto.items, P, 'san_tho')).toBe(2); expect(count(auto.items, Q, 'san_tho')).toBe(2); expect(count(auto.items, R, 'san_tho')).toBe(0);   // R đã ghi rõ không học
+    } finally {
+      await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }).expect(200);
+      await prisma.student.update({ where: { id: R }, data: { data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-05T01:00:00.000Z' } } } });
+    }
   });
 
   it('lưu gói: tạo đủ buổi (buổi nhóm gộp đúng người), báo MỘT tin cho mỗi học viên và mỗi giáo viên; học viên chọn nhận Zalo vào hàng đợi báo tay', async () => {
