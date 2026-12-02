@@ -35,7 +35,10 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
     if (!ids.length) back('Hãy tích chọn ít nhất một học viên.');
     const counts: Record<number, { san_tho: number }> = {};
     for (const i of ids) counts[i] = { san_tho: Math.max(0, Math.min(20, Math.trunc(Number(one('n_' + i))) || 0)) };
-    const r = await api<{ items: PlanRow[]; maxPerSession: number; skipped: { name: string; reason: string }[]; shortfalls: { studentName: string; missing: number }[] }>('/practice/plan', { body: { studentIds: ids, days, only: ['san_tho'], sanThoIds: ids, counts } });
+    const teacherId = Number(one('teacherId')) || 0, startTime = /^d{2}:d{2}$/.test(one('startTime') ?? '') ? one('startTime')! : '', fromDate = /^d{4}-d{2}-d{2}$/.test(one('fromDate') ?? '') ? one('fromDate')! : '';
+    const cfgR = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
+    const teachers = (cfgR.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? ''));
+    const r = await api<{ items: PlanRow[]; maxPerSession: number; skipped: { name: string; reason: string }[]; shortfalls: { studentName: string; missing: number }[] }>('/practice/plan', { body: { studentIds: ids, days, only: ['san_tho'], sanThoIds: ids, counts, ...(teacherId ? { teacherId } : {}), ...(startTime ? { startTime } : {}), ...(fromDate ? { fromDate } : {}) } });
     if (r.status >= 400) back((r.data as any)?.message || FAIL_MSG);
     const d = r.data, rows = [...d.items].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start) || String(a.studentName).localeCompare(String(b.studentName), 'vi'));
     const slim = d.items.map((i: any) => ({ key: i.key, studentId: i.studentId, category: i.category, date: i.date, start: i.start, end: i.end, teacherId: i.teacherId, vehicleId: i.vehicleId, joinSessionId: i.joinSessionId, group: i.group, seats: i.seats }));
@@ -46,6 +49,18 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
           <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Xếp sân thô — xem trước</h2>
           <p className="mb-3 mt-0 text-sm"><Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-san-tho')}>← Danh sách chờ xếp sân thô</Link></p>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Hệ thống chia giờ và thầy trong đúng khung thầy nhận dạy, không trùng thầy, xe hoặc lịch của học viên, và ghép nhiều học viên vào chung một buổi (tối đa {d.maxPerSession} người). Bỏ chọn buổi nào không muốn rồi bấm <strong>Xếp và báo học viên</strong>.</p>
+          <form method="get" className="mb-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Lịch chung cho cả nhóm</h3>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Chọn một lần, áp dụng cho tất cả học viên đang xếp: thầy dạy, giờ bắt đầu, ngày bắt đầu. Để trống thì hệ thống tự chọn thầy và giờ phù hợp. Bấm <strong>Áp dụng</strong> để xếp lại.</p>
+            <input type="hidden" name="plan" value="1" />{ids.map((i) => <span key={i}><input type="hidden" name="ids" value={i} /><input type="hidden" name={`n_${i}`} value={one('n_' + i) ?? ''} /></span>)}
+            <div className="flex flex-wrap items-end gap-x-4 gap-y-2 text-sm">
+              <label className="grid gap-1 font-semibold text-slate-700">Thầy dạy<select name="teacherId" defaultValue={teacherId || ''} className={sel + ' font-normal'}><option value="">Tự chọn thầy phù hợp</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+              <label className="grid gap-1 font-semibold text-slate-700">Giờ bắt đầu<select name="startTime" defaultValue={startTime} className={sel + ' font-normal'}><option value="">Tự chọn giờ</option>{['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+              <label className="grid gap-1 font-semibold text-slate-700">Từ ngày<input type="date" name="fromDate" defaultValue={fromDate} className={sel + ' font-normal'} /></label>
+              <label className="grid gap-1 font-semibold text-slate-700">Xếp trong<select name="days" defaultValue={days} className={sel + ' font-normal'}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label>
+              <Button type="submit" variant="secondary">Áp dụng</Button>
+            </div>
+          </form>
           {d.skipped.map((s) => <p key={s.name} className="my-1 text-sm text-slate-600"><strong>{s.name}:</strong> {s.reason}</p>)}
           {d.shortfalls.map((s) => <Alert key={s.studentName}><strong>{s.studentName}</strong>: chưa đủ giờ trống cho {s.missing} buổi sân thô trong {days} ngày tới. Thử chọn nhiều ngày hơn.</Alert>)}
         </Card>

@@ -115,3 +115,16 @@ describe('Xếp trọn gói: học viên ở xa ghép buổi sân thô có sẵn
     expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ joinSessionId: 77, seats: 2 });
   });
 });
+
+describe('Xếp trọn gói: lịch chung (chọn thầy và giờ cho cả nhóm)', () => {
+  const two = (o: Partial<PlanInput> = {}) => base([student(1, [], { sanThoRemaining: 2, teachers: [teacher(1, 'Thầy A'), teacher(2, 'Thầy B')] as any }), student(2, [], { sanThoRemaining: 2, teachers: [teacher(1, 'Thầy A'), teacher(2, 'Thầy B')] as any })], { vehicles: [vehicle(1, '65A-1'), vehicle(2, '65A-2')] as any, ...o });
+  it('chọn thầy: mọi buổi đều của thầy đó và hai học viên vẫn vào chung buổi', () => {
+    const r = planPackage(two({ teacherId: 2 }));
+    expect(r.items).toHaveLength(4); expect(r.items.every((x) => x.teacherId === 2)).toBe(true);
+    const keys = new Set(r.items.map((x) => `${x.date}|${x.start}`)); expect(keys.size).toBe(2);   // 2 buổi chung, mỗi buổi 2 người
+  });
+  it('chọn giờ bắt đầu: mọi buổi bắt đầu đúng giờ đó', () => {
+    const r = planPackage(two({ startTime: '09:00' }));
+    expect(r.items).toHaveLength(4); expect(r.items.every((x) => x.start === '09:00')).toBe(true);
+  });
+});
