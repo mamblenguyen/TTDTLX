@@ -53,6 +53,7 @@ export class TienDoService {
     return {
       id, name: s.fullName, info: `${s.profileCode ?? ''} · Hạng ${s.licenseClass ?? ''}${s.class?.name ? ' · Lớp ' + s.class.name : ''}${s.currentLicense ? ' · Nâng từ hạng ' + s.currentLicense : ''}`, hasRows: !!e.prog?.rows.length,
       overall: overallPercent(items), ready: e.ready, reasons: e.reasons, status: s.status,
+      online: (() => { const o = items.find((p: any) => p.row.loai === 'ly_thuyet_online'); return o ? { required: Number(o.row.so_luong), hours: Number(o.value), done: !!o.ok } : null; })(),
       items: items.map((p) => ({ name: p.row.ten, required: !!p.row.bat_buoc, note: p.row.ghi_chu ?? '', tracked: p.tracked, text: p.tracked ? itemText(p) : 'Theo dõi ngoài hệ thống', pct: p.tracked ? itemPercent(p) : null, status: itemStatus(p) })),
       done, upcoming,
     };

@@ -17,7 +17,7 @@ const WD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu'
 const select = 'block min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 interface Mode { weekday: number; start: string; end: string; place?: string; joinUrl?: string; passcode?: string }
-interface Data { config: { online: Mode; offline: Mode; sessions: number; leadHours: number; teacherId: number; enabled: boolean; autoApprove?: boolean; licenses: string[] }; teacher: { id: number; name: string } | null; teachers: { id: number; name: string; type: string }[] }
+interface Data { config: { online: Mode; offline: Mode; sessions: number; leadHours: number; teacherId: number; enabled: boolean; autoApprove?: boolean; licenses: string[]; lms?: { url: string; account: string; password: string } }; teacher: { id: number; name: string } | null; teachers: { id: number; name: string; type: string }[] }
 
 /** Cài đặt → Lịch lý thuyết: thứ, giờ, địa chỉ, link học dùng chung cho mọi học viên (chỉ quản trị viên sửa được). */
 export default async function TheoryConfigPage() {
@@ -55,6 +55,14 @@ export default async function TheoryConfigPage() {
             <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="enabled" value="1" defaultChecked={g.enabled} className="size-4 accent-brand" />Bật xếp lịch lý thuyết tự động</label>
             <label className="mb-2 flex items-center gap-2 text-sm"><input type="checkbox" name="autoApprove" value="1" defaultChecked={g.autoApprove === true} className="size-4 accent-brand" />Tự xếp lịch ngay khi học viên chọn hình thức (bỏ qua bước duyệt của văn phòng; để tắt thì văn phòng duyệt ngày nào cũng được)</label>
             <p className="m-0 text-[13px] text-slate-500">Áp dụng cho hạng: {g.licenses.join(', ')}.{teacher ? '' : <strong> Chưa có giáo viên lý thuyết đang làm việc — các buổi sẽ chưa gán giáo viên.</strong>}</p>
+          </Card>
+          <Card className="mb-4"><h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học online 120 giờ tại trung tâm</h2>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Thông tin này được gửi kèm tin lịch lý thuyết và khi bấm "Gửi link học và tài khoản" ở Tiến độ học. Tài khoản ghi "số CCCD" thì tin sẽ ghi sẵn số CCCD của từng học viên.</p>
+            <div className="grid gap-x-4 sm:grid-cols-3">
+              <BizField name="lms_url" f={{ label: 'Link học online', value: g.lms?.url ?? '' }} />
+              <BizField name="lms_account" f={{ label: 'Tài khoản đăng nhập', value: g.lms?.account ?? '' }} />
+              <BizField name="lms_password" f={{ label: 'Mật khẩu mặc định', value: g.lms?.password ?? '' }} />
+            </div>
           </Card>
           {mode('online', 'Học online')}{mode('offline', 'Học trực tiếp')}
         </fieldset>

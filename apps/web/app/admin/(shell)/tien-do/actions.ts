@@ -6,6 +6,21 @@ import { api, getMe } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 
+/** Tick / bỏ tick "đã học xong 120 giờ lý thuyết online". */
+export async function onlineDoneAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0;
+  const r = await api<{ message?: string }>(`/students/${id}/online-done`, { body: { on: String(form.get('on') ?? '') === '1' } });
+  redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
+}
+/** Gửi học viên link học online 120 giờ và tài khoản đăng nhập. */
+export async function onlineInfoAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0;
+  const r = await api<{ message?: string }>(`/students/${id}/online-info`, { body: {} });
+  redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
+}
+
 /** Chuyển học viên đủ nội dung học sang trạng thái Chờ thi bằng một nút. */
 export async function readyForExamAction(form: FormData): Promise<void> {
   if (!(await getMe())) redirect('/admin/dang-nhap');

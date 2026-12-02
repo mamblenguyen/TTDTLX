@@ -14,7 +14,6 @@ export const metadata: Metadata = { title: 'Lịch' };
 export default async function CalendarPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { me, shell } = await requirePage('lich-ca-nhan', { allowStudent: true });
   const q = new URLSearchParams(); for (const k of ['ngay', 'che_do', 'giao_vien', 'xe', 'loai', 'lop', 'event']) if (searchParams[k]) q.set(k, searchParams[k]!);
-  if (!q.get('che_do') && me.role === 'admin') q.set('che_do', 'week');   // quản trị mở Lịch ở chế độ xem tuần
   const student = me.role === 'hoc_vien';
   const [r, w, pn] = await Promise.all([api<CalConfig & { message?: string }>(`/calendar/config${q.size ? `?${q}` : ''}`), student ? Promise.resolve({ status: 0, data: [] as never[] }) : api<{ id: number; kind: string; studentName: string; toTeacher: string; toVehicle: string; to?: { ngay: string; gio_bat_dau: string; gio_ket_thuc: string } }[]>('/booking/waiting'), student ? api<Panel>('/booking/panel') : Promise.resolve(null)]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: r.data?.message || 'Bạn không có quyền.', type: 'error' }));
