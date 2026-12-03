@@ -70,7 +70,7 @@ export function teacherIssues(t: TeacherFacts, kind: 'Lý thuyết' | 'Thực h�
   if (kind === 'Thực hành') {
     for (const e of [t.permitExpiry, t.licenseExpiry]) if (e !== '' && (!isDate(e) || e < date)) { out.push('Giấy phép/GPLX đã hết hạn tại ngày dạy.'); break; }
     const allowed = t.specialty.split(/[,;\s]+/u).filter(Boolean);
-    if (license && allowed.length && !allowed.includes(license)) out.push('Chuyên môn phải khai báo mã hạng được dạy, phân cách bằng dấu phẩy.');
+    if (license && allowed.length && !/^(TẤT|TOÀN|ALL)/i.test(t.specialty.trim()) && !allowed.includes(license)) out.push('Chuyên môn phải khai báo mã hạng được dạy, phân cách bằng dấu phẩy.');
   }
   return out;
 }

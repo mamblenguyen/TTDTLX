@@ -89,7 +89,7 @@ export function teacherIssues(t: TeacherLite | null | undefined, kind: string, h
   if (kind === 'Thực hành') {
     if (t.permitExpiry && t.permitExpiry < date) issues.push('Giấy phép dạy thực hành đã hết hạn tại ngày học.');
     const allowed = String(t.specialty ?? '').split(/[,;\s]+/).filter(Boolean);
-    if (hang && allowed.length && !allowed.includes(hang)) issues.push('Chuyên môn phải khai báo mã hạng được dạy, phân cách bằng dấu phẩy.');
+    if (hang && allowed.length && !/^(TẤT|TOÀN|ALL)/i.test(String(t.specialty ?? '').trim()) && !allowed.includes(hang)) issues.push('Chuyên môn phải khai báo mã hạng được dạy, phân cách bằng dấu phẩy.');
   }
   return issues;
 }
