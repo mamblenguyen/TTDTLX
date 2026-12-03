@@ -1,0 +1,64 @@
+"use strict";(()=>{var e={};e.id=9901,e.ids=[9901],e.modules={72934:e=>{e.exports=require("next/dist/client/components/action-async-storage.external.js")},54580:e=>{e.exports=require("next/dist/client/components/request-async-storage.external.js")},45869:e=>{e.exports=require("next/dist/client/components/static-generation-async-storage.external.js")},20399:e=>{e.exports=require("next/dist/compiled/next-server/app-page.runtime.prod.js")},30517:e=>{e.exports=require("next/dist/compiled/next-server/app-route.runtime.prod.js")},63623:(e,t,i)=>{i.r(t),i.d(t,{originalPathname:()=>w,patchFetch:()=>$,requestAsyncStorage:()=>x,routeModule:()=>f,serverHooks:()=>y,staticGenerationAsyncStorage:()=>b});var n={};i.r(n),i.d(n,{GET:()=>v,dynamic:()=>m});var a=i(63036),s=i(5736),o=i(15262),r=i(60942),l=i(61500),d=i(42198),c=i(20716),p=i(47519);let h=(e,t,i="")=>`<span class="v ${i}" contenteditable="true" spellcheck="false" data-k="${e}">${(0,p.v)(t)}</span>`,u=e=>"hoc-vien"===e?[{href:(0,c.X)("hoc-vien"),label:"← Danh s\xe1ch học vi\xean"},{href:(0,c.X)("hoc-vien",{action:"them"}),label:"+ Th\xeam học vi\xean mới"}]:[{href:(0,c.X)("hoc-phi"),label:"← Học ph\xed / C\xf4ng nợ"}];var g=i(71838);let m="force-dynamic";async function v(e){let t=new URL(e.url).searchParams,i=parseInt(t.get("id")??"0",10)||0,n="phu-phi"===t.get("loai"),a=t.get("from")??"";if(!await (0,l.jo)())return r.NextResponse.redirect(new URL("/admin/dang-nhap",e.url),303);let s=await (0,l.hi)(n?`/hoc-phi/extra-receipt/${i}`:`/hoc-phi/receipt/${i}`);if(s.status>=400||s.data.amount<0){let t;return t="Phiếu thu kh\xf4ng hợp lệ hoặc kh\xf4ng in được (chứng từ điều chỉnh).",r.NextResponse.redirect(new URL((0,c.X)("hoc-phi",{msg:t,type:"error"}),e.url),303)}let o="hoc-vien"===a?(await l.hi("/drafts/note-take",{body:{}})).data?.text??"":"",m=(0,g.q5)(o),v=m?`T\xe0i khoản học vi\xean (chỉ hiện một lần): ${m.user} / ${m.pass}`:o,f=[t.get("msg"),v].filter(Boolean).join(" — ")||void 0;return new Response(function(e,t){let[i,n,a]=(e.date??"").split("-"),s=function(e){if("extra"===e.kind)return e.note||e.feeType||"Khoản ph\xed kh\xe1c";let t=`Học ph\xed${e.licenseClass?" hạng "+e.licenseClass:""}`,i=1===e.installments.length?`${t} - đợt ${e.installments[0]}`:t;return e.note?`${i} — ${e.note}`:i}(e),o=/thu hộ/i.test(s)||/thu hộ/i.test(e.feeType??""),r=t.extra??{},l=(0,d.Y4)(e.amount);return`<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phiếu thu ${(0,p.v)(e.code)}</title>
+<style>
+@page{size:A5 landscape;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;background:#e9ecf3;font-family:"Times New Roman",Times,serif;color:#000}
+.tools{max-width:210mm;margin:10px auto;padding:8px 12px;font:14px/1.4 Arial,sans-serif;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#fff;border-radius:6px}
+.tools button,.tools a.b{background:#1c2b63;color:#fff;border:0;border-radius:4px;padding:7px 14px;cursor:pointer;text-decoration:none;font:14px Arial,sans-serif}
+.tools .ok{color:#136f2b;font-weight:bold;width:100%}.tools .hint{color:#555;font-size:12px;width:100%}
+.sheet{position:relative;width:210mm;height:148mm;margin:0 auto 20px;background:#fff;padding:7mm 10mm 6mm;font-size:12.5pt;line-height:1.35;overflow:hidden}
+.blue{color:#1c2b63}.it{font-style:italic}.b{font-weight:bold}
+.top{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:6px}
+.top .l{font-style:italic;font-size:11pt}.top .c{text-align:center}.top .r{font-size:10.5pt}
+.title{font-size:23pt;font-weight:bold;letter-spacing:3px;line-height:1.1;color:#1c2b63}
+.r .form{font-weight:bold;color:#1c2b63;text-align:right}.r small{display:block;font-style:italic;font-size:8pt;text-align:right;color:#1c2b63;line-height:1.15}
+.r .nc{padding-left:30%}
+.row{display:flex;align-items:baseline;gap:5px;margin-top:2px}
+.row .lb{white-space:nowrap;color:#1c2b63}
+.v{flex:1;border-bottom:1px dotted #000;min-height:1.3em;padding:0 2px;color:#000;outline:none}
+.v:focus{background:#fffbe0}.v.sh{flex:0 0 38mm}.v.dd{flex:0 0 auto;min-width:8mm;text-align:center}
+.top .l .v,.top .c .v,.r .v{display:inline-block;min-width:20mm}
+.sign{display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;margin-top:4px;position:relative}
+.sign .t{font-weight:bold;color:#1c2b63;text-transform:uppercase;font-size:11.5pt}.sign .s{font-style:italic;font-size:10.5pt;color:#1c2b63}
+.sign .space{height:13mm;display:flex;align-items:center;justify-content:center}
+.sign .name{font-weight:bold}
+.stamp{display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-8deg);border:2px solid #d4141c;color:#d4141c;font:bold 17pt Arial,sans-serif;padding:2px 14px;letter-spacing:2px;opacity:.85;pointer-events:none}
+.stamp.on{display:block}
+.rec{margin-top:3px}
+.sign2{display:grid;grid-template-columns:1fr 1fr;margin-top:3px;text-align:center}
+.sign2 .rt{text-align:right;padding-right:8mm;font-style:italic;color:#1c2b63}
+.foot{margin-top:6px;font-size:10.5pt;color:#1c2b63}
+@media print{html,body{background:#fff}.tools{display:none}.sheet{margin:0;box-shadow:none}.v:focus{background:none}}
+</style></head><body>
+<div class="tools"><button type="button" onclick="window.print()">In phiếu thu</button>
+<label><input type="checkbox" id="thuho"${o?" checked":""}> Th\xeam dấu THU HỘ</label>
+${t.back.map(e=>`<a class="b" href="${(0,p.v)(e.href)}">${(0,p.v)(e.label)}</a>`).join("")}
+${t.flash?`<div class="ok">${(0,p.v)(t.flash)}</div>`:""}
+<div class="hint">Bấm v\xe0o chữ đen để sửa (Enter = xong); khi in tắt đầu trang/ch\xe2n trang, tỷ lệ 100%, khổ A5 ngang.</div></div>
+<div class="sheet" id="sheet">
+<div class="top">
+ <div class="l"><div>Đơn vị: ${h("unit",t.unit)}</div><div>M\xe3 QHNS: ${h("qhns",r.unitCode??"")}</div></div>
+ <div class="c"><div class="title">PHIẾU THU</div><div class="it">Ng\xe0y ${h("d",a??"","dd")} th\xe1ng ${h("m",n??"","dd")} năm ${h("y",i??"","dd")}</div><div>Số: ${h("no",e.code)}</div></div>
+ <div class="r"><div class="form">Mẫu số: C40-BB</div><small>(Ban h\xe0nh k\xe8m theo Th\xf4ng tư số 107/2017/TT-BTC ng\xe0y 10/10/2017 của Bộ T\xe0i ch\xednh)</small><div class="nc">Quyển số: ${h("book",r.book??"")}</div><div class="nc">Nợ: ${h("debit",r.debit??"")}</div><div class="nc">C\xf3: ${h("credit",r.credit??"")}</div></div>
+</div>
+<div class="row"><span class="lb">Họ v\xe0 t\xean người nộp tiền:</span>${h("payer",e.student)}</div>
+<div class="row"><span class="lb">Địa chỉ:</span>${h("addr",e.address||t.fallbackAddress||"")}</div>
+<div class="row"><span class="lb">Nội dung:</span>${h("content",s)}</div>
+<div class="row"><span class="lb">Số tiền:</span>${h("amt",l,"sh")}<span class="lb">(Loại tiền):</span>${h("cur","VNĐ")}</div>
+<div class="row"><span class="lb">(Viết bằng chữ):</span>${h("words",t.words)}</div>
+<div class="row"><span class="lb">K\xe8m theo:</span>${h("att","")}</div>
+<div class="sign">
+ <div><div class="t">Thủ trưởng đơn vị</div><div class="s">(K\xfd, họ t\xean, đ\xf3ng dấu)</div><div class="space"></div></div>
+ <div><div class="t">Kế to\xe1n trưởng</div><div class="s">(K\xfd, họ t\xean)</div><div class="space"></div></div>
+ <div><div class="t">Người lập</div><div class="s">(K\xfd, họ t\xean)</div><div class="space"><span class="name v ![flex:0_1_auto] ![border:0]" contenteditable="true" spellcheck="false">${(0,p.v)(e.collector)}</span></div></div>
+ <div class="stamp${o?" on":""}" id="stamp">THU HỘ</div>
+</div>
+<div class="rec">Đ\xe3 nhận đủ số tiền:&nbsp; - bằng số: ${h("recnum",l+" VNĐ")}</div>
+<div class="row ![margin-top:0]"><span class="lb">&nbsp;&nbsp;- Bằng chữ:</span>${h("recwords",t.words)}</div>
+<div class="sign2"><div><div class="b blue">NGƯỜI NỘP</div><div class="it blue">(K\xfd, họ t\xean)</div></div><div><div class="rt">Ng\xe0y…….th\xe1ng …….năm …….</div><div class="b blue">THỦ QUỸ</div><div class="it blue">(K\xfd, họ t\xean)</div></div></div>
+<div class="foot">+ Tỷ gi\xe1 ngoại tệ (v\xe0ng bạc, đ\xe1 qu\xfd): ${h("fx","")}<br>+ Số tiền quy đổi: ${h("conv","")}</div>
+</div>
+<script>
+document.getElementById('thuho').addEventListener('change',function(){document.getElementById('stamp').classList.toggle('on',this.checked)});
+document.querySelectorAll('[contenteditable]').forEach(function(e){e.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();e.blur()}})});
+</script></body></html>`}(s.data,{unit:process.env.SITE_NAME||"Trung t\xe2m đ\xe0o tạo l\xe1i xe",words:s.data.words,back:u("hoc-vien"===a?"hoc-vien":"hoc-phi"),flash:f}),{headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}})}let f=new a.AppRouteRouteModule({definition:{kind:s.x.APP_ROUTE,page:"/admin/phieu-thu/route",pathname:"/admin/phieu-thu",filename:"route",bundlePath:"app/admin/phieu-thu/route"},resolvedPagePath:"e:\\LapTrinh\\Web\\TTDTLX\\apps\\web\\app\\admin\\phieu-thu\\route.ts",nextConfigOutput:"",userland:n}),{requestAsyncStorage:x,staticGenerationAsyncStorage:b,serverHooks:y}=f,w="/admin/phieu-thu/route";function $(){return(0,o.patchFetch)({serverHooks:y,staticGenerationAsyncStorage:b})}},71838:(e,t,i)=>{i.d(t,{gi:()=>a,q5:()=>s});let n="[TK]",a=e=>`${n}${[e.phone,e.user,e.pass,e.name].join("	")}`;function s(e){if(!e.startsWith(n))return null;let[t="",i="",a="",s=""]=e.slice(n.length).split("	");return i&&a?{phone:t,user:i,pass:a,name:s}:null}},42198:(e,t,i)=>{i.d(t,{Hc:()=>o,WF:()=>d,Y4:()=>n,lO:()=>l,tT:()=>r,ux:()=>a});let n=(e,t=0)=>(Number(e)||0).toLocaleString("en-US",{minimumFractionDigits:t,maximumFractionDigits:t}),a=e=>e&&/^\d{4}-\d{2}-\d{2}/.test(e)?`${e.slice(8,10)}/${e.slice(5,7)}/${e.slice(0,4)}`:"",s=["Chủ nhật","Thứ Hai","Thứ Ba","Thứ Tư","Thứ Năm","Thứ S\xe1u","Thứ Bảy"],o=e=>s[new Date(e+"T12:00:00Z").getUTCDay()]??"",r=()=>new Date(Date.now()+252e5).toISOString().slice(0,10),l=e=>e>99?"99+":String(e),d=e=>e.replace(/(?<![\d-])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])/g,"$3/$2/$1")},47519:(e,t,i)=>{i.d(t,{v:()=>n});let n=e=>String(e??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;")},61500:(e,t,i)=>{i.d(t,{hi:()=>o,hF:()=>r,xR:()=>l,TA:()=>c,jo:()=>d,v3:()=>p});var n=i(76321),a=i(9362);let s=()=>process.env.API_URL||"http://localhost:4000";async function o(e,t={}){let i=(0,a.headers)(),n=(i.get("x-forwarded-for")??i.get("x-real-ip")??"").split(",")[0].trim(),o=(0,a.cookies)().toString(),r=await fetch(`${s()}/api${e}`,{method:t.method??(t.body?"POST":"GET"),cache:"no-store",headers:{...o?{cookie:o}:{},...n?{"x-forwarded-for":n}:{},...t.body?{"content-type":"application/json"}:{}},body:t.body?JSON.stringify(t.body):void 0});return{status:r.status,data:await r.json().catch(()=>({})),setCookies:r.headers.getSetCookie?.()??[]}}async function r(e,t){let i=(0,a.headers)(),n=(i.get("x-forwarded-for")??i.get("x-real-ip")??"").split(",")[0].trim(),o=(0,a.cookies)().toString(),r=await fetch(`${s()}/api${e}`,{method:"POST",cache:"no-store",headers:{...o?{cookie:o}:{},...n?{"x-forwarded-for":n}:{}},body:t});return{status:r.status,data:await r.json().catch(()=>({})),setCookies:r.headers.getSetCookie?.()??[]}}function l(e){let t=(0,a.cookies)();for(let i of e){let e=function(e){let t=e.split(";").map(e=>e.trim()).filter(Boolean),i=t.shift();if(!i||!i.includes("="))return null;let n=i.indexOf("="),a={name:i.slice(0,n),value:i.slice(n+1)};for(let e of t){let t=e.indexOf("="),i=(t<0?e:e.slice(0,t)).toLowerCase(),n=t<0?"":e.slice(t+1);if("path"===i)a.path=n;else if("httponly"===i)a.httpOnly=!0;else if("secure"===i)a.secure=!0;else if("samesite"===i){let e=n.toLowerCase();("lax"===e||"strict"===e||"none"===e)&&(a.sameSite=e)}else if("max-age"===i){let e=Number(n);Number.isFinite(e)&&(a.maxAge=e)}else if("expires"===i){let e=new Date(n);Number.isNaN(e.getTime())||(a.expires=e)}}return a}(i);e&&t.set(e.name,e.value,{path:e.path??"/",httpOnly:e.httpOnly,secure:e.secure,sameSite:e.sameSite,maxAge:e.maxAge,expires:e.expires})}}let d=(0,n.cache)(async()=>{if(!(0,a.cookies)().toString())return null;let e=await o("/auth/me").catch(()=>null);return e&&200===e.status?e.data:null});async function c(){let e=await o("/auth/status").catch(()=>null);return e&&200===e.status?e.data:{hasStaff:!0}}let p=(0,n.cache)(async e=>{if(e.isStudent)return{pending:{total:0}};let[t,i]=await Promise.all([o("/dashboard/pending").catch(()=>null),o("/branches/filter").catch(()=>null)]);return{pending:t&&200===t.status?t.data:{total:0},branch:i&&200===i.status?i.data:void 0}})},20716:(e,t,i)=>{function n(e="dashboard",t={}){let i="/admin"+("dashboard"===e?"":"/"+e.toLowerCase().replace(/[^a-z0-9_-]/g,"")),n=Object.entries(t).filter(([,e])=>null!=e).map(([e,t])=>`${encodeURIComponent(e)}=${encodeURIComponent(String(t))}`).join("&");return n?`${i}?${n}`:i}i.d(t,{X:()=>n})}};var t=require("../../../webpack-runtime.js");t.C(e);var i=e=>t(t.s=e),n=t.X(0,[1193,9362,1746],()=>i(63623));module.exports=n})();

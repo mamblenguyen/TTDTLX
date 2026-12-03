@@ -2,15 +2,16 @@
  * NGUYÊN TẮC BẢO MẬT: chỉ lưu đệm tệp tĩnh công khai (/assets/*, phông chữ). KHÔNG BAO GIỜ lưu trang /admin, /api,
  * tệp giấy tờ hay bất kỳ phản hồi nào có dữ liệu theo người dùng; mọi yêu cầu đó luôn đi thẳng ra mạng.
  * Khi mất mạng, trang điều hướng chỉ hiện trang "mất kết nối" tĩnh (không có dữ liệu cá nhân). */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const STATIC = 'dtlx-static-' + VERSION;
 const OFFLINE_URL = '/assets/offline.html';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(STATIC).then((c) => c.add(new Request(OFFLINE_URL, { cache: 'reload' }))).then(() => self.skipWaiting()));
+  // Lưu sẵn trang "mất kết nối" chỉ là phụ: lỗi ở bước này (mạng, bộ nhớ đệm của iPhone…) không được làm hỏng việc cài service worker, vì thông báo đẩy cần nó kích hoạt.
+  e.waitUntil(caches.open(STATIC).then((c) => c.add(new Request(OFFLINE_URL, { cache: 'reload' }))).catch(() => undefined).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('dtlx-') && k !== STATIC).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('dtlx-') && k !== STATIC).map((k) => caches.delete(k)))).catch(() => undefined).then(() => self.clients.claim()));
 });
 self.addEventListener('message', (e) => {
   // Đăng xuất: xóa mọi đệm (phòng hờ) rồi nạp lại trang tĩnh
