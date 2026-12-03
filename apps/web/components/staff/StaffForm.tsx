@@ -1,4 +1,5 @@
 import { PasswordInput } from '@/components/ui/PasswordInput';
+import { HangPicker } from '@/components/staff/HangPicker';
 import { BizField } from '@/components/forms/BizForm';
 import { DocIntake, type DocItem } from '@/components/documents/DocIntake';
 import { isHiddenPage } from '@/lib/menu-data.ts';
@@ -48,7 +49,7 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
       <DocIntake docs={f.docs} />
 
       <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin bổ sung (không bắt buộc)</summary>
-        <BizField name="chuyen_mon" f={{ label: 'Chuyên môn (nếu là Giáo viên)', value: v.specialty }} />
+        <HangPicker name="chuyen_mon" value={v.specialty} />
         <div className="grid gap-x-5 sm:grid-cols-2"><BizField name="gp_day_so" f={{ label: 'Số giấy chứng nhận giáo viên dạy thực hành / tập huấn', value: v.permitNo }} /><BizField name="gp_day_han" f={{ label: 'Ngày hết hạn', type: 'date', value: v.permitExpiry }} /></div>
         <H hint="Dùng để rà soát hồ sơ giáo viên; tải bản scan văn bằng tại Kho hồ sơ số.">Tiêu chuẩn theo Nghị định 94/2026/NĐ-CP</H>
         <div className="grid gap-x-5 sm:grid-cols-2"><Sel name="trinh_do" label="Trình độ bằng tốt nghiệp" value={v.level} blank="— Chọn —" options={['Trung cấp', 'Cao đẳng', 'Đại học', 'Thạc sĩ', 'Tiến sĩ', 'Khác']} /><BizField name="chuyen_nganh" f={{ label: 'Chuyên ngành', value: v.major }} /></div>

@@ -33,6 +33,7 @@ export function teacherItems(m: TeacherMeta, today: string): { label: string; ok
   if (theory) items.push({ label: 'Chuyên ngành phù hợp (luật / ô tô)', ok: String(m.chuyen_nganh ?? '').trim() !== '', note: 'Ghi chuyên ngành trên bằng tốt nghiệp.' });
   items.push({ label: 'Văn bằng / chứng chỉ nghiệp vụ sư phạm', ok: String(m.su_pham ?? '').trim() !== '', note: 'Cử nhân sư phạm/sư phạm kỹ thuật, trung cấp sư phạm hoặc chứng chỉ nghiệp vụ sư phạm.' });
   if (practice) {
+    if (/^(TẤT|TOÀN|ALL)/i.test(String(m.chuyen_mon ?? '').trim())) { items.push({ label: 'GPLX cùng hạng hoặc cao hơn hạng dạy', ok: String(m.hang_gplx ?? '') !== '', note: 'Giáo viên dạy tất cả hạng.' }); items.push({ label: 'GPLX còn hạn', ok: isDate(String(m.license_expiry ?? '')) && String(m.license_expiry) >= today, note: 'Nhập số và hạn GPLX ở mục Hồ sơ công tác.' }); const ge0 = String(m.gp_day_han ?? ''); items.push({ label: 'Đã tập huấn nghiệp vụ dạy thực hành / giấy chứng nhận giáo viên dạy thực hành', ok: !!m.gp_day_so && isDate(ge0) && ge0 >= today, note: 'Số giấy chứng nhận và hạn sử dụng.' }); return items; }
     const teach = String(m.chuyen_mon ?? '').toUpperCase().split(/[,;\s]+/u).filter((c) => HANG_OPTIONS.includes(c));
     const covered = licenseCovers(m.hang_gplx), missing = teach.filter((c) => !covered.includes(c));
     const have = String(m.hang_gplx ?? '');
