@@ -11,6 +11,7 @@ import { numberFormat } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 import type { StudentItem } from '@/types/student';
+import { RowMenu } from '@/components/ui/RowMenu';
 
 const tone = (s: string) => (s === 'Đang học' ? 'info' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(s) ? 'ok' : 'neutral') as 'info' | 'ok' | 'neutral';
 
@@ -27,8 +28,7 @@ export function StudentTable({ items, canEdit, admin, showFees, bulk }: { items:
   const toggle = (id: number) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const toggleAll = () => setPicked(allOn ? new Set() : new Set(items.map((s) => s.id)));
   const danger = (s: StudentItem) => admin && s.status !== 'Lưu trữ' ? (
-    <details className="relative"><summary aria-label="Thao tác khác" className="inline-flex min-h-[34px] cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-bold text-slate-600 hover:border-brand">⋯</summary>
-      <div className="absolute right-0 z-10 mt-1 flex gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-lg"><LinkButton href={adminUrl('hoc-vien', { action: 'xoa', id: s.id })}>Lưu trữ</LinkButton><LinkButton href={adminUrl('hoc-vien', { action: 'xoa-han', id: s.id })}>Xóa</LinkButton></div></details>
+    <RowMenu><LinkButton href={adminUrl('hoc-vien', { action: 'xoa', id: s.id })}>Lưu trữ</LinkButton><LinkButton href={adminUrl('hoc-vien', { action: 'xoa-han', id: s.id })}>Xóa</LinkButton></RowMenu>
   ) : null;
   const view = (s: StudentItem) => adminUrl('hoc-vien', { action: 'xem', id: s.id }), edit = (s: StudentItem) => adminUrl('hoc-vien', { action: 'sua', id: s.id });
   const box = (s: StudentItem) => bulk ? <input type="checkbox" name="bulk_ids" value={s.id} form="bulk-owner" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.fullName}`} className="h-4 w-4 accent-brand" /> : null;

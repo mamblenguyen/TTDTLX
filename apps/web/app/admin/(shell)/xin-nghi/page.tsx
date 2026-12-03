@@ -60,9 +60,11 @@ export default async function LeavePage() {
           })}
         </Card>
       ) : null}
+      <details open={!approver} className="mb-5"><summary className="cursor-pointer text-[15px] font-bold text-brand">{sched ? '+ Ghi lịch nghỉ cho giáo viên' : '+ Gửi đề nghị nghỉ dạy'}</summary>
       <CreateLeaveForm today={today} title={sched ? 'Ghi lịch nghỉ cho giáo viên' : 'Gửi đề nghị nghỉ dạy'}
         hint="Chọn ngày và giờ nghỉ. Nếu trùng buổi đã xếp, quản lý sẽ thay giáo viên dạy hoặc dời lịch rồi mới duyệt nghỉ; học viên bị ảnh hưởng được thông báo."
         {...(approver ? { teachers: opts(cfg?.data?.teachers ?? []) } : { fixedTeacher: me.id })} />
+      </details>
       <h2 className="mb-2.5 mt-6 text-[17px] font-bold text-slate-800">{approver ? 'Các đề nghị nghỉ gần đây' : 'Đề nghị của tôi'}</h2>
       <DataTable empty="Chưa có đề nghị nào." head={[...(approver ? ['Giáo viên'] : []), 'Ngày nghỉ', 'Giờ', 'Lý do', 'Trạng thái', ...(sched ? [''] : [])]}
         rows={rows.map((r) => [

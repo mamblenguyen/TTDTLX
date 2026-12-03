@@ -48,7 +48,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Rec
       {d.exchanges.length ? (
         <Card className="mb-5">
           <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Đổi buổi cùng bài học</h2>
-          <p className="mb-3 mt-0 text-[13px] text-slate-500">Giáo viên buổi gốc duyệt trước, giáo viên buổi nhận duyệt sau. Chỉ khi hoàn tất mới chuyển danh sách điểm danh. Quản trị viên duyệt một lần để hoàn tất.</p>
+          <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Giáo viên buổi gốc duyệt trước, giáo viên buổi nhận duyệt sau. Chỉ khi hoàn tất mới chuyển danh sách điểm danh. Quản trị viên duyệt một lần để hoàn tất.</p></details>
           {d.exchanges.map((x) => (
             <section key={x.id} className="mb-3 rounded-xl border border-slate-200 p-4 text-sm">
               <h3 className="m-0 text-[15px] font-bold text-slate-800">Yêu cầu #{x.id} · {x.student}</h3>

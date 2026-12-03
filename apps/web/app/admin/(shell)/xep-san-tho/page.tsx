@@ -15,6 +15,7 @@ import { adminUrl } from '@/lib/urls';
 import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { addToGroupsAction, confirmSanThoAction, rescheduleAction } from './actions';
+import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -85,7 +86,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
       {head()}
       <Card>
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p>
+        <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p></details>
         {!items.length ? <div className="text-sm text-slate-600"><p className="m-0">Chưa có học viên nào cần xếp sân thô.</p><p className="mb-0 mt-2 text-[13px] text-slate-500">Chỉ học viên <strong>đã xong lý thuyết</strong> hoặc <strong>được bật học thực hành sớm</strong> mới hiện ở đây. Học viên đang học lý thuyết (6 tuần) thì vào <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh')}>Chờ xếp thực hành</Link>, mục "Học viên đang học lý thuyết", bấm <strong>Cho học sớm</strong>. Học viên chưa được duyệt lịch lý thuyết thì duyệt ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('duyet-ly-thuyet')}>Duyệt lý thuyết</Link> trước.</p></div> : (
           <form method="get">
             <input type="hidden" name="plan" value="1" />
@@ -113,8 +114,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
           </form>
         )}
       </Card>
-      <Card className="mt-5">
-        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Thêm học viên vào buổi sân thô đã xếp ({groups.length})</h2>
+      <FoldCard className="mt-5" title={<>Thêm học viên vào buổi sân thô đã xếp ({groups.length})</>}>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Buổi sân thô nhóm tối đa {gr.data?.max ?? 3} học viên. Tích các buổi muốn thêm người, tích học viên cần thêm rồi bấm nút. Hệ thống kiểm tra lại từng buổi (trùng lịch, hết chỗ…) và báo học viên.</p>
         {!groups.length ? <p className="m-0 text-sm text-slate-500">Chưa có buổi sân thô nào sắp tới.</p> : (
           <form action={addToGroupsAction}>
@@ -138,10 +138,9 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
             <Button type="submit">Thêm học viên vào các buổi đã chọn</Button>
           </form>
         )}
-      </Card>
+      </FoldCard>
       {groups.length ? (
-        <Card className="mt-5">
-          <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Chọn lại ngày chạy sân thô</h2>
+        <FoldCard className="mt-5" title={<>Chọn lại ngày chạy sân thô</>}>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Đổi ngày của từng buổi (sửa ô ngày), và/hoặc đổi thầy, giờ bắt đầu cho tất cả buổi đã tích; một buổi đổi là đổi cho mọi học viên trong buổi đó. Hệ thống kiểm tra lại từng buổi, <strong>không cho trùng giờ thầy, xe hoặc lịch học viên</strong>; buổi nào trùng thì giữ nguyên và báo lý do. Học viên và thầy được báo lịch mới.</p>
           <form action={rescheduleAction}>
             <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2 text-sm">
@@ -163,7 +162,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
             </div>
             <div className="mt-3"><Button type="submit">Lưu thay đổi các buổi đã chọn</Button></div>
           </form>
-        </Card>
+        </FoldCard>
       ) : null}
     </>
   );
