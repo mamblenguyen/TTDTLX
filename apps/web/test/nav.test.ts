@@ -38,7 +38,7 @@ test('menu gọn: ít mục ở ngoài cùng, nhóm một mục không thành me
 });
 
 test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Học viên, duyệt đơn vào hub Lịch', () => {
-  const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp', 'Tiến độ và lớp']);
+  const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp']);
   assert.deepEqual(hv[1].pages.map((p) => p.slug), ['chay-tu-dong', 'duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']);   // nút chạy tự động đứng đầu, rồi đúng thứ tự công việc: duyệt lý thuyết → xếp thực hành → rước → báo
   assert.equal(buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-ca-nhan');   // quản trị mở thẳng Lịch tuần
   assert.equal(buildNav(sched).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-tong');
@@ -50,7 +50,7 @@ test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Họ
 test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học chỉ cho quản trị, Lịch gộp một mục', () => {
   const slugs = (m: Parameters<typeof buildNav>[0]) => buildNav(m).flatMap((g) => g.items).flatMap((i) => i.slugs);
   assert.ok(!slugs(sched).includes('dashboard')); assert.ok(slugs(sched).includes('viec-hom-nay')); assert.ok(slugs(superAdmin).includes('dashboard')); assert.ok(slugs(teacher).includes('dashboard'));
-  assert.deepEqual(tabsOf(sched, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Tiến độ và lớp')!.pages.map((p) => p.slug), ['tien-do', 'lop-hoc']);
+  assert.deepEqual(tabsOf(sched, 'hoc-vien')[0].pages.map((p) => p.slug), ['hoc-vien', 'tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Lớp học')!.pages.map((p) => p.slug), ['lop-hoc']);
   const lich = tabsOf(sched, 'lich')[0].pages;   // Lịch tổng thuộc nhóm nhưng không hiện thành nút riêng: chuyển kiểu xem ngay trong trang
   assert.deepEqual(lich.map((p) => [p.slug, !!p.hidden]), [['lich-tong', true], ['lich-ca-nhan', false]]);
 });
@@ -78,7 +78,7 @@ test('super admin gọn thêm: Tổng quan gộp Việc hôm nay, Hệ thống c
   assert.deepEqual(tabsOf(all, 'cai-dat')[3].pages.map((p) => p.slug), ['xe-tap-lai', 'chi-phi-xe', 'bao-duong-xe']);
   for (const slug of ['noi-dung-website', 'sat-hach', 'xe-tap-lai', 'chi-phi-xe', 'bao-duong-xe']) assert.equal(tabGroupOf(slug), 'cai-dat', slug);
   for (const dead of ['Thuê xe', 'Hợp đồng đào tạo', 'Thu chi', 'Kho hồ sơ số', 'Nhận xét học viên']) assert.ok(!top.some((i) => i.label === dead), dead);
-  assert.equal(tabsOf(all, 'hoc-vien')[2].label, 'Chờ xếp'); assert.equal(tabsOf(sched, 'hoc-vien')[1].label, 'Chờ xếp');   // Sắp lịch giữ thứ tự cũ
+  assert.equal(tabsOf(all, 'hoc-vien').at(-1)!.label, 'Chờ xếp'); assert.equal(tabsOf(sched, 'hoc-vien')[1].label, 'Chờ xếp');   // Sắp lịch giữ thứ tự cũ
   assert.ok(!tabsOf(limited, 'cai-dat').flatMap((t) => t.pages).some((p) => p.slug === 'cai-dat-san-tho'));   // Sân thô là cấu hình của quản trị
   assert.ok(!top.some((i) => i.slugs.includes('cai-dat-san-tho')) || true);
 });

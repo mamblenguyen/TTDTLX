@@ -13,17 +13,16 @@ export const STUDENT_NAV: NavGroup[] = [
   { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
 ];
 /** Mục phụ của học viên: hiện cạnh tên người dùng (không chiếm menu chính). */
+/** Các bước xếp lịch theo thứ tự (hiện thành thanh bước trên đầu trang thay cho 5 nút riêng). */
+export const SCHEDULE_STEPS: { slug: string; label: string }[] = [{ slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết' }, { slug: 'hoc-som', label: 'Học sớm' }, { slug: 'xep-san-tho', label: 'Sân thô' }, { slug: 'xep-thuc-hanh', label: 'Thực hành' }, { slug: 'xep-ruoc', label: 'Xếp rước' }];
 export const STUDENT_EXTRA_LINKS: { slug: string; label: string }[] = [{ slug: 'thanh-toan', label: 'Đóng học phí' }, { slug: 'yeu-cau', label: 'Đơn trực tuyến' }, { slug: 'tro-giup', label: 'Cài đặt & Trợ giúp' }];
 
 /** Menu gọn: việc hằng ngày ở ngoài cùng; Học viên và Lịch là hub nhiều trang; phần còn lại gom vào Đào tạo / Hệ thống. */
 export const STAFF_NAV: NavGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan', notScheduler: true, withSlugs: ['viec-hom-nay'] }] },
   { items: [{ slug: 'viec-hom-nay', label: 'Việc hôm nay', office: true, notAdmin: true }] },
-  { items: [{ hub: 'hoc-vien', label: 'Học viên', desc: 'Hồ sơ · Chờ xếp · Tiến độ và lớp' }] },
+  { items: [{ hub: 'hoc-vien', label: 'Học viên', desc: 'Hồ sơ · Tiến độ · Học phí · Chờ xếp · Lớp' }] },
   { items: [{ hub: 'lich', label: 'Lịch học', desc: 'Lịch · Điểm danh · Duyệt đơn' }] },
-  { id: 'tai-chinh', label: 'Tài chính', desc: 'Học phí và công nợ của học viên.', items: [
-    { slug: 'hoc-phi', label: 'Học phí / Công nợ', desc: 'Thu học phí, phiếu thu', module: true },
-  ] },
   { id: 'he-thong', label: 'Hệ thống', desc: 'Báo cáo, cài đặt, nhật ký và sao lưu dữ liệu.', items: [
     { hub: 'bao-cao', label: 'Báo cáo', desc: 'Thống kê · Báo cáo quản trị' },
     { hub: 'cai-dat', label: 'Cài đặt', desc: 'Thông báo · Giấy tờ · Lịch lý thuyết · Sân thô · Khóa học · Sát hạch · Xe tập lái · Tài khoản · Chi nhánh' },
@@ -39,9 +38,10 @@ export interface Tab { label: string; pages: TabPage[] }
 
 export const TAB_GROUPS: Record<string, Tab[]> = {
   'hoc-vien': [
-    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true, adminOnly: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
-    { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
-    { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
+    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true, adminOnly: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
+    { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Xếp lịch', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true, hidden: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true, hidden: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true, hidden: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true, hidden: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true, hidden: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
+    { label: 'Lớp học', pages: [{ slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
+    { label: 'Học phí', pages: [{ slug: 'hoc-phi', label: 'Học phí / Công nợ', module: true }] },
   ],
   lich: [
     { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true, hidden: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
