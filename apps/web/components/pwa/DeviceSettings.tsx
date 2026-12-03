@@ -6,6 +6,12 @@ import { FONT_KEY, readFontLevel } from './PwaBoot';
 
 const LABELS = ['Nhỏ', 'Chuẩn', 'Lớn', 'Rất lớn'];
 const b64 = (s: string): Uint8Array<ArrayBuffer> => { const p = '='.repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)) as Uint8Array<ArrayBuffer>; };
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Hết thời gian chờ dịch vụ thông báo của thiết bị. Hãy đóng ứng dụng, mở lại rồi thử lại.')), ms))]);
+/** Service worker của khung quản lý: dùng bản đã đăng ký, chưa có thì đăng ký ngay, rồi chờ kích hoạt (có giới hạn thời gian để nút không bị kẹt). */
+async function swReady(ms = 10000): Promise<ServiceWorkerRegistration> {
+  const reg = (await navigator.serviceWorker.getRegistration('/admin/')) ?? (await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }));
+  return withTimeout(navigator.serviceWorker.ready.then(() => reg), ms);
+}
 async function push<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/push/${path}`, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}) });
   if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { message?: string }).message || `Lỗi ${r.status}`);
@@ -22,13 +28,14 @@ export function DeviceSettings() {
     ready(); window.addEventListener('dtlx-install-ready', ready);
     const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     if (!secure || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) setState('unsupported');
-    else navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((s) => setState(Notification.permission === 'denied' ? 'blocked' : s ? 'on' : 'off')).catch(() => setState('unsupported'));
+    // không để nút kẹt mờ: kiểm tra tối đa 6 giây rồi cho bấm (lúc bấm sẽ hiện lỗi cụ thể nếu có)
+    else swReady(6000).then((reg) => reg.pushManager.getSubscription()).then((s) => setState(Notification.permission === 'denied' ? 'blocked' : s ? 'on' : 'off')).catch(() => setState(Notification.permission === 'denied' ? 'blocked' : 'off'));
     return () => window.removeEventListener('dtlx-install-ready', ready);
   }, []);
   const toggle = async () => {
     setBusy(true); setErr('');
     try {
-      const reg = await navigator.serviceWorker.ready, cur = await reg.pushManager.getSubscription();
+      const reg = await swReady(), cur = await reg.pushManager.getSubscription();
       if (cur) { await push('unsubscribe', { endpoint: cur.endpoint }).catch(() => {}); await cur.unsubscribe(); setState('off'); }
       else {
         if ((await Notification.requestPermission()) !== 'granted') { setState(Notification.permission === 'denied' ? 'blocked' : 'off'); return; }

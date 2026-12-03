@@ -11,6 +11,19 @@ export interface PushPayload { title: string; body: string; url: string; tag?: s
 
 /** Chỉ gửi tới các dịch vụ đẩy thông báo của trình duyệt (chống giả mạo địa chỉ để máy chủ gọi ra ngoài tùy ý – SSRF). */
 const ALLOWED_HOSTS = /(^|\.)(googleapis\.com|push\.services\.mozilla\.com|mozilla\.com|push\.apple\.com|notify\.windows\.com|windows\.com)$/i;
+/**
+ * Định danh người gửi (claim "sub") trong khóa VAPID. Apple (iPhone/iPad) từ chối thông báo nếu "sub" không hợp lệ, nên ưu tiên:
+ * VAPID_SUBJECT, rồi địa chỉ trang web thật (SITE_ADDRESS, dạng https://tên-miền), rồi thư SMTP_FROM, cuối cùng mới là địa chỉ mẫu.
+ */
+export function vapidSubject(env: Record<string, string | undefined> = process.env): string {
+  const own = (env.VAPID_SUBJECT ?? '').trim();
+  if (/^(mailto:[^\s@]+@[^\s@]+\.[^\s@]+|https:\/\/[^\s/]+\.[^\s/]+.*)$/i.test(own)) return own;
+  const site = (env.SITE_ADDRESS ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (site && site !== 'localhost' && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(site)) return 'https://' + site;
+  const from = (env.SMTP_FROM ?? '').replace(/^.*</, '').replace(/>.*$/, '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(from)) return 'mailto:' + from;
+  return 'mailto:admin@example.com';
+}
 export function endpointAllowed(endpoint: string): boolean {
   let u: URL; try { u = new URL(endpoint); } catch { return false; }
   if (u.protocol !== 'https:' || endpoint.length > 600) return false;
@@ -43,7 +56,7 @@ export class PushService {
       this.vapidReady = (async () => {
         let k = await this.settings.get<{ publicKey: string; privateKey: string }>('dtlx_push_vapid');
         if (!k?.publicKey || !k?.privateKey) { k = webpush.generateVAPIDKeys(); await this.settings.set(null, 'dtlx_push_vapid', k); }
-        webpush.setVapidDetails(process.env.VAPID_SUBJECT || (process.env.SMTP_FROM ? 'mailto:' + String(process.env.SMTP_FROM).replace(/^.*</, '').replace(/>.*$/, '') : 'mailto:admin@example.com'), k.publicKey, k.privateKey);
+        webpush.setVapidDetails(vapidSubject(), k.publicKey, k.privateKey);
         return k;
       })().catch((e) => { this.vapidReady = null; throw e; });
     }
@@ -83,7 +96,7 @@ export class PushService {
     const dead = new Set<string>(); let ok = 0;
     await Promise.all(subs.map(async (s) => {
       try { await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, body, { TTL: 86400, timeout: 8000 }); ok++; }
-      catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) dead.add(s.endpoint); else this.log.warn(`Đẩy thông báo lỗi (${e?.statusCode ?? e?.message}).`); }
+      catch (e: any) { if (e?.statusCode === 404 || e?.statusCode === 410) dead.add(s.endpoint); else this.log.warn(`Đẩy thông báo lỗi (${e?.statusCode ?? e?.message})${e?.body ? ': ' + String(e.body).slice(0, 120) : ''} tới ${new URL(s.endpoint).host}.`); }
     }));
     if (dead.size) await this.settings.set(null, this.keyOf(role, id), subs.filter((s) => !dead.has(s.endpoint)));
     return ok;
