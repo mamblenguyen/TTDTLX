@@ -16,6 +16,7 @@ import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { deleteCourseAction, saveCourseAction } from './actions';
+import { RowMenu } from '@/components/ui/RowMenu';
 
 export const metadata: Metadata = { title: 'Khóa học' };
 
@@ -79,7 +80,7 @@ export default async function CoursesPage({ searchParams }: { searchParams: Reco
       <DataTable empty="Chưa có khóa học." head={['Khóa học', 'Hạng', 'Học phí', 'Khai giảng', 'Tuyển sinh', 'Hiển thị', '']}
         rows={r.data.map((k) => [<strong key="t">{k.title}</strong>, k.license, numberFormat(k.price), k.schedule, k.enroll, k.published ? 'Công khai' : 'Bản nháp',
           <div key="a" className="flex flex-wrap gap-1.5"><LinkButton href={adminUrl('noi-dung-website', { action: 'course-edit', id: k.id })}>Sửa</LinkButton><LinkButton href={adminUrl('noi-dung-website', { action: 'course-edit', id: k.id, tab: 'noi-dung' })}>Nội dung học</LinkButton>
-            <ConfirmForm action={deleteCourseAction} fields={{ id: k.id }} label="Xóa" variant="danger" confirm="Chuyển khóa học này vào thùng rác?" /></div>])} />
+            <RowMenu><ConfirmForm action={deleteCourseAction} fields={{ id: k.id }} label="Xóa" variant="danger" confirm="Chuyển khóa học này vào thùng rác?" /></RowMenu></div>])} />
     </>
   );
 }

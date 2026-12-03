@@ -18,6 +18,7 @@ import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { confirmPlanAction, practiceConfigAction, reschedulePracticeAction, schedulePracticeAction } from './actions';
+import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
 
@@ -135,7 +136,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
       {head()}
       <Card className="mb-5">
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp thực hành ({items.length})</h2>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p>
+        <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p></details>
         <p className="mb-3 mt-0"><Link href={adminUrl('xep-thuc-hanh', mine ? {} : { mine: 1 })} aria-pressed={mine} className={`inline-flex min-h-[36px] items-center rounded-full border px-3.5 text-[13px] font-semibold ${mine ? 'border-brand bg-brand-soft text-brand' : 'border-slate-300 bg-white text-slate-700 hover:border-brand'}`}>{mine ? '✓ ' : ''}Chỉ học viên tôi phụ trách</Link></p>
         {zPending > 0 ? <p className="mb-3 mt-0 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm"><strong>{zPending}</strong> học viên đang chờ báo tay qua Zalo (không dùng app hoặc chọn nhận Zalo). <Link className="font-semibold text-brand hover:underline" href={adminUrl('bao-zalo')}>Mở danh sách báo Zalo</Link></p> : null}
         {ready ? <p className="mb-3 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm"><strong>{ready}</strong> học viên chưa có buổi thực hành sắp tới. <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { plan: 1, all: 1, days: 14 })}>Xếp tự động cho tất cả ({ready})</Link> <small className="text-slate-500">Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></p> : null}
@@ -144,8 +145,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
       <p className="mb-5 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm">Học viên còn đang học lý thuyết muốn học thực hành sớm: bật ở tab <Link className="font-semibold text-brand hover:underline" href={adminUrl('hoc-som')}>Cho học sớm</Link>.</p>
       {admin ? <p className="mt-5 text-[13px] text-slate-500">Số học viên tối đa mỗi buổi sân thô và tùy chọn tự xếp sân thô nằm ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('cai-dat-san-tho')}>Cài đặt → Sân thô</Link>.</p> : null}
       {sessions.length ? (
-        <Card className="mt-5">
-          <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Chọn lại ngày chạy sa hình, DAT đã xếp ({sessions.length})</h2>
+        <FoldCard className="mt-5" title={<>Chọn lại ngày chạy sa hình, DAT đã xếp ({sessions.length})</>}>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Sửa ô ngày của từng buổi và/hoặc đổi thầy, giờ bắt đầu cho tất cả buổi đã tích. Hệ thống kiểm tra lại từng buổi, <strong>không cho trùng giờ thầy, xe hoặc lịch học viên</strong>; buổi nào trùng hoặc đã ghép đưa rước thì giữ nguyên và báo lý do. Học viên và thầy được báo lịch mới.</p>
           <form action={reschedulePracticeAction}>
             <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2 text-sm">
@@ -168,7 +168,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
             </div>
             <div className="mt-3"><Button type="submit">Lưu thay đổi các buổi đã chọn</Button></div>
           </form>
-        </Card>
+        </FoldCard>
       ) : null}
     </>
   );

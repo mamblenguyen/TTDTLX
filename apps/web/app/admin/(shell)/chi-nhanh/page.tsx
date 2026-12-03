@@ -12,6 +12,7 @@ import { LinkButton } from '@/components/ui/Panel';
 import { getMe, api, getShellData } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { deleteBranchAction, saveBranchAction, toggleBranchAction } from './actions';
+import { RowMenu } from '@/components/ui/RowMenu';
 
 export const metadata: Metadata = { title: 'Chi nhánh' };
 
@@ -68,7 +69,7 @@ export default async function BranchesPage({ searchParams }: { searchParams: Rec
           return [<Tag key="c">{x.code}</Tag>, <span key="n"><strong>{x.name}</strong>{x.isDefault ? <Tag tone="info" className="ml-1.5">Mặc định</Tag> : null}{x.address ? <small className="block text-slate-500">{x.address}</small> : null}</span>,
             <span key="l">{x.phone || '—'}{x.email ? <small className="block text-slate-500">{x.email}</small> : null}</span>, x.manager || '—', <Tag key="s" tone={off ? 'neutral' : 'ok'}>{off ? 'Ngừng' : 'Hoạt động'}</Tag>,
             <div key="a" className="flex flex-wrap gap-1.5"><LinkButton href={adminUrl('chi-nhanh', { action: 'sua', id: x.id })}>Sửa</LinkButton>
-              {x.isDefault ? null : <><ConfirmForm action={toggleBranchAction} fields={{ id: x.id }} label={off ? 'Mở lại' : 'Ngừng'} variant="secondary" /><ConfirmForm action={deleteBranchAction} fields={{ id: x.id }} label="Xóa" variant="danger" confirm={`Xóa chi nhánh ${x.name}? Chỉ xóa được chi nhánh chưa có dữ liệu.`} /></>}</div>];
+              {x.isDefault ? null : <RowMenu><ConfirmForm action={toggleBranchAction} fields={{ id: x.id }} label={off ? 'Mở lại' : 'Ngừng'} variant="secondary" /><ConfirmForm action={deleteBranchAction} fields={{ id: x.id }} label="Xóa" variant="danger" confirm={`Xóa chi nhánh ${x.name}? Chỉ xóa được chi nhánh chưa có dữ liệu.`} /></RowMenu>}</div>];
         })} />
     </>
   );

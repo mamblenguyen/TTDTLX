@@ -15,6 +15,7 @@ import { StaffDetail, type StaffDetailData } from '@/components/staff/StaffDetai
 import { StaffFields, type StaffFormData } from '@/components/staff/StaffForm';
 import { Card } from '@/components/ui/Card';
 import { deleteStaffAction, saveStaffAction, staffDocsAction } from './actions';
+import { RowMenu } from '@/components/ui/RowMenu';
 
 const SUPER_ONLY = 'Chỉ Quản trị viên cấp cao được tạo, sửa hoặc ngừng tài khoản nhân sự.';
 
@@ -63,7 +64,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Record
           x.username, <Tag key="r" tone="info">{ROLE[x.role] ?? 'Giáo viên'}</Tag>, x.phone, x.branches || '—', x.specialty,
           <div key="a" className="flex flex-wrap gap-1.5"><LinkButton href={adminUrl('nhan-vien', { action: 'xem', id: x.id })}>Chi tiết</LinkButton>
             {me.superAdmin ? <LinkButton href={adminUrl('nhan-vien', { action: 'sua', id: x.id })}>Sửa</LinkButton> : null}
-            {me.superAdmin && x.id !== d.me ? <ConfirmForm action={deleteStaffAction} fields={{ id: x.id }} label="Xóa" variant="danger" confirm={`Xóa tài khoản ${x.name}?`} /> : null}</div>,
+            {me.superAdmin && x.id !== d.me ? <RowMenu><ConfirmForm action={deleteStaffAction} fields={{ id: x.id }} label="Xóa" variant="danger" confirm={`Xóa tài khoản ${x.name}?`} /></RowMenu> : null}</div>,
         ])} />
       {d.page > 1 || d.hasNext ? (
         <nav aria-label="Phân trang" className="mt-4 flex items-center justify-center gap-3">
