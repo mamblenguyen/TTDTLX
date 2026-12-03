@@ -22,6 +22,7 @@ export class PagesService {
     const rows = await this.prisma.notification.findMany({ where: this.mine(u), orderBy: [{ isRead: 'asc' }, { id: 'desc' }], take: 200 });
     return rows.map((r) => ({ id: r.id, type: r.notificationType, title: r.title, message: r.message ?? '', read: r.isRead, at: new Date(r.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') }));
   }
+  async unreadCount(u: AuthUser) { return { count: await this.prisma.notification.count({ where: { ...this.mine(u), isRead: false } }) }; }
   async read(u: AuthUser, id: number) {
     const r = await this.prisma.notification.updateMany({ where: { id, ...this.mine(u) }, data: { isRead: true } });
     if (r.count) await this.prisma.notificationDelivery.updateMany({ where: { notificationId: id, readAt: null }, data: { readAt: new Date() } });   // mở từ app / bấm thông báo đẩy
@@ -94,6 +95,7 @@ export class PagesService {
 export class PagesController {
   constructor(private s: PagesService) {}
   @Get('notices') notices(@CurrentUser() u: AuthUser) { return this.s.notices(u); }
+  @Get('notices/unread-count') unreadCount(@CurrentUser() u: AuthUser) { return this.s.unreadCount(u); }
   @Post('notices/:id/mark-read') read(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.read(u, id); }
   @Delete('notices/:id') remove(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remove(u, id); }
   @Get('contact') contactInfo() { return this.s.contact(); }

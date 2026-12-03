@@ -50,8 +50,9 @@ export async function getAuthStatus(): Promise<AuthStatus> {
 }
 
 /** Dữ liệu của khung trang: số đơn cần xử lý và bộ lọc chi nhánh (chỉ nhân viên). Lỗi mạng thì bỏ qua, không làm hỏng trang. */
-export const getShellData = cache(async (me: Me): Promise<{ pending: Pending; branch?: BranchFilterData }> => {
-  if (me.isStudent) return { pending: { total: 0 } };
+export const getShellData = cache(async (me: Me): Promise<{ pending: Pending; branch?: BranchFilterData; unread: number }> => {
+  const u = await api<{ count: number }>('/notices/unread-count').catch(() => null), unread = u && u.status === 200 ? Number(u.data.count) || 0 : 0;
+  if (me.isStudent) return { pending: { total: 0 }, unread };
   const [p, b] = await Promise.all([api<Pending>('/dashboard/pending').catch(() => null), api<BranchFilterData>('/branches/filter').catch(() => null)]);
-  return { pending: p && p.status === 200 ? p.data : { total: 0 }, branch: b && b.status === 200 ? b.data : undefined };
+  return { pending: p && p.status === 200 ? p.data : { total: 0 }, branch: b && b.status === 200 ? b.data : undefined, unread };
 });

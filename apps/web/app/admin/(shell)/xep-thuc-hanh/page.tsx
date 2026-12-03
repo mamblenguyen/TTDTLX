@@ -142,16 +142,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
         <QueueTable items={items} />
       </Card>
       <p className="mb-5 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm">Học viên còn đang học lý thuyết muốn học thực hành sớm: bật ở tab <Link className="font-semibold text-brand hover:underline" href={adminUrl('hoc-som')}>Cho học sớm</Link>.</p>
-      <Card>
-        <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Cấu hình sân thô</h2>
-        <form action={practiceConfigAction} className="flex flex-wrap items-end gap-3 text-sm">
-          <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-          <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
-          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className="size-4 accent-brand" />Tự xếp sân thô cho mọi học viên</label>
-          {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}
-        </form>
-        <p className="mb-0 mt-3 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
-      </Card>
+      {admin ? <p className="mt-5 text-[13px] text-slate-500">Số học viên tối đa mỗi buổi sân thô và tùy chọn tự xếp sân thô nằm ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('cai-dat-san-tho')}>Cài đặt → Sân thô</Link>.</p> : null}
       {sessions.length ? (
         <Card className="mt-5">
           <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Chọn lại ngày chạy sa hình, DAT đã xếp ({sessions.length})</h2>

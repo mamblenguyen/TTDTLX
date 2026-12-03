@@ -24,6 +24,7 @@ export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extra
       ]} />
 
       <GroupTitle>Cần xử lý</GroupTitle>
+      <p className="-mt-1 mb-3 text-[13px] text-slate-500">Danh sách đầy đủ và các nút xử lý nhanh nằm ở <a className="font-semibold text-brand hover:underline" href={adminUrl('viec-hom-nay')}>Việc hôm nay</a>.</p>
       <div className="grid items-start gap-4 md:grid-cols-2">
         <PendingPanel p={ex.pending} />
         <TasksPanel ex={ex} />
@@ -55,8 +56,9 @@ export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extra
         </Card>
       </div>
 
-      <Card className="mt-5">
-        <h2 className="mb-3 mt-0 text-[15px] font-bold text-slate-800">Lớp học đang mở</h2>
+      <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <summary className="cursor-pointer font-bold">Lớp học đang mở ({ov.openClasses.length})</summary>
+        <div className="mt-3">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] border-collapse text-left text-sm">
             <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">{['Tên lớp', 'Hạng đào tạo', 'Giáo viên phụ trách', 'Sĩ số', 'Khai giảng'].map((h) => <th key={h} className="px-3 py-2.5 font-bold">{h}</th>)}</tr></thead>
@@ -67,7 +69,8 @@ export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extra
             </tbody>
           </table>
         </div>
-      </Card>
+        </div>
+      </details>
 
       {ex.finance ? <FinanceCard f={ex.finance} /> : null}
 

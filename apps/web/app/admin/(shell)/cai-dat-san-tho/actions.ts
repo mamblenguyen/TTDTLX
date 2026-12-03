@@ -1,0 +1,18 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { FAIL_MSG } from '@/lib/biz';
+import { api, getMe } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+
+const to = (args: Record<string, string | number | undefined>): never => redirect(adminUrl('cai-dat-san-tho', args));
+
+/** Cấu hình sân thô (chỉ quản trị viên): số học viên tối đa mỗi buổi, thời lượng gợi ý, tự xếp sân thô cho mọi học viên. */
+export async function sanThoConfigAction(form: FormData): Promise<void> {
+  const me = await getMe();
+  if (!me) redirect('/admin/dang-nhap');
+  if (me.role !== 'admin') to({ msg: 'Chỉ quản trị viên được đổi cấu hình.', type: 'error' });
+  const f = (k: string) => String(form.get(k) ?? '');
+  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f('sanThoMax')), sanThoDuration: Number(f('sanThoDuration')), sanThoAuto: f('sanThoAuto') === '1' } });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}
