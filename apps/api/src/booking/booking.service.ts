@@ -177,7 +177,8 @@ export class BookingService {
           }
         }
         if (cur && dbToDate(cur.date) === q.date && cur.startTime === start && cur.teacherId === t.id) cell.reason = 'Giờ hiện tại';
-        else if (sessionConflicts({ ...base, vehicleId: null }, rows, ctx).length) cell.reason = 'Có lịch';
+        else if (sessionConflicts({ ...base, teacherId: null, vehicleId: null }, rows, ctx).length) cell.reason = 'Bạn đã có lịch';
+        else if (sessionConflicts({ ...base, vehicleId: null }, rows, ctx).length) cell.reason = 'GV có lịch dạy';
         else if (teachIssues(t, start, end).length) cell.reason = teachIssues(t, start, end)[0];
         else {
           cell.reason = 'Hết xe';
