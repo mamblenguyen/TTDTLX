@@ -6,14 +6,21 @@ import { FONT_KEY, readFontLevel } from './PwaBoot';
 
 const LABELS = ['Nhỏ', 'Chuẩn', 'Lớn', 'Rất lớn'];
 const b64 = (s: string): Uint8Array<ArrayBuffer> => { const p = '='.repeat((4 - (s.length % 4)) % 4), raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)) as Uint8Array<ArrayBuffer>; };
-const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error('Hết thời gian chờ dịch vụ thông báo của thiết bị. Hãy đóng ứng dụng, mở lại rồi thử lại.')), ms))]);
 /** Service worker của khung quản lý: dùng bản đã đăng ký, chưa có thì đăng ký ngay, rồi chờ kích hoạt (có giới hạn thời gian để nút không bị kẹt). */
 async function swReady(ms = 10000): Promise<ServiceWorkerRegistration> {
   const reg = (await navigator.serviceWorker.getRegistration('/admin/')) ?? (await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }));
-  const stateOf = () => [reg.installing && 'đang cài đặt (' + reg.installing.state + ')', reg.waiting && 'đang chờ (' + reg.waiting.state + ')', reg.active && 'đã kích hoạt (' + reg.active.state + ')'].filter(Boolean).join(', ') || 'không có';
-  // service worker cài đặt hỏng (redundant) thì không bao giờ kích hoạt: báo ngay và đăng ký lại ở lần sau
-  const failed = new Promise<never>((_, rej) => { const w = reg.installing ?? reg.waiting; if (w && !reg.active) w.addEventListener('statechange', () => { if (w.state === 'redundant') rej(new Error('Dịch vụ nền của ứng dụng cài đặt thất bại. Hãy xóa ứng dụng khỏi màn hình chính, thêm lại từ Safari rồi thử lại.')); }); });
-  try { return await Promise.race([navigator.serviceWorker.ready.then(() => reg), failed, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Dịch vụ nền của thiết bị chưa kích hoạt sau ' + Math.round(ms / 1000) + ' giây (trạng thái: ' + stateOf() + '). Hãy đóng hẳn ứng dụng, mở lại rồi thử lại; nếu vẫn lỗi hãy xóa ứng dụng và thêm lại từ Safari.')), ms))]); } catch (e) { void reg.update().catch(() => undefined); throw e; }
+  // Đã có bản kích hoạt thì dùng ngay, KHÔNG chờ navigator.serviceWorker.ready: trên iPhone (ứng dụng ở màn hình chính) lời hứa "ready" có thể không bao giờ xong dù service worker đã chạy.
+  if (reg.active) return reg;
+  const w = reg.installing ?? reg.waiting;
+  if (!w) throw new Error('Chưa đăng ký được dịch vụ nền của ứng dụng. Hãy đóng hẳn ứng dụng, mở lại rồi thử lại.');
+  return new Promise<ServiceWorkerRegistration>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('Dịch vụ nền chưa kích hoạt sau ' + Math.round(ms / 1000) + ' giây (trạng thái: ' + w.state + '). Hãy đóng hẳn ứng dụng, mở lại rồi thử lại; nếu vẫn lỗi hãy xóa ứng dụng và thêm lại từ Safari.')), ms);
+    const check = () => {
+      if (w.state === 'activated') { clearTimeout(t); resolve(reg); }
+      else if (w.state === 'redundant') { clearTimeout(t); reject(new Error('Dịch vụ nền của ứng dụng cài đặt thất bại. Hãy xóa ứng dụng khỏi màn hình chính, thêm lại từ Safari rồi thử lại.')); }
+    };
+    w.addEventListener('statechange', check); check();
+  });
 }
 async function push<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/push/${path}`, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}) });
