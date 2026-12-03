@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { Field } from '@/components/ui/Field';
 import type { Options } from '@/lib/biz';
 import type { FormState } from '@/types/auth';
+import { confirmSubmit } from '@/components/ui/dialog';
 
 function Submit({ children, variant }: { children: string; variant?: 'primary' | 'secondary' | 'danger' }) {
   const { pending } = useFormStatus();
@@ -18,7 +19,7 @@ function Submit({ children, variant }: { children: string; variant?: 'primary' |
 /** Biểu mẫu một nút có hộp xác nhận (duyệt, từ chối, hủy nghỉ). */
 export function ConfirmForm({ action, slotId, message, label, variant }: { action: (f: FormData) => Promise<void>; slotId: number; message: string; label: string; variant?: 'primary' | 'secondary' | 'danger' }) {
   return (
-    <form action={action} onSubmit={(e) => { if (!window.confirm(message)) e.preventDefault(); }}>
+    <form action={action} onSubmit={confirmSubmit(message)}>
       <input type="hidden" name="slot_id" value={slotId} /><Submit variant={variant}>{label}</Submit>
     </form>
   );

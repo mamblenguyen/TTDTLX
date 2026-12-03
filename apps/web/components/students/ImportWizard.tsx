@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { LinkButton } from '@/components/ui/Panel';
 import { adminUrl } from '@/lib/urls';
+import { askConfirm } from '@/components/ui/dialog';
 
 const EXAMPLE = 'Họ tên\tSố điện thoại\tHạng\nNguyễn Văn A\t0912345678\tB\nTrần Thị B\t0987654321\tB';
 
@@ -18,7 +19,7 @@ export function ImportWizard() {
   const [error, setError] = useState(''), [result, setResult] = useState<Extract<CommitResult, { bad: unknown }> | null>(null), [pending, run] = useTransition();
   const reg = typeof window === 'undefined' ? '' : `${window.location.origin}${adminUrl('dang-ky-hoc')}`;
   const doPreview = () => run(async () => { setError(''); setResult(null); const r = await previewImportAction(text); if ('error' in r) { setError(r.error); setPreview(null); } else setPreview(r.preview); });
-  const doCommit = () => { if (!window.confirm(`Tạo ${preview!.ok} học viên từ danh sách này?`)) return; run(async () => { const r = await commitImportAction(text, start); if ('error' in r) setError(r.error); else { setResult(r); setPreview(null); } }); };
+  const doCommit = async () => { if (!(await askConfirm(`Tạo ${preview!.ok} học viên từ danh sách này?`))) return; run(async () => { const r = await commitImportAction(text, start); if ('error' in r) setError(r.error); else { setResult(r); setPreview(null); } }); };
 
   if (result) return (
     <>

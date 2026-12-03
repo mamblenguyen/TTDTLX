@@ -5,6 +5,7 @@ import { useFormStatus } from 'react-dom';
 import { saveCurriculumAction } from '@/app/admin/(shell)/noi-dung-website/actions';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { confirmClick } from '@/components/ui/dialog';
 
 export interface CurRow { id?: number | string; ten: string; loai: string; so_luong?: number | string; toi_da?: number | string; don_vi: string; gio_kem?: number | string; ap_dung_tu?: string[]; bat_buoc?: boolean; ghi_chu?: string }
 const TYPES: [string, string][] = [['ly_thuyet', 'Lý thuyết tại lớp'], ['ly_thuyet_online', 'Lý thuyết online (tự học)'], ['san_tho', 'Thực hành sân thô (tự chọn)'], ['sa_hinh', 'Thực hành sa hình'], ['duong_truong', 'Thực hành đường trường (DAT)'], ['ban_dem', 'Chạy ban đêm'], ['xe_tu_dong', 'Xe số tự động'], ['xe_tai', 'Chạy xe tải'], ['cam_ung', 'Cảm ứng sa hình'], ['cam_ung_duong_truong', 'Cảm ứng đường trường'], ['thi_thu', 'Thực hành thi thử'], ['thi', 'Ngày thi'], ['khac', 'Khác']];
@@ -50,7 +51,7 @@ export function CurriculumEditor({ courseId, title, license, initial }: { course
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => { setRows((rs) => [...rs, { ...blank(), _k: next }]); setNext(next + 1); }}>+ Thêm nội dung</Button>
           <Save name="save" value="1">Lưu nội dung học</Save>
-          <Button type="submit" variant="secondary" name="load_preset" value="1" onClick={(e) => { if (rows.length && !window.confirm('Thay toàn bộ nội dung hiện tại bằng mẫu theo hạng?')) e.preventDefault(); }}>Nạp mẫu theo hạng</Button>
+          <Button type="submit" variant="secondary" name="load_preset" value="1" onClick={confirmClick(rows.length ? 'Thay toàn bộ nội dung hiện tại bằng mẫu theo hạng?' : undefined)}>Nạp mẫu theo hạng</Button>
         </div>
       </form>
     </Card>

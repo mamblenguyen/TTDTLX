@@ -2,6 +2,7 @@
 
 import { useFormStatus } from 'react-dom';
 import { Button } from './Button';
+import { confirmSubmit } from './dialog';
 
 function Submit({ label, variant, size }: { label: string; variant?: 'primary' | 'secondary' | 'danger'; size?: 'md' | 'sm' }) {
   const { pending } = useFormStatus();
@@ -11,7 +12,7 @@ function Submit({ label, variant, size }: { label: string; variant?: 'primary' |
 /** Biểu mẫu một nút bấm gọi server action; `confirm` (nếu có) hiện hộp xác nhận trước khi gửi. `fields` là các giá trị ẩn gửi kèm. */
 export function ConfirmForm({ action, fields, confirm, label, variant, size }: { action: (f: FormData) => Promise<void>; fields: Record<string, string | number>; confirm?: string; label: string; variant?: 'primary' | 'secondary' | 'danger'; size?: 'md' | 'sm' }) {
   return (
-    <form action={action} onSubmit={(e) => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }}>
+    <form action={action} onSubmit={confirm ? confirmSubmit(confirm) : undefined}>
       {Object.entries(fields).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <Submit label={label} variant={variant} size={size} />
     </form>
