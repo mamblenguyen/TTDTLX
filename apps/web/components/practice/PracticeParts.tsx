@@ -11,6 +11,7 @@ import { ConfirmForm } from '@/components/ui/ConfirmForm';
 import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { adminUrl } from '@/lib/urls';
+import { confirmClick } from '@/components/ui/dialog';
 
 const WANT: [string, string][] = [['', 'Chưa hỏi'], ['yes', 'Có học'], ['no', 'Không học']];
 const when = (s?: string) => (s ? `${wdOf(s.slice(0, 10))} ${dmy(s.slice(0, 10))} ${s.slice(11)}` : '');
@@ -118,7 +119,7 @@ export function PlanPicker({ rows: initial, max }: { rows: PlanRow[]; max: numbe
         );
       })}
       <p className="text-[13px] text-slate-500">Bỏ chọn người mở buổi sân thô nhóm thì những người ghép vào buổi đó cũng được bỏ chọn theo.</p>
-      <Button type="submit" onClick={(e) => { if (!window.confirm('Xếp các buổi đã chọn và báo học viên một lượt?')) e.preventDefault(); }}>Xếp và báo học viên</Button>
+      <Button type="submit" onClick={confirmClick('Xếp các buổi đã chọn và báo học viên một lượt?')}>Xếp và báo học viên</Button>
     </div>
   );
 }

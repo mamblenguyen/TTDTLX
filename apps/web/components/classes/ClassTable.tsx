@@ -7,10 +7,11 @@ import { LinkButton } from '@/components/ui/Panel';
 import { dmy } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
 import type { ClassRow } from '@/types/class';
+import { confirmSubmit } from '@/components/ui/dialog';
 
 function DeleteButton({ row }: { row: ClassRow }) {
   return (
-    <form action={deleteClassAction.bind(null, row.id)} onSubmit={(e) => { if (!window.confirm(`Xóa lớp "${row.name}"? Thao tác này không hoàn tác được.`)) e.preventDefault(); }}>
+    <form action={deleteClassAction.bind(null, row.id)} onSubmit={confirmSubmit(`Xóa lớp "${row.name}"? Thao tác này không hoàn tác được.`)}>
       <Button type="submit" variant="danger" size="sm">Xóa</Button>
     </form>
   );
