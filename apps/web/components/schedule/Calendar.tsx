@@ -152,8 +152,8 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     );
   };
   const agendaItem = (e: CalEvent) => (
-    <button key={e.id} type="button" onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!busy) setDialog({ event: e, day: e.date, time: '' }); }} className={cn('mt-2 flex w-full gap-3 rounded-lg border px-3 py-2 text-left text-sm', kindOf(e).cls, e.changed && 'ring-2 ring-amber-500')}>
-      <b className="w-24 shrink-0">{e.start || '--'}{e.end ? `–${e.end}` : ''}</b>
+    <button key={e.id} type="button" onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!busy) setDialog({ event: e, day: e.date, time: '' }); }} className={cn('mt-2 flex w-full min-w-0 gap-3 overflow-hidden break-words rounded-lg border px-3 py-2 text-left text-sm', kindOf(e).cls, e.changed && 'ring-2 ring-amber-500')}>
+      <b className="w-20 shrink-0 sm:w-24">{e.start || '--'}{e.end ? `–${e.end}` : ''}</b>
       <span className="min-w-0"><strong>{kindOf(e).label}{e.class_name && e.class_name !== kindOf(e).label ? ` · ${e.class_name}` : ''}</strong><span className="block text-xs">{[e.content !== kindOf(e).label ? e.content : ''].filter(Boolean).join(' · ')}</span>
         <span className="block text-xs">{[e.teacher_name ? `GV: ${e.teacher_name}` : '', e.vehicle_name ? `Xe: ${e.vehicle_name}` : '', e.participants?.length ? `${e.participants.length} học viên` : e.student_name, e.room ? `Phòng ${e.room}` : '', e.location].filter(Boolean).join(' · ')}</span>
         {e.attendance_locked ? <span className="block text-xs text-slate-500">Đã điểm danh</span> : null}{e.changed ? <span className="block text-xs font-semibold text-amber-800">✱ Vừa đổi ({e.changed.at}): {e.changed.parts.join('; ')}</span> : null}</span>
