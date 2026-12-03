@@ -105,13 +105,18 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
           <option value="">Hồ sơ đang quản lý</option><option value="tat-ca">Tất cả, gồm lưu trữ</option>
           {STUDENT_STATUS.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <select name="class_id" defaultValue={classId ? String(classId) : ''} aria-label="Lớp" className={control}>
-          <option value="">Tất cả lớp</option>{(Array.isArray(classes.data) ? classes.data : []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-        </select>
-        <select name="license" defaultValue={license} aria-label="Hạng đăng ký" className={control}>
-          <option value="">Tất cả hạng</option>{LICENSES.map((x) => <option key={x} value={x}>{x}</option>)}
-        </select>
-        {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
+        <details open={!!(classId || license || ownerMe)} className="sm:col-span-2 lg:order-last lg:w-full">
+          <summary className="inline-flex min-h-[42px] cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-brand">Lọc thêm</summary>
+          <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:flex lg:flex-wrap">
+            <select name="class_id" defaultValue={classId ? String(classId) : ''} aria-label="Lớp" className={control}>
+              <option value="">Tất cả lớp</option>{(Array.isArray(classes.data) ? classes.data : []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+            </select>
+            <select name="license" defaultValue={license} aria-label="Hạng đăng ký" className={control}>
+              <option value="">Tất cả hạng</option>{LICENSES.map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+            {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
+          </div>
+        </details>
         <Button type="submit" variant="secondary">Lọc</Button>
         {hasFilter ? <LinkButton href={adminUrl('hoc-vien')}>Xóa lọc</LinkButton> : null}
         <span className="text-sm text-slate-500 sm:col-span-2 lg:ml-auto">{numberFormat(total)} học viên</span>
