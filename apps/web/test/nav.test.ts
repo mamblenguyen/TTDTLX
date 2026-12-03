@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildNav, buildTabBar, tabGroupOf, tabsOf } from '../lib/nav.ts';
 import { canAccessModule, roleLabel } from '../lib/permissions.ts';
 import { adminUrl, slugOf } from '../lib/urls.ts';
+import { STUDENT_EXTRA_LINKS } from '../lib/menu-data.ts';
 
 const base = { id: 1, name: 'A', username: 'a', csrf: 'x', superAdmin: false, isStudent: false, access: [] as string[] };
 const superAdmin = { ...base, role: 'admin' as const, superAdmin: true, access: [] };
@@ -13,7 +14,7 @@ const student = { ...base, role: 'hoc_vien' as const, isStudent: true };
 const labels = (m: any) => buildNav(m).flatMap((g) => g.items.map((i) => i.label));
 
 test('menu: học viên chỉ thấy các mục của cổng học viên', () => {
-  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi', 'Đơn trực tuyến', 'Thông báo', 'Đóng học phí', 'Cài đặt & Trợ giúp']);
+  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi', 'Thông báo', 'Đóng học phí']);
 });
 
 test('menu: "Việc hôm nay" chỉ cho quản trị và Sắp lịch; Chi nhánh chỉ cho quản trị cấp cao', () => {
@@ -54,6 +55,16 @@ test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học
   assert.deepEqual(lich.map((p) => [p.slug, !!p.hidden]), [['lich-tong', true], ['lich-ca-nhan', false]]);
 });
 
+test('gộp menu: học viên 4 mục (đơn và trợ giúp cạnh tên), Lịch rảnh gộp vào Điểm danh, Báo cáo một mục, Nhập nhiều học viên chỉ quản trị', () => {
+  assert.deepEqual(STUDENT_EXTRA_LINKS.map((l) => l.slug), ['yeu-cau', 'tro-giup']);
+  const full = { ...base, role: 'admin' as const, access: ['giao-vien-nghiep-vu', 'bao-cao', 'bao-cao-quan-tri'] };   // quản trị có đủ quyền các module liên quan
+  const dao = buildNav(full).flatMap((g) => g.items).filter((i) => i.slugs.includes('giao-vien-nghiep-vu'));
+  assert.deepEqual(dao.map((i) => i.hub), ['lich']);   // chỉ còn trong hub Lịch, không còn mục riêng ở Đào tạo
+  assert.deepEqual(tabsOf(full, 'lich')[1].pages.map((p) => p.slug), ['lich-hoc', 'gio-day', 'giao-vien-nghiep-vu']);
+  assert.deepEqual(tabsOf(full, 'bao-cao')[0].pages.map((p) => [p.slug, !!p.hidden]), [['bao-cao', false], ['bao-cao-quan-tri', true]]);
+  assert.ok(tabsOf(superAdmin, 'hoc-vien')[0].pages.some((p) => p.slug === 'nhap-hoc-vien'));
+});
+
 test('menu: mục "Học viên" là hub, trỏ vào tab đầu tiên và sáng cho mọi tab của nó', () => {
   const hv = buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'hoc-vien')!;
   assert.equal(hv.href, '/admin/hoc-vien'); assert.ok(hv.slugs.includes('xep-thuc-hanh') && hv.slugs.includes('nhap-hoc-vien'));
@@ -61,7 +72,7 @@ test('menu: mục "Học viên" là hub, trỏ vào tab đầu tiên và sáng c
 
 test('tab: Sắp lịch chỉ thấy các tab trong danh sách trang của mình', () => {
   const t = tabsOf(sched, 'hoc-vien').flatMap((x) => x.pages.map((p) => p.slug));
-  assert.ok(t.includes('hoc-vien') && t.includes('xep-thuc-hanh') && t.includes('nhap-hoc-vien')); assert.ok(!t.includes('ghi-danh'));
+  assert.ok(t.includes('hoc-vien') && t.includes('xep-thuc-hanh') && !t.includes('nhap-hoc-vien')); assert.ok(!t.includes('ghi-danh'));   // Nhập nhiều học viên chỉ quản trị
   assert.equal(tabGroupOf('xep-thuc-hanh'), 'hoc-vien'); assert.equal(tabGroupOf('khong-co'), '');
   assert.deepEqual(tabsOf(student, 'hoc-vien'), []);
 });

@@ -11,11 +11,11 @@ export interface NavGroup { id?: string; label?: string; desc?: string; items: N
 export const STUDENT_NAV: NavGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
   { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
-  { items: [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }] },
   { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
   { items: [{ slug: 'thanh-toan', label: 'Đóng học phí' }] },
-  { items: [{ slug: 'tro-giup', label: 'Cài đặt & Trợ giúp' }] },
 ];
+/** Mục phụ của học viên: hiện cạnh tên người dùng (không chiếm menu chính). */
+export const STUDENT_EXTRA_LINKS: { slug: string; label: string }[] = [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }, { slug: 'tro-giup', label: 'Cài đặt & Trợ giúp' }];
 
 /** Menu gọn: việc hằng ngày ở ngoài cùng; Học viên và Lịch là hub nhiều trang; phần còn lại gom vào Đào tạo / Hệ thống. */
 export const STAFF_NAV: NavGroup[] = [
@@ -27,7 +27,6 @@ export const STAFF_NAV: NavGroup[] = [
     { slug: 'noi-dung-website', label: 'Khóa học', desc: 'Giá, hạng, nội dung học và giấy tờ của khóa học', module: true },
     { slug: 'sat-hach', label: 'Sát hạch', desc: 'Kỳ thi và kết quả', module: true },
     { slug: 'nhan-vien', label: 'Nhân viên / Giáo viên', desc: 'Tài khoản và phân quyền', module: true },
-    { slug: 'giao-vien-nghiep-vu', label: 'Lịch rảnh / giờ dạy', desc: 'Lịch rảnh, đối soát giờ dạy', module: true },
     { hub: 'xe', label: 'Xe tập lái', desc: 'Danh sách xe · Chi phí · Bảo dưỡng' },
     { hub: 'thue-xe', label: 'Thuê xe', desc: 'Dịch vụ thuê xe · Đơn thuê xe' },
     { slug: 'dieu-chinh-dao-tao', label: 'Phụ lục / điều chỉnh', desc: 'Điều chỉnh đào tạo, hoàn tiền', module: true },
@@ -57,13 +56,13 @@ export interface Tab { label: string; pages: TabPage[] }
 
 export const TAB_GROUPS: Record<string, Tab[]> = {
   'hoc-vien': [
-    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
+    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true, adminOnly: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
     { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
     { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
   ],
   lich: [
     { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true, hidden: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
-    { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
+    { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }, { slug: 'giao-vien-nghiep-vu', label: 'Lịch rảnh / đối soát giờ dạy', module: true }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: true, perm: 'lich-nghiep-vu' },
       { slug: 'xin-nghi', label: 'Xin nghỉ dạy' },
@@ -81,7 +80,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
     { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: true, perm: 'cai-dat' }] },
   ],
   'bao-cao': [
-    { label: 'Báo cáo', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: true }, { slug: 'bao-cao-quan-tri', label: 'Báo cáo quản trị', module: true }] },
+    { label: 'Báo cáo', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: true }, { slug: 'bao-cao-quan-tri', label: 'Báo cáo quản trị', module: true, hidden: true }] },
   ],
 };
 
@@ -89,7 +88,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
 export const PAGE_LINKS: Record<string, Record<string, string>> = {
   'hoc-vien': { 'ghi-danh': 'Lần ghi danh / chuyển lớp' }, 'hoc-phi': { 'dieu-chinh-dao-tao': 'Điều chỉnh / hoàn tiền' }, 'hop-dong': { 'dieu-chinh-dao-tao': 'Phụ lục hợp đồng' },
   'lich-hoc': { 'lich-nghiep-vu': 'Duyệt lịch / học bù' }, 'nhan-vien': { 'giao-vien-nghiep-vu': 'Lịch rảnh / đối soát giờ dạy' }, 'thue-xe': { 'don-thue-xe': 'Đơn thuê / bàn giao' },
-  'bao-cao': { 'bao-cao-quan-tri': 'Báo cáo quản trị' }, 'xe-tap-lai': { 'tai-san-cong-no': 'Tài sản / công nợ' }, 'thu-chi': { 'tai-san-cong-no': 'Phải thu / phải trả' },
+  'bao-cao': { 'bao-cao-quan-tri': 'Báo cáo quản trị' }, 'bao-cao-quan-tri': { 'bao-cao': 'Thống kê' }, 'xe-tap-lai': { 'tai-san-cong-no': 'Tài sản / công nợ' }, 'thu-chi': { 'tai-san-cong-no': 'Phải thu / phải trả' },
 };
 
 /** router.php: các trang hợp lệ và giới hạn theo vai trò. */
