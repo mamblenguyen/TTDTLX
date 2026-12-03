@@ -29,7 +29,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Rec
   const sid = parseInt(searchParams.session_id ?? '0', 10) || 0;
   if (sid) {
     const ar = await api<AtData & { title?: string; date?: string; start?: string; end?: string; teacher?: string; validTime: boolean; ended: boolean; canAddPhotos?: boolean }>(`/attendance/session/${sid}`);
-    const hd = <PageHeader me={me} slug="lich-nghiep-vu" title="Điểm danh buổi học" pending={shell.pending} />;
+    const hd = <PageHeader me={me} slug="lich-hoc" title="Điểm danh buổi học" pending={shell.pending} />;
     if (ar.status >= 400) return <>{hd}<p role="alert" className="text-sm text-danger">{(ar.data as any)?.message || 'Buổi học không hợp lệ hoặc ngoài phạm vi phụ trách.'}</p></>;
     const a = ar.data, practice = a.type === 'Thực hành', chips = [a.date ? dmy(a.date) : '', a.start && a.end ? `${a.start}–${a.end}` : '', a.type, a.teacher ? `GV ${a.teacher}` : ''].filter(Boolean);
     const note = !a.validTime ? 'Buổi thiếu ngày hoặc giờ hợp lệ. Cần quản lý kiểm tra lịch trước khi điểm danh.' : !a.ended ? `Buổi chưa kết thúc${a.end ? ` (${a.end})` : ''}. Bạn chỉ xem được danh sách; điểm danh sau giờ kết thúc.` : !a.editable ? 'Đã ghi nhận điểm danh. Liên hệ quản trị viên nếu cần điều chỉnh.' : a.has ? 'Buổi này đã có điểm danh. Mọi thay đổi cần ghi lý do.' : '';
