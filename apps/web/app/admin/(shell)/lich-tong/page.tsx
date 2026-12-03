@@ -34,6 +34,7 @@ export default async function BoardPage({ searchParams }: { searchParams: Record
   return (
     <>
       <PageHeader me={me} slug="lich-tong" title="Lịch tổng" pending={shell.pending} />
+      <p className="mb-3 mt-0 flex flex-wrap items-center gap-2 text-sm print:hidden"><span className="font-semibold text-slate-600">Kiểu xem:</span><span className="rounded-lg border border-brand bg-brand px-3 py-1.5 font-semibold text-white">Theo thầy</span>{([['month', 'Tháng'], ['week', 'Tuần'], ['day', 'Ngày']] as const).map(([k, l]) => <a key={k} href={adminUrl('lich-ca-nhan', { che_do: k })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:border-brand">{l}</a>)}</p>
       <Card className="mb-4">
         <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch tổng ngày {DAY_NAMES[dow]} {dmy(date)}</h2>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi giáo viên một cột. Ô <strong>trống</strong> bấm được để xếp buổi thực hành cho học viên; ô xám là giáo viên nghỉ hoặc ngoài giờ nhận dạy; bấm vào buổi đã có để xem hoặc sửa.</p>

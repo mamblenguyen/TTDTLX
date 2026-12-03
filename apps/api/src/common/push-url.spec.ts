@@ -32,3 +32,15 @@ describe('pushUrlFor: thông báo lý thuyết của học viên mở trang xác
     expect(pushUrlForTheory('giao_vien', 'schedule', 'theory-12-1795')).toBe('/admin/lich-ca-nhan');
   });
 });
+
+import { vapidSubject } from './push.service';
+describe('định danh người gửi VAPID (Apple yêu cầu hợp lệ)', () => {
+  it('ưu tiên VAPID_SUBJECT hợp lệ, rồi tên miền thật, rồi thư SMTP, cuối cùng địa chỉ mẫu', () => {
+    expect(vapidSubject({ VAPID_SUBJECT: 'mailto:quantri@abc.vn', SITE_ADDRESS: 'x.vn' })).toBe('mailto:quantri@abc.vn');
+    expect(vapidSubject({ SITE_ADDRESS: 'admin.trungtamdaylaixe.vn' })).toBe('https://admin.trungtamdaylaixe.vn');
+    expect(vapidSubject({ SITE_ADDRESS: 'https://admin.abc.vn/' })).toBe('https://admin.abc.vn');
+    expect(vapidSubject({ SITE_ADDRESS: 'localhost', SMTP_FROM: 'Trung tâm <no-reply@abc.vn>' })).toBe('mailto:no-reply@abc.vn');
+    expect(vapidSubject({})).toBe('mailto:admin@example.com');
+    expect(vapidSubject({ VAPID_SUBJECT: 'sai', SITE_ADDRESS: 'abc.vn' })).toBe('https://abc.vn');   // giá trị cấu hình sai thì bỏ qua
+  });
+});

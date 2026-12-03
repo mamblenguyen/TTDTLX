@@ -10,6 +10,12 @@ export const metadata: Metadata = {
   description: 'Hệ thống quản lý trung tâm dạy lái xe',
   robots: { index: false, follow: false },
   manifest: '/admin/manifest.webmanifest',
+  // Biểu tượng ứng dụng: iPhone/iPad dùng apple-touch-icon (không đọc manifest); thiếu thì iOS tự vẽ chữ cái đầu tên làm biểu tượng.
+  icons: {
+    icon: [{ url: '/assets/icons/icon-192.png?v=2', sizes: '192x192', type: 'image/png' }, { url: '/assets/icons/icon-512.png?v=2', sizes: '512x512', type: 'image/png' }],
+    apple: [{ url: '/assets/icons/apple-touch-icon.png?v=2', sizes: '180x180', type: 'image/png' }],
+  },
+  appleWebApp: { capable: true, title: 'QL đào tạo', statusBarStyle: 'default' },
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#0d2b6b' };
 

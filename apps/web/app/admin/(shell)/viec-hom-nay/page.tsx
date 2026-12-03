@@ -10,6 +10,8 @@ import { requirePage } from '@/lib/guard';
 import { isOffice } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
+import { Calendar } from '@/components/schedule/Calendar';
+import type { CalConfig } from '@/lib/calendar';
 import { remindTeacherAction, zaloDoneAction } from './actions';
 
 export const metadata: Metadata = { title: 'Việc hôm nay' };
@@ -23,7 +25,7 @@ const href = (l: Link) => adminUrl(l.page, l.args);
 export default async function TodayPage() {
   const { me, shell } = await requirePage('viec-hom-nay');
   if (!isOffice(me)) redirect('/admin');
-  const r = await api<{ today: string; total: number; sections: Section[] }>('/inbox');
+  const [r, cal] = await Promise.all([api<{ today: string; total: number; sections: Section[] }>('/inbox'), api<CalConfig>('/calendar/config?che_do=month')]);
   const head = <PageHeader me={me} slug="viec-hom-nay" title="Việc hôm nay" pending={shell.pending} />;
   if (r.status !== 200) return <>{head}<Alert>{(r.data as any)?.message || 'Chưa thực hiện được. Hãy thử lại.'}</Alert></>;
   const d = r.data, sections = d.sections;
@@ -48,6 +50,7 @@ export default async function TodayPage() {
           </div>
         </>
       )}
+      {cal.status === 200 ? <section className="mt-5"><h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Lịch tháng</h2><Calendar cfg={cal.data} pendingList={[]} panel={null} /></section> : null}
     </>
   );
 }
