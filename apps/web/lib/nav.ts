@@ -17,6 +17,8 @@ export function tabsOf(me: Me | null, groupId: string): Tab[] {
     const pages = tab.pages.filter((p) => {
       if (p.office && !isOffice(me)) return false;
       if (p.adminOnly && !isAdmin(me)) return false;
+      if (p.superOnly && !isSuperAdmin(me)) return false;
+      if (p.notScheduler && isScheduler(me)) return false;
       if (isScheduler(me) && !SCHEDULER_PAGES.includes(p.slug)) return false;
       if (isHiddenPage(p.slug)) return false;
       if (p.module && !canAccessModule(me, isScheduler(me) ? p.slug : p.perm ?? p.slug)) return false;
@@ -24,6 +26,8 @@ export function tabsOf(me: Me | null, groupId: string): Tab[] {
     });
     if (pages.length) out.push({ ...tab, pages });
   }
+  // Quản trị theo dõi chứ không trực tiếp xếp lịch: tab Chờ xếp để cuối, mở ra Học viên trước
+  if (groupId === 'hoc-vien' && isAdmin(me)) out.sort((a, b) => Number(a.label === 'Chờ xếp') - Number(b.label === 'Chờ xếp'));
   // Quản trị vào mục Lịch học là mở thẳng Lịch tuần (Sắp lịch vẫn mở Lịch tổng).
   if (groupId === 'lich' && isAdmin(me)) for (const t of out) t.pages = [...t.pages.filter((p) => p.slug === 'lich-ca-nhan'), ...t.pages.filter((p) => p.slug !== 'lich-ca-nhan')];
   return out;
@@ -53,8 +57,9 @@ export function buildNav(me: Me | null): NavGroupView[] {
       if (it.superOnly && !isSuperAdmin(me)) continue;
       if (it.office && !isOffice(me)) continue;
       if (it.notScheduler && isScheduler(me)) continue;
+      if (it.notAdmin && isAdmin(me)) continue;
       if (it.module && !canAccessModule(me, slug)) continue;
-      items.push({ label: it.label, desc: it.desc ?? '', href: adminUrl(slug), slugs: [slug] });
+      items.push({ label: it.label, desc: it.desc ?? '', href: adminUrl(slug), slugs: [slug, ...(isAdmin(me) ? it.withSlugs ?? [] : [])] });
     }
     // Nhóm chỉ còn một mục thì hiện thẳng mục đó ở ngoài cùng, không làm menu thả xuống.
     if (items.length) out.push({ id: items.length > 1 ? g.id : undefined, label: items.length > 1 ? g.label : undefined, desc: g.desc, items });

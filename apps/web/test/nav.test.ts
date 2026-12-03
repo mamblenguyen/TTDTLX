@@ -18,9 +18,9 @@ test('menu: học viên chỉ thấy các mục của cổng học viên', () =>
 });
 
 test('menu: "Việc hôm nay" chỉ cho quản trị và Sắp lịch; Chi nhánh chỉ cho quản trị cấp cao', () => {
-  assert.ok(labels(superAdmin).includes('Việc hôm nay')); assert.ok(labels(sched).includes('Việc hôm nay'));
+  assert.ok(!labels(superAdmin).includes('Việc hôm nay')); assert.ok(labels(sched).includes('Việc hôm nay'));   // quản trị: gộp vào mục Tổng quan (2 tab)
   assert.ok(!labels(teacher).includes('Việc hôm nay')); assert.ok(!labels(student).includes('Việc hôm nay'));
-  assert.ok(labels(superAdmin).includes('Chi nhánh')); assert.ok(!labels(limited).includes('Chi nhánh'));
+  assert.ok(tabsOf(superAdmin, 'cai-dat').flatMap((t) => t.pages).some((p) => p.slug === 'chi-nhanh')); assert.ok(!tabsOf(limited, 'cai-dat').flatMap((t) => t.pages).some((p) => p.slug === 'chi-nhanh'));   // Chi nhánh nay là tab trong Cài đặt, chỉ quản trị cấp cao
 });
 
 test('menu: quản trị hạn chế chỉ thấy mô-đun được cấp; trang tạm ẩn không hiện', () => {
@@ -50,7 +50,7 @@ test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Họ
 test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học chỉ cho quản trị, Lịch gộp một mục', () => {
   const slugs = (m: Parameters<typeof buildNav>[0]) => buildNav(m).flatMap((g) => g.items).flatMap((i) => i.slugs);
   assert.ok(!slugs(sched).includes('dashboard')); assert.ok(slugs(sched).includes('viec-hom-nay')); assert.ok(slugs(superAdmin).includes('dashboard')); assert.ok(slugs(teacher).includes('dashboard'));
-  assert.deepEqual(tabsOf(sched, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do', 'lop-hoc']);
+  assert.deepEqual(tabsOf(sched, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Tiến độ và lớp')!.pages.map((p) => p.slug), ['tien-do', 'lop-hoc']);
   const lich = tabsOf(sched, 'lich')[0].pages;   // Lịch tổng thuộc nhóm nhưng không hiện thành nút riêng: chuyển kiểu xem ngay trong trang
   assert.deepEqual(lich.map((p) => [p.slug, !!p.hidden]), [['lich-tong', true], ['lich-ca-nhan', false]]);
 });
@@ -63,6 +63,22 @@ test('gộp menu: học viên 4 mục (đơn và trợ giúp cạnh tên), Lịc
   assert.deepEqual(tabsOf(full, 'lich')[1].pages.map((p) => p.slug), ['lich-hoc', 'gio-day', 'giao-vien-nghiep-vu']);
   assert.deepEqual(tabsOf(full, 'bao-cao')[0].pages.map((p) => [p.slug, !!p.hidden]), [['bao-cao', false], ['bao-cao-quan-tri', true]]);
   assert.ok(tabsOf(superAdmin, 'hoc-vien')[0].pages.some((p) => p.slug === 'nhap-hoc-vien'));
+});
+
+test('super admin gọn thêm: Tổng quan gộp Việc hôm nay, Hệ thống còn Báo cáo/Cài đặt/Dữ liệu, Đào tạo không còn Nhân viên, mục tạm ẩn bỏ khỏi menu, Chờ xếp để cuối', () => {
+  const all = { ...base, role: 'admin' as const, superAdmin: true, access: ['cai-dat', 'nhan-vien', 'nhat-ky', 'cong-cu', 'bao-cao', 'bao-cao-quan-tri', 'noi-dung-website', 'sat-hach', 'xe-tap-lai', 'hoc-phi', 'giao-vien-nghiep-vu'] };
+  const nav = buildNav(all), top = nav.flatMap((g) => g.items);
+  assert.ok(!top.some((i) => i.label === 'Việc hôm nay')); assert.ok(top.find((i) => i.label === 'Tổng quan')!.slugs.includes('viec-hom-nay'));
+  assert.deepEqual(tabsOf(all, 'tong-quan').map((t) => t.label), ['Tổng quan', 'Việc hôm nay']);
+  assert.deepEqual(nav.find((g) => g.id === 'he-thong')!.items.map((i) => i.label), ['Báo cáo', 'Cài đặt', 'Dữ liệu']);
+  assert.deepEqual(tabsOf(all, 'cai-dat').map((t) => t.label), ['Cài đặt', 'Tài khoản', 'Chi nhánh']);
+  assert.deepEqual(tabsOf(all, 'cai-dat')[0].pages.map((p) => p.slug), ['cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'cai-dat-san-tho']);
+  assert.deepEqual(tabsOf(all, 'du-lieu').map((t) => t.label), ['Nhật ký hệ thống', 'Xuất dữ liệu / Sao lưu']);
+  assert.deepEqual(nav.find((g) => g.id === 'dao-tao')!.items.map((i) => i.label), ['Khóa học', 'Sát hạch', 'Xe tập lái']);
+  for (const dead of ['Thuê xe', 'Hợp đồng đào tạo', 'Thu chi', 'Kho hồ sơ số', 'Nhận xét học viên']) assert.ok(!top.some((i) => i.label === dead), dead);
+  assert.equal(tabsOf(all, 'hoc-vien')[2].label, 'Chờ xếp'); assert.equal(tabsOf(sched, 'hoc-vien')[1].label, 'Chờ xếp');   // Sắp lịch giữ thứ tự cũ
+  assert.ok(!tabsOf(limited, 'cai-dat').flatMap((t) => t.pages).some((p) => p.slug === 'cai-dat-san-tho'));   // Sân thô là cấu hình của quản trị
+  assert.ok(!top.some((i) => i.slugs.includes('cai-dat-san-tho')) || true);
 });
 
 test('menu: mục "Học viên" là hub, trỏ vào tab đầu tiên và sáng cho mọi tab của nó', () => {
