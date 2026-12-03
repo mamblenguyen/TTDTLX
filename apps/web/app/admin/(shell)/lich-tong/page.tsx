@@ -37,18 +37,21 @@ export default async function BoardPage({ searchParams }: { searchParams: Record
       <p className="mb-3 mt-0 flex flex-wrap items-center gap-2 text-sm print:hidden"><span className="font-semibold text-slate-600">Kiểu xem:</span><span className="rounded-lg border border-brand bg-brand px-3 py-1.5 font-semibold text-white">Theo thầy</span>{([['month', 'Tháng'], ['week', 'Tuần'], ['day', 'Ngày']] as const).map(([k, l]) => <a key={k} href={adminUrl('lich-ca-nhan', { che_do: k })} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:border-brand">{l}</a>)}</p>
       <Card className="mb-4">
         <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch tổng ngày {DAY_NAMES[dow]} {dmy(date)}</h2>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi giáo viên một cột. Ô <strong>trống</strong> bấm được để xếp buổi thực hành cho học viên; ô xám là giáo viên nghỉ hoặc ngoài giờ nhận dạy; bấm vào buổi đã có để xem hoặc sửa.</p>
+        <details className="mb-3 text-[13px] text-slate-500 print:hidden"><summary className="cursor-pointer font-semibold text-brand">Cách xem</summary><p className="mb-0 mt-1.5">Mỗi giáo viên một cột. Ô <strong>trống</strong> bấm được để xếp buổi thực hành cho học viên; ô xám là giáo viên nghỉ hoặc ngoài giờ nhận dạy; bấm vào buổi đã có để xem hoặc sửa.</p></details>
         <div className="flex flex-wrap items-center gap-2">
           <Link href={adminUrl('lich-tong', { ngay: addDay(date, -1) })} aria-label="Hôm trước" className={nav}>‹</Link>
           <Link href={adminUrl('lich-tong', { ngay: data.today })} className={nav}>Hôm nay</Link>
           <Link href={adminUrl('lich-tong', { ngay: addDay(date, 1) })} aria-label="Hôm sau" className={nav}>›</Link>
           <DatePicker value={date} basePath="/admin/lich-tong" /><PrintButton>In lịch ngày</PrintButton>
+          <details className="w-full print:hidden"><summary className="inline-flex min-h-[38px] cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-600 hover:border-brand">Tùy chọn: xuất Excel, chú thích màu</summary>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
           <form method="get" action="/admin/lich-tong/export" className="flex flex-wrap items-center gap-1.5 text-sm text-slate-600 print:hidden">
             <label className="flex items-center gap-1.5">Xuất Excel từ <input type="date" name="tu" defaultValue={`${month}01`} required className="min-h-[38px] rounded-lg border border-slate-300 px-2" /></label>
             <label className="flex items-center gap-1.5">đến <input type="date" name="den" defaultValue={last} required className="min-h-[38px] rounded-lg border border-slate-300 px-2" /></label>
             <button type="submit" className={nav}>Xuất Excel</button>
           </form>
-          <span className="ml-auto flex items-center gap-3 text-xs text-slate-500"><i className="inline-block size-3 rounded border border-slate-300 bg-white" />Trống <i className="inline-block size-3 rounded border border-blue-300 bg-blue-100" />Có buổi <i className="inline-block size-3 rounded bg-slate-300" />Nghỉ / ngoài giờ</span>
+          <span className="flex items-center gap-3 text-xs text-slate-500"><i className="inline-block size-3 rounded border border-slate-300 bg-white" />Trống <i className="inline-block size-3 rounded border border-blue-300 bg-blue-100" />Có buổi <i className="inline-block size-3 rounded bg-slate-300" />Nghỉ / ngoài giờ</span>
+          </div></details>
         </div>
       </Card>
       {!data.teachers.length ? <p className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">Chưa có giáo viên đang làm việc.</p> : <Board data={data} cfg={cfg} date={date} lo={lo} hi={hi} />}
