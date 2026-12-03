@@ -10,7 +10,10 @@ const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> => Promise.race(
 /** Service worker của khung quản lý: dùng bản đã đăng ký, chưa có thì đăng ký ngay, rồi chờ kích hoạt (có giới hạn thời gian để nút không bị kẹt). */
 async function swReady(ms = 10000): Promise<ServiceWorkerRegistration> {
   const reg = (await navigator.serviceWorker.getRegistration('/admin/')) ?? (await navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }));
-  return withTimeout(navigator.serviceWorker.ready.then(() => reg), ms);
+  const stateOf = () => [reg.installing && 'đang cài đặt (' + reg.installing.state + ')', reg.waiting && 'đang chờ (' + reg.waiting.state + ')', reg.active && 'đã kích hoạt (' + reg.active.state + ')'].filter(Boolean).join(', ') || 'không có';
+  // service worker cài đặt hỏng (redundant) thì không bao giờ kích hoạt: báo ngay và đăng ký lại ở lần sau
+  const failed = new Promise<never>((_, rej) => { const w = reg.installing ?? reg.waiting; if (w && !reg.active) w.addEventListener('statechange', () => { if (w.state === 'redundant') rej(new Error('Dịch vụ nền của ứng dụng cài đặt thất bại. Hãy xóa ứng dụng khỏi màn hình chính, thêm lại từ Safari rồi thử lại.')); }); });
+  try { return await Promise.race([navigator.serviceWorker.ready.then(() => reg), failed, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Dịch vụ nền của thiết bị chưa kích hoạt sau ' + Math.round(ms / 1000) + ' giây (trạng thái: ' + stateOf() + '). Hãy đóng hẳn ứng dụng, mở lại rồi thử lại; nếu vẫn lỗi hãy xóa ứng dụng và thêm lại từ Safari.')), ms))]); } catch (e) { void reg.update().catch(() => undefined); throw e; }
 }
 async function push<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/push/${path}`, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}) });
