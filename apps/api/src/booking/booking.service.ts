@@ -155,6 +155,11 @@ export class BookingService {
         if (info.seats > 0) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id });
       }
     }
+    const teachIssues = (t: any, start: string, end: string): string[] => {
+      const base = teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, q.date);
+      if (base.length) return base.map((x) => x.startsWith('Chuyên môn giáo viên') ? 'Không dạy thực hành' : x.startsWith('Chuyên môn phải') ? `Không dạy hạng ${hang}` : x.includes('tạm ngưng') ? 'Tạm ngưng' : x.includes('hết hạn') ? 'Hết hạn GPLX dạy' : x.includes('ngoài thời gian') ? 'Ngoài thời gian công tác' : 'Không khả dụng');
+      return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy' : 'Nghỉ');
+    };
     for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) {
       const start = toClock(m), end = toClock(m + duration);
       if (ts(q.date, start) <= now) continue;
@@ -173,7 +178,7 @@ export class BookingService {
         }
         if (cur && dbToDate(cur.date) === q.date && cur.startTime === start && cur.teacherId === t.id) cell.reason = 'Giờ hiện tại';
         else if (sessionConflicts({ ...base, vehicleId: null }, rows, ctx).length) cell.reason = 'Có lịch';
-        else if (teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, q.date).length || availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).length) cell.reason = 'Nghỉ';
+        else if (teachIssues(t, start, end).length) cell.reason = teachIssues(t, start, end)[0];
         else {
           cell.reason = 'Hết xe';
           for (const v of vehicles) if (!sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
