@@ -1,14 +1,14 @@
 import { canAccess, AuthUser, isScheduler, isStudent, canOpenPage } from './access';
 
-export interface MenuItem { slug: string; label: string; desc?: string; hub?: string; office?: boolean }
+export interface MenuItem { slug: string; label: string; desc?: string; hub?: string; office?: boolean; notScheduler?: boolean }
 export interface MenuGroup { id?: string; label?: string; desc?: string; items: MenuItem[] }
 
 /** Các nhóm tab trong từng mục (hub) – mỗi tab là một trang. */
-export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; label: string; module?: string; office?: boolean }[] }[]> = {
+export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; label: string; module?: string; office?: boolean; adminOnly?: boolean }[] }[]> = {
   'hoc-vien': [
     { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
     { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
-    { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học' }] },
+    { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
   ],
   lich: [
     { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
@@ -38,7 +38,7 @@ const mod = (slug: string, label: string, desc: string): MenuItem => ({ slug, la
 const hub = (h: string, label: string, desc: string): MenuItem => ({ slug: h, hub: h, label, desc });
 
 const STAFF_GROUPS: MenuGroup[] = [
-  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
+  { items: [{ slug: 'dashboard', label: 'Tổng quan', notScheduler: true }] },
   { items: [{ slug: 'viec-hom-nay', label: 'Việc hôm nay', office: true }] },
   { items: [hub('hoc-vien', 'Học viên', 'Hồ sơ · Chờ xếp · Tiến độ và lớp')] },
   { items: [hub('lich', 'Lịch học', 'Lịch · Điểm danh · Duyệt đơn')] },
@@ -67,6 +67,7 @@ export function tabsFor(u: AuthUser, group: string) {
     const pages = tab.pages.filter((p) => {
       if (isStudent(u)) return false;
       if (p.office && !(u.role === 'admin' || isScheduler(u))) return false;
+      if (p.adminOnly && u.role !== 'admin') return false;
       if (isScheduler(u)) return canOpenPage(u, p.slug);
       return !p.module || canAccess(u, p.module);
     });
@@ -86,7 +87,7 @@ export function buildMenu(u: AuthUser): MenuGroup[] {
         const pages = tabsFor(u, it.hub).flatMap((t) => t.pages);
         const first = (it.hub === 'lich' && u.role === 'admin' ? pages.find((p) => p.slug === 'lich-ca-nhan') : null) ?? pages[0];   // quản trị vào Lịch là mở Lịch tuần
         if (first) items.push({ ...it, slug: first.slug });
-      } else if (canOpenPage(u, it.slug) && !(it.office && !(u.role === 'admin' || isScheduler(u)))) items.push(it);
+      } else if (canOpenPage(u, it.slug) && !(it.office && !(u.role === 'admin' || isScheduler(u))) && !(it.notScheduler && isScheduler(u))) items.push(it);
     }
     if (items.length) groups.push({ ...g, items });
   }

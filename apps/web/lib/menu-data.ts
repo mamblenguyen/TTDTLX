@@ -5,7 +5,7 @@
 export const HIDDEN_PAGES = ['thu-chi', 'tai-san-cong-no', 'thue-xe', 'don-thue-xe', 'hop-dong', 'dieu-chinh-dao-tao', 'ho-so-so', 'nhan-xet'];
 export const isHiddenPage = (slug: string) => HIDDEN_PAGES.includes(slug);
 
-export interface NavItem { slug?: string; hub?: string; label: string; desc?: string; module?: boolean; superOnly?: boolean; /** Chỉ quản trị viên / Sắp lịch */ office?: boolean }
+export interface NavItem { slug?: string; hub?: string; label: string; desc?: string; module?: boolean; superOnly?: boolean; /** Chỉ quản trị viên / Sắp lịch */ office?: boolean; /** Sắp lịch không thấy mục này (đã có Việc hôm nay) */ notScheduler?: boolean }
 export interface NavGroup { id?: string; label?: string; desc?: string; items: NavItem[] }
 
 export const STUDENT_NAV: NavGroup[] = [
@@ -19,7 +19,7 @@ export const STUDENT_NAV: NavGroup[] = [
 
 /** Menu gọn: việc hằng ngày ở ngoài cùng; Học viên và Lịch là hub nhiều trang; phần còn lại gom vào Đào tạo / Hệ thống. */
 export const STAFF_NAV: NavGroup[] = [
-  { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
+  { items: [{ slug: 'dashboard', label: 'Tổng quan', notScheduler: true }] },
   { items: [{ slug: 'viec-hom-nay', label: 'Việc hôm nay', office: true }] },
   { items: [{ hub: 'hoc-vien', label: 'Học viên', desc: 'Hồ sơ · Chờ xếp · Tiến độ và lớp' }] },
   { items: [{ hub: 'lich', label: 'Lịch học', desc: 'Lịch · Điểm danh · Duyệt đơn' }] },
@@ -51,17 +51,18 @@ export const STAFF_NAV: NavGroup[] = [
   { items: [{ slug: 'tro-giup', label: 'Trợ giúp' }] },
 ];
 
-export interface TabPage { slug: string; label: string; module?: boolean; office?: boolean; perm?: string; args?: Record<string, string | number> }
+/** hidden: thuộc nhóm tab (để có thanh tab và quyền) nhưng không hiện thành nút trang con; chuyển qua lại ngay trong trang. adminOnly: Sắp lịch không thấy. */
+export interface TabPage { slug: string; label: string; module?: boolean; office?: boolean; hidden?: boolean; adminOnly?: boolean; perm?: string; args?: Record<string, string | number> }
 export interface Tab { label: string; pages: TabPage[] }
 
 export const TAB_GROUPS: Record<string, Tab[]> = {
   'hoc-vien': [
     { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
     { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
-    { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học' }] },
+    { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
   ],
   lich: [
-    { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
+    { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true, hidden: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
     { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh', args: { bang: 1 } }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: true, perm: 'lich-nghiep-vu' },
