@@ -14,7 +14,7 @@ const student = { ...base, role: 'hoc_vien' as const, isStudent: true };
 const labels = (m: any) => buildNav(m).flatMap((g) => g.items.map((i) => i.label));
 
 test('menu: học viên chỉ thấy các mục của cổng học viên', () => {
-  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi', 'Thông báo', 'Đóng học phí']);
+  assert.deepEqual(labels(student), ['Tổng quan', 'Lịch học của tôi']);
 });
 
 test('menu: "Việc hôm nay" chỉ cho quản trị và Sắp lịch; Chi nhánh chỉ cho quản trị cấp cao', () => {
@@ -56,7 +56,7 @@ test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học
 });
 
 test('gộp menu: học viên 4 mục (đơn và trợ giúp cạnh tên), Lịch rảnh gộp vào Điểm danh, Báo cáo một mục, Nhập nhiều học viên chỉ quản trị', () => {
-  assert.deepEqual(STUDENT_EXTRA_LINKS.map((l) => l.slug), ['yeu-cau', 'tro-giup']);
+  assert.deepEqual(STUDENT_EXTRA_LINKS.map((l) => l.slug), ['thanh-toan', 'yeu-cau', 'tro-giup']);
   const full = { ...base, role: 'admin' as const, access: ['giao-vien-nghiep-vu', 'bao-cao', 'bao-cao-quan-tri'] };   // quản trị có đủ quyền các module liên quan
   const dao = buildNav(full).flatMap((g) => g.items).filter((i) => i.slugs.includes('giao-vien-nghiep-vu'));
   assert.deepEqual(dao.map((i) => i.hub), ['lich']);   // chỉ còn trong hub Lịch, không còn mục riêng ở Đào tạo
@@ -96,9 +96,9 @@ test('tab: Sắp lịch chỉ thấy các tab trong danh sách trang của mình
 });
 
 test('thanh tab dưới điện thoại: tối đa 4 mục theo vai trò, có huy hiệu cho Duyệt đơn của Sắp lịch', () => {
-  assert.deepEqual(buildTabBar(student).map((t) => t.label), ['Tổng quan', 'Lịch học', 'Học phí', 'Thông báo']);
-  assert.deepEqual(buildTabBar(teacher).map((t) => t.href), ['/admin', '/admin/lich-ca-nhan', '/admin/lich-hoc?bang=1', '/admin/thong-bao']);
-  const s = buildTabBar(sched); assert.equal(s.length, 4); assert.deepEqual(s.map((t) => t.slug), ['viec-hom-nay', 'hoc-vien', 'lich-tong', 'thong-bao']); assert.ok(s.find((t) => t.slug === 'viec-hom-nay')!.badge);
+  assert.deepEqual(buildTabBar(student).map((t) => t.label), ['Tổng quan', 'Lịch học', 'Học phí']);
+  assert.deepEqual(buildTabBar(teacher).map((t) => t.href), ['/admin', '/admin/lich-ca-nhan', '/admin/lich-hoc?bang=1']);
+  const s = buildTabBar(sched); assert.equal(s.length, 3); assert.deepEqual(s.map((t) => t.slug), ['viec-hom-nay', 'hoc-vien', 'lich-tong']); assert.ok(s.find((t) => t.slug === 'viec-hom-nay')!.badge);
   assert.equal(buildTabBar(superAdmin).length, 4); assert.equal(buildTabBar(null).length, 0);
 });
 

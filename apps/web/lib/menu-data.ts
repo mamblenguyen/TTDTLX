@@ -11,11 +11,9 @@ export interface NavGroup { id?: string; label?: string; desc?: string; items: N
 export const STUDENT_NAV: NavGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan' }] },
   { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
-  { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
-  { items: [{ slug: 'thanh-toan', label: 'Đóng học phí' }] },
 ];
 /** Mục phụ của học viên: hiện cạnh tên người dùng (không chiếm menu chính). */
-export const STUDENT_EXTRA_LINKS: { slug: string; label: string }[] = [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }, { slug: 'tro-giup', label: 'Cài đặt & Trợ giúp' }];
+export const STUDENT_EXTRA_LINKS: { slug: string; label: string }[] = [{ slug: 'thanh-toan', label: 'Đóng học phí' }, { slug: 'yeu-cau', label: 'Đơn trực tuyến' }, { slug: 'tro-giup', label: 'Cài đặt & Trợ giúp' }];
 
 /** Menu gọn: việc hằng ngày ở ngoài cùng; Học viên và Lịch là hub nhiều trang; phần còn lại gom vào Đào tạo / Hệ thống. */
 export const STAFF_NAV: NavGroup[] = [
@@ -26,14 +24,14 @@ export const STAFF_NAV: NavGroup[] = [
   { id: 'tai-chinh', label: 'Tài chính', desc: 'Học phí và công nợ của học viên.', items: [
     { slug: 'hoc-phi', label: 'Học phí / Công nợ', desc: 'Thu học phí, phiếu thu', module: true },
   ] },
-  { items: [{ slug: 'thong-bao', label: 'Thông báo', desc: 'Thông báo nội bộ' }] },
   { id: 'he-thong', label: 'Hệ thống', desc: 'Báo cáo, cài đặt, nhật ký và sao lưu dữ liệu.', items: [
     { hub: 'bao-cao', label: 'Báo cáo', desc: 'Thống kê · Báo cáo quản trị' },
     { hub: 'cai-dat', label: 'Cài đặt', desc: 'Thông báo · Giấy tờ · Lịch lý thuyết · Sân thô · Khóa học · Sát hạch · Xe tập lái · Tài khoản · Chi nhánh' },
     { hub: 'du-lieu', label: 'Dữ liệu', desc: 'Nhật ký hệ thống · Xuất dữ liệu / Sao lưu' },
   ] },
-  { items: [{ slug: 'tro-giup', label: 'Trợ giúp' }] },
 ];
+/** Trợ giúp của nhân viên: hiện cạnh tên người dùng. */
+export const STAFF_EXTRA_LINKS: { slug: string; label: string }[] = [{ slug: 'tro-giup', label: 'Trợ giúp' }];
 
 /** hidden: thuộc nhóm tab (để có thanh tab và quyền) nhưng không hiện thành nút trang con; chuyển qua lại ngay trong trang. adminOnly: Sắp lịch không thấy. */
 export interface TabPage { slug: string; label: string; module?: boolean; office?: boolean; hidden?: boolean; adminOnly?: boolean; superOnly?: boolean; notScheduler?: boolean; perm?: string; args?: Record<string, string | number> }
