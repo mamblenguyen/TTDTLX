@@ -55,6 +55,7 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      SITE_ADDRESS: ${SITE_ADDRESS:-}   # tên miền thật, dùng làm định danh người gửi thông báo đẩy (Apple yêu cầu hợp lệ)
       PUSH_ENDPOINT_ALLOW: ${PUSH_ENDPOINT_ALLOW:-}
       JOBS_DISABLED: ${JOBS_DISABLED:-0}
       JOBS_DAILY_AT: ${JOBS_DAILY_AT:-}
