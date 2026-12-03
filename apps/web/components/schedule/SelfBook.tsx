@@ -20,6 +20,11 @@ const dur = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} giờ${m % 60 ? ` $
 const inp = 'min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm';
 const toM = (t: string) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : -1; };
 
+/** Màu ô không chọn được: vàng = không dạy, đỏ = nghỉ, xám = bận/khác. Lý do đầy đủ hiện khi rê chuột. */
+const isOff = (r?: string) => /^(Nghỉ|Tạm ngưng)/.test(r ?? '');
+const isNoTeach = (r?: string) => /^(Không dạy|Hết hạn|Ngoài)/.test(r ?? '');
+const reasonTone = (r?: string) => (isOff(r) ? 'bg-red-100 text-red-700' : isNoTeach(r) ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500');
+const reasonShort = (r?: string) => (isOff(r) ? 'Nghỉ' : isNoTeach(r) ? 'Không dạy' : r === 'Bạn đã có lịch' ? 'Bạn bận' : r === 'GV có lịch dạy' ? 'Có lịch' : r || '—');
 /** Bảng giờ trống theo giáo viên (dùng cho cả đăng ký và đổi giờ). */
 function SlotTable({ data, day, hint, busy, picked, onPick }: { data: SlotData; day: string; hint?: string; busy: string[] | undefined; picked: Slot | null; onPick: (s: Slot) => void }) {
   const want = hint ? toM(hint) : -1;
@@ -28,16 +33,16 @@ function SlotTable({ data, day, hint, busy, picked, onPick }: { data: SlotData; 
       <h4 className="mb-1 mt-3 text-sm font-bold">Giờ còn trống ngày {fmt(day)}</h4>
       {busy?.length ? <p className="my-1 text-[13px] text-amber-800">Bạn đã có: {busy.join('; ')}</p> : null}
       {!data.teachers?.length || !data.rows?.length ? <p className="text-sm text-slate-500">{data.message || 'Không còn khung giờ trống.'}</p> : (
-        <div className="max-h-[340px] overflow-auto rounded-lg border border-slate-200">
-          <table className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 bg-slate-50 text-xs"><tr><th className="px-2 py-2 text-left">Giờ</th>{data.teachers.map((t) => <th key={t.id} className="px-2 py-2">GV {t.name}</th>)}</tr></thead>
+        <div className="max-h-[420px] overflow-y-auto rounded-lg border border-slate-200">
+          <table className="w-full table-fixed border-collapse text-sm">
+            <thead className="sticky top-0 bg-slate-50 text-xs"><tr><th className="w-24 px-2 py-2 text-left">Giờ</th>{data.teachers.map((t) => <th key={t.id} className="break-words px-1 py-2 font-semibold leading-tight">{t.name}</th>)}</tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.start} className={cn('border-t border-slate-100', want >= 0 && toM(r.start) <= want && want < toM(r.end) && 'bg-amber-50')}>
                   <td className="whitespace-nowrap px-2 py-1.5 font-semibold">{r.start}–{r.end}</td>
                   {data.teachers.map((t) => {
                     const c = r.cells?.[t.id] ?? { ok: false, reason: '' }, s: Slot | null = c.ok ? { teacher: t.id, teacher_name: t.name, vehicle: c.vehicle!, vehicle_name: c.vehicle_name!, date: day, start: r.start, end: r.end } : null;
-                    return <td key={t.id} className={cn('px-1.5 py-1 text-center', !c.ok && 'bg-slate-100 text-xs text-slate-500')}>{s ? <button type="button" onClick={() => onPick(s)} aria-label={`Chọn ${r.start} đến ${r.end}, giáo viên ${t.name}`} className={cn('min-h-[34px] w-full rounded-md border px-2 text-xs font-semibold', picked && picked.teacher === s.teacher && picked.start === s.start ? 'border-brand bg-brand text-white' : c.group ? 'border-blue-300 bg-blue-50 text-blue-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900')}>{c.group ? `Ghép nhóm · còn ${c.seats} chỗ` : c.night ? 'Trống · tối' : 'Trống'}</button> : c.reason || '—'}</td>;
+                    return <td key={t.id} title={!c.ok && c.reason ? c.reason : undefined} className={cn('px-1 py-1 text-center', !c.ok && 'text-[11px] font-semibold', !c.ok && reasonTone(c.reason))}>{s ? <button type="button" onClick={() => onPick(s)} aria-label={`Chọn ${r.start} đến ${r.end}, giáo viên ${t.name}`} className={cn('min-h-[34px] w-full rounded-md border px-2 text-xs font-semibold', picked && picked.teacher === s.teacher && picked.start === s.start ? 'border-brand bg-brand text-white' : c.group ? 'border-blue-300 bg-blue-50 text-blue-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900')}>{c.group ? `Ghép nhóm · còn ${c.seats} chỗ` : c.night ? 'Trống · tối' : 'Trống'}</button> : reasonShort(c.reason)}</td>;
                   })}
                 </tr>
               ))}
@@ -71,7 +76,7 @@ export function BookDialog({ p, init, onClose }: { p: Panel; init: { day: string
     if (r.ok) { setMsg({ t: 'Đã gửi đề nghị. Giáo viên rồi quản lý sẽ duyệt, bạn sẽ nhận thông báo.', k: 'ok' }); setTimeout(() => { ref.current?.close(); router.refresh(); }, 1200); } else { setMsg({ t: r.message, k: 'error' }); setPicked(null); }
   };
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="sb-title" className="w-[min(760px,calc(100vw-16px))] max-h-[94vh] overflow-auto rounded-xl border-0 p-0 shadow-2xl backdrop:bg-slate-900/50">
+    <dialog ref={ref} onClose={onClose} aria-labelledby="sb-title" className="w-[min(1500px,calc(100vw-16px))] max-h-[94vh] overflow-auto rounded-xl border-0 p-0 shadow-2xl backdrop:bg-slate-900/50">
       <div className="p-4">
         <div className="mb-2 flex items-center justify-between"><h2 id="sb-title" className="m-0 text-lg font-bold">Đăng ký giờ học thực hành</h2><button type="button" onClick={() => ref.current?.close()} aria-label="Đóng" className="text-2xl leading-none text-slate-500">×</button></div>
         {p.error ? <p role="status" className="text-sm">{p.error}</p> : !Object.keys(p.items).length ? <p role="status" className="text-sm">Chương trình học của bạn không có nội dung thực hành tự đặt giờ.</p> : (
@@ -121,7 +126,7 @@ export function MoveDialog({ p, id, day: d0, onClose }: { p: Panel; id: number; 
     if (r.ok) { setMsg({ t: 'Đã gửi đề nghị đổi giờ. Giáo viên rồi quản lý sẽ duyệt, lịch cũ được giữ cho đến khi duyệt xong.', k: 'ok' }); setTimeout(() => { ref.current?.close(); router.refresh(); }, 1400); } else { setMsg({ t: r.message, k: 'error' }); setPicked(null); }
   };
   return (
-    <dialog ref={ref} onClose={onClose} aria-labelledby="sbm-title" className="w-[min(760px,calc(100vw-16px))] max-h-[94vh] overflow-auto rounded-xl border-0 p-0 shadow-2xl backdrop:bg-slate-900/50">
+    <dialog ref={ref} onClose={onClose} aria-labelledby="sbm-title" className="w-[min(1500px,calc(100vw-16px))] max-h-[94vh] overflow-auto rounded-xl border-0 p-0 shadow-2xl backdrop:bg-slate-900/50">
       <div className="p-4">
         <div className="mb-2 flex items-center justify-between"><h2 id="sbm-title" className="m-0 text-lg font-bold">Đổi giờ học</h2><button type="button" onClick={() => ref.current?.close()} aria-label="Đóng" className="text-2xl leading-none text-slate-500">×</button></div>
         <p className="my-1 text-sm">Buổi hiện tại: <strong>{m?.label}</strong></p>

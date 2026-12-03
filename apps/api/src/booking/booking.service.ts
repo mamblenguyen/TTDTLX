@@ -157,8 +157,8 @@ export class BookingService {
     }
     const teachIssues = (t: any, start: string, end: string): string[] => {
       const base = teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, q.date);
-      if (base.length) return base.map((x) => x.startsWith('Chuyên môn giáo viên') ? 'Không dạy thực hành' : x.startsWith('Chuyên môn phải') ? `Không dạy hạng ${hang}` : x.includes('tạm ngưng') ? 'Tạm ngưng' : x.includes('hết hạn') ? 'Hết hạn GPLX dạy' : x.includes('ngoài thời gian') ? 'Ngoài thời gian công tác' : 'Không khả dụng');
-      return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy' : 'Nghỉ');
+      if (base.length) return base.map((x) => x.startsWith('Chuyên môn giáo viên') ? 'Không dạy thực hành: giáo viên chỉ phụ trách lý thuyết' : x.startsWith('Chuyên môn phải') ? `Không dạy hạng ${hang}: hồ sơ giáo viên chưa khai báo hạng này` : x.includes('tạm ngưng') ? 'Tạm ngưng: giáo viên đang tạm ngưng/ngừng công tác' : x.includes('hết hạn') ? 'Hết hạn giấy phép dạy thực hành tại ngày học' : x.includes('ngoài thời gian') ? 'Ngoài thời gian công tác của giáo viên' : 'Không dạy: giáo viên không khả dụng');
+      return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy: giáo viên chỉ nhận dạy trong khung đã khai báo' : 'Nghỉ: giáo viên có lịch nghỉ/không nhận dạy giờ này');
     };
     for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) {
       const start = toClock(m), end = toClock(m + duration);
