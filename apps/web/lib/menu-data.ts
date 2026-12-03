@@ -23,18 +23,13 @@ export const STAFF_NAV: NavGroup[] = [
   { items: [{ slug: 'viec-hom-nay', label: 'Việc hôm nay', office: true, notAdmin: true }] },
   { items: [{ hub: 'hoc-vien', label: 'Học viên', desc: 'Hồ sơ · Chờ xếp · Tiến độ và lớp' }] },
   { items: [{ hub: 'lich', label: 'Lịch học', desc: 'Lịch · Điểm danh · Duyệt đơn' }] },
-  { id: 'dao-tao', label: 'Đào tạo', desc: 'Khóa học, sát hạch và xe tập lái.', items: [
-    { slug: 'noi-dung-website', label: 'Khóa học', desc: 'Giá, hạng, nội dung học và giấy tờ của khóa học', module: true },
-    { slug: 'sat-hach', label: 'Sát hạch', desc: 'Kỳ thi và kết quả', module: true },
-    { hub: 'xe', label: 'Xe tập lái', desc: 'Danh sách xe · Chi phí · Bảo dưỡng' },
-  ] },
   { id: 'tai-chinh', label: 'Tài chính', desc: 'Học phí và công nợ của học viên.', items: [
     { slug: 'hoc-phi', label: 'Học phí / Công nợ', desc: 'Thu học phí, phiếu thu', module: true },
   ] },
   { items: [{ slug: 'thong-bao', label: 'Thông báo', desc: 'Thông báo nội bộ' }] },
   { id: 'he-thong', label: 'Hệ thống', desc: 'Báo cáo, cài đặt, nhật ký và sao lưu dữ liệu.', items: [
     { hub: 'bao-cao', label: 'Báo cáo', desc: 'Thống kê · Báo cáo quản trị' },
-    { hub: 'cai-dat', label: 'Cài đặt', desc: 'Thông báo · Giấy tờ · Lịch lý thuyết · Sân thô · Tài khoản · Chi nhánh' },
+    { hub: 'cai-dat', label: 'Cài đặt', desc: 'Thông báo · Giấy tờ · Lịch lý thuyết · Sân thô · Khóa học · Sát hạch · Xe tập lái · Tài khoản · Chi nhánh' },
     { hub: 'du-lieu', label: 'Dữ liệu', desc: 'Nhật ký hệ thống · Xuất dữ liệu / Sao lưu' },
   ] },
   { items: [{ slug: 'tro-giup', label: 'Trợ giúp' }] },
@@ -60,11 +55,11 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
       { slug: 'yeu-cau', label: 'Đơn trực tuyến & xác nhận thanh toán' },
     ] },
   ],
-  xe: [
-    { label: 'Xe tập lái', pages: [{ slug: 'xe-tap-lai', label: 'Danh sách xe', module: true }, { slug: 'chi-phi-xe', label: 'Chi phí xe', module: true }, { slug: 'bao-duong-xe', label: 'Bảo dưỡng', module: true }] },
-  ],
   'cai-dat': [
     { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-san-tho', label: 'Sân thô', module: true, adminOnly: true, perm: 'cai-dat' }] },
+    { label: 'Khóa học', pages: [{ slug: 'noi-dung-website', label: 'Khóa học', module: true }] },
+    { label: 'Sát hạch', pages: [{ slug: 'sat-hach', label: 'Sát hạch', module: true }] },
+    { label: 'Xe tập lái', pages: [{ slug: 'xe-tap-lai', label: 'Danh sách xe', module: true }, { slug: 'chi-phi-xe', label: 'Chi phí xe', module: true }, { slug: 'bao-duong-xe', label: 'Bảo dưỡng', module: true }] },
     { label: 'Tài khoản', pages: [{ slug: 'nhan-vien', label: 'Nhân viên / Giáo viên', module: true }] },
     { label: 'Chi nhánh', pages: [{ slug: 'chi-nhanh', label: 'Chi nhánh', superOnly: true }] },
   ],
