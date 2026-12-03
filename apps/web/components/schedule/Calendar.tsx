@@ -14,7 +14,7 @@ import { BookDialog, MoveDialog, MyRequests, type Panel } from './SelfBook';
 
 type View = 'month' | 'week' | 'day';
 type Suggest = Extract<CalResult, { ok: false }>['suggest'];
-const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'], PX = 0.8, selectCls = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
+const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'], PX = 0.8, selectCls = 'min-h-[38px] min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm';
 const isPast = (day: string, start: string) => { const n = new Date(), t = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; return day < t || (day === t && start < `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`); };
 
 /** Chia làn cho các buổi chồng giờ để không che nhau. */
@@ -173,7 +173,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   };
   const period = events.filter((e) => e.date >= first && e.date <= last && matches(e));
   const stat = (l: string, v: number) => <div key={l} className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5"><b className="block text-xl tabular-nums text-slate-800">{v}</b><small className="text-[12.5px] text-slate-500">{l}</small></div>;
-  const flt = (k: keyof typeof filters, label: string, opts: { id: number | string; name: string }[]) => <label className="flex items-center gap-1.5 text-sm text-slate-600">{label}<select value={filters[k]} onChange={(e) => setFilters({ ...filters, [k]: e.target.value })} className={selectCls}><option value="">Tất cả</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>;
+  const flt = (k: keyof typeof filters, label: string, opts: { id: number | string; name: string }[]) => <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">{label}<select value={filters[k]} onChange={(e) => setFilters({ ...filters, [k]: e.target.value })} className={selectCls}><option value="">Tất cả</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>;
   const seed = { day: dialog?.day ?? date, time: dialog?.time || '08:00', type: filters.type, cls: filters.class_id, teacher: filters.teacher_id, vehicle: filters.vehicle_id };
   return (
     <section id="dtlx-calendar" aria-busy={busy}>
@@ -187,9 +187,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
         <div role="group" aria-label="Chế độ xem" className="flex gap-1">{cfg.admin && !cfg.student ? <a href={adminUrl('lich-tong')} className={cn(selectCls, 'font-semibold')} title="Bảng một ngày: mỗi giáo viên một cột">Theo thầy</a> : null}{([['month', 'Tháng'], ['week', 'Tuần'], ['day', 'Ngày']] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => goto(date, k)} className={cn(selectCls, 'font-semibold', view === k && '!border-brand !bg-brand !text-white')}>{l}</button>)}</div>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
+        <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
         {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{cfg.student ? null : flt('vehicle_id', 'Xe', cfg.vehicles)}
-        <label className="flex items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
+        <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
         <button type="button" onClick={() => setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' })} className={selectCls}>Xóa lọc</button>
       </div>
       <div aria-label="Chú thích màu" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">{KIND_LIST.slice(0, -1).map((k) => <span key={k.key} className="flex items-center gap-1.5"><i className={cn('block size-2.5 rounded-sm', k.dot)} />{k.label}</span>)}</div>
