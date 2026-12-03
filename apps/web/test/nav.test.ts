@@ -46,6 +46,14 @@ test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Họ
   for (const slug of ['xin-nghi', 'gio-day', 'lich-ca-nhan']) assert.equal(tabGroupOf(slug), 'lich', slug);
 });
 
+test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học chỉ cho quản trị, Lịch gộp một mục', () => {
+  const slugs = (m: typeof sched) => buildNav(m).flatMap((g) => g.items).flatMap((i) => i.slugs);
+  assert.ok(!slugs(sched).includes('dashboard')); assert.ok(slugs(sched).includes('viec-hom-nay')); assert.ok(slugs(superAdmin).includes('dashboard')); assert.ok(slugs(teacher).includes('dashboard'));
+  assert.deepEqual(tabsOf(sched, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien')[2].pages.map((p) => p.slug), ['tien-do', 'lop-hoc']);
+  const lich = tabsOf(sched, 'lich')[0].pages;   // Lịch tổng thuộc nhóm nhưng không hiện thành nút riêng: chuyển kiểu xem ngay trong trang
+  assert.deepEqual(lich.map((p) => [p.slug, !!p.hidden]), [['lich-tong', true], ['lich-ca-nhan', false]]);
+});
+
 test('menu: mục "Học viên" là hub, trỏ vào tab đầu tiên và sáng cho mọi tab của nó', () => {
   const hv = buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'hoc-vien')!;
   assert.equal(hv.href, '/admin/hoc-vien'); assert.ok(hv.slugs.includes('xep-thuc-hanh') && hv.slugs.includes('nhap-hoc-vien'));

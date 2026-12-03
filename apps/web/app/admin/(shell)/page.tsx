@@ -22,7 +22,8 @@ export const metadata: Metadata = { title: 'Tổng quan' };
 export default async function DashboardPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');
-  if (me.role === 'giao_vien' || me.role === 'sap_lich') return <StaffHome me={me} />;
+  if (me.role === 'sap_lich') redirect(adminUrl('viec-hom-nay', { ...(searchParams.msg ? { msg: searchParams.msg, type: searchParams.type } : {}) }));   // Sắp lịch dùng Việc hôm nay (có cả lịch tháng) thay cho Tổng quan
+  if (me.role === 'giao_vien') return <StaffHome me={me} />;
   if (me.role === 'hoc_vien') return <StudentHome me={me} />;
   if (me.role !== 'admin') redirect('/admin/dashboard');
   const q = new URLSearchParams(); for (const k of ['dt', 'dt_from', 'dt_to']) if (searchParams[k]) q.set(k, searchParams[k]!);

@@ -16,6 +16,7 @@ export function tabsOf(me: Me | null, groupId: string): Tab[] {
   for (const tab of groups) {
     const pages = tab.pages.filter((p) => {
       if (p.office && !isOffice(me)) return false;
+      if (p.adminOnly && !isAdmin(me)) return false;
       if (isScheduler(me) && !SCHEDULER_PAGES.includes(p.slug)) return false;
       if (isHiddenPage(p.slug)) return false;
       if (p.module && !canAccessModule(me, isScheduler(me) ? p.slug : p.perm ?? p.slug)) return false;
@@ -51,6 +52,7 @@ export function buildNav(me: Me | null): NavGroupView[] {
       if (isScheduler(me) && !SCHEDULER_PAGES.includes(slug)) continue;
       if (it.superOnly && !isSuperAdmin(me)) continue;
       if (it.office && !isOffice(me)) continue;
+      if (it.notScheduler && isScheduler(me)) continue;
       if (it.module && !canAccessModule(me, slug)) continue;
       items.push({ label: it.label, desc: it.desc ?? '', href: adminUrl(slug), slugs: [slug] });
     }
