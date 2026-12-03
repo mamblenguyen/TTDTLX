@@ -16,7 +16,7 @@ export function PwaBoot() {
     const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     let sub: PushSubscription | null = null;
     if ('serviceWorker' in navigator && secure) {
-      navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }).then(() => navigator.serviceWorker.ready).then((reg) => reg.pushManager?.getSubscription()).then((s) => { sub = s ?? null; }).catch(() => {});
+      navigator.serviceWorker.register('/admin/sw.js', { scope: '/admin/' }).then((reg) => reg.pushManager?.getSubscription()).then((s) => { sub = s ?? null; }).catch(() => {});
     }
     // Đăng xuất: hủy đăng ký thông báo của thiết bị và xóa đệm để người dùng sau không nhận nhầm tin của người trước.
     const onClick = (e: MouseEvent) => {
