@@ -23,7 +23,7 @@ const Icon = ({ k }: { k: keyof typeof ICONS }) => <svg viewBox="0 0 24 24" widt
 /** Thanh điều hướng dưới cùng trên điện thoại: tối đa 4 mục theo vai trò và nút "Thêm" mở menu đầy đủ. */
 export function MobileTabBar({ items, pending, onMore }: { items: TabBarItem[]; pending: Pending; onMore: () => void }) {
   const slug = slugOf(usePathname()), known = items.some((t) => t.slug === slug);
-  const item = 'relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 border-t-[3px] border-transparent px-1 text-[11px] font-semibold text-slate-500';
+  const item = 'relative flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 border-t-[3px] border-transparent px-0.5 text-center text-[11px] font-semibold leading-tight text-slate-500';
   return (
     <nav aria-label="Điều hướng chính" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_14px_rgba(15,23,42,.08)] xl:hidden print:hidden">
       {items.map((t) => (
