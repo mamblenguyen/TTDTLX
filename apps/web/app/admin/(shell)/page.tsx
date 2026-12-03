@@ -31,7 +31,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Re
   return (
     <>
       <PageHeader me={me} slug="dashboard" title="Tổng quan" pending={shell.pending} />
-      {ov.status !== 200 || ex.status !== 200 ? <Alert>{(ov.data as any)?.message || 'Không tải được số liệu Tổng quan.'}</Alert> : <AdminDashboard me={me} ov={ov.data} ex={ex.data} />}
+      {ov.status !== 200 || ex.status !== 200 ? <Alert>{(ov.data as any)?.message || 'Không tải được số liệu Tổng quan.'}</Alert> : <AdminDashboard me={me} ov={ov.data} ex={ex.data} chartsOpen={q.size > 0} />}
     </>
   );
 }

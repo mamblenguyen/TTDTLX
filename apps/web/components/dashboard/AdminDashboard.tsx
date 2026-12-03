@@ -11,7 +11,7 @@ import { GroupTitle, KpiGrid } from './KpiGrid';
 import { RevenueFilter } from './RevenueFilter';
 
 /** Tổng quan của quản trị viên: lời chào, số liệu, việc cần xử lý, theo dõi, biểu đồ doanh thu và trạng thái, lớp đang mở, thu chi. */
-export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extras }) {
+export function AdminDashboard({ me, ov, ex, chartsOpen = false }: { me: Me; ov: Overview; ex: Extras; chartsOpen?: boolean }) {
   const today = todayVN(), watch = ex.watch, idle = ex.idle;
   return (
     <div>
@@ -40,8 +40,9 @@ export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extra
         ) : null}
       </div>
 
-      <GroupTitle>Số liệu</GroupTitle>
-      <div className="grid gap-5 min-[1100px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <details open={chartsOpen} className="mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <summary className="cursor-pointer font-bold">Số liệu: doanh thu và trạng thái học viên</summary>
+      <div className="mt-4 grid gap-5 min-[1100px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Card>
           <div className="flex items-start justify-between gap-3 max-sm:flex-col">
             <div><h2 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Doanh thu học phí</h2><p className="m-0 text-xs text-slate-500">{dmy(ov.revenue.from)} – {dmy(ov.revenue.to)} · {ov.revenue.byDay ? 'theo ngày' : 'theo tháng'} · Tổng {numberFormat(ov.revenue.total)} VNĐ</p></div>
@@ -55,6 +56,7 @@ export function AdminDashboard({ me, ov, ex }: { me: Me; ov: Overview; ex: Extra
           <HBarChart unit="học viên" labels={['Đang học', 'Bảo lưu', 'Chờ thi', 'Đã đạt', 'Đã cấp']} values={Object.values(ov.statusChart)} />
         </Card>
       </div>
+      </details>
 
       <details className="mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <summary className="cursor-pointer font-bold">Lớp học đang mở ({ov.openClasses.length})</summary>
