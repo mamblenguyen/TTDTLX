@@ -3434,9 +3434,13 @@ describe('Xếp trọn gói + báo một lượt', () => {
     const shared = (await sched.post('/api/practice/plan').send({ studentIds: [R], days: 14, only: ['san_tho'], sanThoIds: [R], counts: { [R]: { san_tho: 1 } }, startTime: '09:00' }).expect(201)).body;
     expect(shared.items.length).toBeGreaterThan(0); expect(shared.items.every((x: any) => x.start === '09:00')).toBe(true);
     const iso = (x: Date) => x.toISOString().slice(0, 10), plus = (x: Date, n: number) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };
-    // 1) dời buổi đầu sang một ngày còn trống (cách buổi cuối 2 ngày): được
-    const free = iso(plus(gs[1].date, 2));
-    const ok = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: free }] }).expect(201)).body;
+    // 1) dời buổi đầu sang một ngày còn trống sau buổi cuối: được. Thử lần lượt các ngày kế tiếp để không phụ thuộc thứ trong tuần (thầy có thể không nhận dạy ngày đó); ngày không hợp lệ thì buổi giữ nguyên
+    let free = '', ok: any = null;
+    for (let n = 1; n <= 14 && !ok; n++) {
+      const day = iso(plus(gs[1].date, n)), r = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: day }] }).expect(201)).body;
+      if (r.failCount === 0) { free = day; ok = r; }
+    }
+    expect(ok).toBeTruthy();
     expect(ok.results.map((r: any) => r.message).join()).toBe('Đã đổi');
     expect(iso((await prisma.session.findUniqueOrThrow({ where: { id: gs[0].id } })).date)).toBe(free);
     expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: { in: [P, Q] }, title: 'Đổi lịch thực hành' } })).toBe(2);
