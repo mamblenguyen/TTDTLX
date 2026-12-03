@@ -1,6 +1,6 @@
 import { cn } from '@/components/ui/cn';
 import { roleLabel } from '@/lib/permissions';
-import { STUDENT_EXTRA_LINKS } from '@/lib/menu-data';
+import { STAFF_EXTRA_LINKS, STUDENT_EXTRA_LINKS } from '@/lib/menu-data';
 import { adminUrl } from '@/lib/urls';
 import type { Me } from '@/types/auth';
 
@@ -13,7 +13,7 @@ export function UserBlock({ me, className }: { me: Me; className?: string }) {
         <div className="max-w-[170px] truncate text-[13px] font-bold">{me.name}</div>
         <div className="text-[11px] opacity-75">{roleLabel(me)}</div>
         <div className="flex flex-wrap gap-x-3 gap-y-0.5">
-          {me.isStudent ? STUDENT_EXTRA_LINKS.map((l) => <a key={l.slug} href={adminUrl(l.slug)} className="text-[12px] font-semibold text-white/90 hover:underline">{l.label}</a>) : null}
+          {(me.isStudent ? STUDENT_EXTRA_LINKS : STAFF_EXTRA_LINKS).map((l) => <a key={l.slug} href={adminUrl(l.slug)} className="text-[12px] font-semibold text-white/90 hover:underline">{l.label}</a>)}
           <a href="/admin/dang-xuat" className="text-[12px] font-semibold text-accent hover:underline">Đăng xuất</a>
         </div>
       </div>

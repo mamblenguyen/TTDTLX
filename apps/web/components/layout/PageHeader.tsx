@@ -2,6 +2,7 @@ import { AppLink } from '@/components/ui/AppLink';
 import { Suspense } from 'react';
 import { CountBadge } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
+import { SCHEDULE_STEPS } from '@/lib/menu-data';
 import { tabGroupOf, tabsOf } from '@/lib/nav';
 import { adminUrl } from '@/lib/urls';
 import type { Me } from '@/types/auth';
@@ -26,6 +27,15 @@ export function PageHeader({ me, slug, title, pending, actions }: { me: Me; slug
       {current && current.pages.filter((p) => !p.hidden).length > 1 ? (
         <nav aria-label="Trang con" className="mb-4 flex flex-wrap gap-2 print:hidden">
           {current.pages.filter((p) => !p.hidden).map((p) => <AppLink key={p.slug} href={adminUrl(p.slug, p.args)} aria-current={p.slug === slug ? 'page' : undefined} className={cn('rounded-full border px-3.5 py-1.5 text-[13px] font-semibold', p.slug === slug ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-600 hover:border-brand')}>{p.label}<CountBadge n={pending[p.slug] ?? 0} /></AppLink>)}
+        </nav>
+      ) : null}
+      {slug === 'chay-tu-dong' || SCHEDULE_STEPS.some((x) => x.slug === slug) ? (
+        <nav aria-label="Các bước xếp lịch" className="mb-4 flex flex-wrap items-center gap-1.5 print:hidden">
+          <span className="mr-1 text-[12px] font-semibold uppercase tracking-wide text-slate-400">Từng bước</span>
+          {SCHEDULE_STEPS.map((x, i) => {
+            const n = pending[x.slug] ?? 0, on = x.slug === slug;
+            return <AppLink key={x.slug} href={adminUrl(x.slug)} aria-current={on ? 'page' : undefined} className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold', on ? 'border-brand bg-brand text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-brand hover:text-brand')}><span className="grid size-5 place-items-center rounded-full bg-black/10 text-[11px]">{i + 1}</span>{x.label}{n > 0 ? <CountBadge n={n} /> : null}</AppLink>;
+          })}
         </nav>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">

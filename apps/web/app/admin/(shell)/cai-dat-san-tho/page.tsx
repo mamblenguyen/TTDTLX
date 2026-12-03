@@ -1,0 +1,36 @@
+import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { requirePage } from '@/lib/guard';
+import { isAdmin } from '@/lib/permissions';
+import { api } from '@/lib/server-api';
+import { adminUrl } from '@/lib/urls';
+import { sanThoConfigAction } from './actions';
+
+export const metadata: Metadata = { title: 'Cấu hình sân thô' };
+const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
+
+/** Cài đặt → Sân thô: số học viên tối đa mỗi buổi, thời lượng gợi ý và tự xếp sân thô cho mọi học viên. */
+export default async function SanThoSettingsPage() {
+  const { me, shell } = await requirePage('cai-dat-san-tho');
+  if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config');
+  const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false }, admin = true;
+  return (
+    <>
+      <PageHeader me={me} slug="cai-dat-san-tho" title="Cấu hình sân thô" pending={shell.pending} />
+      <Card>
+        <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Cấu hình sân thô</h2>
+        <form action={sanThoConfigAction} className="flex flex-wrap items-end gap-3 text-sm">
+          <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+          <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
+          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className="size-4 accent-brand" />Tự xếp sân thô cho mọi học viên</label>
+          {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}
+        </form>
+        <p className="mb-0 mt-3 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
+      </Card>
+    </>
+  );
+}

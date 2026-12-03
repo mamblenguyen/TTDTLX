@@ -12,9 +12,9 @@ export const dynamic = 'force-dynamic';
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');
-  const { pending, branch } = await getShellData(me);
+  const { pending, branch, unread } = await getShellData(me);
   return (
-    <ShellChrome me={me} siteName={process.env.SITE_NAME || 'Trung tâm đào tạo lái xe'} groups={buildNav(me)} tabBar={buildTabBar(me)} pending={pending} branch={branch}>
+    <ShellChrome me={me} siteName={process.env.SITE_NAME || 'Trung tâm đào tạo lái xe'} groups={buildNav(me)} tabBar={buildTabBar(me)} pending={pending} branch={branch} unread={unread}>
       {children}
       <PwaBoot />
       {/* Hàng đợi gửi khi mất mạng (điểm danh ngoài sân tập): mã hóa trên máy, tự gửi lại khi có mạng, xóa khi đăng xuất */}
