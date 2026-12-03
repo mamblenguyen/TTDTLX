@@ -20,8 +20,9 @@ const CH: Record<string, string> = { zalo: 'Zalo', email: 'Thư điện tử', s
 type S = Record<string, any>;
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 
-const Section = ({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children: ReactNode }) => (
-  <section className="mb-6 border-t border-slate-200 pt-5 first:border-t-0 first:pt-0"><h2 className="mb-1.5 mt-0 text-base font-bold text-slate-800">{title}</h2>{hint ? <p className="mb-3 mt-0 text-[13px] leading-relaxed text-slate-500">{hint}</p> : null}{children}</section>
+/** Nhóm cài đặt đóng/mở: ô trong nhóm đóng vẫn được lưu cùng biểu mẫu. */
+const Section = ({ title, hint, children, open }: { title: ReactNode; hint?: ReactNode; children: ReactNode; open?: boolean }) => (
+  <details open={open} className="mb-3 rounded-xl border border-slate-200 bg-white px-4"><summary className="cursor-pointer py-3 text-base font-bold text-slate-800">{title}</summary><div className="pb-2">{hint ? <p className="mb-3 mt-0 text-[13px] leading-relaxed text-slate-500">{hint}</p> : null}{children}</div></details>
 );
 const Check = ({ name, checked, children }: { name: string; checked: boolean; children: ReactNode }) => <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" name={name} value="1" defaultChecked={checked} className="mt-0.5 size-4 accent-brand" /><span>{children}</span></label>;
 const Types = ({ name, selected }: { name: string; selected: string[] }) => <div className="mb-1 grid gap-1 sm:grid-cols-2">{TYPES.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" name={name} value={k} defaultChecked={selected.includes(k)} className="size-4 accent-brand" />{l}</label>)}</div>;
@@ -46,7 +47,7 @@ export default async function SettingsPage() {
       <PageHeader me={me} slug="cai-dat" title="Cài đặt thông báo" pending={shell.pending} />
       <Card className="mb-5">
         <ActionForm action={saveSettingsAction} submit="Lưu cài đặt" className="max-w-[1100px]">
-          <Section title="Thư điện tử">
+          <Section title="Thư điện tử" open>
             <Check name="email_enabled" checked={!!s.email_enabled}>Bật gửi Thư điện tử thông báo</Check>
             <Check name="email_delivery_verified" checked={!!s.email_delivery_verified}>Tôi đã kiểm tra Thư điện tử/SMTP gửi thành công<br /><small className="text-slate-500">Chỉ bật ô này sau khi xử lý lỗi tiện ích gửi thư SMTP. Nếu chưa bật, thông báo vẫn lưu trong hệ thống nhưng không gọi dịch vụ Thư điện tử, nên không làm lỗi thao tác lưu.</small></Check>
             {T('admin_email', 'Thư điện tử nhận cảnh báo chung (Quản trị viên)')}

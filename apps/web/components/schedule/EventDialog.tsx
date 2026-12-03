@@ -8,6 +8,7 @@ import { Tag } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
 import { display, type CalConfig, type CalEvent } from '@/lib/calendar';
 import { clock, mins } from '@/lib/schedule';
+import { askConfirm } from '@/components/ui/dialog';
 
 const TYPES = ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'];
 const PROG: Record<string, string> = { san_tho: 'sân thô', duong_truong: 'DAT', ban_dem: 'đêm', xe_tu_dong: 'xe tự động', xe_tai: 'xe tải', sa_hinh: 'sa hình', thi_thu: 'thi thử' };
@@ -164,7 +165,7 @@ function TheoryStudents({ id }: { id: number }) {
       <p role="status" className="m-0 min-h-[20px] text-sm text-slate-600">{msg}</p>
       <ul className="m-0 list-none p-0">{d?.students.map((s) => (
         <li key={s.id} className="flex flex-wrap items-center gap-2 border-t border-slate-100 py-1.5 text-sm"><span className="flex-1 font-semibold">{s.name}</span><Tag tone={s.confirmed ? 'ok' : 'neutral'}>{s.confirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}</Tag>
-          {d.canManage ? <><Button size="sm" variant="secondary" onClick={() => act('staff_confirm', { studentId: s.id, on: !s.confirmed }, 'Đã cập nhật xác nhận tham gia.')}>{s.confirmed ? 'Bỏ xác nhận' : 'Xác nhận hộ'}</Button><Button size="sm" variant="danger" onClick={() => { if (window.confirm('Bỏ học viên này khỏi buổi học?')) act('remove', { studentId: s.id }, 'Đã bỏ học viên khỏi buổi.'); }}>Bỏ</Button></> : null}</li>
+          {d.canManage ? <><Button size="sm" variant="secondary" onClick={() => act('staff_confirm', { studentId: s.id, on: !s.confirmed }, 'Đã cập nhật xác nhận tham gia.')}>{s.confirmed ? 'Bỏ xác nhận' : 'Xác nhận hộ'}</Button><Button size="sm" variant="danger" onClick={async () => { if (await askConfirm('Bỏ học viên này khỏi buổi học?')) act('remove', { studentId: s.id }, 'Đã bỏ học viên khỏi buổi.'); }}>Bỏ</Button></> : null}</li>
       ))}{d && !d.students.length ? <li className="py-2 text-sm text-slate-500">Chưa có học viên nào trong buổi này.</li> : null}</ul>
       {d?.canManage ? (
         <div className="mt-2"><label className={lab}>Thêm học viên (tìm theo tên, số điện thoại hoặc mã hồ sơ)<input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Gõ để tìm…" autoComplete="off" className={cn(inp, 'font-normal')} /></label>

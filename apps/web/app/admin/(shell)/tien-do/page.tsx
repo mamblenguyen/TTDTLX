@@ -49,7 +49,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{d.name}</h2><p className="mb-3 mt-0 text-sm text-slate-500">{d.info}</p>
           {d.overall === null ? <p className="text-sm text-slate-500">Khóa học của học viên chưa cấu hình nội dung học.</p> : <div className="mb-3 max-w-md"><Progress percent={d.overall} caption="Tổng tiến độ" /></div>}
           <Tag tone={d.ready ? 'ok' : 'neutral'}>{d.ready ? 'Đủ điều kiện dự thi' : 'Chưa đủ điều kiện dự thi'}</Tag>
-          {d.ready && d.status === 'Đang học' && isOffice(me) ? <div className="mt-3"><ConfirmForm action={readyForExamAction} fields={{ id }} confirm="Chuyển học viên này sang trạng thái Chờ thi?" label="Chuyển Chờ thi" variant="primary" /></div> : null}
+          {d.ready && d.status === 'Đang học' && isOffice(me) ? <div className="mt-3"><ConfirmForm action={readyForExamAction} fields={{ id }} label="Chuyển Chờ thi" variant="primary" /></div> : null}
           {d.status === 'Chờ thi' ? <p className="mb-0 mt-3 text-sm text-slate-600">Học viên đang ở trạng thái <strong>Chờ thi</strong>.</p> : null}
           {!d.ready ? <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-brand">Xem {d.reasons.length} điều kiện còn thiếu</summary><ul className="mt-2 list-disc pl-5">{d.reasons.map((x) => <li key={x}>{x}</li>)}</ul></details> : null}
         </Card>

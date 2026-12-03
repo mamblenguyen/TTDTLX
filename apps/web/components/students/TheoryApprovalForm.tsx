@@ -5,11 +5,12 @@ import { theoryApprovalAction } from '@/app/admin/(shell)/duyet-ly-thuyet/action
 import { Button } from '@/components/ui/Button';
 import { dmy } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
+import { confirmClick } from '@/components/ui/dialog';
 
 export interface PendingStudent { id: number; name: string; code: string; license: string; phone?: string; zalo?: string; registered?: string; branch?: string; choice?: string; by?: string }
 function Btn({ value, children, primary, confirm }: { value: string; children: string; primary?: boolean; confirm?: string }) {
   const { pending } = useFormStatus();
-  return <Button type="submit" name="do" value={value} variant={primary ? 'primary' : 'secondary'} disabled={pending} onClick={(e) => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }}>{children}</Button>;
+  return <Button type="submit" name="do" value={value} variant={primary ? 'primary' : 'secondary'} disabled={pending} onClick={confirmClick(confirm)}>{children}</Button>;
 }
 const select = 'min-h-[38px] w-full min-w-[180px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 

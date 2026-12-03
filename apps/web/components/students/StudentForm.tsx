@@ -28,6 +28,8 @@ const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
 const select = 'block min-h-[45px] w-full rounded-lg border border-slate-300 bg-white px-3 text-[15px]';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 const Sec = ({ title, hint, children, id }: { title: string; hint?: string; children: React.ReactNode; id?: string }) => <section id={id} className="mb-5 scroll-mt-20"><h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">{title}</h2>{hint ? <p className="mb-3 mt-0 text-[13px] text-slate-500">{hint}</p> : null}{children}</section>;
+/** Nhóm tùy chọn: đóng sẵn (mở sẵn khi đã có dữ liệu); ô bên trong vẫn được lưu. */
+const Fold = ({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) => <details open={open} className="mb-5 rounded-xl border border-slate-200 bg-white px-4"><summary className="cursor-pointer py-3 text-base font-bold text-slate-800">{title}</summary><div className="pb-1">{children}</div></details>;
 const Grid = ({ children }: { children: React.ReactNode }) => <div className="grid items-start gap-x-5 sm:grid-cols-2">{children}</div>;
 function Submit({ children }: { children: string }) { const { pending } = useFormStatus(); return <Button type="submit" disabled={pending}>{pending ? 'Đang lưu…' : children}</Button>; }
 function Sel({ name, label, options, value, blank, onChange, id }: { name: string; label: string; options: [string, string][]; value?: string; blank?: string; onChange?: (v: string) => void; id?: string }) {
@@ -144,7 +146,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           </details>
         </Sec>
 
-        <Sec title="Ghi chú chung"><BizField name="ghi_chu" f={{ label: 'Ghi chú', type: 'textarea', value: m('ghi_chu') }} /></Sec>
+        <Fold title="Ghi chú chung (tùy chọn)" open={!!m('ghi_chu')}><BizField name="ghi_chu" f={{ label: 'Ghi chú', type: 'textarea', value: m('ghi_chu') }} /></Fold>
         </div>
 
         <div hidden={tab !== 'docs'} data-tab="docs">
@@ -159,9 +161,9 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <div className="grid gap-3">{docItems(data.docForm.rows).map((d) => <div key={d.item.type} hidden={!d.visible}><DocIntake docs={[d.item]} start={d.i} /></div>)}</div>
         </Sec>
 
-        <Sec title="Nguồn tuyển sinh">
+        <Fold title="Nguồn tuyển sinh (tùy chọn)" open={!!m('source')}>
           <BizField name="source" f={{ label: 'Nguồn tuyển sinh', value: m('source') }} />
-        </Sec>
+        </Fold>
 
 
         <details id="more-rare" className="mb-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!!m('username')}><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin bổ sung (ít dùng): mã hồ sơ, email, liên hệ khẩn cấp, pháp lý, GPLX, giấy khám sức khỏe, tài khoản đăng nhập</summary>

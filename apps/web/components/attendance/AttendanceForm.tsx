@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/components/ui/cn';
 import { adminUrl } from '@/lib/urls';
+import { showAlert } from '@/components/ui/dialog';
 
 export interface AtMember { id: number; name: string; status?: string; hours?: number | string; km?: number | string; night?: number | string; result?: string; note?: string; photos: { id: number }[] }
 export interface AtData {
@@ -51,7 +52,7 @@ export function AttendanceForm({ sid, d, practice }: { sid: number; d: AtData; p
     const form = ref.current!; if (!form.reportValidity()) return;
     const fd = new FormData(form), url = `/admin/diem-danh?session_id=${sid}`;
     const queue = async () => {
-      try { await offline()!.enqueue(url, fd); setNote('Chưa có mạng: điểm danh đã được lưu tạm trên máy và sẽ tự gửi khi có mạng trở lại. Bạn có thể rời trang.'); } catch { window.alert('Không lưu tạm được. Hãy thử lại khi có mạng.'); }
+      try { await offline()!.enqueue(url, fd); setNote('Chưa có mạng: điểm danh đã được lưu tạm trên máy và sẽ tự gửi khi có mạng trở lại. Bạn có thể rời trang.'); } catch { void showAlert('Không lưu tạm được. Hãy thử lại khi có mạng.'); }
       setBusy(false);
     };
     setBusy(true);
@@ -61,7 +62,7 @@ export function AttendanceForm({ sid, d, practice }: { sid: number; d: AtData; p
       const u = new URL(r.url);
       router.push(adminUrl('lich-nghiep-vu', { session_id: sid, msg: u.searchParams.get('msg') ?? 'Đã lưu.', type: u.searchParams.get('type') ?? 'success' }));
       router.refresh();
-    } catch { if (offline()) await queue(); else { setBusy(false); window.alert('Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'); } }
+    } catch { if (offline()) await queue(); else { setBusy(false); void showAlert('Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'); } }
   };
   const dis = !d.editable;
   return (

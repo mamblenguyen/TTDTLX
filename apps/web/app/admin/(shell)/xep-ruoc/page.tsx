@@ -93,7 +93,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Recor
             <span key="n"><strong>{i.name}</strong>{i.phone ? <><br /><span className="text-xs text-slate-500">{i.phone}</span></> : null}</span>, i.province, i.label, <span key="d">{day(i.date)}{!i.planned && i.daysLeft <= 3 ? <Tag tone="warn" className="ml-1.5">còn {Math.max(0, i.daysLeft)} ngày</Tag> : null}</span>,
             i.planned && i.dat ? <span key="s"><Tag tone={i.broken ? 'warn' : 'ok'}>{i.broken ? 'Buổi DAT đã đổi ngày' : 'Đã ghép'}</Tag><br /><span className="text-xs text-slate-600">{i.dat.teacherName} · {i.dat.plate} · {i.dat.start}–{i.dat.end} (+{i.extraMinutes} phút)</span></span>
               : i.noDat ? <Tag key="s" tone="warn">Chưa có buổi DAT trong ngày</Tag> : <Tag key="s">Chờ xếp</Tag>,
-            i.planned ? <ConfirmForm key="a" action={cancelPickupAction} fields={{ id: i.id }} confirm="Gỡ rước khỏi buổi DAT? Giờ kết thúc buổi DAT sẽ trả về như cũ." label="Gỡ ghép" variant="secondary" />
+            i.planned ? <ConfirmForm key="a" action={cancelPickupAction} fields={{ id: i.id }} label="Gỡ ghép" variant="secondary" />
               : <Link key="a" className="font-semibold text-brand hover:underline" href={adminUrl('xep-ruoc', { id: i.id })}>Ghép vào DAT</Link>,
           ])} />
       </Card>

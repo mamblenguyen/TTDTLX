@@ -144,7 +144,7 @@ export function MoveDialog({ p, id, day: d0, onClose }: { p: Panel; id: number; 
 /** Danh sách đề nghị đặt giờ / đổi giờ của tôi, có nút rút đề nghị đang chờ. */
 export function MyRequests({ p }: { p: Panel }) {
   const router = useRouter(), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), open = Object.values(p.items).some((i) => i.status === 'open'), hasMoves = Object.keys(p.moves).length > 0;
-  const withdraw = async (id: number) => { if (busy || !window.confirm('Rút đề nghị này?')) return; setBusy(true); const r = await selfBookAction('withdraw', { id }); setBusy(false); setMsg(r.ok ? 'Đã rút đề nghị.' : r.message); if (r.ok) router.refresh(); };
+  const withdraw = async (id: number) => { if (busy) return; setBusy(true); const r = await selfBookAction('withdraw', { id }); setBusy(false); setMsg(r.ok ? 'Đã rút đề nghị.' : r.message); if (r.ok) router.refresh(); };
   return (
     <details open={p.mine.length > 0} className="mt-5 rounded-xl border border-slate-200 bg-white">
       <summary className="cursor-pointer px-4 py-3 font-bold text-slate-800">Đề nghị đặt giờ và đổi giờ của tôi{p.mine.length ? ` (${p.mine.length})` : ''}</summary>
