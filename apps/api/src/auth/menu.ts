@@ -6,13 +6,13 @@ export interface MenuGroup { id?: string; label?: string; desc?: string; items: 
 /** Các nhóm tab trong từng mục (hub) – mỗi tab là một trang. */
 export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; label: string; module?: string; office?: boolean; adminOnly?: boolean }[] }[]> = {
   'hoc-vien': [
-    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
+    { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true, adminOnly: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: 'ghi-danh' }] },
     { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Chạy tự động toàn bộ', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }] },
     { label: 'Tiến độ và lớp', pages: [{ slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
   ],
   lich: [
     { label: 'Lịch', pages: [{ slug: 'lich-tong', label: 'Lịch tổng', office: true }, { slug: 'lich-ca-nhan', label: 'Lịch' }] },
-    { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh' }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }] },
+    { label: 'Điểm danh', pages: [{ slug: 'lich-hoc', label: 'Điểm danh' }, { slug: 'gio-day', label: 'Giờ dạy giáo viên' }, { slug: 'giao-vien-nghiep-vu', label: 'Lịch rảnh / đối soát giờ dạy', module: 'giao-vien-nghiep-vu' }] },
     { label: 'Duyệt đơn', pages: [
       { slug: 'dang-ky-lich', label: 'Đăng ký lịch học', module: 'lich-nghiep-vu' },
       { slug: 'xin-nghi', label: 'Xin nghỉ dạy' },
@@ -44,7 +44,7 @@ const STAFF_GROUPS: MenuGroup[] = [
   { items: [hub('lich', 'Lịch học', 'Lịch · Điểm danh · Duyệt đơn')] },
   { id: 'dao-tao', label: 'Đào tạo', desc: 'Khóa học, sát hạch, giáo viên và xe tập lái.', items: [
     mod('noi-dung-website', 'Khóa học', 'Nội dung khóa học'), mod('sat-hach', 'Sát hạch', 'Kỳ thi và kết quả'), mod('nhan-vien', 'Nhân viên / Giáo viên', 'Tài khoản và phân quyền'),
-    mod('giao-vien-nghiep-vu', 'Lịch rảnh / giờ dạy', 'Lịch rảnh, đối soát giờ dạy'), hub('xe', 'Xe tập lái', 'Danh sách xe · Chi phí · Bảo dưỡng'), hub('thue-xe', 'Thuê xe', 'Dịch vụ thuê xe · Đơn thuê xe'),
+    hub('xe', 'Xe tập lái', 'Danh sách xe · Chi phí · Bảo dưỡng'), hub('thue-xe', 'Thuê xe', 'Dịch vụ thuê xe · Đơn thuê xe'),
     mod('dieu-chinh-dao-tao', 'Phụ lục / điều chỉnh', 'Điều chỉnh đào tạo, hoàn tiền'), mod('nhan-xet', 'Nhận xét học viên', 'Đánh giá sau buổi học'), mod('ho-so-so', 'Kho hồ sơ số', 'Tệp hồ sơ đã số hóa') ] },
   { id: 'tai-chinh', label: 'Tài chính', desc: 'Học phí, hợp đồng, thu chi và công nợ.', items: [
     mod('hoc-phi', 'Học phí / Công nợ', 'Thu học phí, phiếu thu'), mod('hop-dong', 'Hợp đồng đào tạo', 'Hợp đồng và phụ lục'),
@@ -56,7 +56,7 @@ const STAFF_GROUPS: MenuGroup[] = [
 ];
 const STUDENT_GROUPS: MenuGroup[] = [
   { items: [{ slug: 'dashboard', label: 'Tổng quan' }] }, { items: [{ slug: 'lich-ca-nhan', label: 'Lịch học của tôi' }] },
-  { items: [{ slug: 'yeu-cau', label: 'Đơn trực tuyến' }] }, { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
+  { items: [{ slug: 'thong-bao', label: 'Thông báo' }] },
   { items: [{ slug: 'thanh-toan', label: 'Đóng học phí' }] },
 ];
 

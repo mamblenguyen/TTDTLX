@@ -31,7 +31,7 @@ describe('menu theo vai trò', () => {
   it('tab Duyệt đơn của Sắp lịch chỉ có Đăng ký lịch học và Xin nghỉ dạy', () => { const t = tabsFor(u('sap_lich'), 'lich'); const duyet = t.find((x) => x.label === 'Duyệt đơn'); expect(duyet?.pages.map((p) => p.slug)).toEqual(['dang-ky-lich', 'xin-nghi']); });
   it('Sắp lịch: chờ xếp, báo Zalo, tiến độ và lớp gộp vào mục Học viên', () => { const t = tabsFor(u('sap_lich'), 'hoc-vien'); expect(t.map((x) => x.label)).toEqual(['Học viên', 'Chờ xếp', 'Tiến độ và lớp']); expect(t[2].pages.map((p) => p.slug)).toEqual(['tien-do']);   // Sắp lịch không thấy Lớp học trong menu (lớp là tùy chọn); quản trị vẫn thấy
     expect(tabsFor(u('admin'), 'hoc-vien')[2].pages.map((p) => p.slug)).toEqual(['tien-do', 'lop-hoc']); expect(t[1].pages.map((p) => p.slug)).toEqual(['chay-tu-dong', 'duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'bao-zalo']); });
-  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'yeu-cau', 'thong-bao', 'thanh-toan']); });
+  it('học viên có menu riêng', () => { expect(labels(u('hoc_vien'))).toEqual(['dashboard', 'lich-ca-nhan', 'thong-bao', 'thanh-toan']); });
 });
 
 describe('mật khẩu', () => {
