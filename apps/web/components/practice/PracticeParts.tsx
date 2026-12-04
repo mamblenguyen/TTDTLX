@@ -38,7 +38,7 @@ const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className=
 
 /** Bảng học viên chờ xếp thực hành: tick chọn nhiều người rồi "Xếp trọn gói" (xem trước cả gói); gợi ý từng người; nhắc học viên. */
 export function QueueTable({ items }: { items: QueueItem[] }) {
-  const pickable = items.map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
+  const hasThi = items.some((s) => s.needs.some((n) => n.loai === 'thi_thu')), pickable = items.map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('');
   return (
@@ -46,6 +46,8 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-1.5">Xếp trong <select value={days} onChange={(e) => setDays(e.target.value)} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2">{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
         <a href={href} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-brand text-white' : 'pointer-events-none border-slate-300 bg-slate-100 text-slate-400'}`}>Xếp trọn gói cho học viên đã chọn ({sel.size})</a>
+        {hasThi ? <><a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' }) + [...sel].map((i) => `&ids=${i}`).join('')} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-white text-brand' : 'pointer-events-none border-slate-200 bg-slate-100 text-slate-400'}`}>Ghép vào buổi thi thử{sel.size ? ` (${sel.size})` : ''}</a>
+        <a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' })} className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand hover:text-brand">+ Mở buổi thi thử mới</a></> : null}
         <small className="text-slate-500">Tích chọn ở cột đầu tiên. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
       </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">

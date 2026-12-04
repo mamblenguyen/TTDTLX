@@ -3488,6 +3488,24 @@ describe('Xếp trọn gói + báo một lượt', () => {
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'khong_co', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);
     await sched.post('/api/practice/plan/confirm').send({}).expect(400);
   });
+
+  it('buổi thi thử mở riêng (chưa có học viên) rồi ghép nhiều học viên một lượt, không giới hạn số người', async () => {
+    await teacher.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(403);
+    await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00' }).expect(400);          // thiếu giáo viên
+    await sched.post('/api/practice/group-sessions').send({ category: 'san_tho', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(400);   // chỉ mở riêng thi thử
+    const made = (await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher, location: 'Sân tập A' }).expect(201)).body;
+    const sid = made.session.id;
+    const listed = (await sched.get('/api/practice/group-sessions?category=thi_thu').expect(200)).body.items.find((x: any) => x.id === sid);
+    expect(listed).toMatchObject({ location: 'Sân tập A', members: [] });
+    const extra = await mk('Gói S', ''), extra2 = await mk('Gói T', ''), extra3 = await mk('Gói U', '');
+    const j = (await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [P, Q, R, extra, extra2, extra3] }).expect(201)).body;
+    expect(j.okCount).toBe(6); expect(j.failCount).toBe(0);    // 6 người > mức sân thô (3) vẫn vào chung một buổi
+    const after = (await sched.get('/api/practice/group-sessions?category=thi_thu').expect(200)).body.items.find((x: any) => x.id === sid);
+    expect(after.members).toHaveLength(6);
+    const again = (await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [P] }).expect(201)).body;
+    expect(again.okCount).toBe(0); expect(again.failCount).toBe(1);   // đã có trong buổi
+    await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [] }).expect(400);
+  });
 });
 
 describe('Duyệt nghỉ nhanh: Duyệt / Từ chối một chạm cho Sắp lịch và Quản trị', () => {

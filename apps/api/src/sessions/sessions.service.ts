@@ -48,7 +48,7 @@ export class SessionsService {
     const members = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...by('participant')])];
     if (members.includes(studentId)) throw new BadRequestException('Học viên đã có trong buổi này.');
     const st = await tx.student.findUnique({ where: { id: studentId }, select: { classId: true } });
-    const guests = [...by('guest'), ...(st && st.classId !== cur.classId ? [studentId] : [])];
+    const guests = [...by('guest'), ...(st && cur.classId && st.classId !== cur.classId ? [studentId] : [])];   // buổi chưa gắn lớp: không ai là khách
     const v = await this.validate(tx, u, { classId: cur.classId, teacherId: cur.teacherId, vehicleId: cur.vehicleId, date: dbToDate(cur.date), startTime: cur.startTime, endTime: cur.endTime, type: cur.type, category: cur.category, content: cur.content, location: cur.location, room: cur.room, km: Number(cur.km), participantIds: [...members, studentId], excludedIds: by('excluded'), guestIds: guests, allocationMode: cur.allocationMode, requestId: cur.requestId }, sessionId);
     await tx.sessionParticipant.deleteMany({ where: { sessionId } });
     await tx.session.update({ where: { id: sessionId }, data: { ...v.data, participants: { create: v.participants } } });
@@ -136,7 +136,7 @@ export class SessionsService {
     let category = str(input.category, 40) ?? '';
     let vehicleId = intOrNull(input.vehicleId);
     if (type === 'Thực hành') {
-      if (!studentIds.length) throw new BadRequestException('Buổi thực hành cần chọn ít nhất một học viên.');
+      if (!studentIds.length && input.category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn ít nhất một học viên.');   // buổi thi thử được tạo trước, thêm học viên sau
       if (!category) throw new BadRequestException('Chọn hạng mục thực hành (sa hình, đường trường DAT hoặc thi thử).');
       if (!(PRACTICE_CATEGORIES as readonly string[]).includes(category)) throw new BadRequestException('Buổi thực hành chỉ thuộc sa hình, đường trường (DAT) hoặc thi thử.');
       if (!vehicleId && category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
