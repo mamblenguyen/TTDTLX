@@ -69,3 +69,17 @@ export async function confirmPlanAction(form: FormData): Promise<void> {
   const bad = r.data.results.filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
   to({ msg: r.data.message + (bad ? ` Lỗi: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
 }
+/** Duyệt đề xuất sân thô tự động của một học viên: lưu các buổi đề xuất và báo học viên, thầy một lượt. */
+export async function approveProposalAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string; okCount?: number; failCount?: number; results?: { ok: boolean; message: string }[] }>(`/practice/proposals/${Number(f(form, 'studentId'))}/approve`, { body: {} });
+  if (r.status >= 400) to({ msg: (r.data as any)?.message || FAIL_MSG, type: 'error' });
+  const bad = (r.data.results ?? []).filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
+  to({ msg: (r.data.message ?? 'Đã duyệt.') + (bad ? ` Lỗi: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
+}
+/** Bỏ đề xuất sân thô (tùy chọn: không đề xuất nữa cho học viên này). */
+export async function dismissProposalAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string }>(`/practice/proposals/${Number(f(form, 'studentId'))}/dismiss`, { body: { off: f(form, 'off') === '1' } });
+  to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}

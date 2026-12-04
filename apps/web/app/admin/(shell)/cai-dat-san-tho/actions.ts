@@ -13,6 +13,6 @@ export async function sanThoConfigAction(form: FormData): Promise<void> {
   if (!me) redirect('/admin/dang-nhap');
   if (me.role !== 'admin') to({ msg: 'Chỉ quản trị viên được đổi cấu hình.', type: 'error' });
   const f = (k: string) => String(form.get(k) ?? '');
-  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f('sanThoMax')), sanThoDuration: Number(f('sanThoDuration')), sanThoAuto: f('sanThoAuto') === '1' } });
+  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f('sanThoMax')), sanThoDuration: Number(f('sanThoDuration')), sanThoAuto: f('sanThoAuto') === '1', sanThoPropose: f('sanThoPropose') === '1', sanThoProposeDays: Number(f('sanThoProposeDays')) } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }

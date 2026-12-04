@@ -98,7 +98,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     switch (key) {
       case 'classReminder': return this.classReminders(today, cfg.classReminder.daysBefore);
       case 'theoryApproval': return this.theory.mondayReminders(today, cfg.theoryApproval.weekday);
-      case 'practiceReady': return this.practice.readyNotifications(today);
+      case 'practiceReady': return this.practice.readyNotifications(today).then(async (n) => n + (await this.practice.proposeSanTho(today)));
       case 'debt': return this.debtReminders(today, cfg.debt.weekday);
       case 'installment': return this.installmentReminders(today, cfg.installment.marks);
       case 'expiry': return this.expiryScan(today, cfg.expiry.withinDays);

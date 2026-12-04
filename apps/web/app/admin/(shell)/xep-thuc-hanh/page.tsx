@@ -17,7 +17,7 @@ import { isAdmin, isOffice } from '@/lib/permissions';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { confirmPlanAction, practiceConfigAction, reschedulePracticeAction, schedulePracticeAction } from './actions';
+import { approveProposalAction, confirmPlanAction, dismissProposalAction, practiceConfigAction, reschedulePracticeAction, schedulePracticeAction } from './actions';
 import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
@@ -126,6 +126,8 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   const mine = one('mine') === '1';
   const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+  const pr = await api<{ items: { studentId: number; name: string; license: string; fromDate: string; theoryEnd: string; warnings: string[]; items: { date: string; start: string; end: string; teacherName: string; plate: string; seats?: number }[] }[] }>('/practice/proposals');
+  const proposals = pr.status < 400 ? pr.data.items : [];
   const sr = await api<{ items: { id: number; category: string; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; className: string }[] }>('/practice/sessions?cats=sa_hinh,duong_truong');
   const sessions = sr.status < 400 ? sr.data.items : [];
   const tr = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
@@ -134,6 +136,28 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   return (
     <>
       {head()}
+      {proposals.length ? (
+        <Card className="mb-5 border-brand/40">
+          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Sân thô tự động chờ duyệt ({proposals.length})</h2>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên vừa xong lý thuyết: hệ thống đã chọn sẵn giờ, thầy, xe cho sân thô. Bấm <strong>Duyệt</strong> là lưu lịch và báo học viên, thầy một lượt. Chưa duyệt thì chưa báo ai.</p>
+          <div className="grid gap-3">
+            {proposals.map((p) => (
+              <div key={p.studentId} className="rounded-xl border border-slate-200 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><strong>{p.name}</strong> <Tag className="ml-1">Hạng {p.license}</Tag> <span className="text-[13px] text-slate-500">xong lý thuyết {dmy(p.theoryEnd)}</span></div>
+                  <div className="flex flex-wrap gap-2">
+                    <form action={approveProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><Button type="submit">Duyệt xếp {p.items.length} buổi</Button></form>
+                    <form action={dismissProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><Button type="submit" variant="secondary">Bỏ qua</Button></form>
+                    <form action={dismissProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><input type="hidden" name="off" value="1" /><Button type="submit" variant="secondary">Không đề xuất nữa</Button></form>
+                  </div>
+                </div>
+                {p.warnings.map((w, i) => <p key={i} className="mb-0 mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">{w}</p>)}
+                <ul className="mb-0 mt-2 list-none p-0 text-sm">{p.items.map((it, i) => <li key={i} className="py-0.5">{wdOf(it.date)} {dmy(it.date)} · {it.start}–{it.end} · {it.teacherName} · Xe {it.plate}{it.seats && it.seats > 1 ? ` · ghép nhóm ${it.seats} học viên` : ''}</li>)}</ul>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
       <Card className="mb-5">
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp thực hành ({items.length})</h2>
         <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p></details>

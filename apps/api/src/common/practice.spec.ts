@@ -60,9 +60,15 @@ describe('sân thô (tự chọn)', () => {
     expect(sanThoOpen(sanThoInfo(st(6)), 'yes')).toBe(false);
     expect(sanThoOpen(null, 'yes')).toBe(false);
   });
+  it('đề xuất sân thô tự động: mặc định bật, cách 2 ngày; chỉnh được 0–14 ngày và tắt được', () => {
+    expect(normalizePracticeConfig({ sanThoPropose: false, sanThoProposeDays: '5' })).toMatchObject({ sanThoPropose: false, sanThoProposeDays: 5 });
+    expect(normalizePracticeConfig({ sanThoProposeDays: 0 }).sanThoProposeDays).toBe(0);
+    expect(normalizePracticeConfig({ sanThoProposeDays: 99 }).sanThoProposeDays).toBe(2);
+    expect(normalizePracticeConfig({ sanThoProposeDays: '' }).sanThoProposeDays).toBe(2);
+  });
   it('cấu hình: mặc định 3 học viên / 90 phút; giá trị sai quay về mặc định', () => {
-    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
-    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60, sanThoAuto: true })).toEqual({ sanThoMax: 2, sanThoDuration: 60, sanThoAuto: true });
-    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false });
+    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2 });
+    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2 })).toEqual({ sanThoMax: 2, sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2 });
+    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2 });
   });
 });
