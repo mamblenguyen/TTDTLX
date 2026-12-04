@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SanThoProposals, loadProposals } from '@/components/practice/SanThoProposals';
 import { PlanPicker, type PlanRow, type QueueItem } from '@/components/practice/PracticeParts';
 import { Alert } from '@/components/ui/Alert';
 import { Tag } from '@/components/ui/Badge';
@@ -75,6 +76,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
 
   // ---- Danh sách ----
   const r = await api<{ items: QueueItem[] }>('/practice/queue');
+  const proposals = await loadProposals();
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
   const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
   const gr = await api<{ max: number; items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; seatsLeft: number }[] }>('/practice/san-tho-groups');
@@ -84,6 +86,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
   return (
     <>
       {head()}
+      <SanThoProposals proposals={proposals} back="xep-san-tho" />
       <Card>
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
         <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p></details>
@@ -95,7 +98,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
               <Button type="submit">Xem trước xếp sân thô</Button>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Học viên</th><th className="p-2.5">Tiến độ sân thô</th><th className="p-2.5">Đã xếp sắp tới</th><th className="p-2.5">Số buổi xếp lần này</th></tr></thead>
                 <tbody>{items.map((s) => {
                   const st = s.sanTho!, left = Math.max(0, Math.ceil(st.min - st.done - 1e-9) - (st.upcoming ?? 0));
@@ -119,7 +122,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
         {!groups.length ? <p className="m-0 text-sm text-slate-500">Chưa có buổi sân thô nào sắp tới.</p> : (
           <form action={addToGroupsAction}>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Ngày</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên đã có</th><th className="p-2.5">Chỗ trống</th></tr></thead>
                 <tbody>{groups.map((g) => (
                   <tr key={g.id} className="border-t border-slate-100">
@@ -148,7 +151,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
               <label className="grid gap-1 font-semibold text-slate-700">Đổi giờ bắt đầu<select name="startTime" defaultValue="" className={sel + ' font-normal'}><option value="">Giữ nguyên giờ</option>{['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Ngày hiện tại</th><th className="p-2.5">Chọn ngày mới</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên</th></tr></thead>
                 <tbody>{groups.map((g) => (
                   <tr key={g.id} className="border-t border-slate-100">

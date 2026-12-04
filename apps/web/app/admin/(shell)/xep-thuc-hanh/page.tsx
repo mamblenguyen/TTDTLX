@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SanThoProposals, loadProposals } from '@/components/practice/SanThoProposals';
 import { PlanPicker, QueueTable, type PlanRow, type QueueItem } from '@/components/practice/PracticeParts';
 import { Alert } from '@/components/ui/Alert';
 import { Tag } from '@/components/ui/Badge';
@@ -126,6 +127,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   const mine = one('mine') === '1';
   const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+  const proposals = await loadProposals();
   const sr = await api<{ items: { id: number; category: string; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; className: string }[] }>('/practice/sessions?cats=sa_hinh,duong_truong');
   const sessions = sr.status < 400 ? sr.data.items : [];
   const tr = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
@@ -134,6 +136,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   return (
     <>
       {head()}
+      <SanThoProposals proposals={proposals} back="xep-thuc-hanh" />
       <Card className="mb-5">
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp thực hành ({items.length})</h2>
         <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p></details>
@@ -153,7 +156,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
               <label className="grid gap-1 font-semibold text-slate-700">Đổi giờ bắt đầu<select name="startTime" defaultValue="" className={sel + ' font-normal'}><option value="">Giữ nguyên giờ</option>{['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[720px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Loại</th><th className="p-2.5">Ngày hiện tại</th><th className="p-2.5">Chọn ngày mới</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên</th></tr></thead>
                 <tbody>{sessions.map((g) => (
                   <tr key={g.id} className="border-t border-slate-100">

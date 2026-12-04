@@ -104,7 +104,7 @@ export default async function SettingsPage() {
           <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch gửi thông báo tự động</h2>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Chọn giờ gửi và thời gian báo cho từng loại. Có hiệu lực ngay, không cần khởi động lại. Giờ theo giờ Việt Nam. Bỏ tick để tắt hẳn loại đó.</p>
           <ActionForm action={saveScheduleAction} submit="Lưu lịch gửi">
-            <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full border-collapse text-left text-sm">
+            <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="rtable w-full border-collapse text-left text-sm">
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Loại thông báo</th><th className="px-3 py-2.5">Giờ gửi</th><th className="px-3 py-2.5">Thời gian báo</th></tr></thead>
               <tbody>
                 {row('classReminder', <>Báo trước {num('classReminder_daysBefore', g.classReminder.daysBefore, 0, 14)} ngày <small className="text-slate-500">(0 = gửi ngay trong ngày học; 1 = hôm trước)</small></>)}

@@ -23,7 +23,7 @@ export function CurriculumEditor({ courseId, title, license, initial }: { course
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Danh sách các mục học viên phải học trong khóa <strong>{title}</strong> (hạng {license || '—'}). Tick <strong>Bắt buộc</strong> cho mục buộc phải học đủ. Khi xếp lịch, ô “Nội dung” gợi ý đúng tên các mục này; tiến độ từng học viên được đối chiếu từ các buổi đã điểm danh có mặt.</p>
       <form action={saveCurriculumAction.bind(null, courseId)}>
         <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="rtable w-full border-collapse text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr>{['Bắt buộc', 'Tên nội dung', 'Loại', 'Số lượng', 'Tối đa', 'Đơn vị', 'Kèm số giờ', 'Áp dụng khi có GPLX hạng', 'Ghi chú', ''].map((h, i) => <th key={i} className="px-2 py-2.5">{h}</th>)}</tr></thead>
             <tbody>
               {rows.map((r, i) => {

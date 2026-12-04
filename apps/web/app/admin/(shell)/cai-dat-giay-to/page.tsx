@@ -28,7 +28,7 @@ export default async function DocSettingsPage() {
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Tick vào ô để đặt giấy tờ là <strong>bắt buộc</strong> với hạng đó. Ô không tick: giấy tờ vẫn hiện để nộp nếu có, nhưng không chặn duyệt hồ sơ/lập đợt thi. Áp dụng cho form thêm/sửa học viên, trang chi tiết và bước kiểm tra hồ sơ. Hồ sơ tiếp nhận trước 17/10/2026 chỉ hiện cảnh báo.</p>
         <form action={saveDocSettingsAction}>
           <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full border-collapse text-left text-sm">
+            <table className="rtable w-full border-collapse text-left text-sm">
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Giấy tờ</th>{columns.map((k) => <th key={k} className="px-2 py-2.5 text-center">{k}</th>)}</tr></thead>
               <tbody>
                 {catalog.map((d) => {
