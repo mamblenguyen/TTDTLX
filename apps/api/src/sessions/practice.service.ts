@@ -9,7 +9,7 @@ import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { SettingsService } from '../common/settings.service';
 import { INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
-import { sessionConflicts, teacherIssues, vehicleTraits } from '../common/rules';
+import { sessionConflicts, teacherIssues, vehicleErrors, vehicleTraits } from '../common/rules';
 import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from '../common/theory';
 import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
@@ -313,8 +313,8 @@ export class PracticeService {
         if (base.joins.length >= 8) break;
       }
     }
-    const suggestions = suggestSlots({ days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
-    return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !vehicles.length ? 'Chưa có xe tập lái.' : '' };
+    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
+    return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !teachers.some((t) => !teacherIssues(t, 'Thực hành', hang, days[0]).length) ? `Chưa có giáo viên nào được khai báo dạy hạng ${hang ?? ''}. Vào hồ sơ giáo viên, mục chuyên môn, thêm mã hạng ${hang ?? ''}.` : !vehicles.length && category !== 'thi_thu' ? 'Chưa có xe tập lái.' : !suggestions.length && category !== 'thi_thu' && !vehicles.some((v) => !vehicleErrors(v, hang, days[0]).length) ? `Chưa có xe tập lái phù hợp hạng ${hang ?? ''} (còn hạn kiểm định, bảo hiểm).` : '' };
   }
 
   /** Xếp một buổi từ gợi ý (kiểm tra lại đầy đủ quy tắc khi lưu) và báo học viên. */
@@ -534,7 +534,7 @@ export class PracticeService {
       ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),
     ];
     const groups = groupRows.length
-      ? groupRows.filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
+      ? groupRows.filter((g: any) => g.teacherId && (g.vehicleId || g.category === 'thi_thu')).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
     const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined, ...shared }) : { items: [] as PlanItem[], shortfalls: [] };
     return {

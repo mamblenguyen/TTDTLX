@@ -139,10 +139,12 @@ export class SessionsService {
       if (!studentIds.length) throw new BadRequestException('Buổi thực hành cần chọn ít nhất một học viên.');
       if (!category) throw new BadRequestException('Chọn hạng mục thực hành (sa hình, đường trường DAT hoặc thi thử).');
       if (!(PRACTICE_CATEGORIES as readonly string[]).includes(category)) throw new BadRequestException('Buổi thực hành chỉ thuộc sa hình, đường trường (DAT) hoặc thi thử.');
-      if (!vehicleId) throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
+      if (!vehicleId && category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
+      if (vehicleId) {
       const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
       const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, date);
       if (ve.length) throw new BadRequestException(ve.join(' '));
+      }
     } else {
       if (category && SESSION_CATEGORIES[category]?.[1] !== type) throw new BadRequestException('Hạng mục không phù hợp loại buổi học.');
       category = category || (type === 'Mô phỏng' ? simulationCategory(input.content) : type === 'Lý thuyết' ? 'ly_thuyet' : 'thi');
