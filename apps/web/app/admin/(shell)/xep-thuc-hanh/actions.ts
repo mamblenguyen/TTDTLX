@@ -75,7 +75,7 @@ const backTo = (form: FormData) => { const b = f(form, 'back'); const slug = BAC
 export async function approveProposalAction(form: FormData): Promise<void> {
   await office();
   const to = backTo(form);
-  const r = await api<{ message?: string; okCount?: number; failCount?: number; results?: { ok: boolean; message: string }[] }>(`/practice/proposals/${Number(f(form, 'studentId'))}/approve`, { body: {} });
+  const r = await api<{ message?: string; okCount?: number; failCount?: number; results?: { ok: boolean; message: string }[] }>(`/practice/proposals/${Number(f(form, 'studentId'))}/approve`, { body: { category: f(form, 'category'),} });
   if (r.status >= 400) to({ msg: (r.data as any)?.message || FAIL_MSG, type: 'error' });
   const bad = (r.data.results ?? []).filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
   to({ msg: (r.data.message ?? 'Đã duyệt.') + (bad ? ` Lỗi: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
@@ -84,7 +84,7 @@ export async function approveProposalAction(form: FormData): Promise<void> {
 export async function dismissProposalAction(form: FormData): Promise<void> {
   await office();
   const to = backTo(form);
-  const r = await api<{ message?: string }>(`/practice/proposals/${Number(f(form, 'studentId'))}/dismiss`, { body: { off: f(form, 'off') === '1' } });
+  const r = await api<{ message?: string }>(`/practice/proposals/${Number(f(form, 'studentId'))}/dismiss`, { body: { off: f(form, 'off') === '1', category: f(form, 'category') } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
 

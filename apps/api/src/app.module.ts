@@ -4,6 +4,7 @@ import { CommonModule } from './common/common.module';
 import { AuthModule } from './auth/auth.module';
 import { PrivateFilesController, StudentFormController, StudentsController } from './students/students.controller';
 import { StudentDocsService } from './students/student-docs.service';
+import { DocScanController, DocScanService } from './students/doc-scan.service';
 import { StudentFormService } from './students/student-form.service';
 import { StudentDeleteController, StudentDeleteService } from './students/student-delete.service';
 import { StudentsService } from './students/students.service';
@@ -40,7 +41,7 @@ import { PortalController, PortalService } from './students/portal.service';
 
 @Module({
   imports: [PrismaModule, CommonModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule, JobsModule],
-  controllers: [StudentImportController, PublicRegisterController, PortalController, RequestsController, ReportsController, TeacherHubController, ContractController, AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentDeleteController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [StudentImportService, PublicRegisterService, StudentDeleteService, PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  controllers: [DocScanController, StudentImportController, PublicRegisterController, PortalController, RequestsController, ReportsController, TeacherHubController, ContractController, AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentDeleteController, StudentsController, StudentExtraController, PrivateFilesController],
+  providers: [DocScanService, StudentImportService, PublicRegisterService, StudentDeleteService, PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

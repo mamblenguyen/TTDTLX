@@ -33,3 +33,12 @@ export async function checkSlotAction(p: { studentIds: number[]; teacherId: numb
   const r = await api<{ ok: boolean; message: string }>('/practice/check-slot', { body: p });
   return r.status < 400 ? r.data : { ok: false, message: (r.data as any)?.message || FAIL_MSG };
 }
+
+export interface ReplanItem { date: string; start: string; end: string; teacherName: string; plate: string; seats?: number }
+export type ReplanResult = { ok: true; items: ReplanItem[]; message: string; saved: boolean } | { ok: false; message: string };
+/** Chỉnh đề xuất sân thô: chọn thầy, ngày bắt đầu, số buổi. `save` = false chỉ xem thử, true = lưu lại đề xuất. */
+export async function replanProposalAction(studentId: number, p: { category: string; teacherId: number; fromDate: string; count: number; save: boolean }): Promise<ReplanResult> {
+  if (!(await office())) return { ok: false, message: 'Bạn không có quyền.' };
+  const r = await api<{ items: ReplanItem[]; message: string; saved: boolean }>(`/practice/proposals/${studentId}/replan`, { body: p });
+  return r.status < 400 ? { ok: true, ...r.data } : { ok: false, message: (r.data as any)?.message || FAIL_MSG };
+}
