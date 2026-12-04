@@ -3485,7 +3485,7 @@ describe('Xếp trọn gói + báo một lượt', () => {
 
   it('dữ liệu gói sai bị từ chối', async () => {
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'sa_hinh', date: 'khong-phai-ngay', start: '07:00', end: '09:00' }] }).expect(400);
-    await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'thi_thu', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);
+    await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'khong_co', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);
     await sched.post('/api/practice/plan/confirm').send({}).expect(400);
   });
 });
