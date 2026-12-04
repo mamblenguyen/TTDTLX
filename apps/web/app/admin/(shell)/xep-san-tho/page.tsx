@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SanThoProposals, loadProposals } from '@/components/practice/SanThoProposals';
 import { PlanPicker, type PlanRow, type QueueItem } from '@/components/practice/PracticeParts';
 import { Alert } from '@/components/ui/Alert';
 import { Tag } from '@/components/ui/Badge';
@@ -75,6 +76,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
 
   // ---- Danh sách ----
   const r = await api<{ items: QueueItem[] }>('/practice/queue');
+  const proposals = await loadProposals();
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
   const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
   const gr = await api<{ max: number; items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; seatsLeft: number }[] }>('/practice/san-tho-groups');
@@ -84,6 +86,7 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
   return (
     <>
       {head()}
+      <SanThoProposals proposals={proposals} back="xep-san-tho" />
       <Card>
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
         <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p></details>

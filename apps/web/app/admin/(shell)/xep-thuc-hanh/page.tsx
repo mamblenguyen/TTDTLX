@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SanThoProposals, loadProposals } from '@/components/practice/SanThoProposals';
 import { PlanPicker, QueueTable, type PlanRow, type QueueItem } from '@/components/practice/PracticeParts';
 import { Alert } from '@/components/ui/Alert';
 import { Tag } from '@/components/ui/Badge';
@@ -126,6 +127,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   const mine = one('mine') === '1';
   const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+  const proposals = await loadProposals();
   const sr = await api<{ items: { id: number; category: string; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; className: string }[] }>('/practice/sessions?cats=sa_hinh,duong_truong');
   const sessions = sr.status < 400 ? sr.data.items : [];
   const tr = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
@@ -134,6 +136,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
   return (
     <>
       {head()}
+      <SanThoProposals proposals={proposals} back="xep-thuc-hanh" />
       <Card className="mb-5">
         <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp thực hành ({items.length})</h2>
         <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Học viên đã xong chuỗi lý thuyết và còn thiếu nội dung thực hành bắt buộc. Người chưa có buổi sắp tới nằm trên cùng. Bấm "Gợi ý" để xem giờ còn trống của thầy và xe rồi xếp một chạm.</p></details>
