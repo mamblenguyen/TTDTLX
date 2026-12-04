@@ -5,11 +5,11 @@ const vehicle = (id: number, plate: string, extra: any = {}) => ({ id, plateNumb
 const need = (loai: string, o: any = {}) => ({ loai, label: loai, sessions: 0, km: 0, hours: 0, text: loai, ...o });
 const student = (id: number, needs: any[], o: Partial<PlanStudent> = {}): PlanStudent => ({ id, name: 'HV' + id, classId: 5, classHang: 'B', needs, sanThoRemaining: 0, teachers: [teacher(1, 'Thầy A')], preferAuto: false, ...o });
 const DAYS = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
-const base = (students: PlanStudent[], o: Partial<PlanInput> = {}): PlanInput => ({ students, days: DAYS, durations: { san_tho: 90, sa_hinh: 120, duong_truong: 120 }, sanThoMax: 3, vehicles: [vehicle(3, '65A-1'), vehicle(4, '65A-2')], rowsByDay: {}, slotsByTeacherDay: {}, groups: [], ...o });
+const base = (students: PlanStudent[], o: Partial<PlanInput> = {}): PlanInput => ({ students, days: DAYS, durations: { san_tho: 90, sa_hinh: 120, duong_truong: 120, thi_thu: 90 }, sanThoMax: 3, vehicles: [vehicle(3, '65A-1'), vehicle(4, '65A-2')], rowsByDay: {}, slotsByTeacherDay: {}, groups: [], ...o });
 
 describe('Xếp trọn gói: số buổi cần xếp', () => {
   it('sa hình theo số buổi còn thiếu; DAT theo giờ hoặc km (lấy số lớn hơn); giờ chạy đêm thêm buổi DAT buổi tối', () => {
-    const d = { san_tho: 90, sa_hinh: 120, duong_truong: 120 };
+    const d = { san_tho: 90, sa_hinh: 120, duong_truong: 120, thi_thu: 90 };
     expect(sessionsToPlan(student(1, [need('sa_hinh', { sessions: 3 }), need('duong_truong', { km: 30, hours: 2 })], { sanThoRemaining: 2 }), d)).toMatchObject({ san_tho: 2, sa_hinh: 3, duong_truong: 1 });
     expect(sessionsToPlan(student(1, [need('duong_truong', { km: 810, hours: 20 })]), d).duong_truong).toBe(11);   // 810 km / 80 km mỗi buổi 2 giờ = 11 > 10 theo giờ
     expect(sessionsToPlan(student(1, [need('duong_truong', { km: 30, hours: 2 }), need('ban_dem', { hours: 4 })]), d)).toMatchObject({ duong_truong: 2, nightSessions: 2 });
@@ -126,5 +126,19 @@ describe('Xếp trọn gói: lịch chung (chọn thầy và giờ cho cả nhó
   it('chọn giờ bắt đầu: mọi buổi bắt đầu đúng giờ đó', () => {
     const r = planPackage(two({ startTime: '09:00' }));
     expect(r.items).toHaveLength(4); expect(r.items.every((x) => x.start === '09:00')).toBe(true);
+  });
+});
+
+describe('Xếp trọn gói: thi thử thực hành hạng A/A1 (buổi chung, không giới hạn số người)', () => {
+  const thi = (id: number) => student(id, [need('thi_thu', { sessions: 1 })], { classHang: 'A1', teachers: [teacher(1, 'Thầy A', { specialty: 'A1' })] });
+  it('chỉ xếp thi thử; 6 học viên cùng một buổi dù vượt mức sân thô', () => {
+    const r = planPackage(base([1, 2, 3, 4, 5, 6].map(thi), { sanThoMax: 3, vehicles: [vehicle(3, '65A-1', { licenseClass: 'A1' })] }));
+    expect(r.items).toHaveLength(6);
+    expect(r.items.every((x) => x.category === 'thi_thu')).toBe(true);
+    expect(new Set(r.items.map((x) => `${x.date} ${x.start}`)).size).toBe(1);
+    expect(r.shortfalls).toEqual([]);
+  });
+  it('còn sa hình/đường trường thì chưa xếp thi thử', () => {
+    expect(sessionsToPlan(student(1, [need('sa_hinh', { sessions: 1 }), need('thi_thu', { sessions: 1 })]), { san_tho: 90, sa_hinh: 120, duong_truong: 120, thi_thu: 90 }).thi_thu).toBe(0);
   });
 });

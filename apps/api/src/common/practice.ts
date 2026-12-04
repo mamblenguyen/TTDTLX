@@ -5,7 +5,7 @@ import type { ProgressItem } from './progress';
 /** Hạng mục thực hành theo dõi trong danh sách chờ. */
 export const PRACTICE_LOAI = ['sa_hinh', 'duong_truong', 'ban_dem', 'xe_tu_dong', 'xe_tai', 'cam_ung', 'thi_thu'] as const;
 /** Hạng mục xếp được buổi trực tiếp từ gợi ý. */
-export const SUGGEST_CATEGORIES = ['san_tho', 'sa_hinh', 'duong_truong'] as const;
+export const SUGGEST_CATEGORIES = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'] as const;
 export type SuggestCategory = (typeof SUGGEST_CATEGORIES)[number];
 
 export interface Need { loai: string; label: string; sessions: number; km: number; hours: number; text: string }
@@ -96,6 +96,11 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
 
 /* ---------- Sân thô: tự chọn, buổi nhóm ---------- */
 export const SAN_THO = 'san_tho';
+/** Hạng mục học NHÓM: nhiều học viên chung một buổi (sân thô; thi thử thực hành của hạng A/A1). */
+export const GROUP_CATEGORIES: readonly string[] = ['san_tho', 'thi_thu'];
+/** Số học viên tối đa một buổi nhóm: sân thô theo cấu hình; thi thử không giới hạn. */
+export const groupMax = (c: unknown, sanThoMax: number): number => (String(c) === 'san_tho' ? sanThoMax : Infinity);
+export const isGroupCategory = (c: unknown): boolean => GROUP_CATEGORIES.includes(String(c));
 /** sanThoAuto: bật thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho mọi học viên còn thiếu (trừ người đã ghi rõ không học). */
 export interface PracticeConfig { sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number }
 export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2 };
