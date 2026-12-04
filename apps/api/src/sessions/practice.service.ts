@@ -494,7 +494,7 @@ export class PracticeService {
     if (cat === SAN_THO) return true;
     const d = dataOf(r);
     if (d.sanTho?.want !== 'no' && (await this.leftOf(r.id, SAN_THO)) > 0) return false;
-    return cat === 'sa_hinh' || (await this.leftOf(r.id, 'sa_hinh')) === 0;
+    return true;   // sa hình và DAT xếp song song, không cần xong sa hình mới xếp DAT
   }
   private async hasUpcoming(studentId: number, cat: PropCat): Promise<boolean> {
     return cat === SAN_THO ? (await this.upcoming(studentId, SAN_THO)).count > 0 : ((await this.upcomingBy(studentId))[cat]?.count ?? 0) > 0;
@@ -627,7 +627,6 @@ export class PracticeService {
       const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
-      if (only?.length === 1 && only[0] === 'duong_truong' && needs.some((n) => n.loai === 'sa_hinh' && n.sessions > 0)) { skipped.push({ id, name: r.fullName, reason: 'Còn thiếu sa hình: xếp DAT sau khi học viên xong sa hình.' }); continue; }   // sa hình và DAT là hai gói riêng, DAT sau sa hình
       if (!sanThoRemaining && needs.length && !needs.some((n) => ['sa_hinh', 'duong_truong', 'ban_dem', 'thi_thu'].includes(n.loai))) { skipped.push({ id, name: r.fullName, reason: `Hạng ${cls?.licenseClass ?? r.licenseClass ?? ''} chỉ còn ${needs.map((n) => n.label).join(', ')} — không có nội dung nào để tự xếp, hãy xếp thủ công.` }); continue; }
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
