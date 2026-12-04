@@ -62,7 +62,7 @@ export function AdminDashboard({ me, ov, ex, chartsOpen = false }: { me: Me; ov:
         <summary className="cursor-pointer font-bold">Lớp học đang mở ({ov.openClasses.length})</summary>
         <div className="mt-3">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+          <table className="rtable w-full md:min-w-[560px] border-collapse text-left text-sm">
             <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500">{['Tên lớp', 'Hạng đào tạo', 'Giáo viên phụ trách', 'Sĩ số', 'Khai giảng'].map((h) => <th key={h} className="px-3 py-2.5 font-bold">{h}</th>)}</tr></thead>
             <tbody>
               {ov.openClasses.length ? ov.openClasses.map((l) => (

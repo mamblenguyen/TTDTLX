@@ -10,3 +10,17 @@
   html[data-fs='3'] { font-size: 20px; }
   body { @apply bg-slate-100 text-slate-900 antialiased; }
 }
+
+/* Bảng trên điện thoại: mỗi dòng thành một thẻ, nhãn cột lấy từ tiêu đề (MobileTables gắn data-label). Không cần cuộn ngang. */
+@media (max-width: 767px) {
+  table.rtable, table.rtable tbody, table.rtable tr, table.rtable td { display: block; width: 100%; min-width: 0; }
+  table.rtable thead { display: none; }
+  table.rtable tr { margin: 0 0 10px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; padding: 6px 12px; }
+  table.rtable tbody tr:last-child { margin-bottom: 0; }
+  table.rtable td { position: relative; border: 0; padding: 6px 0 6px 40%; min-height: 28px; text-align: left; overflow-wrap: anywhere; }
+  table.rtable td[data-label]:not([data-label=""])::before { content: attr(data-label); position: absolute; left: 0; top: 7px; width: 36%; font-size: 12px; font-weight: 600; color: #64748b; line-height: 1.3; }
+  table.rtable td.rt-full, table.rtable td[data-label=""] { padding-left: 0; }
+  table.rtable td > * { max-width: 100%; }
+  table.rtable .whitespace-nowrap { white-space: normal; }
+  table.rtable .rounded-full { border-radius: 12px; }
+}

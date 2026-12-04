@@ -48,7 +48,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
         <small className="text-slate-500">Tích chọn ở cột đầu tiên. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
       </div>
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="rtable w-full border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr>
             <th className="px-3 py-2.5"><input type="checkbox" checked={pickable.length > 0 && sel.size === pickable.length} onChange={() => setSel(sel.size === pickable.length ? new Set() : new Set(pickable))} aria-label="Chọn tất cả học viên" className="size-4 accent-brand" /></th>
             <th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Lớp</th><th className="px-3 py-2.5">Còn thiếu (bắt buộc)</th><th className="px-3 py-2.5">Đã xếp sắp tới</th><th className="px-3 py-2.5">Thao tác</th></tr></thead>

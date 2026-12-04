@@ -20,7 +20,7 @@ export function TheoryApprovalForm({ items, multiBranch, offLabel, onLabel }: { 
     <form action={theoryApprovalAction}>
       <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp lịch lý thuyết ({items.length})</h2>
       <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full border-collapse text-left text-sm">
+        <table className="rtable w-full border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">Điện thoại</th><th className="px-3 py-2.5">Tiếp nhận</th>{multiBranch ? <th className="px-3 py-2.5">Chi nhánh</th> : null}<th className="px-3 py-2.5">Hình thức học</th></tr></thead>
           <tbody>
             {items.map((s) => (
