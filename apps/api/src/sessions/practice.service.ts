@@ -299,8 +299,11 @@ export class PracticeService {
     for (const r of rows) {
       const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
+      const upBy = await this.upcomingBy(r.id);   // số buổi sa hình / DAT còn phải xếp (trừ buổi đã xếp sắp tới) để người sắp lịch chọn từng người
+      const sa = needs.find((n) => n.loai === 'sa_hinh'), dt = needs.find((n) => n.loai === 'duong_truong'), dh = 2;
+      const plan = { sa_hinh: sa ? Math.max(0, sa.sessions - (upBy['sa_hinh']?.count ?? 0)) : 0, duong_truong: dt ? Math.max(0, Math.max(Math.ceil((dt.hours - (upBy['duong_truong']?.minutes ?? 0) / 60 - 1e-9) / dh), Math.ceil((dt.km - ((upBy['duong_truong']?.minutes ?? 0) / 60) * DAT_KM_PER_HOUR - 1e-9) / (DAT_KM_PER_HOUR * dh)))) : 0 };
       const up = await this.upcoming(r.id, '', true), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
-      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, upcoming: up.count, next: up.next,
+      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, plan, upcoming: up.count, next: up.next,
         sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
     }
     items.sort((a, b) => Number(a.upcoming > 0) - Number(b.upcoming > 0) || a.theoryEnd.localeCompare(b.theoryEnd));

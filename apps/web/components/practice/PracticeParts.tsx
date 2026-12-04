@@ -32,7 +32,7 @@ export function WantSelect({ studentId, value }: { studentId: number; value: str
 }
 
 export interface QueueItem {
-  id: number; name: string; code?: string; license: string; owner?: string; theoryEnd?: string; early?: boolean; classId?: number; className?: string; needs: { text: string; loai?: string }[]; upcoming?: number; next?: string;
+  id: number; name: string; code?: string; license: string; owner?: string; theoryEnd?: string; early?: boolean; classId?: number; className?: string; needs: { text: string; loai?: string }[]; plan?: { sa_hinh: number; duong_truong: number }; upcoming?: number; next?: string;
   sanTho?: { done: number; min: number; max: number; upcoming?: number; want: string; complete: boolean; open?: boolean } | null;
 }
 const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className="flex flex-wrap gap-1">{n.map((x, i) => <Tag key={i} tone="warn">{x.text}</Tag>)}</span> : <Tag tone="ok">Đủ</Tag>);
@@ -46,7 +46,11 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
     window.addEventListener('hang-filter', prune); return () => window.removeEventListener('hang-filter', prune);
   }, []);
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
-  const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('');
+  // số buổi sa hình / DAT chọn riêng từng học viên (không nhập = xếp đủ phần còn thiếu)
+  const [cnt, setCnt] = useState<Record<string, string>>({});
+  const counts = [...sel].flatMap((i) => (['sa_hinh', 'duong_truong'] as const).filter((c) => cnt[`${i}_${c}`] !== undefined && cnt[`${i}_${c}`] !== '').map((c) => `&n_${i}_${c}=${encodeURIComponent(cnt[`${i}_${c}`])}`));
+  const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('') + (counts.length ? '&cnt_set=1' + counts.join('') : '');
+  const setN = (id: number, c: string, v: string, max: number) => setCnt((m) => ({ ...m, [`${id}_${c}`]: v === '' ? '' : String(Math.max(0, Math.min(max, Math.trunc(Number(v)) || 0))) }));
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
@@ -54,7 +58,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
         <a href={href} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-brand text-white' : 'pointer-events-none border-slate-300 bg-slate-100 text-slate-400'}`}>Xếp trọn gói cho học viên đã chọn ({sel.size})</a>
         {hasThi ? <><a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' }) + [...sel].map((i) => `&ids=${i}`).join('')} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-white text-brand' : 'pointer-events-none border-slate-200 bg-slate-100 text-slate-400'}`}>Ghép vào buổi thi thử{sel.size ? ` (${sel.size})` : ''}</a>
         <a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' })} className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand hover:text-brand">+ Mở buổi thi thử mới</a></> : null}
-        <small className="text-slate-500">Tích chọn ở cột đầu tiên. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
+        <small className="text-slate-500">Tích chọn ở cột đầu tiên; ô số buổi Sa hình / DAT để trống = xếp đủ phần còn thiếu, hoặc nhập số buổi riêng cho từng người. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
       </div>
       <HangFilter scope="#hang-queue" className="mb-3" />
       <div id="hang-queue" className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -68,7 +72,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
                 <td className="px-3 py-2.5"><input type="checkbox" checked={sel.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
                 <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a>{s.early ? <Tag tone="info" className="ml-1.5">Học sớm · lý thuyết đến {s.theoryEnd ? dmy(s.theoryEnd) : '—'}</Tag> : null}<small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small>{s.early ? null : <small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small>}</td>
                 <td className="px-3 py-2.5">{s.classId ? s.className : <span className="text-slate-400">—</span>}</td>
-                <td className="px-3 py-2.5"><Needs n={s.needs} /></td>
+                <td className="px-3 py-2.5"><Needs n={s.needs} />{s.plan && (s.plan.sa_hinh > 0 || s.plan.duong_truong > 0) ? <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] text-slate-600">{([['sa_hinh', 'Sa hình', s.plan.sa_hinh], ['duong_truong', 'DAT', s.plan.duong_truong]] as const).filter(([, , max]) => max > 0).map(([c, l, max]) => <label key={c} className="flex items-center gap-1.5">{l}<input type="number" min={0} max={max} inputMode="numeric" value={cnt[`${s.id}_${c}`] ?? ''} placeholder={String(max)} onChange={(e) => setN(s.id, c, e.target.value, max)} aria-label={`Số buổi ${l} của ${s.name}`} className="min-h-[32px] w-16 rounded-lg border border-slate-300 bg-white px-2 text-sm" /><small className="text-slate-500">/ {max} buổi</small></label>)}</div> : null}</td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
                   {CATS.filter(([k, , need]) => s.needs.some((n) => n.loai && need.includes(n.loai)) && !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
