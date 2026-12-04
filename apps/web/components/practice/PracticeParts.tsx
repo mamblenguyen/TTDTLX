@@ -15,7 +15,8 @@ import { confirmClick } from '@/components/ui/dialog';
 
 const WANT: [string, string][] = [['', 'Chưa hỏi'], ['yes', 'Có học'], ['no', 'Không học']];
 const when = (s?: string) => (s ? `${wdOf(s.slice(0, 10))} ${dmy(s.slice(0, 10))} ${s.slice(11)}` : '');
-const CATS: [string, string][] = [['sa_hinh', 'Gợi ý sa hình'], ['duong_truong', 'Gợi ý đường trường']];
+/** Nút gợi ý theo phần học viên còn thiếu (loai của need): hạng A/A1 chỉ còn thi thử thì không hiện sa hình/đường trường. */
+const CATS: [string, string, string[]][] = [['sa_hinh', 'Gợi ý sa hình', ['sa_hinh']], ['duong_truong', 'Gợi ý đường trường', ['duong_truong', 'ban_dem']], ['thi_thu', 'Xếp thi thử (chung 1 buổi)', ['thi_thu']]];
 const linkBtn = 'inline-flex min-h-[34px] items-center rounded-lg border border-slate-400 bg-white px-3 text-xs font-semibold text-slate-800 hover:border-brand hover:text-brand';
 
 /** Chọn học sân thô của học viên; đổi là lưu ngay. */
@@ -30,7 +31,7 @@ export function WantSelect({ studentId, value }: { studentId: number; value: str
 }
 
 export interface QueueItem {
-  id: number; name: string; code?: string; license: string; owner?: string; theoryEnd?: string; early?: boolean; classId?: number; className?: string; needs: { text: string }[]; upcoming?: number; next?: string;
+  id: number; name: string; code?: string; license: string; owner?: string; theoryEnd?: string; early?: boolean; classId?: number; className?: string; needs: { text: string; loai?: string }[]; upcoming?: number; next?: string;
   sanTho?: { done: number; min: number; max: number; upcoming?: number; want: string; complete: boolean; open?: boolean } | null;
 }
 const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className="flex flex-wrap gap-1">{n.map((x, i) => <Tag key={i} tone="warn">{x.text}</Tag>)}</span> : <Tag tone="ok">Đủ</Tag>);
@@ -61,8 +62,8 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
                 <td className="px-3 py-2.5"><Needs n={s.needs} /></td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
-                  {CATS.filter(([k]) => !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
-                  {s.early ? <small className="text-slate-500" title="Học sớm chỉ được sân thô và sa hình; đường trường (DAT) mở khi xong lý thuyết">DAT mở sau {s.theoryEnd ? dmy(s.theoryEnd) : 'khi xong lý thuyết'}</small> : null}
+                  {CATS.filter(([k, , need]) => s.needs.some((n) => n.loai && need.includes(n.loai)) && !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
+                  {s.early && s.needs.some((n) => n.loai === 'duong_truong') ? <small className="text-slate-500" title="Học sớm chỉ được sân thô và sa hình; đường trường (DAT) mở khi xong lý thuyết">DAT mở sau {s.theoryEnd ? dmy(s.theoryEnd) : 'khi xong lý thuyết'}</small> : null}
                   <ConfirmForm action={remindPracticeAction} fields={{ studentId: s.id }} label="Nhắc học viên" variant="secondary" confirm={`Gửi nhắc phần thực hành còn thiếu cho ${s.name}?`} /></div></td>
               </tr>
             ))}

@@ -4,7 +4,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { SettingsService } from '../common/settings.service';
-import { PRACTICE_CONFIG_KEY, PracticeConfig, SAN_THO, normalizePracticeConfig } from '../common/practice';
+import { PRACTICE_CONFIG_KEY, PracticeConfig, SAN_THO, isGroupCategory, normalizePracticeConfig } from '../common/practice';
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { withNamedLock } from '../common/lock';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
@@ -28,8 +28,8 @@ export class SessionsService {
   async practiceConfig(): Promise<PracticeConfig> { return normalizePracticeConfig(await this.settings.get(PRACTICE_CONFIG_KEY, null)); }
 
   /** Buổi sân thô chưa điểm danh trong khoảng ngày (kèm danh sách học viên), để ghép thêm người. */
-  async sanThoGroups(db: Db, where: { from: string; to: string; teacherId?: number; vehicleId?: number; start?: string; end?: string }) {
-    const rows = await db.session.findMany({ where: { type: 'Thực hành', category: SAN_THO, date: { gte: dateToDb(where.from), lte: dateToDb(where.to) }, attendance: { none: {} },
+  async sanThoGroups(db: Db, where: { from: string; to: string; teacherId?: number; vehicleId?: number; start?: string; end?: string }, category: string = SAN_THO) {
+    const rows = await db.session.findMany({ where: { type: 'Thực hành', category, date: { gte: dateToDb(where.from), lte: dateToDb(where.to) }, attendance: { none: {} },
       ...(where.teacherId ? { teacherId: where.teacherId } : {}), ...(where.vehicleId ? { vehicleId: where.vehicleId } : {}), ...(where.start ? { startTime: where.start } : {}), ...(where.end ? { endTime: where.end } : {}) },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { licenseClass: true } } } });
     return rows.map((r: any) => ({ ...r, members: [...new Set<number>([...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])] }));
@@ -41,9 +41,9 @@ export class SessionsService {
    */
   async joinGroupTx(tx: Db, u: AuthUser, sessionId: number, studentId: number) {
     const cur = await tx.session.findUnique({ where: { id: sessionId }, include: { participants: true } });
-    if (!cur || cur.type !== 'Thực hành' || cur.category !== SAN_THO) throw new BadRequestException('Không tìm thấy buổi sân thô.');
+    if (!cur || cur.type !== 'Thực hành' || !isGroupCategory(cur.category)) throw new BadRequestException('Không tìm thấy buổi học nhóm.');
     if (await tx.attendance.count({ where: { sessionId } })) throw new BadRequestException('Buổi đã điểm danh, không ghép thêm được.');
-    if (this.isPast(dbToDate(cur.date), cur.startTime)) throw new BadRequestException('Buổi sân thô đã bắt đầu hoặc đã qua.');
+    if (this.isPast(dbToDate(cur.date), cur.startTime)) throw new BadRequestException('Buổi học nhóm đã bắt đầu hoặc đã qua.');
     const by = (k: string) => cur.participants.filter((p: any) => p.kind === k).map((p: any) => p.studentId as number);
     const members = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...by('participant')])];
     if (members.includes(studentId)) throw new BadRequestException('Học viên đã có trong buổi này.');
@@ -56,7 +56,7 @@ export class SessionsService {
   }
   async joinGroup(u: AuthUser, sessionId: number, studentId: number) {
     await this.withLock((tx) => this.joinGroupTx(tx, u, sessionId, studentId));
-    await this.audit.log(u, 'update', 'lich-hoc', sessionId, `Ghép học viên #${studentId} vào buổi sân thô`);
+    await this.audit.log(u, 'update', 'lich-hoc', sessionId, `Ghép học viên #${studentId} vào buổi học nhóm`);
     return this.get(u, sessionId);
   }
 
