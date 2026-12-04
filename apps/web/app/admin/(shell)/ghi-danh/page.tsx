@@ -12,6 +12,7 @@ import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { enrollAction, personAction } from './actions';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export const metadata: Metadata = { title: 'Hồ sơ cá nhân / lần ghi danh' };
 
@@ -60,12 +61,14 @@ export default async function EnrollmentPage({ searchParams }: { searchParams: R
       {!selected ? (
         <Card>
           <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Danh sách hồ sơ ghi danh</h2>
-          <DataTable head={['Mã', 'Họ tên', 'Hạng', 'Trạng thái', '']} empty="Chưa có hồ sơ ghi danh." rows={d.profiles.map((p) => [p.code, p.name, p.license, p.status, <LinkButton key={p.id} href={adminUrl('ghi-danh', { student_id: p.id })}>Xem hồ sơ</LinkButton>])} />
+          <HangFilter scope="#hang-ghi-danh" className="mb-3" />
+          <div id="hang-ghi-danh"><DataTable hang={d.profiles.map((p) => p.license)} head={['Mã', 'Họ tên', 'Hạng', 'Trạng thái', '']} empty="Chưa có hồ sơ ghi danh." rows={d.profiles.map((p) => [p.code, p.name, p.license, p.status, <LinkButton key={p.id} href={adminUrl('ghi-danh', { student_id: p.id })}>Xem hồ sơ</LinkButton>])} /></div>
           <p className="mb-0 mt-3 text-[13px] text-slate-500">Hiển thị tối đa 200 hồ sơ mới nhất. Dùng ô “Chọn hồ sơ” để chọn hồ sơ khác.</p>
         </Card>
       ) : (
         <>
-          <DataTable head={['ID', 'Mã', 'Hạng', 'Lớp', 'Trạng thái', 'Học phí', 'Đã thu ròng']} rows={d.enrollments.map((e) => [e.id, e.code, e.license, e.className, e.status, numberFormat(e.tuition), numberFormat(e.paid)])} />
+          <HangFilter scope="#hang-enrollments" className="mb-3" />
+          <div id="hang-enrollments"><DataTable hang={d.enrollments.map((e) => e.license)} head={['ID', 'Mã', 'Hạng', 'Lớp', 'Trạng thái', 'Học phí', 'Đã thu ròng']} rows={d.enrollments.map((e) => [e.id, e.code, e.license, e.className, e.status, numberFormat(e.tuition), numberFormat(e.paid)])} /></div>
           <div className="mt-5"><BizForm title="Cập nhật thông tin cá nhân chung" description="Thông tin cá nhân được đồng bộ giữa các lần ghi danh. Bản chốt hợp đồng đã ký được giữ nguyên." action={personAction} token={d.token} businessAction="person_update" fields={person} hidden={{ student_id: String(selected) }} /></div>
         </>
       )}

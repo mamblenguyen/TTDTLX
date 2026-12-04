@@ -9,7 +9,7 @@ import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { SettingsService } from '../common/settings.service';
 import { INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
-import { sessionConflicts, teacherIssues, vehicleTraits } from '../common/rules';
+import { sessionConflicts, teacherIssues, vehicleErrors, vehicleTraits } from '../common/rules';
 import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from '../common/theory';
 import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
@@ -49,6 +49,48 @@ export class PracticeService {
   /* ---------- cấu hình sân thô ---------- */
   async config() { return this.sessions.practiceConfig(); }
   /** Các buổi sân thô sắp tới (chưa điểm danh) kèm học viên đã có và số chỗ còn trống, để thêm học viên vào nhanh. */
+  /** Các buổi nhóm sắp tới (thi thử): kể cả buổi mới tạo chưa có học viên, để ghép thêm người. */
+  async groupSessions(u: AuthUser, q: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const category = isGroupCategory(q?.category) ? String(q.category) : 'thi_thu', today = nowVN().date;
+    const rows = await this.sessions.sanThoGroups(this.prisma, { from: today, to: addDays(today, 90) }, category);
+    const names = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set<number>(rows.flatMap((g: any) => g.members))] } }, select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
+    return { category, items: rows.map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId ?? 0, teacherName: g.teacher?.fullName ?? '', plate: g.vehicle?.plateNumber ?? '', location: g.location ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? `#${id}` })) })) };
+  }
+  /** Mở một buổi nhóm (thi thử) riêng, chưa cần học viên: chọn ngày, giờ, giáo viên, xe (tùy chọn), địa điểm. */
+  async groupCreate(u: AuthUser, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const category = String(b?.category ?? 'thi_thu');
+    if (category !== 'thi_thu') throw new BadRequestException('Chỉ mở riêng được buổi thi thử.');
+    if (!Number(b?.teacherId)) throw new BadRequestException('Hãy chọn giáo viên cho buổi thi thử.');
+    const location = String(b?.location ?? '').trim().slice(0, 1000) || null;
+    const ev = await this.sessions.create(u, { classId: null, teacherId: Number(b.teacherId), vehicleId: Number(b?.vehicleId) || null, date: String(b?.date ?? ''), startTime: String(b?.start ?? ''), endTime: String(b?.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location, participantIds: [], allocationMode: 'individual' });
+    return { message: `Đã mở buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end}. Bây giờ chọn học viên để ghép vào.`, session: ev };
+  }
+  /** Ghép nhiều học viên vào một buổi nhóm đã có; mỗi người được kiểm tra riêng, báo học viên một tin. */
+  async groupJoin(u: AuthUser, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const sessionId = Number(b?.sessionId) || 0, ids = [...new Set((Array.isArray(b?.studentIds) ? b.studentIds : []).map(Number).filter((n: number) => n > 0))].slice(0, 200) as number[];
+    if (!sessionId || !ids.length) throw new BadRequestException('Chưa chọn buổi hoặc học viên.');
+    const results: { studentId: number; name: string; ok: boolean; message: string }[] = [];
+    let last: any = null;
+    for (const id of ids) {
+      const st = await this.prisma.student.findUnique({ where: { id }, select: { fullName: true, status: true } });
+      try {
+        if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+        if (INACTIVE_STATUSES.includes(st.status)) throw new BadRequestException('Học viên đang bảo lưu/nghỉ.');
+        const acc = await this.accessOf(id);
+        const cur = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { category: true } });
+        if (!cur || !categoryAllowed(acc, cur.category ?? '')) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
+        last = await this.sessions.joinGroup(u, sessionId, id);
+        const msg = `${SESSION_CATEGORIES[last.category ?? 'thi_thu']?.[0] ?? 'Buổi thực hành'} ngày ${dmy(last.date)} ${last.start}–${last.end}${last.teacherName ? ' · ' + teacherTitle(last.teacherName) : ''}${last.vehicleName ? ' · Xe ' + last.vehicleName : ''}${last.location ? ' · ' + last.location : ''} (học nhóm).`;
+        await this.notify.send('hoc_vien', id, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${sessionId}-${id}`).catch(() => false);
+        results.push({ studentId: id, name: st.fullName, ok: true, message: 'Đã ghép' });
+      } catch (e: any) { results.push({ studentId: id, name: st?.fullName ?? `#${id}`, ok: false, message: String(e?.response?.message ?? e?.message ?? 'Không ghép được') }); }
+    }
+    const ok = results.filter((r) => r.ok).length, bad = results.filter((r) => !r.ok);
+    return { results, okCount: ok, failCount: bad.length, session: last, message: `Đã ghép ${ok}/${ids.length} học viên vào buổi${last ? ` ${dmy(last.date)} ${last.start}–${last.end}` : ''} và đã báo học viên.${bad.length ? ' Chưa ghép được: ' + bad.map((r) => `${r.name} (${r.message})`).join('; ') : ''}` };
+  }
   async sanThoGroupsList(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const cfg = await this.config(), today = nowVN().date;
@@ -320,8 +362,8 @@ export class PracticeService {
         if (base.joins.length >= 8) break;
       }
     }
-    const suggestions = suggestSlots({ days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
-    return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !vehicles.length ? 'Chưa có xe tập lái.' : '' };
+    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
+    return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !teachers.some((t) => !teacherIssues(t, 'Thực hành', hang, days[0]).length) ? `Chưa có giáo viên nào được khai báo dạy hạng ${hang ?? ''}. Vào hồ sơ giáo viên, mục chuyên môn, thêm mã hạng ${hang ?? ''}.` : !vehicles.length && category !== 'thi_thu' ? 'Chưa có xe tập lái.' : !suggestions.length && category !== 'thi_thu' && !vehicles.some((v) => !vehicleErrors(v, hang, days[0]).length) ? `Chưa có xe tập lái phù hợp hạng ${hang ?? ''} (còn hạn kiểm định, bảo hiểm).` : '' };
   }
 
   /** Xếp một buổi từ gợi ý (kiểm tra lại đầy đủ quy tắc khi lưu) và báo học viên. */
@@ -601,7 +643,7 @@ export class PracticeService {
       ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),
     ];
     const groups = groupRows.length
-      ? groupRows.filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
+      ? groupRows.filter((g: any) => g.teacherId && (g.vehicleId || g.category === 'thi_thu')).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
     const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined, ...shared }) : { items: [] as PlanItem[], shortfalls: [] };
     return {
@@ -686,6 +728,9 @@ export class PracticeController {
   @Get('sessions') practiceSessionsList(@CurrentUser() u: AuthUser, @Query('cats') cats: string) { return this.s.practiceSessionsList(u, cats); }
   @Post('sessions/reschedule') reschedulePractice(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.rescheduleSanTho(u, b); }
   @Post('san-tho-groups/reschedule') rescheduleSanTho(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.rescheduleSanTho(u, b); }
+  @Get('group-sessions') groupSessions(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.groupSessions(u, q); }
+  @Post('group-sessions') groupCreate(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.groupCreate(u, b); }
+  @Post('group-sessions/join') groupJoin(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.groupJoin(u, b); }
   @Get('san-tho-groups') sanThoGroupsList(@CurrentUser() u: AuthUser) { return this.s.sanThoGroupsList(u); }
   @Get('queue') queue(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.queue(u, q); }
   @Get('suggest/:id') suggest(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Query() q: any) { return this.s.suggest(u, id, q.loai, q.dur, q.days); }

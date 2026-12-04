@@ -16,6 +16,7 @@ import { dmy } from '@/lib/format';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
@@ -91,7 +92,9 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
     <>
       {head('Theo dõi tiến độ học')}
       <Alert tone="success"><strong>Điều kiện dự thi:</strong> hệ thống cộng giờ từ các buổi đã điểm danh “Có mặt”, rồi so sánh với chỉ tiêu cấu hình của lớp. Hồ sơ và giấy khám sức khỏe còn hạn cũng phải đầy đủ.</Alert>
-      <DataTable empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
+      <HangFilter scope="#hang-tien-do" className="mb-3" />
+      <div id="hang-tien-do">
+      <DataTable hang={r.data.rows.map((s) => s.license)} empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
         rows={r.data.rows.map((s) => [
           <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small></span>,
           <span key="l">{s.license}<small className="block text-slate-500">{s.className}</small></span>,
@@ -100,6 +103,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           <Tag key="h" tone={s.profileOk ? 'ok' : 'bad'}>{s.profileOk ? 'Đủ' : 'Thiếu/hết hạn'}</Tag>, <Tag key="k" tone={s.ready ? 'ok' : 'neutral'}>{s.ready ? 'Đủ điều kiện' : 'Chưa đủ'}</Tag>,
           <LinkButton key="c" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>Chi tiết</LinkButton>,
         ])} />
+      </div>
     </>
   );
 }

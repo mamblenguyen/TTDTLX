@@ -18,7 +18,7 @@ import { isAdmin, isOffice } from '@/lib/permissions';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
-import { confirmPlanAction, practiceConfigAction, reschedulePracticeAction, schedulePracticeAction } from './actions';
+import { confirmPlanAction, createGroupSessionAction, joinGroupSessionAction, practiceConfigAction, reschedulePracticeAction, schedulePracticeAction } from './actions';
 import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
@@ -81,6 +81,56 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
           <form action={confirmPlanAction}>
             <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Các buổi đề xuất ({rows.length})</h2><PlanPicker rows={rows} max={d.maxPerSession} /></form>
         )}
+      </>
+    );
+  }
+
+  // ---- Buổi thi thử chung: ghép nhiều học viên vào buổi có sẵn, hoặc mở buổi mới (chưa cần học viên) ----
+  if (one('nhom') === 'thi_thu') {
+    const raw = searchParams.ids, list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const ids = [...new Set(list.flatMap((x) => x.split(',')).map(Number).filter((n) => n > 0))];
+    const [gr, qr, cr] = await Promise.all([
+      api<{ items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; location: string; members: { id: number; name: string }[] }[] }>('/practice/group-sessions?category=thi_thu'),
+      api<{ items: { id: number; name: string; license: string }[] }>('/practice/queue'),
+      api<{ teachers: { id: number; name: string; type?: string }[]; vehicles: { id: number; name: string; off: boolean }[] }>('/calendar/config'),
+    ]);
+    const chosen = (qr.data?.items ?? []).filter((x) => ids.includes(Number(x.id))), groups = gr.data?.items ?? [];
+    const gTeachers = (cr.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? '')), gVehicles = (cr.data?.vehicles ?? []).filter((v) => !v.off);
+    const tomorrow = new Date(Date.now() + 31 * 3600 * 1000).toISOString().slice(0, 10), idsStr = ids.join(',');
+    const inp = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
+    return (
+      <>
+        {head('Buổi thi thử thực hành (xếp chung)')}
+        <p className="mb-4 mt-0"><Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh')}>← Danh sách chờ xếp thực hành</Link></p>
+        <Card className="mb-5">
+          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Học viên đã chọn ({chosen.length})</h2>
+          {chosen.length ? <p className="mb-0 mt-1 flex flex-wrap gap-1.5">{chosen.map((x) => <Tag key={x.id} tone="info">{x.name} · {x.license}</Tag>)}</p> : <p className="mb-0 mt-1 text-sm text-slate-500">Chưa chọn học viên nào. Bạn có thể mở buổi thi thử trước, rồi quay lại danh sách tích chọn nhiều học viên và bấm "Ghép vào buổi thi thử".</p>}
+        </Card>
+        <Card className="mb-5">
+          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Buổi thi thử đã có ({groups.length})</h2>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Thi thử thực hành xếp chung một buổi, không giới hạn số học viên. {ids.length ? `Bấm "Ghép" để đưa cả ${ids.length} học viên đã chọn vào buổi đó.` : ''}</p>
+          <DataTable empty="Chưa có buổi thi thử nào sắp tới — mở buổi mới ở bên dưới." head={['Ngày', 'Giờ', 'Giáo viên · Xe', 'Địa điểm', 'Học viên', '']}
+            rows={groups.map((g) => [`${wdOf(g.date)} ${dmy(g.date)}`, `${g.start}–${g.end}`, `${g.teacherName}${g.plate ? ' · ' + g.plate : ''}`, g.location || '—',
+              g.members.length ? <span key="m"><strong>{g.members.length}</strong> <small className="text-slate-500">{g.members.map((m) => m.name).join(', ')}</small></span> : <span key="m" className="text-slate-400">Chưa có</span>,
+              ids.length ? <ConfirmForm key="a" action={joinGroupSessionAction} fields={{ sessionId: g.id, ids: idsStr }} label={`Ghép ${ids.length} học viên`} variant="primary" confirm={`Ghép ${ids.length} học viên đã chọn vào buổi thi thử ${dmy(g.date)} ${g.start}–${g.end}? Học viên sẽ được báo lịch.`} /> : <span key="a" className="text-xs text-slate-400">Chọn học viên ở danh sách chờ để ghép</span>])} />
+        </Card>
+        <Card>
+          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Mở buổi thi thử mới</h2>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Tạo riêng một buổi, chưa cần học viên. Hệ thống kiểm tra lại giờ thầy, xe và khung dạy khi lưu.</p>
+          <form action={createGroupSessionAction} className="grid gap-3 text-sm md:grid-cols-3">
+            <input type="hidden" name="ids" value={idsStr} />
+            <label className="grid gap-1 font-semibold text-slate-700">Ngày<input type="date" name="date" required defaultValue={tomorrow} className={inp + ' font-normal'} /></label>
+            <label className="grid gap-1 font-semibold text-slate-700">Giờ bắt đầu<input type="time" name="start" required defaultValue="08:00" className={inp + ' font-normal'} /></label>
+            <label className="grid gap-1 font-semibold text-slate-700">Giờ kết thúc<input type="time" name="end" required defaultValue="10:00" className={inp + ' font-normal'} /></label>
+            <label className="grid gap-1 font-semibold text-slate-700">Giáo viên<select name="teacherId" required defaultValue="" className={inp + ' font-normal'}><option value="" disabled>— Chọn giáo viên —</option>{gTeachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+            <label className="grid gap-1 font-semibold text-slate-700">Xe (không bắt buộc)<select name="vehicleId" defaultValue="" className={inp + ' font-normal'}><option value="">Không dùng xe</option>{gVehicles.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+            <label className="grid gap-1 font-semibold text-slate-700">Địa điểm<input type="text" name="location" maxLength={200} placeholder="Ví dụ: Sân tập lái trung tâm" className={inp + ' font-normal'} /></label>
+            <div className="flex flex-wrap gap-2 md:col-span-3">
+              <Button type="submit" variant="secondary">Chỉ tạo buổi</Button>
+              {ids.length ? <button type="submit" name="join" value="1" className="inline-flex min-h-[40px] items-center rounded-lg border border-brand bg-brand px-4 text-sm font-semibold text-white">Tạo buổi và ghép {ids.length} học viên đã chọn</button> : null}
+            </div>
+          </form>
+        </Card>
       </>
     );
   }

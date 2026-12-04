@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/Button';
 import { cn } from '@/components/ui/cn';
 import { addDays, addMonths, display, monthRange, parseDate, shift, typeCls, kindOf, KIND_LIST, weekStart, type CalConfig, type CalEvent } from '@/lib/calendar';
 import { clock, mins } from '@/lib/schedule';
+import { LICENSES } from '@/lib/constants';
+import { HangFilter } from '@/components/ui/HangFilter';
 import { adminUrl } from '@/lib/urls';
 import { EventDialog } from './EventDialog';
 import { BookDialog, MoveDialog, MyRequests, type Panel } from './SelfBook';
@@ -36,6 +38,8 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   const router = useRouter();
   const [view, setView] = useState<View>(cfg.initial_view), [date, setDate] = useState(cfg.date), [events, setEvents] = useState<CalEvent[]>(cfg.events), [token, setToken] = useState(cfg.token);
   const [filters, setFilters] = useState({ class_id: String(cfg.class_filter || ''), teacher_id: String(cfg.teacher_filter || ''), vehicle_id: String(cfg.vehicle_filter || ''), type: cfg.type_filter || '' });
+  const [hangSel, setHangSel] = useState<string[]>([]);
+  const hangOptions = useMemo(() => LICENSES.filter((h) => events.some((e) => e.hang?.includes(h))), [events]);
   const [dialog, setDialog] = useState<{ event: CalEvent | null; day: string; time: string } | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState<{ t: string; bad?: boolean }>({ t: '' });
   const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void } | null>(null);
   const [mobile, setMobile] = useState(false), [selDay, setSelDay] = useState(cfg.today), drag = useRef<CalEvent | null>(null), resizing = useRef(false), opened = useRef(false);
@@ -49,7 +53,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   useEffect(() => { if (opened.current) return; opened.current = true; const ev = cfg.events.find((e) => e.id === cfg.initial_event); if (ev) setDialog({ event: ev, day: ev.date, time: '' }); }, [cfg]);
 
   const all = useMemo(() => events.concat(pendingList), [events, pendingList]);
-  const matches = (e: CalEvent) => (!filters.class_id || String(e.class_id) === filters.class_id) && (!filters.teacher_id || String(e.teacher_id) === filters.teacher_id) && (!filters.vehicle_id || String(e.vehicle_id) === filters.vehicle_id) && (!filters.type || e.type === filters.type);
+  const matches = (e: CalEvent) => (!filters.class_id || String(e.class_id) === filters.class_id) && (!filters.teacher_id || String(e.teacher_id) === filters.teacher_id) && (!filters.vehicle_id || String(e.vehicle_id) === filters.vehicle_id) && (!filters.type || e.type === filters.type) && (!hangSel.length || !(e.hang?.length) || e.hang.some((h) => hangSel.includes(h)));   // buổi chưa gắn hạng nào (lý thuyết chung...) luôn hiện
   const list = (d: string) => all.filter((e) => e.date === d && matches(e)).sort((a, b) => (a.start || '').localeCompare(b.start || '') || a.id - b.id);
   const [first, last] = view === 'month' ? monthRange(date) : view === 'week' ? [weekStart(date), addDays(weekStart(date), 6)] : [date, date];
   const title = view === 'month' ? `Tháng ${String(parseDate(date).getMonth() + 1).padStart(2, '0')}/${parseDate(date).getFullYear()}` : view === 'week' ? `${display(first)} – ${display(last)}` : display(date);
@@ -190,8 +194,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
         {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{cfg.student ? null : flt('vehicle_id', 'Xe', cfg.vehicles)}
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
-        <button type="button" onClick={() => setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' })} className={selectCls}>Xóa lọc</button>
+        <button type="button" onClick={() => { setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' }); setHangSel([]); }} className={selectCls}>Xóa lọc</button>
       </div>
+      {cfg.student ? null : <HangFilter value={hangSel} onChange={setHangSel} options={hangOptions} className="mb-3" />}
       <div aria-label="Chú thích màu" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">{KIND_LIST.slice(0, -1).map((k) => <span key={k.key} className="flex items-center gap-1.5"><i className={cn('block size-2.5 rounded-sm', k.dot)} />{k.label}</span>)}</div>
       {mobile ? (view === 'day' ? agendaDay(date) : mobileCal()) : view === 'month' ? monthGrid() : timeline()}
       <p className="mb-0 mt-3 text-xs text-slate-500">Lịch đã điểm danh được khóa đổi/hủy. Trên điện thoại, bấm buổi rồi sửa ngày/giờ thay cho kéo thả.</p>

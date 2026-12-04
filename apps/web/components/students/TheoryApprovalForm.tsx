@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { dmy } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
 import { confirmClick } from '@/components/ui/dialog';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export interface PendingStudent { id: number; name: string; code: string; license: string; phone?: string; zalo?: string; registered?: string; branch?: string; choice?: string; by?: string }
 function Btn({ value, children, primary, confirm }: { value: string; children: string; primary?: boolean; confirm?: string }) {
@@ -19,12 +20,13 @@ export function TheoryApprovalForm({ items, multiBranch, offLabel, onLabel }: { 
   return (
     <form action={theoryApprovalAction}>
       <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp lịch lý thuyết ({items.length})</h2>
-      <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <HangFilter scope="#hang-theory-approval" className="mb-3" />
+      <div id="hang-theory-approval" className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="rtable w-full border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">Điện thoại</th><th className="px-3 py-2.5">Tiếp nhận</th>{multiBranch ? <th className="px-3 py-2.5">Chi nhánh</th> : null}<th className="px-3 py-2.5">Hình thức học</th></tr></thead>
           <tbody>
             {items.map((s) => (
-              <tr key={s.id} className="border-t border-slate-100">
+              <tr key={s.id} data-hang={s.license || ''} className="border-t border-slate-100">
                 <td className="px-3 py-2.5"><input type="hidden" name={`name_${s.id}`} value={s.name} /><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small></td>
                 <td className="px-3 py-2.5">{s.license}</td>
                 <td className="px-3 py-2.5">{s.phone || '—'}{s.zalo ? <><br /><a className="text-xs font-semibold text-brand hover:underline" target="_blank" rel="noopener noreferrer" href={s.zalo}>Nhắn Zalo</a></> : null}</td>

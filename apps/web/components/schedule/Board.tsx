@@ -8,6 +8,8 @@ import { cn } from '@/components/ui/cn';
 import { dmy } from '@/lib/format';
 import { cellState, clock, mins, type BoardData } from '@/lib/schedule';
 import { adminUrl } from '@/lib/urls';
+import { LICENSES } from '@/lib/constants';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export interface BoardStudent { id: number; name: string; active: boolean; class_id: number; prog?: Record<string, { have: number; need: number; unit: string }> }
 export interface BoardConfig { students: BoardStudent[]; class_hang: Record<number, string>; class_loc: Record<number, string>; categories: Record<string, string>; token: string }
@@ -19,11 +21,13 @@ const lab = 'mb-1 block text-[13px] font-bold text-slate-700';
 /** Lịch tổng: mỗi giáo viên một cột, mỗi dòng 30 phút. Ô trống bấm để xếp buổi thực hành; buổi có sẵn mở trang Lịch. */
 export function Board({ data, cfg, date, lo, hi }: { data: BoardData; cfg: BoardConfig; date: string; lo: number; hi: number }) {
   const router = useRouter(), dlg = useRef<HTMLDialogElement>(null), [pending, run] = useTransition();
-  const [teacher, setTeacher] = useState(0), [time, setTime] = useState(''), [dur, setDur] = useState(60), [q, setQ] = useState('');
+  const [teacher, setTeacher] = useState(0), [time, setTime] = useState(''), [dur, setDur] = useState(60), [q, setQ] = useState(''), [hangSel, setHangSel] = useState<string[]>([]);
   const [sid, setSid] = useState(''), [cat, setCat] = useState(''), [auto, setAuto] = useState(true), [veh, setVeh] = useState(''), [status, setStatus] = useState<{ t: string; k: '' | 'ok' | 'error' }>({ t: '', k: '' });
   const [token, setToken] = useState(cfg.token);
   const rows = Math.floor((hi - lo) / STEP), student = cfg.students.find((s) => String(s.id) === sid);
-  const list = useMemo(() => cfg.students.filter((s) => !q || norm(s.name).includes(norm(q))).slice(0, 200), [cfg.students, q]);
+  const hangOf = (s: BoardStudent) => cfg.class_hang[s.class_id] ?? '';
+  const hangOptions = useMemo(() => LICENSES.filter((h) => cfg.students.some((s) => (cfg.class_hang[s.class_id] ?? '') === h)), [cfg.students, cfg.class_hang]);
+  const list = useMemo(() => cfg.students.filter((s) => (!q || norm(s.name).includes(norm(q))) && (!hangSel.length || hangSel.includes(cfg.class_hang[s.class_id] ?? ''))).slice(0, 200), [cfg.students, cfg.class_hang, q, hangSel]);
   const hang = student ? cfg.class_hang[student.class_id] ?? '' : '', a = mins(time), b = a < 0 ? -1 : a + dur;
   const vehicles = data.vehicles.filter((v) => !(v.hang?.length && hang && !v.hang.includes(hang)) && !(a >= 0 && data.sessions.some((x) => x.vehicle === v.id && a < x.b && b > x.a)));
   const vehKey = vehicles.some((v) => String(v.id) === veh) ? veh : vehicles[0] ? String(vehicles[0].id) : '';
@@ -80,7 +84,8 @@ export function Board({ data, cfg, date, lo, hi }: { data: BoardData; cfg: Board
         <form onSubmit={submit} className="grid gap-3 p-4">
           <p className="m-0 text-sm text-slate-600">Ngày {dmy(date)}</p>
           <div><label htmlFor="bd-search" className={lab}>Học viên</label><input id="bd-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Gõ tên học viên để tìm" autoComplete="off" className={field} />
-            <select size={6} aria-label="Danh sách học viên" required value={sid} onChange={(e) => setSid(e.target.value)} className={`${field} mt-1.5`}>{list.map((s) => <option key={s.id} value={s.id}>{s.name}{s.active ? '' : ' (chưa duyệt hồ sơ)'}</option>)}</select>
+            <HangFilter value={hangSel} onChange={setHangSel} options={hangOptions} className="mt-1.5" />
+            <select size={6} aria-label="Danh sách học viên" required value={sid} onChange={(e) => setSid(e.target.value)} className={`${field} mt-1.5`}>{list.map((s) => <option key={s.id} value={s.id}>{s.name}{hangOf(s) ? ` · ${hangOf(s)}` : ''}{s.active ? '' : ' (chưa duyệt hồ sơ)'}</option>)}</select>
             <p className="mb-0 mt-1 text-xs text-slate-500" aria-live="polite">{progText}</p></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div><label htmlFor="bd-cat" className={lab}>Hạng mục</label><select id="bd-cat" value={catKey} onChange={(e) => { setCat(e.target.value); setAuto(false); }} className={field}>{Object.entries(cfg.categories).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
