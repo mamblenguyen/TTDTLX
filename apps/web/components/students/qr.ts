@@ -119,10 +119,3 @@ export function findQrCandidates(bmp: ImageBitmap): { x: number; y: number; size
   }
   return out.sort((a, b) => b.score - a.score).slice(0, 9);
 }
-/** Đọc QR từ một khung hình video (camera). */
-export async function decodeQrFromVideo(video: HTMLVideoElement, canvas: HTMLCanvasElement): Promise<string | null> {
-  if (!video.videoWidth) return null;
-  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!; ctx.drawImage(video, 0, 0);
-  return readData(ctx.getImageData(0, 0, canvas.width, canvas.height));
-}
