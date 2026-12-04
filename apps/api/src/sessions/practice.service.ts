@@ -15,15 +15,22 @@ import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
 import { teacherTitle } from '../common/pickup';
-import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
+import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, groupMax, isGroupCategory, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
 import { TheoryService } from './theory.service';
 import { needsPickup } from '../common/pickup';
 import { paidAmount } from '../common/student-rules';
 
 const PROPOSALS_KEY = 'san_tho_proposals';
+const PROPOSAL_MAX_COUNT = 6;
+type PropCat = 'san_tho' | 'sa_hinh' | 'duong_truong';
+const PROP_CATS: PropCat[] = ['san_tho', 'sa_hinh', 'duong_truong'];
+const PROP_LABEL: Record<PropCat, string> = { san_tho: 'sân thô', sa_hinh: 'sa hình', duong_truong: 'đường trường (DAT)' };
+const catOf = (v: unknown): PropCat => (PROP_CATS as string[]).includes(String(v)) ? v as PropCat : 'san_tho';
+/** Khóa lưu đề xuất: sân thô giữ khóa cũ (mã học viên) để không mất đề xuất đang chờ. */
+const pkey = (cat: PropCat, id: number) => cat === 'san_tho' ? String(id) : `${cat}:${id}`;
 const SYSTEM_USER: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống', username: 'system', superAdmin: true, modulePermissions: null };
-export interface SanThoProposal { studentId: number; name: string; license: string; createdAt: string; fromDate: string; theoryEnd: string; items: any[]; warnings: string[] }
+export interface SanThoProposal { category?: PropCat; studentId: number; name: string; license: string; createdAt: string; fromDate: string; theoryEnd: string; items: any[]; warnings: string[] }
 
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
@@ -228,9 +235,9 @@ export class PracticeService {
 
   /** Số buổi thực hành sắp tới đã xếp cho học viên và ngày gần nhất. */
   /** Học viên đang có đề nghị tự đặt sân thô chờ duyệt: không đề xuất/duyệt thêm sân thô để khỏi xếp trùng. */
-  private async pendingSanThoBooking(studentId: number): Promise<boolean> {
+  private async pendingBooking(studentId: number, cat: PropCat): Promise<boolean> {
     const rows = await this.prisma.request.findMany({ where: { studentId, requestType: 'booking', status: 'pending' }, select: { proposedData: true } });
-    return rows.some((r) => (r.proposedData as any)?.hang_muc === SAN_THO);
+    return rows.some((r) => (r.proposedData as any)?.hang_muc === cat);
   }
 
   private async upcoming(studentId: number, category = '', exceptSanTho = false) {
@@ -276,7 +283,7 @@ export class PracticeService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const category: SuggestCategory = isCategory(categoryIn) ? categoryIn : 'sa_hinh';
     const cfg = await this.config();
-    const durationMin = [60, 75, 90, 120, 150, 180, 240].includes(Number(durationIn)) ? Number(durationIn) : category === SAN_THO ? cfg.sanThoDuration : 120;
+    const durationMin = [60, 75, 90, 120, 150, 180, 240].includes(Number(durationIn)) ? Number(durationIn) : isGroupCategory(category) ? cfg.sanThoDuration : 120;
     const nDays = Math.min(31, Math.max(3, Math.trunc(Number(daysIn)) || 14));
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, classId: true, classJoinedAt: true, licenseClass: true, status: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
@@ -301,14 +308,15 @@ export class PracticeService {
     for (const t of teachers) { const mine = slots.filter((s) => s.teacherId === t.id).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t.id}|${d}`] = mine; }
     const needNight = category === 'duong_truong' && needs.some((n) => n.loai === 'ban_dem');
     // Sân thô: các buổi nhóm đã có còn chỗ, thầy dạy được hạng của học viên, học viên rảnh giờ đó → gợi ý ghép trước.
-    if (category === SAN_THO) {
-      for (const g of await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] })) {
-        if (g.members.includes(st.id) || g.members.length >= cfg.sanThoMax || !g.teacherId) continue;
+    if (isGroupCategory(category)) {
+      const cap = groupMax(category, cfg.sanThoMax);
+      for (const g of await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] }, category)) {
+        if (g.members.includes(st.id) || g.members.length >= cap || !g.teacherId) continue;
         const tr = await this.prisma.staff.findUnique({ where: { id: g.teacherId } });
         if (!tr || teacherIssues({ id: tr.id, role: tr.role, workStatus: tr.workStatus, teacherType: tr.teacherType, specialty: tr.specialty, permitExpiry: dbToDate(tr.permitExpiry) || null, employmentStart: dbToDate(tr.employmentStart) || null, employmentEnd: dbToDate(tr.employmentEnd) || null }, 'Thực hành', hang, dbToDate(g.date)).length) continue;   // thầy của buổi phải dạy được hạng của học viên
         const d = dbToDate(g.date), rows = (rowsByDay[d] ?? []).filter((x: any) => x.id !== g.id);
         if (sessionConflicts({ classId: cls?.id ?? null, teacherId: null, vehicleId: null, date: d, start: g.startTime, end: g.endTime, studentIds: [st.id] }, rows, new Map([[st.id, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }]])).length) continue;
-        base.joins.push({ sessionId: g.id, date: d, start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members.length, seats: cfg.sanThoMax - g.members.length });
+        base.joins.push({ sessionId: g.id, date: d, start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members.length, seats: Number.isFinite(cap) ? cap - g.members.length : null });
         if (base.joins.length >= 8) break;
       }
     }
@@ -327,11 +335,11 @@ export class PracticeService {
     if (!categoryAllowed(acc, category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
     const joinId = Number(b.joinSessionId) || 0;
     if (joinId) {
-      if (category !== SAN_THO) throw new BadRequestException('Chỉ buổi sân thô mới ghép nhiều học viên.');
+      if (!isGroupCategory(category)) throw new BadRequestException('Chỉ buổi sân thô hoặc thi thử mới ghép nhiều học viên.');
       const ev = await this.sessions.joinGroup(u, joinId, studentId);
-      const msg = `${SESSION_CATEGORIES[SAN_THO][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
+      const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
       await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${ev.id}-${studentId}`).catch(() => false);
-      return { message: `Đã ghép ${st.fullName} vào buổi sân thô ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.`, session: ev };
+      return { message: `Đã ghép ${st.fullName} vào buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.`, session: ev };
     }
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }) : null;
     const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
@@ -376,37 +384,39 @@ export class PracticeService {
   private async proposals(): Promise<Record<string, SanThoProposal>> { return (await this.settings.get<Record<string, SanThoProposal>>(PROPOSALS_KEY, {})) ?? {}; }
 
   /**
-   * Việc nền hằng ngày: học viên xong lý thuyết, có mục sân thô chưa đủ, không từ chối, chưa có buổi sân thô sắp tới
-   * → tạo ĐỀ XUẤT (chưa lưu lịch) bắt đầu sau `sanThoProposeDays` ngày kể từ ngày xong lý thuyết; báo người sắp lịch duyệt.
-   * Không xếp được thì báo người sắp lịch (mỗi tuần một lần). Không đụng DAT, không tự dời lịch.
+   * Việc nền hằng ngày: tạo ĐỀ XUẤT (chưa lưu lịch) cho từng phần thực hành, mỗi phần một khung riêng, theo thứ tự:
+   *  1. Sân thô: học viên xong lý thuyết, còn thiếu buổi, không từ chối, chưa có buổi sắp tới; bắt đầu sau `sanThoProposeDays` ngày.
+   *  2. Sa hình: sau khi xong sân thô (hoặc khóa không có / học viên không học sân thô), còn thiếu buổi sa hình.
+   *  3. Đường trường (DAT): sau khi xong sa hình, còn thiếu giờ/km DAT.
+   * Không xếp được thì báo người sắp lịch (mỗi tuần một lần). Không tự dời lịch.
    */
   async proposeSanTho(today = nowVN().date): Promise<number> {
     const cfg = await this.config();
     if (!cfg.sanThoPropose) return 0;
     const store = await this.proposals(); let n = 0, changed = false;
-    // dọn đề xuất không còn cần (đã có buổi sân thô, hết học, đủ sân thô)
-    for (const id of Object.keys(store)) {
-      const sid = Number(id), st = await this.prisma.student.findUnique({ where: { id: sid }, select: { status: true } });
-      const info = sanThoInfo((await this.progress.forStudent(sid))?.items ?? []), up = await this.upcoming(sid, SAN_THO);
-      if (!st || DONE_STATUSES.includes(st.status) || !info || info.complete || up.count > 0 || (await this.pendingSanThoBooking(sid))) { delete store[id]; changed = true; }
+    // dọn đề xuất không còn cần (đã có buổi, hết học, đủ phần đó, học viên tự đặt)
+    for (const key of Object.keys(store)) {
+      const p = store[key], cat = catOf(p.category), sid = p.studentId, st = await this.prisma.student.findUnique({ where: { id: sid }, select: { status: true } });
+      const left = await this.leftOf(sid, cat);
+      if (!st || DONE_STATUSES.includes(st.status) || !left || (await this.hasUpcoming(sid, cat)) || (await this.pendingBooking(sid, cat))) { delete store[key]; changed = true; }
     }
     const week = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));   // thứ Hai của tuần này
-    for (const r of await this.finishedTheory()) {
+    for (const cat of PROP_CATS) for (const r of await this.finishedTheory()) {
       const d = dataOf(r), th = d.theory ?? {}, end = String(th.endDate ?? '');
-      if (!isDate(end) || store[String(r.id)] || d.sanTho?.want === 'no' || d.sanTho?.proposeOff === true) continue;
-      const info = sanThoInfo((await this.progress.forStudent(r.id))?.items ?? []);
-      if (!info || info.complete) continue;
-      if ((await this.upcoming(r.id, SAN_THO)).count > 0) continue;
-      if (await this.pendingSanThoBooking(r.id)) continue;   // học viên tự đặt sân thô, đang chờ duyệt
-      const delay = Number.isInteger(d.sanTho?.delayDays) && d.sanTho.delayDays >= 0 ? d.sanTho.delayDays : cfg.sanThoProposeDays;
-      const from = addDays(end, delay) > today ? addDays(end, delay) : addDays(today, 1);
-      const plan = await this.planPreview(SYSTEM_USER, { studentIds: [r.id], days: 14, only: [SAN_THO], sanThoIds: [r.id], fromDate: from }).catch(() => null);
-      const items = (plan?.items ?? []).filter((x: any) => x.category === SAN_THO);
-      const owner = r.ownerId ? ['sap_lich', r.ownerId] as const : ['admin', 0] as const;
-      const label = `${r.fullName}${r.profileCode ? ' (' + r.profileCode + ')' : ''}`, key = `san-tho-${r.id}-${String(th.enrolledAt ?? end).replace(/[^0-9]/g, '').slice(0, 14)}`;
+      if (!isDate(end) || store[pkey(cat, r.id)] || d.sanTho?.want === 'no' && cat === SAN_THO) continue;
+      if (cat === SAN_THO ? d.sanTho?.proposeOff === true : d.proposeOff?.[cat] === true) continue;
+      const left = await this.leftOf(r.id, cat);
+      if (!left) continue;
+      if (!(await this.prereqDone(r, cat)) || (await this.hasUpcoming(r.id, cat)) || (await this.pendingBooking(r.id, cat))) continue;
+      const delay = cat === SAN_THO ? (Number.isInteger(d.sanTho?.delayDays) && d.sanTho.delayDays >= 0 ? d.sanTho.delayDays : cfg.sanThoProposeDays) : 0;
+      const from = cat === SAN_THO && addDays(end, delay) > today ? addDays(end, delay) : addDays(today, 1);
+      const plan = await this.planPreview(SYSTEM_USER, { studentIds: [r.id], days: 14, only: [cat], ...(cat === SAN_THO ? { sanThoIds: [r.id] } : { counts: { [r.id]: { [cat]: Math.min(PROPOSAL_MAX_COUNT, left) } } }), fromDate: from }).catch(() => null);
+      const items = (plan?.items ?? []).filter((x: any) => x.category === cat);
+      const owner = r.ownerId ? ['sap_lich', r.ownerId] as const : ['admin', 0] as const, lb = PROP_LABEL[cat];
+      const label = `${r.fullName}${r.profileCode ? ' (' + r.profileCode + ')' : ''}`, key = `${cat.replace('_', '-')}-${r.id}-${String(th.enrolledAt ?? end).replace(/[^0-9]/g, '').slice(0, 14)}`;
       if (!items.length) {
         const why = plan?.skipped?.[0]?.reason || (plan?.shortfalls?.length ? 'không còn giờ trống phù hợp (thầy, xe, lịch học viên) trong 14 ngày tới' : 'chưa tìm được giờ phù hợp');
-        if (await this.notify.send(owner[0], owner[1], 'practice_ready', 'Chưa tự xếp được sân thô', `${label} đã xong lý thuyết nhưng hệ thống chưa tự xếp được sân thô: ${why}. Hãy xếp tay hoặc bổ sung giờ thầy/xe.`, `${key}-fail-${week}`).catch(() => false)) n++;
+        if (await this.notify.send(owner[0], owner[1], 'practice_ready', `Chưa tự xếp được ${lb}`, `${label} cần xếp ${lb} nhưng hệ thống chưa tự xếp được: ${why}. Hãy xếp tay hoặc bổ sung giờ thầy/xe.`, `${key}-fail-${week}`).catch(() => false)) n++;
         continue;
       }
       const warnings: string[] = [];
@@ -416,40 +426,98 @@ export class PracticeService {
         const owe = Number(row.tuitionTotal ?? 0) - paidAmount(dd.openingPaid, Number(a._sum.amount ?? 0), a._count._all, dd.paidLegacy);
         if (owe > 0) warnings.push('Học viên còn nợ học phí — hãy xác nhận trước khi duyệt.');
       }
-      store[String(r.id)] = { studentId: r.id, name: r.fullName, license: r.licenseClass ?? '', createdAt: new Date().toISOString(), fromDate: from, theoryEnd: end, items, warnings }; changed = true;
-      if (await this.notify.send(owner[0], owner[1], 'practice_ready', 'Có đề xuất sân thô chờ duyệt', `${label} xong lý thuyết ${dmy(end)}. Hệ thống đề xuất ${items.length} buổi sân thô từ ${dmy(from)}${warnings.length ? '. ' + warnings.join(' ') : ''}. Vào Chờ xếp để duyệt.`, key + '-propose').catch(() => false)) n++;
+      store[pkey(cat, r.id)] = { studentId: r.id, category: cat, name: r.fullName, license: r.licenseClass ?? '', createdAt: new Date().toISOString(), fromDate: from, theoryEnd: end, items, warnings }; changed = true;
+      const intro = cat === SAN_THO ? `xong lý thuyết ${dmy(end)}` : cat === 'sa_hinh' ? 'đã xong sân thô' : 'đã xong sa hình';
+      if (await this.notify.send(owner[0], owner[1], 'practice_ready', `Có đề xuất ${lb} chờ duyệt`, `${label} ${intro}. Hệ thống đề xuất ${items.length} buổi ${lb} từ ${dmy(from)}${warnings.length ? '. ' + warnings.join(' ') : ''}. Vào Chờ xếp để duyệt.`, key + '-propose').catch(() => false)) n++;
     }
     if (changed) await this.settings.set(null, PROPOSALS_KEY, store);
     return n;
   }
 
+  /** Số buổi còn thiếu của một phần (0/null = không còn cần): sân thô theo mục tối đa của khóa; sa hình, DAT theo phần thực hành còn thiếu. */
+  private async leftOf(studentId: number, cat: PropCat): Promise<number> {
+    const items = (await this.progress.forStudent(studentId))?.items ?? [];
+    if (cat === SAN_THO) { const info = sanThoInfo(items); return info && !info.complete ? Math.max(1, Math.ceil(info.max - info.done - 1e-9)) : 0; }
+    const need = practiceNeeds(items).find((x) => x.loai === cat);
+    if (!need) return 0;
+    if (cat === 'sa_hinh') return need.sessions;
+    const dh = 2;   // buổi DAT 2 giờ
+    return Math.max(Math.ceil((need.hours - 1e-9) / dh), Math.ceil((need.km - 1e-9) / (DAT_KM_PER_HOUR * dh)), 0);
+  }
+  /** Điều kiện trước: sa hình sau khi xong sân thô; DAT sau khi xong cả sân thô và sa hình. */
+  private async prereqDone(r: any, cat: PropCat): Promise<boolean> {
+    if (cat === SAN_THO) return true;
+    const d = dataOf(r);
+    if (d.sanTho?.want !== 'no' && (await this.leftOf(r.id, SAN_THO)) > 0) return false;
+    return cat === 'sa_hinh' || (await this.leftOf(r.id, 'sa_hinh')) === 0;
+  }
+  private async hasUpcoming(studentId: number, cat: PropCat): Promise<boolean> {
+    return cat === SAN_THO ? (await this.upcoming(studentId, SAN_THO)).count > 0 : ((await this.upcomingBy(studentId))[cat]?.count ?? 0) > 0;
+  }
+
   async proposalList(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const list = Object.values(await this.proposals()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return { items: list };
+    const order = (p: SanThoProposal) => PROP_CATS.indexOf(catOf(p.category));
+    const list = Object.values(await this.proposals()).sort((a, b) => order(a) - order(b) || a.createdAt.localeCompare(b.createdAt));
+    // thêm: số buổi chọn được (1 đến tối đa còn thiếu, không quá 6) và các thầy chọn được, để người sắp lịch chỉnh đề xuất
+    const items = [];
+    for (const p of list) {
+      const cat = catOf(p.category), left = await this.leftOf(p.studentId, cat);
+      const st = await this.prisma.student.findUnique({ where: { id: p.studentId }, select: { classId: true } });
+      const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
+      const teachers = (await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] })).map((t) => ({ id: t.id, name: t.name }));
+      items.push({ ...p, category: cat, label: PROP_LABEL[cat], countMax: Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length)), teachers });
+    }
+    return { items };
+  }
+  /**
+   * Chỉnh đề xuất: chọn thầy, ngày bắt đầu, số buổi (1 đến tối đa còn thiếu, không quá 6). `save` rỗng = chỉ xem thử; `save` = lưu lại đề xuất.
+   * Mặc định (không chọn gì) vẫn là cách hệ thống tự chọn.
+   */
+  async proposalReplan(u: AuthUser, studentId: number, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const cat = catOf(b?.category), store = await this.proposals(), p = store[pkey(cat, studentId)];
+    if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
+    const left = await this.leftOf(studentId, cat);
+    if (!left) throw new BadRequestException(`Học viên đã đủ phần ${PROP_LABEL[cat]}.`);
+    const maxCount = Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length));
+    const count = b?.count === undefined || b?.count === '' ? p.items.length : Math.trunc(Number(b.count));
+    if (!Number.isInteger(count) || count < 1 || count > maxCount) throw new BadRequestException(`Số buổi ${PROP_LABEL[cat]} phải từ 1 đến ${maxCount}.`);
+    const fromIn = String(b?.fromDate ?? ''), from = isDate(fromIn) ? fromIn : p.fromDate, teacherId = Number(b?.teacherId) > 0 ? Number(b.teacherId) : 0;
+    if (from <= nowVN().date) throw new BadRequestException('Ngày bắt đầu phải từ ngày mai trở đi.');
+    const plan = await this.planPreview(SYSTEM_USER, { studentIds: [studentId], days: 21, only: [cat], ...(cat === SAN_THO ? { sanThoIds: [studentId] } : {}), fromDate: from, teacherId: teacherId || undefined, counts: { [studentId]: { [cat]: count } } });
+    const items = (plan?.items ?? []).filter((x: any) => x.category === cat), save = b?.save === true || b?.save === '1';
+    if (save) {
+      if (!items.length) throw new BadRequestException('Không tìm được giờ trống phù hợp với lựa chọn này nên chưa lưu. Hãy đổi thầy hoặc ngày.');
+      store[pkey(cat, studentId)] = { ...p, fromDate: from, items };
+      await this.settings.set(null, PROPOSALS_KEY, store);
+      await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, `Chỉnh đề xuất ${PROP_LABEL[cat]}: ${items.length} buổi từ ${dmy(from)}${teacherId ? ', chọn thầy' : ''}`);
+    }
+    return { items, requested: count, saved: save && items.length > 0,
+      message: items.length ? (items.length < count ? `Chỉ xếp được ${items.length}/${count} buổi trong 21 ngày từ ${dmy(from)}.` : `Đã tìm được ${items.length} buổi từ ${dmy(from)}.`) : 'Không tìm được giờ trống phù hợp với lựa chọn này.' };
   }
   /** Duyệt: lưu đúng các buổi đã đề xuất (mỗi buổi kiểm tra lại đầy đủ) và báo học viên, thầy một lượt. */
-  async proposalApprove(u: AuthUser, studentId: number) {
+  async proposalApprove(u: AuthUser, studentId: number, category?: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const store = await this.proposals(), p = store[String(studentId)];
+    const cat = catOf(category), store = await this.proposals(), p = store[pkey(cat, studentId)];
     if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
-    if (await this.pendingSanThoBooking(studentId)) throw new BadRequestException('Học viên đang có đề nghị tự đặt sân thô chờ duyệt. Hãy duyệt hoặc từ chối đề nghị đó trước; nếu học viên vẫn còn thiếu, hệ thống sẽ đề xuất lại ở lần quét sau.');
+    if (await this.pendingBooking(studentId, cat)) throw new BadRequestException(`Học viên đang có đề nghị tự đặt ${PROP_LABEL[cat]} chờ duyệt. Hãy duyệt hoặc từ chối đề nghị đó trước; nếu học viên vẫn còn thiếu, hệ thống sẽ đề xuất lại ở lần quét sau.`);
     const r = await this.planConfirm(u, { items: p.items });
-    delete store[String(studentId)];
+    delete store[pkey(cat, studentId)];
     await this.settings.set(null, PROPOSALS_KEY, store);
     return { ...r, message: r.message + (r.failCount ? ' Buổi không xếp được sẽ được đề xuất lại vào lần quét sau.' : '') };
   }
-  /** Bỏ đề xuất; `off` = không đề xuất nữa cho học viên này. */
-  async proposalDismiss(u: AuthUser, studentId: number, off: boolean) {
+  /** Bỏ đề xuất; `off` = không đề xuất nữa phần đó cho học viên này. */
+  async proposalDismiss(u: AuthUser, studentId: number, off: boolean, category?: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const store = await this.proposals(); delete store[String(studentId)];
+    const cat = catOf(category), store = await this.proposals(); delete store[pkey(cat, studentId)];
     await this.settings.set(null, PROPOSALS_KEY, store);
     if (off) {
       const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } });
-      if (st) { const d = dataOf(st); d.sanTho = { ...(d.sanTho ?? {}), proposeOff: true }; await this.prisma.student.update({ where: { id: studentId }, data: { data: d } }); }
+      if (st) { const d = dataOf(st); if (cat === SAN_THO) d.sanTho = { ...(d.sanTho ?? {}), proposeOff: true }; else d.proposeOff = { ...(d.proposeOff ?? {}), [cat]: true }; await this.prisma.student.update({ where: { id: studentId }, data: { data: d } }); }
     }
-    await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, off ? 'Tắt đề xuất sân thô tự động' : 'Bỏ đề xuất sân thô');
-    return { message: off ? 'Đã bỏ đề xuất và không đề xuất sân thô tự động cho học viên này nữa.' : 'Đã bỏ đề xuất. Hệ thống sẽ đề xuất lại nếu học viên vẫn chưa có buổi sân thô.' };
+    await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, off ? `Tắt đề xuất ${PROP_LABEL[cat]} tự động` : `Bỏ đề xuất ${PROP_LABEL[cat]}`);
+    return { message: off ? `Đã bỏ đề xuất và không đề xuất ${PROP_LABEL[cat]} tự động cho học viên này nữa.` : 'Đã bỏ đề xuất. Hệ thống sẽ đề xuất lại nếu học viên vẫn chưa có buổi.' };
   }
   /** Số ngày chờ riêng cho một học viên (rỗng = theo cài đặt chung). */
   async setProposeDelay(u: AuthUser, studentId: number, daysIn: unknown) {
@@ -491,7 +559,7 @@ export class PracticeService {
     const skipped: { id: number; name: string; reason: string }[] = [];
     const today = nowVN().date, fromIn = String(b?.fromDate ?? ''), first = isDate(fromIn) && fromIn > today ? fromIn : addDays(today, 1), days = Array.from({ length: nDays }, (_, i) => addDays(first, i));
     const shared = { teacherId: Number(b?.teacherId) > 0 ? Number(b.teacherId) : undefined, startTime: /^\d{2}:\d{2}$/.test(String(b?.startTime ?? '')) ? String(b.startTime) : undefined };   // "lịch chung" cho cả nhóm
-    const durations = { san_tho: cfg.sanThoDuration, sa_hinh: 120, duong_truong: 120 };
+    const durations = { san_tho: cfg.sanThoDuration, sa_hinh: 120, duong_truong: 120, thi_thu: cfg.sanThoDuration };
     const classes = new Map<number, any>(), teachersOf = new Map<number, any[]>();
     const students: PlanStudent[] = [], names = new Map<number, { name: string; className: string }>();
     for (const id of ids) {
@@ -507,13 +575,14 @@ export class PracticeService {
       // trừ phần đã có buổi sắp tới
       const needs = restrictNeeds(practiceNeeds(items0), r.access).map((n) => {
         if (n.loai === 'sa_hinh') return { ...n, sessions: Math.max(0, n.sessions - (up['sa_hinh']?.count ?? 0)) };
+        if (n.loai === 'thi_thu') return { ...n, sessions: Math.max(0, n.sessions - (up['thi_thu']?.count ?? 0)) };
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
         return n;
       }).filter((n) => n.sessions > 0 || n.km > 0 || n.hours > 0);
       const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
-      if (!sanThoRemaining && needs.length && !needs.some((n) => ['sa_hinh', 'duong_truong', 'ban_dem'].includes(n.loai))) { skipped.push({ id, name: r.fullName, reason: `Hạng ${cls?.licenseClass ?? r.licenseClass ?? ''} chỉ còn ${needs.map((n) => n.label).join(', ')} — không có sa hình/đường trường để tự xếp, hãy xếp thủ công.` }); continue; }
+      if (!sanThoRemaining && needs.length && !needs.some((n) => ['sa_hinh', 'duong_truong', 'ban_dem', 'thi_thu'].includes(n.loai))) { skipped.push({ id, name: r.fullName, reason: `Hạng ${cls?.licenseClass ?? r.licenseClass ?? ''} chỉ còn ${needs.map((n) => n.label).join(', ')} — không có nội dung nào để tự xếp, hãy xếp thủ công.` }); continue; }
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
       if (!teachers) { teachers = await this.teachersOfClass({ practiceTeacherId: null, teachers: [] }); teachersOf.set(0, teachers); }
@@ -527,13 +596,17 @@ export class PracticeService {
     const slots = tIds.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: tIds }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
     const slotsByTeacherDay: Record<string, any[]> = {};
     for (const t of tIds) { const mine = slots.filter((s) => s.teacherId === t).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t}|${d}`] = mine; }
-    const groups = students.some((s) => s.sanThoRemaining > 0)
-      ? (await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] })).filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
+    const range = { from: days[0], to: days[days.length - 1] }, groupRows = [
+      ...(students.some((s) => s.sanThoRemaining > 0) ? await this.sessions.sanThoGroups(this.prisma, range) : []),
+      ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),
+    ];
+    const groups = groupRows.length
+      ? groupRows.filter((g: any) => g.teacherId && g.vehicleId).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
     const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined, ...shared }) : { items: [] as PlanItem[], shortfalls: [] };
     return {
       days: nDays, maxPerSession: cfg.sanThoMax, skipped,
-      students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining, totals: (({ san_tho, sa_hinh, duong_truong }) => ({ san_tho, sa_hinh, duong_truong }))(sessionsToPlan(s, durations)) })),
+      students: students.map((s) => ({ id: s.id, name: s.name, className: names.get(s.id)?.className ?? '', needs: s.needs.map((n) => n.text), sanThoRemaining: s.sanThoRemaining, totals: (({ san_tho, sa_hinh, duong_truong, thi_thu }) => ({ san_tho, sa_hinh, duong_truong, thi_thu }))(sessionsToPlan(s, durations)) })),
       sanThoChoices: [...sanOpt].map(([id, v]) => ({ id, name: v.name, on: v.on })),
       items: plan.items.map((it) => ({ ...it, studentName: names.get(it.studentId)?.name ?? '', label: planLabel[it.category] })),
       shortfalls: plan.shortfalls.map((x) => ({ ...x, studentName: names.get(x.studentId)?.name ?? '', label: planLabel[x.category] })),
@@ -564,10 +637,10 @@ export class PracticeService {
         let acc = accessCache.get(it.studentId); if (!acc) { acc = await this.accessOf(it.studentId); accessCache.set(it.studentId, acc); }
         if (!categoryAllowed(acc, it.category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
         let ev: any;
-        const joinId = it.category === SAN_THO ? (it.joinSessionId || (it.group ? groupSession.get(it.group) : 0) || 0) : 0;
+        const joinId = isGroupCategory(it.category) ? (it.joinSessionId || (it.group ? groupSession.get(it.group) : 0) || 0) : 0;
         if (joinId) ev = await this.sessions.joinGroup(u, joinId, it.studentId);
         else {
-          if (it.category === SAN_THO && it.group && (it.seats ?? 1) > 1) throw new BadRequestException('Buổi sân thô chung chưa tạo được nên chưa ghép được.');
+          if (isGroupCategory(it.category) && it.group && (it.seats ?? 1) > 1) throw new BadRequestException('Buổi học nhóm chưa tạo được nên chưa ghép được.');
           if (st.classId && !locations.has(st.classId)) locations.set(st.classId, (await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }))?.location ?? null);
           ev = await this.sessions.create(u, { classId: st.classId || null, teacherId: it.teacherId || null, vehicleId: it.vehicleId || null, date: it.date, startTime: it.start, endTime: it.end, type: 'Thực hành', category: it.category, content: SESSION_CATEGORIES[it.category][0], location: (st.classId ? locations.get(st.classId) : null) ?? null, participantIds: [it.studentId], allocationMode: 'individual' }, { quiet: true });
           if (it.group) groupSession.set(it.group, ev.id);
@@ -577,7 +650,7 @@ export class PracticeService {
     }
     // ---- Báo một lượt ----
     const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'], wd = (d: string) => WD[new Date(d + 'T12:00:00Z').getUTCDay()];
-    const line = (r: { it: PlanItem; ev: any }, forTeacher = false) => `• ${SESSION_CATEGORIES[r.it.category][0]} ${wd(r.ev.date)} ${dmy(r.ev.date)} ${r.ev.start}–${r.ev.end}${forTeacher ? '' : (r.ev.teacherName ? ' · ' + teacherTitle(r.ev.teacherName) : '')}${forTeacher ? '' : (r.ev.vehicleName ? ' · Xe ' + r.ev.vehicleName : '')}${r.ev.location ? ' · ' + r.ev.location : ''}${r.it.category === SAN_THO ? ' (học nhóm)' : ''}`;
+    const line = (r: { it: PlanItem; ev: any }, forTeacher = false) => `• ${SESSION_CATEGORIES[r.it.category][0]} ${wd(r.ev.date)} ${dmy(r.ev.date)} ${r.ev.start}–${r.ev.end}${forTeacher ? '' : (r.ev.teacherName ? ' · ' + teacherTitle(r.ev.teacherName) : '')}${forTeacher ? '' : (r.ev.vehicleName ? ' · Xe ' + r.ev.vehicleName : '')}${r.ev.location ? ' · ' + r.ev.location : ''}${isGroupCategory(r.it.category) ? ' (học nhóm)' : ''}`;
     const byStudent = new Map<number, { it: PlanItem; ev: any }[]>(), byTeacher = new Map<number, { it: PlanItem; ev: any }[]>();
     for (const r of okRows) { byStudent.set(r.it.studentId, [...(byStudent.get(r.it.studentId) ?? []), r]); if (r.ev.teacherId) byTeacher.set(r.ev.teacherId, [...(byTeacher.get(r.ev.teacherId) ?? []), r]); }
     const keys = new Map<number, string>(), notified: number[] = [];
@@ -619,8 +692,9 @@ export class PracticeController {
   @Post('schedule') schedule(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.schedule(u, b); }
   @Post('plan') plan(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planPreview(u, b); }
   @Get('proposals') proposals(@CurrentUser() u: AuthUser) { return this.s.proposalList(u); }
-  @Post('proposals/:id/approve') approveProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.proposalApprove(u, id); }
-  @Post('proposals/:id/dismiss') dismissProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalDismiss(u, id, b?.off === true || b?.off === '1'); }
+  @Post('proposals/:id/replan') replanProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalReplan(u, id, b); }
+  @Post('proposals/:id/approve') approveProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalApprove(u, id, b?.category); }
+  @Post('proposals/:id/dismiss') dismissProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalDismiss(u, id, b?.off === true || b?.off === '1', b?.category); }
   @Post('san-tho-delay/:id') delay(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setProposeDelay(u, id, b?.days); }
   @Post('plan/confirm') planConfirm(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planConfirm(u, b); }
   @Get('theory-students') theoryStudents(@CurrentUser() u: AuthUser) { return this.s.theoryStudents(u); }

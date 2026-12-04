@@ -23,7 +23,7 @@ import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
 
-const ALL_CATS: [string, string][] = [['san_tho', 'Sân thô (tự chọn)'], ['sa_hinh', 'Sa hình'], ['duong_truong', 'Đường trường (DAT)']];
+const ALL_CATS: [string, string][] = [['san_tho', 'Sân thô (tự chọn)'], ['sa_hinh', 'Sa hình'], ['duong_truong', 'Đường trường (DAT)'], ['thi_thu', 'Thi thử thực hành (xếp chung)']];
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 const when = (s?: string) => (s ? `${wdOf(s.slice(0, 10))} ${dmy(s.slice(0, 10))} ${s.slice(11)}` : '');
 const chips = (needs: { text: string }[]) => (needs.length ? <span className="flex flex-wrap gap-1">{needs.map((n, i) => <Tag key={i} tone="warn">{n.text}</Tag>)}</span> : <Tag tone="ok">Đã đủ thực hành bắt buộc</Tag>);
@@ -44,7 +44,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
     if (all && !ids.length) { const qr = await api<{ items: { id: number; classId?: number; upcoming?: number }[] }>('/practice/queue'); ids = (qr.data?.items ?? []).filter((x) => !x.upcoming).map((x) => Number(x.id)).slice(0, 60); }
     if (!ids.length) back(all ? 'Hiện chưa có học viên nào cần xếp tự động (chưa có buổi thực hành sắp tới).' : 'Hãy chọn ít nhất một học viên để xếp trọn gói.');
     const counts: Record<number, Record<string, number>> = {};   // số buổi do người sắp lịch tự chọn (n_<id>_<hạng mục>)
-    if (one('cnt_set') === '1') for (const i of ids) { counts[i] = {}; for (const c of ['san_tho', 'sa_hinh', 'duong_truong']) { const v = one(`n_${i}_${c}`); if (v !== undefined && v !== '') counts[i][c] = Math.max(0, Math.min(60, Math.trunc(Number(v)) || 0)); } }
+    if (one('cnt_set') === '1') for (const i of ids) { counts[i] = {}; for (const c of ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu']) { const v = one(`n_${i}_${c}`); if (v !== undefined && v !== '') counts[i][c] = Math.max(0, Math.min(60, Math.trunc(Number(v)) || 0)); } }
     const teacherId = Number(one('teacherId')) || 0, startTime = /^\d{2}:\d{2}$/.test(one('startTime') ?? '') ? one('startTime')! : '';   // "lịch chung": một thầy, một giờ cho cả nhóm
     const cfgR = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
     const teachers = (cfgR.data?.teachers ?? []).filter((t) => !/lý thuyết/i.test(t.type ?? ''));
@@ -106,14 +106,14 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
             <Button type="submit" variant="secondary">Xem gợi ý</Button></form>
         </Card>
         {d.warning ? <Alert>{d.warning}</Alert> : null}
-        {d.category === 'san_tho' ? (
-          <Card className="mb-5"><h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Ghép vào buổi sân thô đã có (còn chỗ)</h2><p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi buổi sân thô tối đa {d.maxPerSession} học viên. {d.sanTho ? `${d.sanTho.text}.` : ''}</p>
-            <DataTable empty="Chưa có buổi sân thô nào còn chỗ trong thời gian này — mở buổi mới ở bảng dưới." head={['Ngày', 'Giờ', 'Giáo viên', 'Xe', 'Đã có', '']}
-              rows={d.joins.map((j) => [`${wdOf(j.date)} ${dmy(j.date)}`, `${j.start}–${j.end}`, j.teacherName, j.plate, `${j.members}/${d.maxPerSession} học viên`,
-                <ConfirmForm key="a" action={schedulePracticeAction} fields={{ studentId: id, category: 'san_tho', joinSessionId: j.sessionId, back: bk }} label="Ghép vào buổi này" variant="primary" />])} /></Card>
+        {d.category === 'san_tho' || d.category === 'thi_thu' ? (
+          <Card className="mb-5"><h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">{d.category === 'thi_thu' ? 'Ghép vào buổi thi thử đã có' : 'Ghép vào buổi sân thô đã có (còn chỗ)'}</h2><p className="mb-3 mt-0 text-[13px] text-slate-500">{d.category === 'thi_thu' ? 'Thi thử thực hành xếp chung một buổi, không giới hạn số học viên.' : `Mỗi buổi sân thô tối đa ${d.maxPerSession} học viên. ${d.sanTho ? `${d.sanTho.text}.` : ''}`}</p>
+            <DataTable empty="Chưa có buổi nào còn chỗ trong thời gian này — mở buổi mới ở bảng dưới." head={['Ngày', 'Giờ', 'Giáo viên', 'Xe', 'Đã có', '']}
+              rows={d.joins.map((j) => [`${wdOf(j.date)} ${dmy(j.date)}`, `${j.start}–${j.end}`, j.teacherName, j.plate, d.category === 'thi_thu' ? `${j.members} học viên` : `${j.members}/${d.maxPerSession} học viên`,
+                <ConfirmForm key="a" action={schedulePracticeAction} fields={{ studentId: id, category: d.category, joinSessionId: j.sessionId, back: bk }} label="Ghép vào buổi này" variant="primary" />])} /></Card>
         ) : null}
         <Card>
-          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">{d.category === 'san_tho' ? 'Mở buổi sân thô mới' : 'Giờ còn trống'} trong {d.days} ngày tới</h2>
+          <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">{d.category === 'san_tho' ? 'Mở buổi sân thô mới' : d.category === 'thi_thu' ? 'Mở buổi thi thử mới' : 'Giờ còn trống'} trong {d.days} ngày tới</h2>
           <p className="mb-3 mt-0 text-[13px] text-slate-500">Đã loại giờ thầy nghỉ / ngoài khung nhận dạy, giờ thầy, xe hoặc học viên đã có buổi, thầy hết giấy phép hoặc không dạy hạng này, xe hết hạn kiểm định / bảo hiểm / giấy phép. Khi bấm Xếp, hệ thống kiểm tra lại đầy đủ rồi mới lưu và báo học viên.</p>
           <DataTable empty="Không tìm thấy giờ trống phù hợp. Thử đổi thời lượng, hạng mục, hoặc xếp tay trên lịch." head={['Ngày', 'Giờ', 'Giáo viên', 'Xe', '']}
             rows={d.suggestions.map((s) => [`${wdOf(s.date)} ${dmy(s.date)}`, <span key="g">{s.start}–{s.end}{s.night ? <Tag tone="info" className="ml-1.5">buổi tối</Tag> : null}</span>, s.teacherName, <span key="x">{s.plate}{s.auto ? <small> (số tự động)</small> : null}</span>,

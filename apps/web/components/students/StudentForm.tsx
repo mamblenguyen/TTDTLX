@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { DocIntake, type DocItem, type DocStatus } from '@/components/documents/DocIntake';
 import { BizField } from '@/components/forms/BizForm';
 import { Alert } from '@/components/ui/Alert';
 import { AccountMessage } from './AccountMessage';
+import { DocScanner } from './DocScanner';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { LinkButton } from '@/components/ui/Panel';
@@ -39,7 +40,7 @@ function Sel({ name, label, options, value, blank, onChange, id }: { name: strin
 /** Biểu mẫu thêm / sửa học viên: thông tin chính, học phí (lịch đóng, đóng trước, phí khác), giấy tờ theo hạng, nguồn, thông tin bổ sung, tài khoản. */
 export function StudentForm({ data, action }: { data: StudentFormData; action: (p: FormState, f: FormData) => Promise<FormState> }) {
   const [state, run] = useFormState<FormState, FormData>(action, {});
-  const v = data.values, m = (k: string): any => v[k] ?? '', isNew = data.action === 'them', formRef = useRef<HTMLFormElement>(null);
+  const v = data.values, m = (k: string): any => v[k] ?? '', isNew = data.action === 'them', formRef = useRef<HTMLFormElement>(null), getForm = useCallback(() => formRef.current, []);
   const courseList = data.courses.filter((k) => k.licenseClass && k.status === 'publish');
   const curLic = String(m('hang_dang_ky')), curCourse = Number(m('course_id')) || 0;
   const firstSel = courseList.find((k) => (curCourse ? curCourse === k.id : curLic === k.licenseClass));
@@ -96,12 +97,13 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <AccountMessage site={data.siteName} user={user} pass={pass} phone={phone} getName={() => String(new FormData(formRef.current!).get('ho_ten') ?? '')} />
         </section>
         ) : <p className="mb-4 mt-0 rounded-lg bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-600">Tài khoản đăng nhập học viên được <strong>tự tạo theo số điện thoại</strong>, mật khẩu tự sinh và hiện một lần sau khi lưu. Không cần nhập gì thêm.</p>}
+        <DocScanner getForm={getForm} required={isNew && !foreign} />
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Thông tin học viên</h3>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
           <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
-          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD</label><input id="cccd" name="cccd" maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
+          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD{isNew && !foreign ? <span className="text-red-600"> *</span> : null}</label><input id="cccd" name="cccd" required={isNew && !foreign} maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
         <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
           <div className="mb-4"><label htmlFor="tinh" className={lab}>Tỉnh (học viên ở xa, cần rước)</label><input id="tinh" name="tinh" list="tinh-list" maxLength={100} defaultValue={m('tinh')} placeholder="Để trống nếu học viên ở gần" className={select} />
             <datalist id="tinh-list">{['Bến Tre', 'Trà Vinh', 'Kiên Giang (Rạch Giá)', 'Sóc Trăng', 'Vĩnh Long', 'Hậu Giang', 'An Giang', 'Đồng Tháp', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang', 'Long An'].map((t) => <option key={t} value={t} />)}</datalist>
