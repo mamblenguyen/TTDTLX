@@ -73,3 +73,44 @@ export function parseGplx(text: string): ScanFields {
   const place = ls.find((l) => /so giao thong|so gtvt|giao thong van tai|cuc duong bo/.test(fold(l))); if (place) f.noi_cap = place.replace(/^[\d.\s]*(noi cap|place of issue)?[:\s]*/i, '').trim();
   return f;
 }
+
+/* ---------- Mã QR trên CCCD gắn chip: nguồn chính, chính xác hơn đọc chữ ---------- */
+const PROVINCE_CODES = new Set('001 002 004 006 008 010 011 012 014 015 017 019 020 022 024 025 026 027 030 031 033 034 035 036 037 038 040 042 044 045 046 048 049 051 052 054 056 058 060 062 064 066 067 068 070 072 074 075 077 079 080 082 083 084 086 087 089 091 092 093 094 095 096'.split(' '));
+/** Từ số CCCD 12 số: mã tỉnh hợp lệ, giới tính + thế kỷ (chữ số thứ 4), năm sinh (2 số kế). Null nếu số không hợp lệ. */
+export function cccdFromNumber(so: string): { gioi_tinh: string; namSinh: number } | null {
+  if (!/^\d{12}$/.test(so) || !PROVINCE_CODES.has(so.slice(0, 3))) return null;
+  const k = Number(so[3]); if (k > 5) return null;                 // 0–1: thế kỷ 20, 2–3: thế kỷ 21, 4–5: thế kỷ 22
+  return { gioi_tinh: k % 2 === 0 ? 'Nam' : 'Nữ', namSinh: 1900 + Math.floor(k / 2) * 100 + Number(so.slice(4, 6)) };
+}
+const ddmmyyyy = (s: string): string => { const m = /^(\d{2})\D?(\d{2})\D?(\d{4})$/.exec(s.trim()); return m && validDate(+m[1], +m[2], +m[3]) ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+/**
+ * Nội dung mã QR của CCCD gắn chip: `số CCCD|số CMND cũ|họ tên|ngày sinh ddmmyyyy|giới tính|nơi thường trú|ngày cấp ddmmyyyy`.
+ * Chỉ nhận khi số CCCD hợp lệ và họ tên, ngày sinh đúng định dạng; không đúng thì trả null (coi như không có QR).
+ */
+export function parseCccdQr(raw: string): ScanFields | null {
+  const p = String(raw ?? '').split('|').map((x) => x.trim());
+  if (p.length < 6 || !cccdFromNumber(p[0])) return null;
+  const dob = ddmmyyyy(p[3] ?? ''), name = cleanName(p[2] ?? '');
+  if (!dob || name.split(' ').length < 2) return null;
+  const f: ScanFields = { so: p[0], ho_ten: titleCase(name), ngay_sinh: dob };
+  const sex = fold(p[4] ?? ''); if (sex === 'nam') f.gioi_tinh = 'Nam'; else if (sex === 'nu') f.gioi_tinh = 'Nữ';
+  if (p[5]) f.dia_chi = p[5];
+  const issue = ddmmyyyy(p[6] ?? ''); if (issue) f.ngay_cap = issue;
+  return f;
+}
+/**
+ * Lọc kết quả đọc chữ: chỉ giữ trường vượt kiểm tra (số CCCD hợp lệ, tên đủ dài và đúng dạng, năm sinh khớp số CCCD...).
+ * Ảnh đọc kém (độ tin cậy thấp) thì chỉ giữ số CCCD hợp lệ. Trả null cho trường không chắc để người dùng nhập tay hoặc quét QR.
+ */
+export function vetOcrCccd(f: ScanFields, confidence: number): ScanFields {
+  const out: ScanFields = {}, info = f.so ? cccdFromNumber(f.so) : null;
+  if (f.so && info) { out.so = f.so; out.gioi_tinh = info.gioi_tinh; }
+  if (confidence < 65) return out;
+  const words = (f.ho_ten ?? '').split(' ').filter(Boolean);
+  if (f.ho_ten && words.length >= 2 && words.length <= 6 && words.every((w) => w.length >= 2) && words.filter((w) => w.length >= 3).length >= 1 && f.ho_ten.replace(/\s/g, '').length >= 6) out.ho_ten = f.ho_ten;
+  if (f.ngay_sinh && (!info || Number(f.ngay_sinh.slice(0, 4)) === info.namSinh)) out.ngay_sinh = f.ngay_sinh;
+  if (f.dia_chi && f.dia_chi.length >= 10) out.dia_chi = f.dia_chi;
+  if (f.ngay_cap && (!out.ngay_sinh || f.ngay_cap > out.ngay_sinh)) out.ngay_cap = f.ngay_cap;
+  if (f.noi_cap) out.noi_cap = f.noi_cap;
+  return out;
+}
