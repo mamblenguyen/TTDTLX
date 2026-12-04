@@ -24,7 +24,7 @@ export interface CalEvent {
   adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; pending?: boolean; request_id?: number; kind?: string;
 }
 export interface CalClass { id: number; name: string; license?: string; location?: string; teachers_th?: number[]; teachers_lt?: number[]; practice_teacher?: number; theory_teacher?: number }
-export interface CalStudent { id: number; name: string; class_id: number; prog?: Record<string, { have: number; need: number; unit: string }>; done?: Record<string, number> }
+export interface CalStudent { id: number; name: string; phone?: string; cccd?: string; code?: string; hang?: string; class_id: number; prog?: Record<string, { have: number; need: number; unit: string }>; done?: Record<string, number> }
 export interface CalConfig {
   events: CalEvent[]; date: string; today: string; from: string; to: string; student: boolean; admin: boolean; token: string; initial_event: number; initial_view: 'month' | 'week' | 'day';
   class_filter: number | string; teacher_filter: number | string; vehicle_filter: number | string; type_filter: string;

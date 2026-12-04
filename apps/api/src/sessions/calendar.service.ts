@@ -124,11 +124,11 @@ export class CalendarService {
   /** flow_student_options(): học viên đang học (chọn trong hộp thoại) kèm số buổi đã học theo loại. */
   private async studentOptions(u: AuthUser) {
     const vis = await this.scope.visibleClassIds(u);
-    const rows = await this.prisma.student.findMany({ where: { status: { notIn: INACTIVE_STATUSES }, ...(vis === null ? {} : { OR: [{ classId: { in: vis.length ? vis : [0] } }, { id: { in: await this.scope.taughtStudentIds(u) } }] }) }, orderBy: { fullName: 'asc' }, take: 1000, select: { id: true, fullName: true, classId: true, status: true } });
+    const rows = await this.prisma.student.findMany({ where: { status: { notIn: INACTIVE_STATUSES }, ...(vis === null ? {} : { OR: [{ classId: { in: vis.length ? vis : [0] } }, { id: { in: await this.scope.taughtStudentIds(u) } }] }) }, orderBy: { fullName: 'asc' }, take: 1000, select: { id: true, fullName: true, classId: true, status: true, phone: true, cccd: true, profileCode: true, licenseClass: true } });
     const att = await this.prisma.attendance.findMany({ where: { attendanceStatus: 'co_mat', studentId: { in: rows.map((r) => r.id) } }, select: { studentId: true, session: { select: { type: true } } } });
     const done = new Map<number, Record<string, number>>();
     for (const a of att) { const m = done.get(a.studentId) ?? {}; m[a.session.type] = (m[a.session.type] ?? 0) + 1; done.set(a.studentId, m); }
-    return rows.map((r) => ({ prog: {}, id: r.id, name: r.fullName, class_id: r.classId ?? 0, active: ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi'].includes(r.status), done: done.get(r.id) ?? {} }));
+    return rows.map((r) => ({ prog: {}, id: r.id, name: r.fullName, phone: r.phone ?? '', code: r.profileCode ?? '', hang: r.licenseClass ?? '', ...(isOffice(u) ? { cccd: r.cccd ?? '' } : {}), class_id: r.classId ?? 0, active: ['Đã duyệt hồ sơ', 'Đang học', 'Chờ thi'].includes(r.status), done: done.get(r.id) ?? {} }));
   }
 
   private toInput(b: Record<string, any>): SessionInput {

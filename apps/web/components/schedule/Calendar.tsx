@@ -10,6 +10,7 @@ import { addDays, addMonths, display, monthRange, parseDate, shift, typeCls, kin
 import { clock, mins } from '@/lib/schedule';
 import { LICENSES } from '@/lib/constants';
 import { HangFilter } from '@/components/ui/HangFilter';
+import { StudentPicker } from '@/components/ui/StudentPicker';
 import { adminUrl } from '@/lib/urls';
 import { EventDialog } from './EventDialog';
 import { BookDialog, MoveDialog, MyRequests, type Panel } from './SelfBook';
@@ -38,10 +39,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   const router = useRouter();
   const [view, setView] = useState<View>(cfg.initial_view), [date, setDate] = useState(cfg.date), [events, setEvents] = useState<CalEvent[]>(cfg.events), [token, setToken] = useState(cfg.token);
   const [filters, setFilters] = useState({ class_id: String(cfg.class_filter || ''), teacher_id: String(cfg.teacher_filter || ''), vehicle_id: String(cfg.vehicle_filter || ''), type: cfg.type_filter || '' });
-  const [hangSel, setHangSel] = useState<string[]>([]), [stuQ, setStuQ] = useState('');
-  // lọc theo học viên (văn phòng): gõ tên rồi chọn từ gợi ý để chỉ thấy các buổi của học viên đó
-  const stuOpts = useMemo(() => cfg.students.map((x) => ({ id: x.id, label: `${x.name} · #${x.id}` })), [cfg.students]);
-  const stuSel = cfg.student ? null : stuOpts.find((o) => o.label === stuQ) ?? null;
+  const [hangSel, setHangSel] = useState<string[]>([]), [stuId, setStuId] = useState<number | null>(null);
+  // lọc theo học viên (văn phòng): tìm theo tên, SĐT hoặc CCCD
+  const stuSel = cfg.student || stuId === null ? null : { id: stuId };
   const hangOptions = useMemo(() => LICENSES.filter((h) => events.some((e) => e.hang?.includes(h))), [events]);
   const [dialog, setDialog] = useState<{ event: CalEvent | null; day: string; time: string } | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState<{ t: string; bad?: boolean }>({ t: '' });
   const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void; yesLabel?: string; alt?: { label: string; run: () => void } } | null>(null);
@@ -203,9 +203,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
         {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{cfg.student ? null : flt('vehicle_id', 'Xe', cfg.vehicles)}
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
-        <button type="button" onClick={() => { setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' }); setHangSel([]); setStuQ(''); }} className={selectCls}>Xóa lọc</button>
+        <button type="button" onClick={() => { setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' }); setHangSel([]); setStuId(null); }} className={selectCls}>Xóa lọc</button>
       </div>
-      {cfg.admin ? <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><label className="flex items-center gap-1.5 font-semibold text-slate-600">Học viên<input type="search" list="cal-students" value={stuQ} onChange={(e) => setStuQ(e.target.value)} placeholder="Gõ tên rồi chọn học viên" autoComplete="off" className={`${selectCls} w-64 max-w-full font-normal`} /></label><datalist id="cal-students">{stuOpts.slice(0, 500).map((o) => <option key={o.id} value={o.label} />)}</datalist>{stuSel ? <><span className="text-slate-600">Đang xem các buổi của <b>{cfg.students.find((x) => x.id === stuSel.id)?.name}</b>: {period.length} buổi trong kỳ. Kéo một buổi sang ngày giờ khác để đổi lịch.</span><button type="button" onClick={() => setStuQ('')} className={selectCls}>Bỏ lọc học viên</button></> : stuQ ? <span className="text-amber-700">Chọn đúng một học viên trong danh sách gợi ý.</span> : null}</div> : null}
+      {cfg.admin ? <div className="mb-3 grid gap-2 sm:flex sm:flex-wrap sm:items-center"><span className="text-[13px] font-semibold text-slate-600">Học viên:</span><StudentPicker students={cfg.students} value={stuId} onChange={setStuId} className="w-full sm:w-[380px]" />{stuSel ? <span className="text-sm text-slate-600">{period.length} buổi trong kỳ. Kéo một buổi sang ngày giờ khác để đổi lịch.</span> : null}</div> : null}
       {cfg.student ? null : <HangFilter value={hangSel} onChange={setHangSel} options={hangOptions} className="mb-3" />}
       <div aria-label="Chú thích màu" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">{KIND_LIST.slice(0, -1).map((k) => <span key={k.key} className="flex items-center gap-1.5"><i className={cn('block size-2.5 rounded-sm', k.dot)} />{k.label}</span>)}</div>
       {mobile ? (view === 'day' ? agendaDay(date) : mobileCal()) : view === 'month' ? monthGrid() : timeline()}
