@@ -3483,6 +3483,19 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(await prisma.session.count({ where: { OR: [{ studentId: { in: people } }, { participants: { some: { studentId: { in: people } } } }] } })).toBe(before);
   });
 
+  it('đổi lịch RIÊNG một học viên trong buổi thi thử nhóm: học viên sang buổi mới, các bạn còn lại giữ nguyên', async () => {
+    const made = (await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(45), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(201)).body.session.id;
+    await sched.post('/api/practice/group-sessions/join').send({ sessionId: made, studentIds: [P, Q, R] }).expect(201);
+    const rev = (await sched.get('/api/calendar/event?id=' + made).expect(200)).body.event.revision;
+    await teacher.post('/api/calendar/write').send({ calendar_action: 'move_student', id: made, revision: rev, student_id: P, ngay: d(46), gio_bat_dau: '09:00', gio_ket_thuc: '11:00' }).expect(403);
+    const tk = (await sched.get('/api/calendar/config').expect(200)).body.token;
+    const r = (await sched.post('/api/calendar/write').send({ calendar_action: 'move_student', id: made, revision: rev, student_id: P, ngay: d(46), gio_bat_dau: '09:00', gio_ket_thuc: '11:00', operation_token: tk }).expect(201)).body;
+    expect(r.id).not.toBe(made); expect(r.event.participants).toEqual([P]); expect(r.event.date).toBe(d(46));
+    const old = (await sched.get('/api/calendar/event?id=' + made).expect(200)).body.event;
+    expect(old.participants.sort()).toEqual([Q, R].sort());
+    // revision cũ không còn đúng → bị chặn; buổi chỉ còn một người thì phải đổi cả buổi
+    await sched.post('/api/calendar/write').send({ calendar_action: 'move_student', id: made, revision: rev, student_id: Q, ngay: d(46), gio_bat_dau: '13:00', gio_ket_thuc: '15:00' }).expect(409);
+  });
   it('dữ liệu gói sai bị từ chối', async () => {
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'sa_hinh', date: 'khong-phai-ngay', start: '07:00', end: '09:00' }] }).expect(400);
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'khong_co', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);

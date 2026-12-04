@@ -38,10 +38,13 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   const router = useRouter();
   const [view, setView] = useState<View>(cfg.initial_view), [date, setDate] = useState(cfg.date), [events, setEvents] = useState<CalEvent[]>(cfg.events), [token, setToken] = useState(cfg.token);
   const [filters, setFilters] = useState({ class_id: String(cfg.class_filter || ''), teacher_id: String(cfg.teacher_filter || ''), vehicle_id: String(cfg.vehicle_filter || ''), type: cfg.type_filter || '' });
-  const [hangSel, setHangSel] = useState<string[]>([]);
+  const [hangSel, setHangSel] = useState<string[]>([]), [stuQ, setStuQ] = useState('');
+  // lọc theo học viên (văn phòng): gõ tên rồi chọn từ gợi ý để chỉ thấy các buổi của học viên đó
+  const stuOpts = useMemo(() => cfg.students.map((x) => ({ id: x.id, label: `${x.name} · #${x.id}` })), [cfg.students]);
+  const stuSel = cfg.student ? null : stuOpts.find((o) => o.label === stuQ) ?? null;
   const hangOptions = useMemo(() => LICENSES.filter((h) => events.some((e) => e.hang?.includes(h))), [events]);
   const [dialog, setDialog] = useState<{ event: CalEvent | null; day: string; time: string } | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState<{ t: string; bad?: boolean }>({ t: '' });
-  const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void; yesLabel?: string; alt?: { label: string; run: () => void } } | null>(null);
   const [mobile, setMobile] = useState(false), [selDay, setSelDay] = useState(cfg.today), drag = useRef<CalEvent | null>(null), resizing = useRef(false), opened = useRef(false);
   const [book, setBook] = useState<{ day: string; time: string } | null>(null), [move, setMove] = useState<{ id: number; day: string } | null>(null);
   const inRange = (d: string) => !!panel && d >= panel.today && d <= panel.until, canMove = (e: CalEvent) => !!panel?.moves[String(e.id)];
@@ -53,7 +56,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   useEffect(() => { if (opened.current) return; opened.current = true; const ev = cfg.events.find((e) => e.id === cfg.initial_event); if (ev) setDialog({ event: ev, day: ev.date, time: '' }); }, [cfg]);
 
   const all = useMemo(() => events.concat(pendingList), [events, pendingList]);
-  const matches = (e: CalEvent) => (!filters.class_id || String(e.class_id) === filters.class_id) && (!filters.teacher_id || String(e.teacher_id) === filters.teacher_id) && (!filters.vehicle_id || String(e.vehicle_id) === filters.vehicle_id) && (!filters.type || e.type === filters.type) && (!hangSel.length || !(e.hang?.length) || e.hang.some((h) => hangSel.includes(h)));   // buổi chưa gắn hạng nào (lý thuyết chung...) luôn hiện
+  const matches = (e: CalEvent) => (!filters.class_id || String(e.class_id) === filters.class_id) && (!filters.teacher_id || String(e.teacher_id) === filters.teacher_id) && (!filters.vehicle_id || String(e.vehicle_id) === filters.vehicle_id) && (!filters.type || e.type === filters.type) && (!hangSel.length || !(e.hang?.length) || e.hang.some((h) => hangSel.includes(h))) && (!stuSel || e.participants?.includes(stuSel.id) || e.student_id === stuSel.id);   // buổi chưa gắn hạng nào (lý thuyết chung...) luôn hiện
   const list = (d: string) => all.filter((e) => e.date === d && matches(e)).sort((a, b) => (a.start || '').localeCompare(b.start || '') || a.id - b.id);
   const [first, last] = view === 'month' ? monthRange(date) : view === 'week' ? [weekStart(date), addDays(weekStart(date), 6)] : [date, date];
   const title = view === 'month' ? `Tháng ${String(parseDate(date).getMonth() + 1).padStart(2, '0')}/${parseDate(date).getFullYear()}` : view === 'week' ? `${display(first)} – ${display(last)}` : display(date);
@@ -89,6 +92,12 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     const ns = mins(data.gio_bat_dau), ne = mins(data.gio_ket_thuc);
     const clash = events.find((o) => o.id !== ev.id && o.date === data.ngay && ns < mins(o.end) && ne > mins(o.start) && ((ev.teacher_id && o.teacher_id === ev.teacher_id) || (ev.vehicle_id && o.vehicle_id === ev.vehicle_id)));
     if (clash) return setNotice({ text: `Trùng lịch: ${ev.teacher_id && clash.teacher_id === ev.teacher_id ? `giáo viên ${clash.teacher_name ?? ''}` : `xe ${clash.vehicle_name ?? ''}`} đã có buổi ${clash.start}–${clash.end} (${clash.class_name}) ngày ${display(data.ngay)}.` });
+    const n = ev.participants?.length ?? 0;
+    if (stuSel && ev.type === 'Thực hành' && n > 1) {   // buổi nhiều học viên: hỏi đổi cả buổi hay chỉ học viên đang lọc
+      const nm = cfg.students.find((x) => x.id === stuSel.id)?.name ?? 'học viên này';
+      return setConfirm({ parts: [`Buổi ${ev.class_name} ${display(ev.date)} ${ev.start}–${ev.end} có ${n} học viên. Đổi sang `, { hl: `${display(data.ngay)} ${data.gio_bat_dau}–${data.gio_ket_thuc}` }, ' cho cả buổi hay chỉ riêng ', { hl: nm }, '?'], yesLabel: `Đổi cả buổi (${n} học viên)`, yes: () => { void send('move', { id: String(ev.id), revision: ev.revision ?? '', ...data }); },
+        alt: { label: `Chỉ đổi ${nm}`, run: () => { void send('move_student', { id: String(ev.id), revision: ev.revision ?? '', student_id: String(stuSel.id), ...data }).then((x) => { if (x.ok) router.refresh(); }); } } });
+    }
     setConfirm({ parts: [`Đổi buổi ${ev.class_name} từ `, { hl: `${display(ev.date)} ${ev.start}–${ev.end}` }, ' sang ', { hl: `${display(data.ngay)} ${data.gio_bat_dau}–${data.gio_ket_thuc}` }, '?'], yes: () => { void send('move', { id: String(ev.id), revision: ev.revision ?? '', ...data }); } });
   };
   const openNew = (day: string, time = '08:00') => { if (busy) return; if (cfg.student) { if (inRange(day)) setBook({ day, time }); return; } setDialog({ event: null, day, time }); };
@@ -194,8 +203,9 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Đến ngày<input type="date" value={date} onChange={(e) => e.target.value && goto(e.target.value)} className={selectCls} /></label>
         {cfg.admin ? <>{flt('class_id', 'Lớp', cfg.classes)}{flt('teacher_id', 'Giáo viên', cfg.teachers)}</> : null}{cfg.student ? null : flt('vehicle_id', 'Xe', cfg.vehicles)}
         <label className="flex max-w-full items-center gap-1.5 text-sm text-slate-600">Loại<select value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })} className={selectCls}><option value="">Tất cả</option>{['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'].map((t) => <option key={t}>{t}</option>)}</select></label>
-        <button type="button" onClick={() => { setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' }); setHangSel([]); }} className={selectCls}>Xóa lọc</button>
+        <button type="button" onClick={() => { setFilters({ class_id: '', teacher_id: '', vehicle_id: '', type: '' }); setHangSel([]); setStuQ(''); }} className={selectCls}>Xóa lọc</button>
       </div>
+      {cfg.admin ? <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><label className="flex items-center gap-1.5 font-semibold text-slate-600">Học viên<input type="search" list="cal-students" value={stuQ} onChange={(e) => setStuQ(e.target.value)} placeholder="Gõ tên rồi chọn học viên" autoComplete="off" className={`${selectCls} w-64 max-w-full font-normal`} /></label><datalist id="cal-students">{stuOpts.slice(0, 500).map((o) => <option key={o.id} value={o.label} />)}</datalist>{stuSel ? <><span className="text-slate-600">Đang xem các buổi của <b>{cfg.students.find((x) => x.id === stuSel.id)?.name}</b>: {period.length} buổi trong kỳ. Kéo một buổi sang ngày giờ khác để đổi lịch.</span><button type="button" onClick={() => setStuQ('')} className={selectCls}>Bỏ lọc học viên</button></> : stuQ ? <span className="text-amber-700">Chọn đúng một học viên trong danh sách gợi ý.</span> : null}</div> : null}
       {cfg.student ? null : <HangFilter value={hangSel} onChange={setHangSel} options={hangOptions} className="mb-3" />}
       <div aria-label="Chú thích màu" className="mb-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-600">{KIND_LIST.slice(0, -1).map((k) => <span key={k.key} className="flex items-center gap-1.5"><i className={cn('block size-2.5 rounded-sm', k.dot)} />{k.label}</span>)}</div>
       {mobile ? (view === 'day' ? agendaDay(date) : mobileCal()) : view === 'month' ? monthGrid() : timeline()}
@@ -209,7 +219,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
       <dialog ref={confirmRef} onClose={() => setConfirm(null)} className="w-[min(460px,calc(100vw-24px))] rounded-xl border-0 p-5 shadow-2xl backdrop:bg-slate-900/50">
         <h2 className="mb-2 mt-0 text-base font-bold">Xác nhận thay đổi lịch</h2>
         <p className="mb-4 mt-0 text-sm">{confirm?.parts.map((p, i) => (typeof p === 'string' ? p : <mark key={i} className="rounded bg-amber-200 px-1 font-semibold">{p.hl}</mark>))}</p>
-        <div className="flex gap-2"><Button onClick={() => { const y = confirm?.yes; confirmRef.current?.close(); y?.(); }}>Đồng ý</Button><Button variant="secondary" onClick={() => confirmRef.current?.close()}>Không</Button></div>
+        <div className="flex gap-2">{confirm?.alt ? <Button onClick={() => { const y = confirm?.alt?.run; confirmRef.current?.close(); y?.(); }}>{confirm.alt.label}</Button> : null}<Button variant={confirm?.alt ? 'secondary' : 'primary'} onClick={() => { const y = confirm?.yes; confirmRef.current?.close(); y?.(); }}>{confirm?.yesLabel ?? 'Đồng ý'}</Button><Button variant="secondary" onClick={() => confirmRef.current?.close()}>Không</Button></div>
       </dialog>
       <dialog ref={noticeRef} onClose={() => setNotice(null)} role="alertdialog" className="w-[min(480px,calc(100vw-24px))] rounded-xl border-0 p-5 shadow-2xl backdrop:bg-slate-900/50">
         <h2 className="mb-2 mt-0 text-base font-bold">Không thể thực hiện</h2><p className="mb-3 mt-0 whitespace-pre-line text-sm">{notice?.text}</p>

@@ -190,6 +190,7 @@ export class CalendarService {
     }
     if (isStudent(u)) err(403, 'Bạn không có quyền thay đổi lịch.', 'forbidden');
     let savedId = id; const repeat: { created: number; skipped: string[] } = { created: 0, skipped: [] };
+    if (action === 'move_student') { if (!isOffice(u)) err(403, 'Chỉ quản lý hoặc người sắp lịch được đổi lịch riêng một học viên.', 'forbidden'); const nid = await this.moveStudent(u, id, b, revision); return { event: await this.eventById(u, nid), id: nid, operation_token: await this.token(u) }; }
     if (action === 'adjust') await this.adjust(u, id, b, revision);
     else if (['save', 'move', 'delete'].includes(action)) savedId = await this.writeSession(u, action as any, id, b, revision, repeat);
     else err(409, 'Thao tác không hợp lệ.', 'action');
@@ -252,6 +253,43 @@ export class CalendarService {
       }
       throw e;
     }
+  }
+
+  /**
+   * Đổi lịch RIÊNG một học viên trong buổi có nhiều học viên: học viên rời buổi cũ (các bạn còn lại giữ nguyên) sang một buổi mới
+   * cùng loại, cùng lớp/thầy/xe (có thể đổi thầy, xe). Lỗi ở buổi mới thì trả học viên về buổi cũ.
+   */
+  private async moveStudent(u: AuthUser, id: number, b: Record<string, any>, revision: string): Promise<number> {
+    const studentId = Math.max(0, parseInt(String(b.student_id ?? '0'), 10) || 0);
+    const r = id ? await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE }) : null;
+    if (!r || !studentId) err(409, 'Không tìm thấy buổi học hoặc học viên.', 'id');
+    if (!revision || revision !== sessionRevision(r, this.partsOf(r))) err(409, 'Lịch đã được cập nhật. Hãy tải lại lịch trước khi thao tác.', 'stale');
+    if (r!.attendance.length) err(409, 'Buổi đã điểm danh: không đổi trực tiếp để giữ chính xác tiến độ học.', 'attendance');
+    if (r!.type !== 'Thực hành') err(409, 'Chỉ đổi riêng một học viên ở buổi thực hành.', 'type');
+    const p = this.partsOf(r), members = [...new Set<number>([...(r!.studentId ? [r!.studentId] : []), ...p.p])];
+    if (!members.includes(studentId)) err(409, 'Học viên không thuộc buổi này.', 'student');
+    if (members.length < 2) err(409, 'Buổi chỉ có một học viên: hãy đổi cả buổi.', 'single');
+    const date = String(b.ngay ?? dbToDate(r!.date)), start = String(b.gio_bat_dau ?? r!.startTime), end = String(b.gio_ket_thuc ?? r!.endTime);
+    { const n = nowVN(); if (date < n.date || (date === n.date && toMinutes(start) <= n.minutes)) err(409, 'Không thể đổi lịch sang thời điểm đã qua.', 'past'); }
+    const teacherId = Number(b.giao_vien_id) > 0 ? Number(b.giao_vien_id) : r!.teacherId, vehicleId = Number(b.xe_id) > 0 ? Number(b.xe_id) : r!.vehicleId;
+    const isGuest = p.g.includes(studentId);
+    const base: SessionInput = { classId: r!.classId, teacherId: r!.teacherId, vehicleId: r!.vehicleId, type: r!.type, category: r!.category, content: r!.content, location: r!.location, room: r!.room, km: Number(r!.km), date: dbToDate(r!.date), startTime: r!.startTime, endTime: r!.endTime, allocationMode: r!.allocationMode, excludedIds: p.x };
+    const stayP = p.p.filter((x: number) => x !== studentId), stayG = p.g.filter((x: number) => x !== studentId);
+    const beforeSnap = this.snap(r);
+    let created = 0;
+    try {
+      await this.sessions.update(u, id, { ...base, participantIds: stayP, guestIds: stayG });
+      const ev = await this.sessions.create(u, { ...base, teacherId, vehicleId, date, startTime: start, endTime: end, participantIds: [studentId], guestIds: isGuest ? [studentId] : [] }, { quiet: true });
+      created = ev.id;
+    } catch (e: any) {
+      await this.sessions.update(u, id, { ...base, participantIds: p.p, guestIds: p.g }).catch(() => undefined);   // trả học viên về buổi cũ
+      if (e instanceof HttpException) { const msg = String((e.getResponse() as any)?.message ?? e.message); throw new HttpException({ message: msg, code: 'conflict' }, 409); }
+      throw e;
+    }
+    const afterOld = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE }), afterNew = await this.prisma.session.findUnique({ where: { id: created }, include: CalendarService.INCLUDE });
+    await this.notice(id, beforeSnap, afterOld ? this.snap(afterOld) : null, 'save', 'Một học viên được chuyển sang buổi khác.').catch(() => undefined);
+    await this.notice(created, null, afterNew ? this.snap(afterNew) : null, 'create').catch(() => undefined);
+    return created;
   }
 
   /** calendar_adjust(): quản trị chỉnh ngày/giờ buổi ĐÃ điểm danh, bắt buộc có lý do. */
