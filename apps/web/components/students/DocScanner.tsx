@@ -107,13 +107,13 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
     <section aria-label="Quét giấy tờ" className="mb-5 rounded-xl border border-brand/30 bg-brand/5 p-4" data-doc-scan>
       <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Quét giấy tờ để tự điền{required ? ' (CCCD bắt buộc)' : ''}</h3>
       <p className="mb-3 mt-0 text-[13px] text-slate-600">Chụp hoặc chọn ảnh giấy tờ: ưu tiên đọc mã QR trên CCCD (chính xác nhất); nếu không có QR thì đọc chữ ngay trên máy chủ (ảnh không gửi ra ngoài). Tự điền các ô bên dưới và lưu ảnh vào hồ sơ giấy tờ của học viên. Đặt giấy tờ phẳng, đủ sáng, thấy đủ 4 góc. <strong>Luôn kiểm tra lại các ô vừa điền</strong> (viền vàng) trước khi lưu.</p>
-      <div className="mb-3"><button type="button" onClick={() => setCam(true)} data-scan-qr className="min-h-[42px] cursor-pointer rounded-lg border border-brand bg-white px-4 text-sm font-semibold text-brand">Quét mã QR trên CCCD bằng camera (chính xác nhất)</button>{busy === 'qr' ? <small className="ml-2 font-semibold text-brand">Đang điền…</small> : null}</div>
+      <div className="mb-3"><button type="button" onClick={() => setCam(true)} data-scan-qr className="min-h-[42px] cursor-pointer rounded-lg border border-brand bg-white px-4 text-sm font-semibold text-brand">Hoặc quét mã QR bằng camera</button>{busy === 'qr' ? <small className="ml-2 font-semibold text-brand">Đang điền…</small> : null}</div>
       <div className="grid gap-3 sm:grid-cols-3">
         {SLOTS.map((s) => (
           <label key={s.key} className="block rounded-lg border border-dashed border-slate-300 bg-white p-3 text-sm">
             <span className="font-semibold text-slate-800">{s.label}{required && s.key !== 'gplx' ? <span className="text-red-600"> *</span> : null}</span>
             <small className="block text-xs text-slate-500">{s.hint}</small>
-            <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" data-scan-slot={s.key} onChange={(e) => { void pick(s.key, e.target.files?.[0]); e.target.value = ''; }} className="mt-2 block w-full text-[13px]" />
+            <input type="file" accept="image/jpeg,image/png,image/webp" data-scan-slot={s.key} onChange={(e) => { void pick(s.key, e.target.files?.[0]); e.target.value = ''; }} className="mt-2 block w-full text-[13px]" />
             {busy === s.key ? <small className="mt-1 block font-semibold text-brand">Đang đọc ảnh…</small> : files[s.key] ? <small className="mt-1 block font-semibold text-emerald-700">✓ Đã nhận ảnh</small> : null}
           </label>
         ))}
