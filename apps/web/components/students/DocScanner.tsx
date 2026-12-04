@@ -21,6 +21,15 @@ async function shrink(file: File): Promise<File> {
     return blob ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
   } catch { return file; }
 }
+/** Bản xoay 90° hoặc 270° của ảnh (ảnh chụp thẻ nằm ngang/ngược): đọc chữ thử theo từng hướng. */
+async function rotated(file: File, deg: 90 | 270): Promise<File> {
+  try {
+    const bmp = await createImageBitmap(file), c = document.createElement('canvas'); c.width = bmp.height; c.height = bmp.width;
+    const ctx = c.getContext('2d')!; ctx.translate(c.width / 2, c.height / 2); ctx.rotate((deg * Math.PI) / 180); ctx.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.9));
+    return blob ? new File([blob], `r${deg}.jpg`, { type: 'image/jpeg' }) : file;
+  } catch { return file; }
+}
 /** Đặt giá trị cho ô của form (kể cả ô do React quản lý) và đánh dấu ô vừa tự điền. */
 function setField(form: HTMLFormElement, name: string, v: string): boolean {
   const el = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;
@@ -61,11 +70,18 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
   }, [required, getForm]);
 
   /** Gửi lên máy chủ (ảnh + nội dung QR nếu có) rồi điền form theo kết quả. */
-  async function run(kind: 'cccd' | 'gplx', use: Partial<Record<Slot['key'], File>>) {
+  async function run(kind: 'cccd' | 'gplx', use: Partial<Record<Slot['key'], File>>, only?: 'front' | 'back') {
     const form = getForm(); if (!form) return;
     try {
-      const fd = new FormData(); fd.set('kind', kind); if (kind === 'cccd' && qrRef.current) fd.set('qr', qrRef.current);
-      for (const x of kind === 'gplx' ? [use.gplx] : [use.cccd_front, use.cccd_back]) if (x) fd.append('files', x);
+      const fd = new FormData(); fd.set('kind', kind); const hasQr = kind === 'cccd' && !!qrRef.current; if (hasQr) fd.set('qr', qrRef.current);
+      let list: (File | undefined)[];
+      if (kind === 'gplx') list = [use.gplx];
+      else if (hasQr) list = [use.cccd_front, use.cccd_back];
+      else if (only === 'back') list = [use.cccd_back];
+      else if (use.cccd_front) { list = [use.cccd_front, await rotated(use.cccd_front, 90), await rotated(use.cccd_front, 270)]; fd.set('alt', '1'); }   // không có QR: thử đọc chữ theo cả 3 hướng
+      else list = [];
+      for (const x of list) if (x) fd.append('files', x);
+      if (!hasQr && !list.some(Boolean)) return;
       const res = await fetch('/api/doc-scan', { method: 'POST', body: fd, credentials: 'same-origin' }), data = await res.json().catch(() => ({}));
       if (!res.ok) { setMsg({ ok: false, text: data?.message || 'Không quét được ảnh này.' }); return; }
       const fl: Fields = data.fields ?? {}, done: string[] = [], put = (n: string, v: string | undefined, label: string) => { if (v && setField(form, n, v) && label) done.push(label); };
@@ -94,19 +110,20 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
     try {
       const f = await shrink(raw), next = { ...filesRef.current, [slot]: f }; setFiles(next);
       if (slot !== 'gplx') { const q = await decodeQrFromImage(raw).catch(() => null); if (q) qrRef.current = q; }   // QR chính xác nhất: thử trước trên ảnh gốc
-      await run(slot === 'gplx' ? 'gplx' : 'cccd', next);
+      await run(slot === 'gplx' ? 'gplx' : 'cccd', next, slot === 'cccd_back' ? 'back' : 'front');
     } finally { setBusy(''); }
   }
   /** Camera đã đọc được mã QR: điền ngay (kèm ảnh đã chọn nếu có). */
   async function onQr(text: string) {
     setCam(false); qrRef.current = text; setBusy('qr'); setMsg(null);
-    try { await run('cccd', filesRef.current); } finally { setBusy(''); }
+    try { await run('cccd', filesRef.current, 'front'); } finally { setBusy(''); }
   }
 
   return (
     <section aria-label="Quét giấy tờ" className="mb-5 rounded-xl border border-brand/30 bg-brand/5 p-4" data-doc-scan>
       <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Quét giấy tờ để tự điền{required ? ' (CCCD bắt buộc)' : ''}</h3>
-      <p className="mb-3 mt-0 text-[13px] text-slate-600">Chụp hoặc chọn ảnh giấy tờ: ưu tiên đọc mã QR trên CCCD (chính xác nhất); nếu không có QR thì đọc chữ ngay trên máy chủ (ảnh không gửi ra ngoài). Tự điền các ô bên dưới và lưu ảnh vào hồ sơ giấy tờ của học viên. Đặt giấy tờ phẳng, đủ sáng, thấy đủ 4 góc. <strong>Luôn kiểm tra lại các ô vừa điền</strong> (viền vàng) trước khi lưu.</p>
+      <p className="mb-3 mt-0 text-[13px] text-slate-600">Chụp hoặc chọn ảnh giấy tờ: ưu tiên đọc mã QR trên CCCD (chính xác nhất); nếu không có QR thì đọc chữ ngay trên máy chủ (ảnh không gửi ra ngoài). Tự điền các ô bên dưới và lưu ảnh vào hồ sơ giấy tờ của học viên.  <strong>Luôn kiểm tra lại các ô vừa điền</strong> (viền vàng) trước khi lưu.</p>
+      <details className="mb-3 text-[13px] text-slate-700"><summary className="cursor-pointer font-semibold text-brand">Mẹo chụp để quét được (đặc biệt là mã QR)</summary><ul className="mb-0 mt-1 list-disc pl-5"><li>Đặt thẻ nằm phẳng, chụp thẳng từ trên xuống, không nghiêng, không lóa đèn.</li><li>Ra chỗ sáng, giữ yên máy, <strong>chạm vào mã QR trên thẻ để lấy nét</strong>: nhìn thấy rõ từng ô vuông nhỏ của mã QR là được.</li><li>Chụp gần để mã QR chiếm khoảng 1/6 ảnh trở lên; thẻ nằm ngang hay dọc đều được.</li><li>Ảnh mờ, rung hoặc mã QR nhòe thì không đọc được: hãy chụp lại, hoặc bấm quét mã QR bằng camera, hoặc nhập tay các ô bên dưới (ảnh vẫn được lưu vào hồ sơ).</li></ul></details>
       <div className="mb-3"><button type="button" onClick={() => setCam(true)} data-scan-qr className="min-h-[42px] cursor-pointer rounded-lg border border-brand bg-white px-4 text-sm font-semibold text-brand">Hoặc quét mã QR bằng camera</button>{busy === 'qr' ? <small className="ml-2 font-semibold text-brand">Đang điền…</small> : null}</div>
       <div className="grid gap-3 sm:grid-cols-3">
         {SLOTS.map((s) => (
