@@ -83,3 +83,13 @@ describe('chỉnh đề xuất sân thô', () => {
     await expect(mk({}).svc.proposalReplan(office, 5, { count: 5 })).rejects.toThrow('Không còn đề xuất');
   });
 });
+
+describe('đề xuất tách riêng sân thô / sa hình / DAT', () => {
+  it('mỗi phần một khóa riêng: đề xuất sân thô không bị nhầm với sa hình, DAT', async () => {
+    const settings: any = { get: async () => ({ '5': { studentId: 5, items: [] } }), set: jest.fn(async () => undefined) };
+    const svc = new PracticeService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, settings);
+    await expect(svc.proposalApprove(office, 5, 'sa_hinh')).rejects.toThrow('Không còn đề xuất');
+    await expect(svc.proposalApprove(office, 5, 'duong_truong')).rejects.toThrow('Không còn đề xuất');
+    await expect(svc.proposalReplan(office, 5, { category: 'duong_truong', count: 2 })).rejects.toThrow('Không còn đề xuất');
+  });
+});

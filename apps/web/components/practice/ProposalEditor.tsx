@@ -29,10 +29,10 @@ function freeWindows(busy: BusyData, d: string): string[] {
   return out.filter((w) => mins(w.slice(6)) - mins(w.slice(0, 5)) >= 60);
 }
 
-interface Props { studentId: number; name: string; fromDate: string; count: number; countMax: number; teachers: { id: number; name: string }[] }
+interface Props { studentId: number; category: string; label: string; name: string; fromDate: string; count: number; countMax: number; teachers: { id: number; name: string }[] }
 
 /** Nút "Chỉnh đề xuất" + cửa sổ: chọn thầy, ngày bắt đầu (xem lịch trống của thầy), số buổi; xem thử rồi lưu. Mặc định vẫn là hệ thống tự chọn. */
-export function ProposalEditor({ studentId, name, fromDate, count, countMax, teachers }: Props) {
+export function ProposalEditor({ studentId, category, label, name, fromDate, count, countMax, teachers }: Props) {
   const router = useRouter(), today = todayVN();
   const [open, setOpen] = useState(false), [teacherId, setTeacherId] = useState(0), [date, setDate] = useState(fromDate), [n, setN] = useState(count);
   const [month, setMonth] = useState(fromDate.slice(0, 7)), [busy, setBusy] = useState<BusyData | null>(null), [busyErr, setBusyErr] = useState('');
@@ -56,7 +56,7 @@ export function ProposalEditor({ studentId, name, fromDate, count, countMax, tea
   const invalidate = () => { setPreview(null); setErr(''); };
   const run = (save: boolean) => start(async () => {
     setErr('');
-    const r = await replanProposalAction(studentId, { teacherId, fromDate: date, count: n, save });
+    const r = await replanProposalAction(studentId, { category, teacherId, fromDate: date, count: n, save });
     if (!r.ok) { setErr(r.message); if (!save) setPreview(null); return; }
     if (save && r.saved) { setOpen(false); router.refresh(); return; }
     setPreview({ items: r.items, message: r.message });
@@ -66,12 +66,12 @@ export function ProposalEditor({ studentId, name, fromDate, count, countMax, tea
 
   return (
     <>
-      <Button type="button" variant="secondary" onClick={() => { setDate(fromDate); setN(count); setTeacherId(0); setMonth(fromDate.slice(0, 7)); setPreview(null); setErr(''); setOpen(true); }} data-edit-proposal={studentId}>Chỉnh thầy / ngày / số buổi</Button>
+      <Button type="button" variant="secondary" onClick={() => { setDate(fromDate); setN(count); setTeacherId(0); setMonth(fromDate.slice(0, 7)); setPreview(null); setErr(''); setOpen(true); }} data-edit-proposal={studentId} data-cat={category}>Chỉnh thầy / ngày / số buổi</Button>
       {open ? (
-        <div role="dialog" aria-modal="true" aria-label={`Chỉnh đề xuất sân thô của ${name}`} className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+        <div role="dialog" aria-modal="true" aria-label={`Chỉnh đề xuất ${label} của ${name}`} className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-3" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
           <div className="max-h-[94vh] w-full max-w-[560px] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-start justify-between gap-3">
-              <div><h2 className="m-0 text-[17px] font-bold text-slate-800">Chỉnh đề xuất sân thô</h2><p className="m-0 mt-0.5 text-sm text-slate-600">{name} · để mặc định thì hệ thống tự chọn thầy, ngày, giờ.</p></div>
+              <div><h2 className="m-0 text-[17px] font-bold text-slate-800">Chỉnh đề xuất {label}</h2><p className="m-0 mt-0.5 text-sm text-slate-600">{name} · để mặc định thì hệ thống tự chọn thầy, ngày, giờ.</p></div>
               <button type="button" onClick={() => setOpen(false)} aria-label="Đóng" className="rounded-lg px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100">×</button>
             </div>
 
@@ -81,7 +81,7 @@ export function ProposalEditor({ studentId, name, fromDate, count, countMax, tea
                 {teachers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </label>
-            <label className="mt-3 block text-sm font-semibold text-slate-700">Số buổi sân thô (tối đa {countMax})
+            <label className="mt-3 block text-sm font-semibold text-slate-700">Số buổi {label} (tối đa {countMax})
               <select value={n} onChange={(e) => { setN(Number(e.target.value)); invalidate(); }} className="mt-1 block min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm font-normal">
                 {Array.from({ length: countMax }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k} buổi{k === count ? ' (đề xuất hiện tại)' : ''}</option>)}
               </select>
