@@ -299,8 +299,11 @@ export class PracticeService {
     for (const r of rows) {
       const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
+      const upBy = await this.upcomingBy(r.id);   // số buổi sa hình / DAT còn phải xếp (trừ buổi đã xếp sắp tới) để người sắp lịch chọn từng người
+      const sa = needs.find((n) => n.loai === 'sa_hinh'), dt = needs.find((n) => n.loai === 'duong_truong'), dh = 2;
+      const plan = { sa_hinh: sa ? Math.max(0, sa.sessions - (upBy['sa_hinh']?.count ?? 0)) : 0, duong_truong: dt ? Math.max(0, Math.max(Math.ceil((dt.hours - (upBy['duong_truong']?.minutes ?? 0) / 60 - 1e-9) / dh), Math.ceil((dt.km - ((upBy['duong_truong']?.minutes ?? 0) / 60) * DAT_KM_PER_HOUR - 1e-9) / (DAT_KM_PER_HOUR * dh)))) : 0 };
       const up = await this.upcoming(r.id, '', true), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
-      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, upcoming: up.count, next: up.next,
+      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, plan, upcoming: up.count, next: up.next,
         sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
     }
     items.sort((a, b) => Number(a.upcoming > 0) - Number(b.upcoming > 0) || a.theoryEnd.localeCompare(b.theoryEnd));
@@ -429,7 +432,7 @@ export class PracticeService {
    * Việc nền hằng ngày: tạo ĐỀ XUẤT (chưa lưu lịch) cho từng phần thực hành, mỗi phần một khung riêng, theo thứ tự:
    *  1. Sân thô: học viên xong lý thuyết, còn thiếu buổi, không từ chối, chưa có buổi sắp tới; bắt đầu sau `sanThoProposeDays` ngày.
    *  2. Sa hình: sau khi xong sân thô (hoặc khóa không có / học viên không học sân thô), còn thiếu buổi sa hình.
-   *  3. Đường trường (DAT): sau khi xong sa hình, còn thiếu giờ/km DAT.
+   *  3. Đường trường (DAT): cùng lúc với sa hình, còn thiếu giờ/km DAT.
    * Không xếp được thì báo người sắp lịch (mỗi tuần một lần). Không tự dời lịch.
    */
   async proposeSanTho(today = nowVN().date): Promise<number> {
@@ -469,7 +472,7 @@ export class PracticeService {
         if (owe > 0) warnings.push('Học viên còn nợ học phí — hãy xác nhận trước khi duyệt.');
       }
       store[pkey(cat, r.id)] = { studentId: r.id, category: cat, name: r.fullName, license: r.licenseClass ?? '', createdAt: new Date().toISOString(), fromDate: from, theoryEnd: end, items, warnings }; changed = true;
-      const intro = cat === SAN_THO ? `xong lý thuyết ${dmy(end)}` : cat === 'sa_hinh' ? 'đã xong sân thô' : 'đã xong sa hình';
+      const intro = cat === SAN_THO ? `xong lý thuyết ${dmy(end)}` : cat === 'sa_hinh' ? 'đã xong sân thô' : 'đã xong sân thô';
       if (await this.notify.send(owner[0], owner[1], 'practice_ready', `Có đề xuất ${lb} chờ duyệt`, `${label} ${intro}. Hệ thống đề xuất ${items.length} buổi ${lb} từ ${dmy(from)}${warnings.length ? '. ' + warnings.join(' ') : ''}. Vào Chờ xếp để duyệt.`, key + '-propose').catch(() => false)) n++;
     }
     if (changed) await this.settings.set(null, PROPOSALS_KEY, store);
@@ -491,7 +494,7 @@ export class PracticeService {
     if (cat === SAN_THO) return true;
     const d = dataOf(r);
     if (d.sanTho?.want !== 'no' && (await this.leftOf(r.id, SAN_THO)) > 0) return false;
-    return cat === 'sa_hinh' || (await this.leftOf(r.id, 'sa_hinh')) === 0;
+    return true;   // sa hình và DAT xếp song song, không cần xong sa hình mới xếp DAT
   }
   private async hasUpcoming(studentId: number, cat: PropCat): Promise<boolean> {
     return cat === SAN_THO ? (await this.upcoming(studentId, SAN_THO)).count > 0 : ((await this.upcomingBy(studentId))[cat]?.count ?? 0) > 0;
@@ -624,6 +627,8 @@ export class PracticeService {
       const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
+      if (only?.length === 1 && only[0] === 'duong_truong' && r.access === 'early') { skipped.push({ id, name: r.fullName, reason: `Học viên đang học sớm: chỉ xếp được sân thô và sa hình. DAT mở sau khi xong lý thuyết${dataOf(r).theory?.endDate ? ' (' + dmy(String(dataOf(r).theory.endDate)) + ')' : ''}.` }); continue; }
+      if (only?.length === 1 && (only[0] === 'sa_hinh' || only[0] === 'duong_truong') && !(only[0] === 'sa_hinh' ? needs.some((n) => n.loai === 'sa_hinh') : needs.some((n) => n.loai === 'duong_truong'))) { skipped.push({ id, name: r.fullName, reason: only[0] === 'sa_hinh' ? 'Không còn buổi sa hình cần xếp (đã đủ hoặc đã có buổi sắp tới).' : 'Không còn buổi DAT cần xếp (đã đủ hoặc đã có buổi sắp tới).' }); continue; }
       if (!sanThoRemaining && needs.length && !needs.some((n) => ['sa_hinh', 'duong_truong', 'ban_dem', 'thi_thu'].includes(n.loai))) { skipped.push({ id, name: r.fullName, reason: `Hạng ${cls?.licenseClass ?? r.licenseClass ?? ''} chỉ còn ${needs.map((n) => n.label).join(', ')} — không có nội dung nào để tự xếp, hãy xếp thủ công.` }); continue; }
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
