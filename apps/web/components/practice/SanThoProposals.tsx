@@ -19,7 +19,7 @@ export async function loadProposals(): Promise<SanThoProposal[]> {
 const CATS = [
   { key: 'san_tho', title: 'Sân thô', intro: 'Học viên vừa xong lý thuyết' },
   { key: 'sa_hinh', title: 'Sa hình', intro: 'Học viên đã xong sân thô' },
-  { key: 'duong_truong', title: 'Đường trường (DAT)', intro: 'Học viên đã xong sa hình' },
+  { key: 'duong_truong', title: 'Đường trường (DAT)', intro: 'Học viên đã xong sân thô' },
 ];
 
 /** Mỗi phần thực hành (sân thô, sa hình, DAT) một khung "tự động chờ duyệt": hệ thống đã chọn sẵn giờ, thầy, xe; người sắp lịch duyệt một cú bấm. `back` = trang quay lại sau khi bấm. */

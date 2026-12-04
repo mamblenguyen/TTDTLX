@@ -8,7 +8,7 @@ function make(rows: any[], done: Record<number, number>, upcoming: Record<number
   const send = jest.fn(async () => true);
   const prisma: any = {
     student: { findMany: async ({ where }: any) => rows.filter((r) => !where.ownerId || r.ownerId === where.ownerId) },
-    session: { count: async ({ where }: any) => upcoming[where.OR[0].studentId] ?? 0, findFirst: async () => null },
+    session: { count: async ({ where }: any) => upcoming[where.OR[0].studentId] ?? 0, findFirst: async () => null, findMany: async () => [] },
   };
   const progress: any = { forStudent: async (id: number) => ({ items: items(done[id] ?? 0) }) };
   const theory: any = { config: async () => ({ enabled: true, licenses: ['B'] }) };
