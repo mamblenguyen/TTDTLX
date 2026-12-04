@@ -432,7 +432,7 @@ export class PracticeService {
    * Việc nền hằng ngày: tạo ĐỀ XUẤT (chưa lưu lịch) cho từng phần thực hành, mỗi phần một khung riêng, theo thứ tự:
    *  1. Sân thô: học viên xong lý thuyết, còn thiếu buổi, không từ chối, chưa có buổi sắp tới; bắt đầu sau `sanThoProposeDays` ngày.
    *  2. Sa hình: sau khi xong sân thô (hoặc khóa không có / học viên không học sân thô), còn thiếu buổi sa hình.
-   *  3. Đường trường (DAT): sau khi xong sa hình, còn thiếu giờ/km DAT.
+   *  3. Đường trường (DAT): cùng lúc với sa hình, còn thiếu giờ/km DAT.
    * Không xếp được thì báo người sắp lịch (mỗi tuần một lần). Không tự dời lịch.
    */
   async proposeSanTho(today = nowVN().date): Promise<number> {
@@ -472,7 +472,7 @@ export class PracticeService {
         if (owe > 0) warnings.push('Học viên còn nợ học phí — hãy xác nhận trước khi duyệt.');
       }
       store[pkey(cat, r.id)] = { studentId: r.id, category: cat, name: r.fullName, license: r.licenseClass ?? '', createdAt: new Date().toISOString(), fromDate: from, theoryEnd: end, items, warnings }; changed = true;
-      const intro = cat === SAN_THO ? `xong lý thuyết ${dmy(end)}` : cat === 'sa_hinh' ? 'đã xong sân thô' : 'đã xong sa hình';
+      const intro = cat === SAN_THO ? `xong lý thuyết ${dmy(end)}` : cat === 'sa_hinh' ? 'đã xong sân thô' : 'đã xong sân thô';
       if (await this.notify.send(owner[0], owner[1], 'practice_ready', `Có đề xuất ${lb} chờ duyệt`, `${label} ${intro}. Hệ thống đề xuất ${items.length} buổi ${lb} từ ${dmy(from)}${warnings.length ? '. ' + warnings.join(' ') : ''}. Vào Chờ xếp để duyệt.`, key + '-propose').catch(() => false)) n++;
     }
     if (changed) await this.settings.set(null, PROPOSALS_KEY, store);

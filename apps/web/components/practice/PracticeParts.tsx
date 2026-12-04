@@ -48,7 +48,7 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   // số buổi sa hình / DAT chọn riêng từng học viên (không nhập = xếp đủ phần còn thiếu)
   const [cnt, setCnt] = useState<Record<string, string>>({});
-  // Sa hình và DAT là hai gói riêng: mỗi nút chỉ xếp một loại (DAT chỉ xếp cho người đã xong sa hình)
+  // Sa hình và DAT là hai gói riêng: mỗi nút chỉ xếp một loại (xếp song song, không cần xong sa hình)
   const hrefFor = (c: 'sa_hinh' | 'duong_truong') => adminUrl('xep-thuc-hanh', { plan: 1, days, loai: c }) + [...sel].map((i) => `&ids=${i}`).join('') + ([...sel].some((i) => (cnt[`${i}_${c}`] ?? '') !== '') ? '&cnt_set=1' + [...sel].filter((i) => (cnt[`${i}_${c}`] ?? '') !== '').map((i) => `&n_${i}_${c}=${encodeURIComponent(cnt[`${i}_${c}`])}`).join('') : '');
   const planBtn = (c: 'sa_hinh' | 'duong_truong', label: string) => <a key={c} href={hrefFor(c)} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-brand text-white' : 'pointer-events-none border-slate-300 bg-slate-100 text-slate-400'}`}>{label}{sel.size ? ` (${sel.size})` : ''}</a>;
   const setN = (id: number, c: string, v: string, max: number) => setCnt((m) => ({ ...m, [`${id}_${c}`]: v === '' ? '' : String(Math.max(0, Math.min(max, Math.trunc(Number(v)) || 0))) }));
