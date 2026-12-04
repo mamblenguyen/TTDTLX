@@ -41,6 +41,8 @@ export function needsMessage(needs: Need[], upcoming: number): string {
 
 export interface Suggestion { date: string; start: string; end: string; teacherId: number; teacherName: string; vehicleId: number; plate: string; night: boolean; auto: boolean }
 export interface SuggestInput {
+  /** Buổi không bắt buộc có xe (thi thử hạng A/A1): có xe phù hợp thì dùng, không có vẫn xếp. */
+  vehicleOptional?: boolean;
   days: string[];                                       // các ngày xét, theo thứ tự
   durationMin: number;                                  // thời lượng buổi
   startTimes: string[];                                 // giờ bắt đầu thử, theo thứ tự ưu tiên
@@ -83,8 +85,8 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
         if (availabilityErrors(i.slotsByTeacherDay[`${t.id}|${date}`] ?? [], date, start, end).length) continue;
         if (sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: null, date, start, end, studentIds: [i.student.id] }, rows, students).length) continue;
         const v = okVehicles.find((x) => !sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: x.id, date, start, end, studentIds: [i.student.id] }, rows, students).length);
-        if (!v) continue;
-        found = { date, start, end, teacherId: t.id, teacherName: t.name, vehicleId: v.id, plate: v.plateNumber, night: isNight(start, end), auto: v.auto };
+        if (!v && !i.vehicleOptional) continue;
+        found = { date, start, end, teacherId: t.id, teacherName: t.name, vehicleId: v?.id ?? 0, plate: v?.plateNumber ?? '', night: isNight(start, end), auto: !!v?.auto };
         break;
       }
       if (found) { out.push(found); today++; }

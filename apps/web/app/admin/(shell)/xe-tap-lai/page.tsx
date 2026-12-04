@@ -15,6 +15,7 @@ import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { deleteVehicleAction, saveVehicleAction, toggleVehicleAction } from './actions';
 import { RowMenu } from '@/components/ui/RowMenu';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export const metadata: Metadata = { title: 'Xe tập lái' };
 
@@ -58,7 +59,9 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Rec
     <>
       <PageHeader me={me} slug="xe-tap-lai" title="Xe tập lái" pending={shell.pending} actions={<LinkButton primary href={adminUrl('xe-tap-lai', { action: 'them' })}>+ Thêm xe</LinkButton>} />
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Giấy tờ còn ≤ 30 ngày được cảnh báo.</p>
-      <DataTable empty="Chưa có xe tập lái." head={['Biển số', 'Chi nhánh', 'Loại / Hạng', 'Kiểm định', 'Bảo hiểm', 'Giấy phép tập lái', '']}
+      <HangFilter scope="#hang-xe" className="mb-3" />
+      <div id="hang-xe">
+      <DataTable hang={items.map((x) => x.licenseClass || '*')} empty="Chưa có xe tập lái." head={['Biển số', 'Chi nhánh', 'Loại / Hạng', 'Kiểm định', 'Bảo hiểm', 'Giấy phép tập lái', '']}
         rows={items.map((x) => [
           <span key="p"><strong>{x.plateNumber}</strong>{x.trainingOff ? <Tag tone="warn" className="ml-1.5">Tắt khỏi lịch học</Tag> : null}</span>, x.branch || '—', `${x.vehicleType ?? ''} / ${x.licenseClass ?? ''}`,
           exp(x.inspectionExpiry), exp(x.insuranceExpiry), exp(x.permitExpiry),
@@ -67,6 +70,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Rec
             <RowMenu><ConfirmForm action={toggleVehicleAction} fields={{ id: x.id, off: x.trainingOff ? 0 : 1 }} label={x.trainingOff ? 'Bật lịch học' : 'Tắt lịch học'} variant="secondary" /><ConfirmForm action={deleteVehicleAction} fields={{ id: x.id }} label="Xóa" variant="danger" confirm={`Xóa xe ${x.plateNumber}?`} /></RowMenu>
           </div>,
         ])} />
+      </div>
     </>
   );
 }

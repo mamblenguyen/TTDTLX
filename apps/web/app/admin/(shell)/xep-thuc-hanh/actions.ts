@@ -87,3 +87,26 @@ export async function dismissProposalAction(form: FormData): Promise<void> {
   const r = await api<{ message?: string }>(`/practice/proposals/${Number(f(form, 'studentId'))}/dismiss`, { body: { off: f(form, 'off') === '1', category: f(form, 'category') } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
+
+const idsOf = (form: FormData) => [...new Set(f(form, 'ids').split(',').map(Number).filter((n) => n > 0))];
+const toGroup = (ids: number[], extra: Record<string, string | undefined>): never => redirect(adminUrl('xep-thuc-hanh', { nhom: 'thi_thu', ...(ids.length ? { ids: ids.join(',') } : {}), ...extra }));
+/** Mở một buổi thi thử riêng (chưa cần học viên); bấm "Tạo và ghép" thì ghép luôn các học viên đã chọn. */
+export async function createGroupSessionAction(form: FormData): Promise<void> {
+  await office();
+  const ids = idsOf(form);
+  const r = await api<{ message?: string; session?: { id: number } }>('/practice/group-sessions', { body: { category: 'thi_thu', date: f(form, 'date'), start: f(form, 'start'), end: f(form, 'end'), teacherId: f(form, 'teacherId'), vehicleId: f(form, 'vehicleId'), location: f(form, 'location') } });
+  if (r.status >= 400 || !r.data.session) toGroup(ids, { msg: r.data?.message || FAIL_MSG, type: 'error' });
+  if (f(form, 'join') === '1' && ids.length) {
+    const j = await api<{ message?: string }>('/practice/group-sessions/join', { body: { sessionId: r.data.session!.id, studentIds: ids } });
+    toGroup([], { msg: `${r.data.message?.split('. ')[0]}. ${j.data?.message ?? ''}`, type: j.status < 400 ? 'success' : 'error' });
+  }
+  toGroup(ids, { msg: r.data.message, type: 'success' });
+}
+/** Ghép toàn bộ học viên đã chọn vào một buổi thi thử có sẵn. */
+export async function joinGroupSessionAction(form: FormData): Promise<void> {
+  await office();
+  const ids = idsOf(form);
+  const r = await api<{ message?: string; okCount?: number }>('/practice/group-sessions/join', { body: { sessionId: Number(f(form, 'sessionId')) || 0, studentIds: ids } });
+  if (r.status < 400 && r.data.okCount) toGroup([], { msg: r.data.message, type: 'success' });
+  toGroup(ids, { msg: r.data?.message || FAIL_MSG, type: 'error' });
+}

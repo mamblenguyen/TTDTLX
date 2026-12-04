@@ -11,6 +11,7 @@ import { isOffice } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { earlyManyAction } from './actions';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export const metadata: Metadata = { title: 'Cho học sớm' };
 
@@ -35,11 +36,12 @@ export default async function EarlyPracticePage() {
               <button type="submit" name="on" value="1" className="min-h-[38px] rounded-lg bg-brand px-4 text-sm font-semibold text-white hover:opacity-90">Cho học sớm các học viên đã chọn</button>
               <Button type="submit" variant="secondary" name="on" value="0">Tắt học sớm các học viên đã chọn</Button>
             </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <HangFilter scope="#hang-hoc-som" className="mb-3" />
+            <div id="hang-hoc-som" className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Học viên</th><th className="p-2.5">Phụ trách</th><th className="p-2.5">Lý thuyết kết thúc</th><th className="p-2.5">Đã xếp sắp tới</th><th className="p-2.5">Trạng thái</th></tr></thead>
                 <tbody>{items.map((s) => (
-                  <tr key={s.id} className="border-t border-slate-100">
+                  <tr key={s.id} data-hang={s.license || ''} className="border-t border-slate-100">
                     <td className="p-2.5"><input type="checkbox" name="ids" value={s.id} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
                     <td className="p-2.5"><strong>{s.name}</strong><br /><span className="text-xs text-slate-500">{[s.code, `Hạng ${s.license}`].filter(Boolean).join(' · ')}</span></td>
                     <td className="p-2.5">{s.owner || '—'}</td><td className="p-2.5">{s.theoryEnd ? dmy(s.theoryEnd) : '—'}</td><td className="p-2.5">{s.upcoming ? `${s.upcoming} buổi` : '—'}</td>

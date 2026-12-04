@@ -142,3 +142,14 @@ describe('Xếp trọn gói: thi thử thực hành hạng A/A1 (buổi chung, k
     expect(sessionsToPlan(student(1, [need('sa_hinh', { sessions: 1 }), need('thi_thu', { sessions: 1 })]), { san_tho: 90, sa_hinh: 120, duong_truong: 120, thi_thu: 90 }).thi_thu).toBe(0);
   });
 });
+
+describe('Thi thử thực hành: không bắt buộc có xe', () => {
+  const thi = student(1, [need('thi_thu', { sessions: 1 })], { classHang: 'A1', teachers: [teacher(1, 'Thầy A', { specialty: 'A1' })] });
+  it('không có xe hạng A1 vẫn đề xuất được buổi thi thử (không gắn xe); sa hình thì không', () => {
+    const noCar = { vehicles: [vehicle(3, '65A-1')] };   // chỉ có xe hạng B
+    const r = planPackage(base([thi], noCar));
+    expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ category: 'thi_thu', vehicleId: 0 });
+    const sa = planPackage(base([student(2, [need('sa_hinh', { sessions: 1 })], { classHang: 'A1', teachers: [teacher(1, 'Thầy A', { specialty: 'A1' })] })], noCar));
+    expect(sa.items).toHaveLength(0);
+  });
+});

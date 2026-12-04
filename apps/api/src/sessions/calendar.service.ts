@@ -100,6 +100,11 @@ export class CalendarService {
     const evs = [];
     const pk = await this.pickup.infoFor(u, rows);
     for (const r of rows) evs.push(await this.toEvent(u, r, visible, pk.get(r.id)));
+    // hạng của từng buổi (lớp + học viên tham gia) để lọc lịch theo nhiều hạng
+    const stuIds = [...new Set(evs.flatMap((e: any) => [...(e.participants ?? []), e.student_id]).filter((n: number) => n > 0))] as number[], clsIds = [...new Set(evs.map((e: any) => e.class_id).filter((n: number) => n > 0))] as number[];
+    const stuLic = new Map((stuIds.length ? await this.prisma.student.findMany({ where: { id: { in: stuIds } }, select: { id: true, licenseClass: true } }) : []).map((s) => [s.id, s.licenseClass]));
+    const clsLic = new Map((clsIds.length ? await this.prisma.class.findMany({ where: { id: { in: clsIds } }, select: { id: true, licenseClass: true } }) : []).map((c) => [c.id, c.licenseClass]));
+    for (const e of evs as any[]) e.hang = [...new Set([clsLic.get(e.class_id), ...(e.participants ?? []).map((id: number) => stuLic.get(id)), stuLic.get(e.student_id)].filter(Boolean))];
     const classes = student ? [] : await this.prisma.class.findMany({ where: visible === null ? {} : { id: { in: visible.length ? visible : [0] } }, orderBy: { name: 'asc' }, include: { teachers: true } });
     const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
     const vehicles = student ? [] : await this.prisma.vehicle.findMany({ orderBy: { name: 'asc' } });

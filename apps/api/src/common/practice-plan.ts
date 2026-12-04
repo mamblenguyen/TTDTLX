@@ -118,7 +118,7 @@ export function planPackage(i: PlanInput): PlanResult {
       }
     }
     // 2) mở buổi mới theo giờ rảnh của thầy và xe
-    const found: Suggestion | undefined = suggestSlots({ days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
+    const found: Suggestion | undefined = suggestSlots({ vehicleOptional: cat === 'thi_thu', days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
     if (!found) return null;
     const rowId = addRow(s, found.date, found.start, found.end, found.teacherId, found.vehicleId);
     mark(s.id, found.date); cursor.set(`${s.id}|${cat}`, addDay(found.date, 1));

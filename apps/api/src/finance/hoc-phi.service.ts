@@ -80,10 +80,11 @@ export class HocPhiService {
     const summary = { count: rows.length, debt: rows.reduce((a, r) => a + r.debt, 0), overdueCount: rows.filter((r) => r.status === 'overdue').length, extraDebt: rows.reduce((a, r) => a + r.extraDebt, 0), monthPaid: Number(monthSum._sum.amount ?? 0) };
 
     // --- bộ lọc danh sách nợ ---
-    const text = sanitizeText(q.q ?? '').toLowerCase(), hang = sanitizeText(q.hang ?? ''), lop = parseInt(String(q.lop ?? '0'), 10) || 0, han = String(q.han ?? ''), minDebt = Math.max(0, Number(q.tu) || 0), sx = String(q.sx ?? 'debt');
+    const text = sanitizeText(q.q ?? '').toLowerCase(), hang = String(q.hang ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean),   // chọn nhiều hạng: B,C,D
+       lop = parseInt(String(q.lop ?? '0'), 10) || 0, han = String(q.han ?? ''), minDebt = Math.max(0, Number(q.tu) || 0), sx = String(q.sx ?? 'debt');
     const cccd = new Map(students.map((s) => [s.id, s.cccd ?? '']));
     const list = rows.filter((r) => (!text || [r.name, r.code, r.phone, cccd.get(r.id) ?? ''].some((x) => x.toLowerCase().includes(text)))
-      && (!hang || r.license === hang) && (!lop || r.classId === lop) && (!han || r.status === han) && (!minDebt || r.debt >= minDebt));
+      && (!hang.length || hang.includes(String(r.license ?? '').toUpperCase())) && (!lop || r.classId === lop) && (!han || r.status === han) && (!minDebt || r.debt >= minDebt));
     list.sort(sx === 'late' ? (a, b) => b.lateDays - a.lateDays || b.debt - a.debt : sx === 'name' ? (a, b) => a.name.localeCompare(b.name, 'vi') : sx === 'newest' ? (a, b) => b.sort - a.sort : (a, b) => b.debt - a.debt);
     const dPage = Math.max(1, parseInt(String(q.pg ?? '1'), 10) || 1), debts = list.slice((dPage - 1) * LIMIT, dPage * LIMIT);
 
