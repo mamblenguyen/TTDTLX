@@ -53,3 +53,13 @@ describe('chờ xếp thực hành', () => {
     expect(calls[1][4]).toContain('HV1 (HV-1) đã xong lý thuyết');
   });
 });
+
+describe('đề xuất sân thô vs đề nghị tự đặt', () => {
+  it('học viên đang có đề nghị đặt sân thô chờ duyệt: không duyệt đề xuất tự động (tránh xếp trùng)', async () => {
+    const prisma: any = { request: { findMany: async () => [{ proposedData: { hang_muc: 'san_tho' } }] } };
+    const settings: any = { get: async () => ({ '5': { items: [] } }), set: jest.fn(async () => undefined) };
+    const svc = new PracticeService(prisma, {} as any, {} as any, {} as any, {} as any, {} as any, settings);
+    await expect(svc.proposalApprove(office, 5)).rejects.toThrow('đề nghị tự đặt sân thô chờ duyệt');
+    expect(settings.set).not.toHaveBeenCalled();
+  });
+});

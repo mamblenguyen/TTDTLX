@@ -156,7 +156,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
               <label className="grid gap-1 font-semibold text-slate-700">Đổi giờ bắt đầu<select name="startTime" defaultValue="" className={sel + ' font-normal'}><option value="">Giữ nguyên giờ</option>{['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[720px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Loại</th><th className="p-2.5">Ngày hiện tại</th><th className="p-2.5">Chọn ngày mới</th><th className="p-2.5">Giờ</th><th className="p-2.5">Thầy · Xe</th><th className="p-2.5">Học viên</th></tr></thead>
                 <tbody>{sessions.map((g) => (
                   <tr key={g.id} className="border-t border-slate-100">

@@ -227,6 +227,12 @@ export class PracticeService {
   }
 
   /** Số buổi thực hành sắp tới đã xếp cho học viên và ngày gần nhất. */
+  /** Học viên đang có đề nghị tự đặt sân thô chờ duyệt: không đề xuất/duyệt thêm sân thô để khỏi xếp trùng. */
+  private async pendingSanThoBooking(studentId: number): Promise<boolean> {
+    const rows = await this.prisma.request.findMany({ where: { studentId, requestType: 'booking', status: 'pending' }, select: { proposedData: true } });
+    return rows.some((r) => (r.proposedData as any)?.hang_muc === SAN_THO);
+  }
+
   private async upcoming(studentId: number, category = '', exceptSanTho = false) {
     const today = dateToDb(nowVN().date);
     const where = { type: 'Thực hành', ...(category ? { category } : exceptSanTho ? { NOT: { category: SAN_THO } } : {}), date: { gte: today }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] };
@@ -382,7 +388,7 @@ export class PracticeService {
     for (const id of Object.keys(store)) {
       const sid = Number(id), st = await this.prisma.student.findUnique({ where: { id: sid }, select: { status: true } });
       const info = sanThoInfo((await this.progress.forStudent(sid))?.items ?? []), up = await this.upcoming(sid, SAN_THO);
-      if (!st || DONE_STATUSES.includes(st.status) || !info || info.complete || up.count > 0) { delete store[id]; changed = true; }
+      if (!st || DONE_STATUSES.includes(st.status) || !info || info.complete || up.count > 0 || (await this.pendingSanThoBooking(sid))) { delete store[id]; changed = true; }
     }
     const week = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));   // thứ Hai của tuần này
     for (const r of await this.finishedTheory()) {
@@ -391,6 +397,7 @@ export class PracticeService {
       const info = sanThoInfo((await this.progress.forStudent(r.id))?.items ?? []);
       if (!info || info.complete) continue;
       if ((await this.upcoming(r.id, SAN_THO)).count > 0) continue;
+      if (await this.pendingSanThoBooking(r.id)) continue;   // học viên tự đặt sân thô, đang chờ duyệt
       const delay = Number.isInteger(d.sanTho?.delayDays) && d.sanTho.delayDays >= 0 ? d.sanTho.delayDays : cfg.sanThoProposeDays;
       const from = addDays(end, delay) > today ? addDays(end, delay) : addDays(today, 1);
       const plan = await this.planPreview(SYSTEM_USER, { studentIds: [r.id], days: 14, only: [SAN_THO], sanThoIds: [r.id], fromDate: from }).catch(() => null);
@@ -426,6 +433,7 @@ export class PracticeService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const store = await this.proposals(), p = store[String(studentId)];
     if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
+    if (await this.pendingSanThoBooking(studentId)) throw new BadRequestException('Học viên đang có đề nghị tự đặt sân thô chờ duyệt. Hãy duyệt hoặc từ chối đề nghị đó trước; nếu học viên vẫn còn thiếu, hệ thống sẽ đề xuất lại ở lần quét sau.');
     const r = await this.planConfirm(u, { items: p.items });
     delete store[String(studentId)];
     await this.settings.set(null, PROPOSALS_KEY, store);

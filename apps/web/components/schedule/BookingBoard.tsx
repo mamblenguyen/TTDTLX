@@ -100,7 +100,7 @@ export function WaitingQueue({ rows, inWeek, wd }: { rows: BEntry[]; inWeek: num
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); x.has(id) ? x.delete(id) : x.add(id); return x; });
   return (
     <form action={bulkReviewBookingAction}>
-      <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="w-full border-collapse text-left text-sm">
+      <div className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="rtable w-full border-collapse text-left text-sm">
         <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5"><input type="checkbox" checked={all} onChange={() => setSel(all ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Chọn tất cả" className="size-4 accent-brand" /></th><th className="px-3 py-2.5">Mã</th><th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Loại</th><th className="px-3 py-2.5">Khung giờ</th><th className="px-3 py-2.5">Lý do</th><th className="px-3 py-2.5">Xem</th></tr></thead>
         <tbody>
           {rows.map((e) => <tr key={e.id} className="border-t border-slate-100"><td className="px-3 py-2"><input type="checkbox" name="ids" value={e.id} checked={sel.has(e.id)} onChange={() => toggle(e.id)} aria-label={`Chọn #${e.id}`} className="size-4 accent-brand" /></td><td className="px-3 py-2">#{e.id}</td><td className="px-3 py-2">{e.studentName}</td><td className="px-3 py-2">{e.kind === 'move' ? 'Đổi lịch' : 'Đăng ký'}</td><td className="px-3 py-2">{wd[e.id]} {dmy(e.to.ngay)} · {e.to.gio_bat_dau}–{e.to.gio_ket_thuc}</td><td className="px-3 py-2">{String(e.reason ?? '').slice(0, 80)}</td>

@@ -36,7 +36,7 @@ export default async function EarlyPracticePage() {
               <Button type="submit" variant="secondary" name="on" value="0">Tắt học sớm các học viên đã chọn</Button>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+              <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Học viên</th><th className="p-2.5">Phụ trách</th><th className="p-2.5">Lý thuyết kết thúc</th><th className="p-2.5">Đã xếp sắp tới</th><th className="p-2.5">Trạng thái</th></tr></thead>
                 <tbody>{items.map((s) => (
                   <tr key={s.id} className="border-t border-slate-100">
