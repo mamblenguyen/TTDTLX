@@ -33,7 +33,8 @@ export class StudentsService {
     if (status && status !== 'tat-ca' && !STUDENT_STATUSES.includes(status)) status = '';
     if (!status) and.push({ status: { not: 'Lưu trữ' } }); else if (status !== 'tat-ca') and.push({ status });
     if (q.classId === 'none') and.push({ classId: null }); else if (q.classId) and.push({ classId: Number(q.classId) });
-    if (q.license) and.push({ licenseClass: String(q.license) });
+    const hangs = String(q.license ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);   // chọn nhiều hạng: B,C,D
+    if (hangs.length) and.push({ licenseClass: { in: hangs } });
     if (q.owner === 'me' && isOffice(u)) and.push({ ownerId: u.entityId });
     if (q.q) { const t = String(q.q).trim(); and.push({ OR: [{ fullName: { contains: t } }, { profileCode: { contains: t } }, { phone: { contains: t } }, { cccd: { contains: t } }] }); }
     const vis = await this.scope.visibleClassIds(u);

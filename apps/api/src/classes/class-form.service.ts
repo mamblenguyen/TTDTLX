@@ -29,10 +29,12 @@ export class ClassFormService {
     return classTeacherIds(c.teachers, { lt: c.theoryTeacherId, th: c.practiceTeacherId }).includes(u.entityId) || Number(dataOf(c).giao_vien_id) === u.entityId;
   }
 
-  async list(u: AuthUser, q: { s?: string; paged?: string }) {
+  async list(u: AuthUser, q: { s?: string; paged?: string; hang?: string }) {
     const vis = await this.scope.visibleClassIds(u);
     const search = String(q.s ?? '').trim();
     const where: any = { ...(vis !== null ? { id: { in: vis.length ? vis : [0] } } : {}), ...(search ? { name: { contains: search } } : {}) };
+    const hangs = String(q.hang ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);   // chọn nhiều hạng: B,C,D
+    if (hangs.length) where.licenseClass = { in: hangs };
     const page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const [total, rows] = await Promise.all([this.prisma.class.count({ where }), this.prisma.class.findMany({ where, orderBy: { id: 'desc' }, take: PER_PAGE, skip: (page - 1) * PER_PAGE, include: { teachers: { include: { staff: { select: { fullName: true } } } }, _count: { select: { students: true } } } })]);
     const out = [];

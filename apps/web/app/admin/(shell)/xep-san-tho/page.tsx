@@ -17,6 +17,7 @@ import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { addToGroupsAction, confirmSanThoAction, rescheduleAction } from './actions';
 import { FoldCard } from '@/components/ui/FoldCard';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export const metadata: Metadata = { title: 'Chờ xếp sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -97,13 +98,14 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
               <label className="flex items-center gap-1.5">Xếp trong <select name="days" defaultValue={days} className={sel}>{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
               <Button type="submit">Xem trước xếp sân thô</Button>
             </div>
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <HangFilter scope="#hang-san-tho" className="mb-3" />
+            <div id="hang-san-tho" className="overflow-x-auto rounded-xl border border-slate-200">
               <table className="rtable w-full md:min-w-[640px] border-collapse text-sm">
                 <thead className="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th className="p-2.5">Chọn</th><th className="p-2.5">Học viên</th><th className="p-2.5">Tiến độ sân thô</th><th className="p-2.5">Đã xếp sắp tới</th><th className="p-2.5">Số buổi xếp lần này</th></tr></thead>
                 <tbody>{items.map((s) => {
                   const st = s.sanTho!, left = Math.max(0, Math.ceil(st.min - st.done - 1e-9) - (st.upcoming ?? 0));
                   return (
-                    <tr key={s.id} className="border-t border-slate-100">
+                    <tr key={s.id} data-hang={s.license || ''} className="border-t border-slate-100">
                       <td className="p-2.5"><input type="checkbox" name="ids" value={s.id} defaultChecked={st.want !== 'no'} className="size-4 accent-brand" aria-label={`Chọn ${s.name}`} /></td>
                       <td className="p-2.5"><strong>{s.name}</strong><br /><span className="text-xs text-slate-500">{[s.code, `Hạng ${s.license}`].filter(Boolean).join(' · ')}</span></td>
                       <td className="p-2.5">{st.done}/{st.min}{st.max > st.min ? ` (tối đa ${st.max})` : ''} buổi {st.want === 'no' ? <Tag>Không học</Tag> : st.want === 'yes' ? <Tag tone="ok">Có học</Tag> : null}</td>

@@ -20,13 +20,14 @@ import { numberFormat } from '@/lib/format';
 import { canAccessModule, isAdmin, isOffice, isScheduler, isStudent, needsModule } from '@/lib/permissions';
 import { api, getMe, getShellData } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
+import { HangFilter } from '@/components/ui/HangFilter';
+import { parseHang } from '@/lib/hang';
 import type { StudentList } from '@/types/student';
 
 const SITE = process.env.SITE_NAME || 'Trung tâm đào tạo lái xe';
 export const metadata: Metadata = { title: 'Học viên' };
 
 const STEP = 10, MAX = 200;
-const LICENSES = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 const control = 'min-h-[42px] rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-800 outline-none focus:border-brand focus:ring-2 focus:ring-brand-ring/30';
 
 /** Danh sách học viên (chỉ phần "danh sách"; xem/sửa/thêm/xóa vẫn dùng trang cũ qua middleware). */
@@ -74,7 +75,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     );
   }
 
-  const s = (searchParams.s ?? '').trim(), license = (searchParams.license ?? '').trim();
+  const s = (searchParams.s ?? '').trim(), license = parseHang(searchParams.license).join(',');
   let status = (searchParams.status ?? '').trim(); if (status && status !== 'tat-ca' && !STUDENT_STATUS.includes(status)) status = '';
   const classId = Math.max(0, parseInt(searchParams.class_id ?? '0', 10) || 0), ownerMe = isOffice(me) && searchParams.owner === 'me';
   const n = Math.min(MAX, Math.max(STEP, parseInt(searchParams.n ?? String(STEP), 10) || STEP));
@@ -99,7 +100,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
       {acct ? <AccountNote site={SITE} origin={origin} info={acct} /> : note?.data?.text ? <Alert tone="success">{note.data.text}</Alert> : null}
       {list.status !== 200 ? <Alert>{(list.data as any)?.message || 'Không tải được danh sách học viên.'}</Alert> : null}
 
-      <form method="get" className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
+      <form method="get" className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-center">
         <input type="search" name="s" defaultValue={s} placeholder="Tìm theo tên, mã hồ sơ, SĐT, CCCD..." aria-label="Tìm học viên" className={`${control} sm:col-span-2 lg:w-[300px]`} />
         <select name="status" defaultValue={status} aria-label="Trạng thái" className={control}>
           <option value="">Hồ sơ đang quản lý</option><option value="tat-ca">Tất cả, gồm lưu trữ</option>
@@ -111,16 +112,15 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
             <select name="class_id" defaultValue={classId ? String(classId) : ''} aria-label="Lớp" className={control}>
               <option value="">Tất cả lớp</option>{(Array.isArray(classes.data) ? classes.data : []).map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
             </select>
-            <select name="license" defaultValue={license} aria-label="Hạng đăng ký" className={control}>
-              <option value="">Tất cả hạng</option>{LICENSES.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
             {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
           </div>
         </details>
         <Button type="submit" variant="secondary">Lọc</Button>
         {hasFilter ? <LinkButton href={adminUrl('hoc-vien')}>Xóa lọc</LinkButton> : null}
         <span className="text-sm text-slate-500 sm:col-span-2 lg:ml-auto">{numberFormat(total)} học viên</span>
+        {license ? <input type="hidden" name="license" value={license} /> : null}
       </form>
+      <HangFilter url param="license" resetParams={['n']} className="mb-4" />
 
       <StudentTable items={items} canEdit={isOffice(me)} admin={isAdmin(me)} showFees={!isScheduler(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
 

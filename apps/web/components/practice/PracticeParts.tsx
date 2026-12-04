@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { remindPracticeAction, wantSanThoAction } from '@/app/admin/(shell)/xep-thuc-hanh/actions';
 import { checkSlotAction } from '@/app/admin/(shell)/xep-thuc-hanh/picker-actions';
 import { DatePickDialog } from '@/components/practice/DatePickDialog';
@@ -12,6 +12,7 @@ import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { adminUrl } from '@/lib/urls';
 import { confirmClick } from '@/components/ui/dialog';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 const WANT: [string, string][] = [['', 'Chưa hỏi'], ['yes', 'Có học'], ['no', 'Không học']];
 const when = (s?: string) => (s ? `${wdOf(s.slice(0, 10))} ${dmy(s.slice(0, 10))} ${s.slice(11)}` : '');
@@ -39,6 +40,11 @@ const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className=
 /** Bảng học viên chờ xếp thực hành: tick chọn nhiều người rồi "Xếp trọn gói" (xem trước cả gói); gợi ý từng người; nhắc học viên. */
 export function QueueTable({ items }: { items: QueueItem[] }) {
   const hasThi = items.some((s) => s.needs.some((n) => n.loai === 'thi_thu')), pickable = items.map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
+  // đổi bộ lọc hạng: bỏ chọn các học viên đang bị ẩn để không xếp nhầm người ngoài bộ lọc
+  useEffect(() => {
+    const prune = () => setSel((s) => { const keep = new Set(Array.from(document.querySelectorAll<HTMLElement>('#hang-queue tbody tr[data-id]')).filter((r) => r.style.display !== 'none').map((r) => Number(r.dataset.id))); const n = new Set([...s].filter((i) => keep.has(i))); return n.size === s.size ? s : n; });
+    window.addEventListener('hang-filter', prune); return () => window.removeEventListener('hang-filter', prune);
+  }, []);
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('');
   return (
@@ -50,14 +56,15 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
         <a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' })} className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand hover:text-brand">+ Mở buổi thi thử mới</a></> : null}
         <small className="text-slate-500">Tích chọn ở cột đầu tiên. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <HangFilter scope="#hang-queue" className="mb-3" />
+      <div id="hang-queue" className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="rtable w-full border-collapse text-left text-sm">
           <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr>
-            <th className="px-3 py-2.5"><input type="checkbox" checked={pickable.length > 0 && sel.size === pickable.length} onChange={() => setSel(sel.size === pickable.length ? new Set() : new Set(pickable))} aria-label="Chọn tất cả học viên" className="size-4 accent-brand" /></th>
+            <th className="px-3 py-2.5"><input type="checkbox" checked={pickable.length > 0 && sel.size > 0} onChange={() => setSel(sel.size ? new Set() : new Set(Array.from(document.querySelectorAll<HTMLElement>('#hang-queue tbody tr[data-id]')).filter((r) => r.style.display !== 'none').map((r) => Number(r.dataset.id))))} aria-label="Chọn tất cả học viên" className="size-4 accent-brand" /></th>
             <th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Lớp</th><th className="px-3 py-2.5">Còn thiếu (bắt buộc)</th><th className="px-3 py-2.5">Đã xếp sắp tới</th><th className="px-3 py-2.5">Thao tác</th></tr></thead>
           <tbody>
             {items.map((s) => (
-              <tr key={s.id} className="border-t border-slate-100 align-top">
+              <tr key={s.id} data-id={s.id} data-hang={s.license || ''} className="border-t border-slate-100 align-top">
                 <td className="px-3 py-2.5"><input type="checkbox" checked={sel.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.name}`} className="size-4 accent-brand" /></td>
                 <td className="px-3 py-2.5"><a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-vien', { action: 'xem', id: s.id })}>{s.name}</a>{s.early ? <Tag tone="info" className="ml-1.5">Học sớm · lý thuyết đến {s.theoryEnd ? dmy(s.theoryEnd) : '—'}</Tag> : null}<small className="block text-slate-500">{[s.code, `Hạng ${s.license}`, s.owner].filter(Boolean).join(' · ')}</small>{s.early ? null : <small className="block text-slate-500">Xong lý thuyết {s.theoryEnd ? dmy(s.theoryEnd) : ''}</small>}</td>
                 <td className="px-3 py-2.5">{s.classId ? s.className : <span className="text-slate-400">—</span>}</td>

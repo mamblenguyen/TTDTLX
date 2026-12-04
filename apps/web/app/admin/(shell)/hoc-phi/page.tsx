@@ -16,11 +16,12 @@ import { adminUrl } from '@/lib/urls';
 import { CollectForm, type PayOptions } from '@/components/fees/CollectForm';
 import { DeleteReceipt, ReceiptCard, type ReceiptPreview, type ReceiptView } from '@/components/fees/ReceiptViews';
 import { collectAction, deleteReceiptAction, remindDebtAction } from './actions';
+import { HangFilter } from '@/components/ui/HangFilter';
+import { parseHang } from '@/lib/hang';
 
 export const metadata: Metadata = { title: 'Học phí / Công nợ' };
 
 const HAN: Record<string, string> = { overdue: 'Quá hạn', soon: 'Sắp đến hạn', later: 'Chưa đến hạn', undated: 'Chưa định ngày', noschedule: 'Chưa lập lịch', extra: 'Chỉ nợ phí khác' };
-const LICENSES = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
 const KEEP = ['q', 'hang', 'lop', 'han', 'tu', 'sx', 'pg', 's', 'tu_ngay', 'den_ngay', 'ht', 'loai', 'nguoi', 'paged'];
 const ctl = 'min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm outline-none focus:border-brand';
 interface Debt { id: number; name: string; code: string; phone: string; license: string; className: string; total: number; paid: number; debt: number; status: string; lateDays: number; overdue: number; nextDue: string; nextAmount: number; lastPaid?: string; extra: number }
@@ -74,13 +75,14 @@ export default async function FeesPage({ searchParams }: { searchParams: Record<
         <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Danh sách còn nợ</h2>
         <form method="get" className="mb-3 flex flex-wrap items-center gap-2">
           <input type="search" name="q" defaultValue={v('q')} placeholder="Tên, mã hồ sơ, SĐT, CCCD" aria-label="Tìm học viên còn nợ" className={`${ctl} w-full sm:w-60`} />
-          <select name="hang" defaultValue={v('hang')} aria-label="Hạng" className={ctl}>{opt('', 'Tất cả hạng', '')}{LICENSES.map((x) => opt(x, x, ''))}</select>
+          {v('hang') ? <input type="hidden" name="hang" value={parseHang(v('hang')).join(',')} /> : null}
           <select name="lop" defaultValue={v('lop')} aria-label="Lớp" className={ctl}>{opt('', 'Tất cả lớp', '')}{d.classes.map((x) => opt(String(x.id), x.name, ''))}</select>
           <select name="han" defaultValue={v('han')} aria-label="Tình trạng hạn" className={ctl}>{opt('', 'Mọi tình trạng hạn', '')}{Object.entries(HAN).map(([k, l]) => opt(k, k === 'soon' ? 'Sắp đến hạn (≤ 7 ngày)' : l, ''))}</select>
           <input type="number" min={0} step={1} name="tu" defaultValue={v('tu')} placeholder="Nợ từ (VNĐ)" aria-label="Nợ từ" className={`${ctl} w-36`} />
           <select name="sx" defaultValue={v('sx') || 'debt'} aria-label="Sắp xếp" className={ctl}>{[['debt', 'Nợ nhiều nhất'], ['late', 'Quá hạn lâu nhất'], ['name', 'Tên A–Z'], ['newest', 'Hồ sơ mới nhất']].map(([k, l]) => opt(k, l, ''))}</select>
           <Button type="submit" variant="secondary">Lọc</Button><LinkButton href={adminUrl('hoc-phi')}>Xóa lọc</LinkButton><span className="text-sm text-slate-500 sm:ml-auto">{numberFormat(d.debtTotal)} hồ sơ</span>
         </form>
+        <HangFilter url resetParams={['pg', 'paged']} className="mb-3" />
         <DataTable empty="Không có công nợ." head={['Học viên', 'Hạng / Lớp', 'Tổng học phí', 'Đã thu', 'Còn nợ', 'Tình trạng hạn', 'Thu gần nhất', 'Nợ phí khác', '']}
           rows={d.debts.map((s) => {
             const pct = s.total > 0 ? Math.min(100, Math.round((s.paid / s.total) * 100)) : 0;

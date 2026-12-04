@@ -5,6 +5,7 @@ import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { approveProposalAction, dismissProposalAction } from '@/app/admin/(shell)/xep-thuc-hanh/actions';
+import { HangFilter } from '@/components/ui/HangFilter';
 
 export interface SanThoProposal { studentId: number; name: string; license: string; fromDate: string; theoryEnd: string; warnings: string[]; items: { date: string; start: string; end: string; teacherName: string; plate: string; seats?: number }[] }
 
@@ -21,9 +22,10 @@ export function SanThoProposals({ proposals, back }: { proposals: SanThoProposal
     <Card className="mb-5 border-brand/40">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Sân thô tự động chờ duyệt ({proposals.length})</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên vừa xong lý thuyết: hệ thống đã chọn sẵn giờ, thầy, xe cho sân thô. Bấm <strong>Duyệt</strong> là lưu lịch và báo học viên, thầy một lượt. Chưa duyệt thì chưa báo ai.</p>
-      <div className="grid gap-3">
+      <HangFilter scope="#hang-proposals" className="mb-3" />
+      <div id="hang-proposals" className="grid gap-3">
         {proposals.map((p) => (
-          <div key={p.studentId} className="rounded-xl border border-slate-200 p-3" data-proposal={p.studentId}>
+          <div key={p.studentId} data-hang={p.license || ''} className="rounded-xl border border-slate-200 p-3" data-proposal={p.studentId}>
             <div><strong>{p.name}</strong> <Tag className="ml-1">Hạng {p.license}</Tag> <span className="text-[13px] text-slate-500">xong lý thuyết {dmy(p.theoryEnd)}</span></div>
             {p.warnings.map((w, i) => <p key={i} className="mb-0 mt-2 rounded-lg bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">{w}</p>)}
             <ul className="mb-0 mt-2 list-none p-0 text-sm">{p.items.map((it, i) => <li key={i} className="py-0.5">{wdOf(it.date)} {dmy(it.date)} · {it.start}–{it.end} · {it.teacherName} · Xe {it.plate}{it.seats && it.seats > 1 ? ` · ghép nhóm ${it.seats} học viên` : ''}</li>)}</ul>
