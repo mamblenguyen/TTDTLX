@@ -63,3 +63,23 @@ describe('đề xuất sân thô vs đề nghị tự đặt', () => {
     expect(settings.set).not.toHaveBeenCalled();
   });
 });
+
+describe('chỉnh đề xuất sân thô', () => {
+  const san = { row: { id: 'st', ten: 'Sân thô', loai: 'san_tho', so_luong: 4, toi_da: 6, don_vi: 'buoi', bat_buoc: false }, value: 0, hours: 0, tracked: true, ok: false };
+  const mk = (store: any) => {
+    const settings: any = { get: async () => store, set: jest.fn(async () => undefined) };
+    const svc = new PracticeService({} as any, { forStudent: async () => ({ items: [san] }) } as any, {} as any, {} as any, {} as any, {} as any, settings);
+    return { svc, settings };
+  };
+  const p = { studentId: 5, fromDate: '2999-01-01', items: [{}, {}, {}, {}] };
+  it('số buổi vượt tối đa 6 hoặc dưới 1 bị từ chối', async () => {
+    const { svc, settings } = mk({ '5': p });
+    await expect(svc.proposalReplan(office, 5, { count: 7 })).rejects.toThrow('từ 1 đến 6');
+    await expect(svc.proposalReplan(office, 5, { count: 0 })).rejects.toThrow('từ 1 đến 6');
+    expect(settings.set).not.toHaveBeenCalled();
+  });
+  it('ngày bắt đầu phải từ ngày mai; không còn đề xuất thì báo không tìm thấy', async () => {
+    await expect(mk({ '5': p }).svc.proposalReplan(office, 5, { count: 5, fromDate: '2000-01-01' })).rejects.toThrow('từ ngày mai');
+    await expect(mk({}).svc.proposalReplan(office, 5, { count: 5 })).rejects.toThrow('Không còn đề xuất');
+  });
+});

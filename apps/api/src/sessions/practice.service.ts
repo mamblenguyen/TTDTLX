@@ -22,6 +22,7 @@ import { needsPickup } from '../common/pickup';
 import { paidAmount } from '../common/student-rules';
 
 const PROPOSALS_KEY = 'san_tho_proposals';
+const PROPOSAL_MAX_COUNT = 6;
 const SYSTEM_USER: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống', username: 'system', superAdmin: true, modulePermissions: null };
 export interface SanThoProposal { studentId: number; name: string; license: string; createdAt: string; fromDate: string; theoryEnd: string; items: any[]; warnings: string[] }
 
@@ -426,7 +427,43 @@ export class PracticeService {
   async proposalList(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const list = Object.values(await this.proposals()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return { items: list };
+    // thêm: số buổi chọn được (tối thiểu–tối đa theo khóa học) và các thầy chọn được, để người sắp lịch chỉnh đề xuất
+    const items = [];
+    for (const p of list) {
+      const info = sanThoInfo((await this.progress.forStudent(p.studentId))?.items ?? []);
+      const st = await this.prisma.student.findUnique({ where: { id: p.studentId }, select: { classId: true } });
+      const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
+      const teachers = (await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] })).map((t) => ({ id: t.id, name: t.name }));
+      const left = info ? Math.max(1, Math.ceil(info.max - info.done - 1e-9)) : p.items.length;
+      items.push({ ...p, countMax: Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length)), teachers });
+    }
+    return { items };
+  }
+  /**
+   * Chỉnh đề xuất: chọn thầy, ngày bắt đầu, số buổi (1 đến tối đa còn lại, không quá 6). `save` rỗng = chỉ xem thử; `save` = lưu lại đề xuất.
+   * Mặc định (không chọn gì) vẫn là cách hệ thống tự chọn.
+   */
+  async proposalReplan(u: AuthUser, studentId: number, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const store = await this.proposals(), p = store[String(studentId)];
+    if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
+    const info = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []);
+    if (!info || info.complete) throw new BadRequestException('Học viên đã đủ số buổi sân thô.');
+    const left = Math.max(1, Math.ceil(info.max - info.done - 1e-9)), maxCount = Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length));
+    const count = b?.count === undefined || b?.count === '' ? p.items.length : Math.trunc(Number(b.count));
+    if (!Number.isInteger(count) || count < 1 || count > maxCount) throw new BadRequestException(`Số buổi sân thô phải từ 1 đến ${maxCount}.`);
+    const fromIn = String(b?.fromDate ?? ''), from = isDate(fromIn) ? fromIn : p.fromDate, teacherId = Number(b?.teacherId) > 0 ? Number(b.teacherId) : 0;
+    if (from <= nowVN().date) throw new BadRequestException('Ngày bắt đầu phải từ ngày mai trở đi.');
+    const plan = await this.planPreview(SYSTEM_USER, { studentIds: [studentId], days: 21, only: [SAN_THO], sanThoIds: [studentId], fromDate: from, teacherId: teacherId || undefined, counts: { [studentId]: { san_tho: count } } });
+    const items = (plan?.items ?? []).filter((x: any) => x.category === SAN_THO);
+    if (b?.save === true || b?.save === '1') {
+      if (!items.length) throw new BadRequestException('Không tìm được giờ trống phù hợp với lựa chọn này nên chưa lưu. Hãy đổi thầy hoặc ngày.');
+      store[String(studentId)] = { ...p, fromDate: from, items };
+      await this.settings.set(null, PROPOSALS_KEY, store);
+      await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, `Chỉnh đề xuất sân thô: ${items.length} buổi từ ${dmy(from)}${teacherId ? ', chọn thầy' : ''}`);
+    }
+    return { items, requested: count, saved: !!(b?.save === true || b?.save === '1') && items.length > 0,
+      message: items.length ? (items.length < count ? `Chỉ xếp được ${items.length}/${count} buổi trong 21 ngày từ ${dmy(from)}.` : `Đã tìm được ${items.length} buổi từ ${dmy(from)}.`) : 'Không tìm được giờ trống phù hợp với lựa chọn này.' };
   }
   /** Duyệt: lưu đúng các buổi đã đề xuất (mỗi buổi kiểm tra lại đầy đủ) và báo học viên, thầy một lượt. */
   async proposalApprove(u: AuthUser, studentId: number) {
@@ -619,6 +656,7 @@ export class PracticeController {
   @Post('schedule') schedule(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.schedule(u, b); }
   @Post('plan') plan(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planPreview(u, b); }
   @Get('proposals') proposals(@CurrentUser() u: AuthUser) { return this.s.proposalList(u); }
+  @Post('proposals/:id/replan') replanProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalReplan(u, id, b); }
   @Post('proposals/:id/approve') approveProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.proposalApprove(u, id); }
   @Post('proposals/:id/dismiss') dismissProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalDismiss(u, id, b?.off === true || b?.off === '1'); }
   @Post('san-tho-delay/:id') delay(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setProposeDelay(u, id, b?.days); }

@@ -1,12 +1,13 @@
 import { Tag } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ProposalEditor } from '@/components/practice/ProposalEditor';
 import { dmy } from '@/lib/format';
 import { wdOf } from '@/lib/schedule';
 import { api } from '@/lib/server-api';
 import { approveProposalAction, dismissProposalAction } from '@/app/admin/(shell)/xep-thuc-hanh/actions';
 
-export interface SanThoProposal { studentId: number; name: string; license: string; fromDate: string; theoryEnd: string; warnings: string[]; items: { date: string; start: string; end: string; teacherName: string; plate: string; seats?: number }[] }
+export interface SanThoProposal { countMax?: number; teachers?: { id: number; name: string }[]; studentId: number; name: string; license: string; fromDate: string; theoryEnd: string; warnings: string[]; items: { date: string; start: string; end: string; teacherName: string; plate: string; seats?: number }[] }
 
 /** Lấy các đề xuất sân thô tự động đang chờ duyệt (rỗng nếu lỗi). */
 export async function loadProposals(): Promise<SanThoProposal[]> {
@@ -29,6 +30,7 @@ export function SanThoProposals({ proposals, back }: { proposals: SanThoProposal
             <ul className="mb-0 mt-2 list-none p-0 text-sm">{p.items.map((it, i) => <li key={i} className="py-0.5">{wdOf(it.date)} {dmy(it.date)} · {it.start}–{it.end} · {it.teacherName} · Xe {it.plate}{it.seats && it.seats > 1 ? ` · ghép nhóm ${it.seats} học viên` : ''}</li>)}</ul>
             <div className="mt-3 flex flex-wrap gap-2">
               <form action={approveProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><input type="hidden" name="back" value={back} /><Button type="submit">Duyệt xếp {p.items.length} buổi</Button></form>
+              <ProposalEditor studentId={p.studentId} name={p.name} fromDate={p.fromDate} count={p.items.length} countMax={p.countMax ?? p.items.length} teachers={p.teachers ?? []} />
               <form action={dismissProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><input type="hidden" name="back" value={back} /><Button type="submit" variant="secondary">Bỏ qua</Button></form>
               <form action={dismissProposalAction}><input type="hidden" name="studentId" value={p.studentId} /><input type="hidden" name="back" value={back} /><input type="hidden" name="off" value="1" /><Button type="submit" variant="secondary">Không đề xuất nữa</Button></form>
             </div>
