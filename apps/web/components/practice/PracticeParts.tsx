@@ -48,14 +48,15 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
   const toggle = (id: number) => setSel((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   // số buổi sa hình / DAT chọn riêng từng học viên (không nhập = xếp đủ phần còn thiếu)
   const [cnt, setCnt] = useState<Record<string, string>>({});
-  const counts = [...sel].flatMap((i) => (['sa_hinh', 'duong_truong'] as const).filter((c) => cnt[`${i}_${c}`] !== undefined && cnt[`${i}_${c}`] !== '').map((c) => `&n_${i}_${c}=${encodeURIComponent(cnt[`${i}_${c}`])}`));
-  const href = adminUrl('xep-thuc-hanh', { plan: 1, days }) + [...sel].map((i) => `&ids=${i}`).join('') + (counts.length ? '&cnt_set=1' + counts.join('') : '');
+  // Sa hình và DAT là hai gói riêng: mỗi nút chỉ xếp một loại (DAT chỉ xếp cho người đã xong sa hình)
+  const hrefFor = (c: 'sa_hinh' | 'duong_truong') => adminUrl('xep-thuc-hanh', { plan: 1, days, loai: c }) + [...sel].map((i) => `&ids=${i}`).join('') + ([...sel].some((i) => (cnt[`${i}_${c}`] ?? '') !== '') ? '&cnt_set=1' + [...sel].filter((i) => (cnt[`${i}_${c}`] ?? '') !== '').map((i) => `&n_${i}_${c}=${encodeURIComponent(cnt[`${i}_${c}`])}`).join('') : '');
+  const planBtn = (c: 'sa_hinh' | 'duong_truong', label: string) => <a key={c} href={hrefFor(c)} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-brand text-white' : 'pointer-events-none border-slate-300 bg-slate-100 text-slate-400'}`}>{label}{sel.size ? ` (${sel.size})` : ''}</a>;
   const setN = (id: number, c: string, v: string, max: number) => setCnt((m) => ({ ...m, [`${id}_${c}`]: v === '' ? '' : String(Math.max(0, Math.min(max, Math.trunc(Number(v)) || 0))) }));
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-1.5">Xếp trong <select value={days} onChange={(e) => setDays(e.target.value)} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2">{[7, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày tới</option>)}</select></label>
-        <a href={href} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-brand text-white' : 'pointer-events-none border-slate-300 bg-slate-100 text-slate-400'}`}>Xếp trọn gói cho học viên đã chọn ({sel.size})</a>
+        {planBtn('sa_hinh', 'Xếp trọn gói sa hình')}{planBtn('duong_truong', 'Xếp trọn gói DAT')}
         {hasThi ? <><a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' }) + [...sel].map((i) => `&ids=${i}`).join('')} aria-disabled={!sel.size} onClick={(e) => { if (!sel.size) e.preventDefault(); }} className={`inline-flex min-h-[36px] items-center rounded-lg border px-3 font-semibold ${sel.size ? 'border-brand bg-white text-brand' : 'pointer-events-none border-slate-200 bg-slate-100 text-slate-400'}`}>Ghép vào buổi thi thử{sel.size ? ` (${sel.size})` : ''}</a>
         <a href={adminUrl('xep-thuc-hanh', { nhom: 'thi_thu' })} className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand hover:text-brand">+ Mở buổi thi thử mới</a></> : null}
         <small className="text-slate-500">Tích chọn ở cột đầu tiên; ô số buổi Sa hình / DAT để trống = xếp đủ phần còn thiếu, hoặc nhập số buổi riêng cho từng người. Hệ thống đề xuất cả gói, bạn xem lại rồi mới lưu.</small>
