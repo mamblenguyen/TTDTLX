@@ -650,6 +650,12 @@ export class PracticeService {
     const groups = groupRows.length
       ? groupRows.filter((g: any) => g.teacherId && (g.vehicleId || g.category === 'thi_thu')).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
       : [];
+    // thầy được chọn cho cả nhóm nhưng không đủ điều kiện dạy hạng của học viên: nói rõ lý do thay vì chỉ báo "thiếu giờ trống"
+    if (shared.teacherId) for (const s of students) {
+      const t = s.teachers.find((x) => x.id === shared.teacherId);
+      const why = !t ? 'không nằm trong danh sách giáo viên của lớp/hạng này' : teacherIssues(t, 'Thực hành', s.classHang, days[0]).join(' ');
+      if (why) skipped.push({ id: s.id, name: s.name, reason: `Thầy đã chọn ${t ? t.name : ''} không xếp được: ${why}${t ? ' Vào hồ sơ giáo viên, mục Chuyên môn, tick hạng ' + (s.classHang ?? '') + ' (không điền chữ tự do).' : ''}` });
+    }
     const plan = students.length ? planPackage({ students, days, durations, sanThoMax: cfg.sanThoMax, vehicles, rowsByDay, slotsByTeacherDay, groups, caps, only: only?.length ? only : undefined, ...shared }) : { items: [] as PlanItem[], shortfalls: [] };
     return {
       days: nDays, maxPerSession: cfg.sanThoMax, skipped,
