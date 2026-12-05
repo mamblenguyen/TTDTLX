@@ -11,7 +11,7 @@ const validDate = (d: number, m: number, y: number) => y >= 1900 && y <= 2100 &&
 /** Mọi ngày dd/mm/yyyy trong chuỗi, đổi sang yyyy-mm-dd (bỏ ngày không hợp lệ). */
 export function datesIn(s: string): string[] {
   const out: string[] = [];
-  for (const m of s.matchAll(/(\d{1,2})\s*[\/\-.,]\s*(\d{1,2})\s*[\/\-.,]\s*(\d{4})/g)) { const d = +m[1], mo = +m[2], y = +m[3]; if (validDate(d, mo, y)) out.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`); }
+  for (const m of s.matchAll(/(\d\s?\d?)\s*[\/\-.,;:]\s*(\d\s?\d?)\s*[\/\-.,;:]\s*(\d{4})/g)) { const d = +m[1].replace(/\s/g, ''), mo = +m[2].replace(/\s/g, ''), y = +m[3]; if (validDate(d, mo, y)) out.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`); }
   return out;
 }
 const lines = (text: string) => text.split(/\r?\n/).map((l) => l.replace(/[|_~=]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -32,20 +32,62 @@ const idNumber = (text: string): string => {
   return m ? m[0] : '';
 };
 
+const HEADER_WORDS = /cong hoa|xa hoi|chu nghia|viet nam|doc lap|tu do|hanh phuc|can cuoc|cong dan|socialist|republic|identity|citizen|card|so no|ho va ten|full name|ngay sinh|gioi tinh|quoc tich|que quan|noi thuong|place of|date of|co gia tri|nationality|sex|origin|residence/;
+/** Dòng IN HOA 2–5 từ chỉ có chữ cái (họ tên in trên thẻ) khi không tìm được qua nhãn "Họ và tên". */
+function capsName(ls: string[]): string {
+  let best: string[] = [];
+  for (const l of ls) {
+    if (HEADER_WORDS.test(fold(l))) continue;
+    let run: string[] = [];
+    const flush = () => { if (run.length >= 2 && run.length <= 5 && run.length > best.length) best = run; run = []; };
+    for (const t of l.split(/\s+/)) { if (/^\p{L}{2,}$/u.test(t) && t === t.toUpperCase()) run.push(t); else flush(); }
+    flush();
+  }
+  return best.length ? titleCase(best.join(' ')) : '';
+}
+
+/** Họ phổ biến của người Việt: so không dấu rồi trả về dạng có dấu đúng (chữ in hoa trên thẻ hay bị đọc sai dấu: TRẤN → Trần). */
+const SURNAMES = new Map('Nguyễn Trần Lê Phạm Huỳnh Hoàng Phan Vũ Võ Đặng Bùi Đỗ Hồ Ngô Dương Lý Đinh Trịnh Đoàn Lương Mai Tô Trương Lâm Phùng Thái Châu Tăng Quách Cao Tạ Hà Diệp Triệu Hứa Giang Mạc Nông Vương Lưu Đào Tiêu Tôn Kiều Liêu Chu Kim'.split(' ').map((x) => [fold(x), x] as [string, string]));
+export function fixSurname(name: string): string {
+  const w = name.split(' '); if (w.length < 2) return name;
+  const s = SURNAMES.get(fold(w[0])); if (s) w[0] = s;
+  return w.join(' ');
+}
+/** Nơi thường trú: phần sau nhãn (cùng dòng, nhãn có thể bị đọc sai chính tả) cộng dòng kế tiếp. */
+function residence(ls: string[]): string {
+  const i = ls.findIndex((l) => /noi thuong tru|place of res|residen/.test(fold(l)));
+  if (i < 0) return '';
+  const same = ls[i].replace(/^.*?(?:residen\w*|res\w{0,6}|tru)\W*/i, '');
+  return [same, ls[i + 1] ?? ''].join(' ');
+}
+/** Địa chỉ đọc chữ: bỏ từ rác (có ký tự lạ); chỉ nhận khi còn dạng "..., ..., ..., Tỉnh" (>= 2 dấu phẩy). */
+function cleanAddr(s: string): string {
+  const toks = s.split(/\s+/).filter((t) => /^[\p{L}\d][\p{L}\d./-]*,?$/u.test(t) || t === ',');
+  const out = toks.join(' ').replace(/\s+,/g, ',').trim();
+  return (out.match(/,/g) ?? []).length >= 2 && out.length >= 15 ? out : '';
+}
+
 /** Mặt trước hoặc mặt sau CCCD (gộp chữ của cả hai mặt cũng được). */
 export function parseCccd(text: string): ScanFields {
   const ls = lines(text), f: ScanFields = {}, all = ls.join('\n');
   const so = idNumber(all); if (so) f.so = so;
-  const name = valueAfter(ls, /ho va ten|full name/);
-  if (name) { const n = cleanName(name); if (n.split(' ').length >= 2) f.ho_ten = titleCase(n); }
+  const nameAt = ls.findIndex((l) => /ho va ten|full name/.test(fold(l))), run = nameAt >= 0 ? capsName(ls.slice(nameAt, nameAt + 3)) : '';
+  const name = run || valueAfter(ls, /ho va ten|full name/);
+  if (name) { const n = cleanName(name); if (n.split(' ').length >= 2) f.ho_ten = fixSurname(titleCase(n)); }
+  if (!f.ho_ten) { const n = capsName(ls); if (n) f.ho_ten = fixSurname(n); }   // nhãn bị đọc hỏng: lấy dòng IN HOA giống họ tên
   const dobLine = ls.findIndex((l) => /ngay sinh|date of birth/.test(fold(l)));
   if (dobLine >= 0) { const d = datesIn(ls.slice(dobLine, dobLine + 2).join(' '))[0]; if (d) f.ngay_sinh = d; }
+  if (!f.ngay_sinh && f.so) {   // không thấy nhãn ngày sinh: lấy ngày có năm khớp với năm sinh trong số CCCD
+    const yr = cccdFromNumber(f.so)?.namSinh, d = yr ? datesIn(all).find((x) => Number(x.slice(0, 4)) === yr) : '';
+    if (d) f.ngay_sinh = d;
+  }
   const sex = fold(all).match(/(?:gioi tinh|sex)[^:\n]{0,12}:\s*(nam|nu)\b/); if (sex) f.gioi_tinh = sex[1] === 'nam' ? 'Nam' : 'Nữ';
-  const addr = valueAfter(ls, /noi thuong tru|place of residence/, 2); if (addr) f.dia_chi = addr;
+  const addr = cleanAddr(residence(ls)); if (addr) f.dia_chi = addr;
   const home = valueAfter(ls, /que quan|place of origin/, 1); if (home) f.que_quan = home;
   const issueLine = ls.findIndex((l) => /ngay,? ?thang,? ?nam|date of issue|ngay cap/.test(fold(l)));
   let issue = issueLine >= 0 ? datesIn(ls.slice(issueLine, issueLine + 2).join(' '))[0] : '';
-  if (!issue) issue = datesIn(all).find((d) => d !== f.ngay_sinh && d > (f.ngay_sinh ?? '')) ?? '';
+  const today = new Date().toISOString().slice(0, 10);   // ngày cấp không thể ở tương lai (loại ngày "có giá trị đến")
+  if (!issue) issue = datesIn(all).find((d) => d !== f.ngay_sinh && d > (f.ngay_sinh ?? '') && d <= today) ?? '';
   if (issue && issue !== f.ngay_sinh) f.ngay_cap = issue;
   const ff = fold(all);
   if (/quan ly hanh chinh ve trat tu xa hoi|quan ly hanh chinh/.test(ff)) f.noi_cap = 'Cục Cảnh sát quản lý hành chính về trật tự xã hội';
@@ -105,10 +147,12 @@ export function parseCccdQr(raw: string): ScanFields | null {
 export function vetOcrCccd(f: ScanFields, confidence: number): ScanFields {
   const out: ScanFields = {}, info = f.so ? cccdFromNumber(f.so) : null;
   if (f.so && info) { out.so = f.so; out.gioi_tinh = info.gioi_tinh; }
-  if (confidence < 65) return out;
+  // Ngày sinh có năm khớp năm sinh trong số CCCD hợp lệ: đã kiểm chéo nên tin được kể cả khi ảnh đọc kém
+  if (info && f.ngay_sinh && Number(f.ngay_sinh.slice(0, 4)) === info.namSinh) out.ngay_sinh = f.ngay_sinh;
+  if (confidence < 40 || (confidence < 65 && !out.ngay_sinh)) return out;   // ảnh quá kém: chỉ giữ phần đã kiểm chéo
   const words = (f.ho_ten ?? '').split(' ').filter(Boolean);
   if (f.ho_ten && words.length >= 2 && words.length <= 6 && words.every((w) => w.length >= 2) && words.filter((w) => w.length >= 3).length >= 1 && f.ho_ten.replace(/\s/g, '').length >= 6) out.ho_ten = f.ho_ten;
-  if (f.ngay_sinh && (!info || Number(f.ngay_sinh.slice(0, 4)) === info.namSinh)) out.ngay_sinh = f.ngay_sinh;
+  if (f.ngay_sinh && !info) out.ngay_sinh = f.ngay_sinh;
   if (f.dia_chi && f.dia_chi.length >= 10) out.dia_chi = f.dia_chi;
   if (f.ngay_cap && (!out.ngay_sinh || f.ngay_cap > out.ngay_sinh)) out.ngay_cap = f.ngay_cap;
   if (f.noi_cap) out.noi_cap = f.noi_cap;

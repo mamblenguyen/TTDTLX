@@ -3,7 +3,7 @@ import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { OfficeOnly } from '../auth/decorators';
-import { ScanFields, parseCccd, parseCccdQr, parseGplx, vetOcrCccd } from '../common/doc-scan';
+import { ScanFields, cccdFromNumber, parseCccd, parseCccdQr, parseGplx, vetOcrCccd } from '../common/doc-scan';
 
 const MAX_FILES = 3, MAX_BYTES = 10 * 1024 * 1024, TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 /** Gộp kết quả nhiều ảnh: trường nào đọc được trước (theo thứ tự ảnh) thì giữ. */
@@ -27,11 +27,34 @@ export class DocScanService implements OnModuleDestroy {
     return this.worker;
   }
   /** Đọc chữ từ một ảnh; các ảnh được xử lý lần lượt để không quá tải máy chủ. */
-  private recognize(buf: Buffer): Promise<{ text: string; confidence: number }> {
-    const run = async () => { const w = await this.getWorker(); const r = await w.recognize(buf); return { text: String(r.data.text ?? ''), confidence: Math.round(Number(r.data.confidence) || 0) }; };
+  private recognize(buf: Buffer, digits = false): Promise<{ text: string; confidence: number; so?: string }> {
+    const run = async () => {
+      const w = await this.getWorker(); const r = await w.recognize(buf);
+      let so: string | undefined;
+      if (digits) so = await this.rereadNumber(w, buf, r.data.words ?? []).catch(() => undefined);
+      return { text: String(r.data.text ?? ''), confidence: Math.round(Number(r.data.confidence) || 0), so };
+    };
     const p = this.chain.then(run, run);
     this.chain = p.catch(() => undefined);
     return p;
+  }
+
+  /**
+   * Đọc lại RIÊNG dòng số CCCD (chỉ nhận chữ số, một dòng): chữ số 1/4/7 hay bị lẫn khi đọc cả ảnh nhưng đọc riêng dòng số thì ổn định hơn nhiều.
+   * Trả số 12 chữ số hợp lệ (mã tỉnh, thế kỷ/giới tính) hoặc undefined.
+   */
+  private async rereadNumber(w: any, buf: Buffer, words: any[]): Promise<string | undefined> {
+    const nd = (x: any) => String(x?.text ?? '').replace(/\D/g, '').length;
+    const cand = words.filter((x) => nd(x) >= 9 && x.bbox).sort((a, b) => nd(b) - nd(a))[0];
+    if (!cand) return undefined;
+    const b = cand.bbox, pad = Math.round((b.y1 - b.y0) * 0.35);
+    const rectangle = { left: Math.max(0, b.x0 - pad), top: Math.max(0, b.y0 - pad), width: b.x1 - b.x0 + 2 * pad, height: b.y1 - b.y0 + 2 * pad };
+    try {
+      await w.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '7' });
+      const r = await w.recognize(buf, { rectangle });
+      const so = String(r.data.text ?? '').replace(/\D/g, '');
+      return cccdFromNumber(so) ? so : undefined;
+    } finally { await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' }); }
   }
 
   async scan(kind: string, files: { buffer: Buffer; mimetype: string; size: number; originalname?: string }[], qr = '', alt = false) {
@@ -45,14 +68,24 @@ export class DocScanService implements OnModuleDestroy {
     }
     const parse = kind === 'cccd' ? parseCccd : parseGplx, parts: ScanFields[] = [], confs: number[] = [];
     for (const f of files) {
-      try { const r = await this.recognize(f.buffer); parts.push(parse(r.text)); confs.push(r.confidence); }
+      try { const r = await this.recognize(f.buffer, kind === 'cccd'); const pf = parse(r.text); if (r.so) pf.so = r.so; parts.push(pf); confs.push(r.confidence); }
       catch (e: any) { this.log.warn(`OCR lỗi: ${e?.message ?? e}`); throw new BadRequestException('Không đọc được ảnh này. Hãy chụp lại rõ nét, đủ sáng, thấy đủ bốn góc giấy tờ.'); }
     }
-    // `alt`: các ảnh là CÙNG MỘT mặt xoay theo nhiều hướng (ảnh chụp ngang/ngược): chọn hướng đọc được nhiều thông tin tin cậy nhất
+    // `alt`: các ảnh là CÙNG MỘT mặt (nhiều ngưỡng tách chữ / hướng xoay): lấy bản đọc tốt nhất làm gốc, rồi với mỗi trường
+    // bỏ phiếu giữa các bản KHÁC có cùng số CCCD (cùng hướng, kiểm chéo bằng số); hòa phiếu thì theo bản tốt nhất
     if (alt && kind === 'cccd' && parts.length > 1) {
-      const score = (i: number) => Object.keys(vetOcrCccd(parts[i], confs[i])).length * 1000 + confs[i];
-      const best = parts.map((_, i) => i).sort((a, b) => score(b) - score(a))[0];
-      parts.splice(0, parts.length, parts[best]); confs.splice(0, confs.length, confs[best]);
+      const vet = parts.map((p, i) => vetOcrCccd(p, confs[i]));
+      const score = (i: number) => Object.keys(vet[i]).length * 1000 + confs[i];
+      const order = parts.map((_, i) => i).sort((a, b) => score(b) - score(a)), best = order[0];
+      const same = vet[best].so ? order.filter((i) => vet[i].so === vet[best].so) : [best];
+      const base = { ...parts[best] } as Record<string, string | undefined>;
+      for (const k of new Set(same.flatMap((i) => Object.keys(vet[i])))) {
+        const tally = new Map<string, number>();
+        for (const i of same) { const v = (vet[i] as Record<string, string | undefined>)[k]; if (v) tally.set(v, (tally.get(v) ?? 0) + 1); }
+        let win = '', n = 0; for (const [v, c] of tally) if (c > n) { win = v; n = c; }   // Map giữ thứ tự thêm vào: bản tốt nhất đứng trước
+        if (win) base[k] = win;
+      }
+      parts.splice(0, parts.length, base as ScanFields); confs.splice(0, confs.length, confs[best]);
     }
     const confidence = confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : 100;
     let fields = merge(parts), source: 'qr' | 'ocr' = 'ocr', message = '';

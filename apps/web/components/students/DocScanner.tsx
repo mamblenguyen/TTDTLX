@@ -29,6 +29,26 @@ async function rotated(file: File, deg: 90 | 270): Promise<File> {
     return blob ? new File([blob], `r${deg}.jpg`, { type: 'image/jpeg' }) : file;
   } catch { return file; }
 }
+/**
+ * Bản đen trắng chỉ giữ phần TỐI (chữ in đen trên thẻ), bỏ nền họa tiết nhiều màu: giúp đọc chữ chính xác hơn hẳn ảnh màu.
+ * Ngưỡng tính theo độ sáng trung vị của ảnh (`ratio` × trung vị); ảnh nhỏ được phóng lên ~1600px.
+ */
+async function darkText(file: File, ratio: number): Promise<File> {
+  try {
+    const bmp = await createImageBitmap(file), k = Math.min(2, Math.max(1, 1600 / Math.max(bmp.width, bmp.height)));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const ctx = c.getContext('2d')!; ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data, hist = new Array(256).fill(0);
+    for (let i = 0; i < d.length; i += 4) { const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]); d[i] = g; hist[g]++; }
+    const half = (c.width * c.height) / 2; let med = 128, s = 0;
+    for (let v = 0; v < 256; v++) { s += hist[v]; if (s >= half) { med = v; break; } }
+    const t = med * ratio;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] < t ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; }
+    ctx.putImageData(img, 0, 0);
+    const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+    return blob ? new File([blob], `dark${Math.round(ratio * 100)}.png`, { type: 'image/png' }) : file;
+  } catch { return file; }
+}
 /** Đặt giá trị cho ô của form (kể cả ô do React quản lý) và đánh dấu ô vừa tự điền. */
 function setField(form: HTMLFormElement, name: string, v: string): boolean {
   const el = form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null;
@@ -75,15 +95,22 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
   async function run(use: Partial<Record<SlotKey, File>>, only: 'front' | 'back') {
     const form = getForm(); if (!form) return;
     try {
-      const fd = new FormData(); fd.set('kind', 'cccd'); const hasQr = !!qrRef.current; if (hasQr) fd.set('qr', qrRef.current);
-      let list: (File | undefined)[];
-      if (hasQr) list = [use.cccd_front, use.cccd_back];
-      else if (only === 'back') list = [use.cccd_back];
-      else if (use.cccd_front) { list = [use.cccd_front, await rotated(use.cccd_front, 90), await rotated(use.cccd_front, 270)]; fd.set('alt', '1'); }   // không có QR: thử đọc chữ theo cả 3 hướng
-      else list = [];
-      for (const x of list) if (x) fd.append('files', x);
-      if (!hasQr && !list.some(Boolean)) return;
-      const res = await fetch('/api/doc-scan', { method: 'POST', body: fd, credentials: 'same-origin' }), data = await res.json().catch(() => ({}));
+      const hasQr = !!qrRef.current;
+      const post = async (list: (File | undefined)[], alt: boolean) => {
+        const fd = new FormData(); fd.set('kind', 'cccd'); if (hasQr) fd.set('qr', qrRef.current); if (alt) fd.set('alt', '1');
+        for (const x of list) if (x) fd.append('files', x);
+        const res = await fetch('/api/doc-scan', { method: 'POST', body: fd, credentials: 'same-origin' });
+        return { res, data: await res.json().catch(() => ({})) };
+      };
+      let r: { res: Response; data: any };
+      if (hasQr) r = await post([use.cccd_front, use.cccd_back], false);
+      else if (only === 'back') r = await post([use.cccd_back], false);
+      else if (use.cccd_front) {   // không có QR: đọc chữ từ ảnh chỉ giữ nét chữ đen (3 ngưỡng, bỏ phiếu); không thấy số CCCD thì thử thêm hai hướng xoay
+        const ds = [await darkText(use.cccd_front, 0.63), await darkText(use.cccd_front, 0.7), await darkText(use.cccd_front, 0.78)];
+        r = await post(ds, true);
+        if (r.res.ok && !r.data?.fields?.so) { const r2 = await post([await rotated(ds[0], 90), await rotated(ds[0], 270), await rotated(ds[2], 90)], true); if (r2.res.ok && r2.data?.fields?.so) r = r2; }
+      } else return;
+      const { res, data } = r;
       if (!res.ok) { setMsg({ ok: false, text: data?.message || 'Không quét được ảnh này.' }); return; }
       const fl: Fields = data.fields ?? {}, done: string[] = [], put = (n: string, v: string | undefined, label: string) => { if (v && setField(form, n, v) && label) done.push(label); };
       put('ho_ten', fl.ho_ten, 'Họ tên'); put('ngay_sinh', fl.ngay_sinh, 'Ngày sinh'); put('cccd', fl.so, 'Số CCCD'); put('dia_chi', fl.dia_chi, 'Địa chỉ');
