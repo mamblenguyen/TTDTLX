@@ -5,6 +5,8 @@ import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { ZALO_DEFAULT_TYPES, zaloTemplateMap } from '../common/notify-delivery';
 import { isEmail, sanitizeText } from '../common/fee-schedule';
+import { hostname } from 'os';
+import { OUTBOUND_KEY, OutboundSwitch, outboundDefault, outboundState, resetOutboundCache } from '../common/outbound-guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, isAdmin } from '../auth/access';
@@ -71,12 +73,15 @@ export class PagesService {
   /** notify_settings(): giá trị mặc định + đã lưu. */
   async notifySettings() {
     const d: Record<string, any> = { email_enabled: 1, email_delivery_verified: 0, sms_enabled: 0, sms_provider: 'esms', sms_api_key: '', sms_api_secret: '', sms_brandname: '', admin_email: '', zalo_oa_enabled: 0, zalo_cs_enabled: 0, zalo_oa_secret: '', zalo_cs_hours: 24, zalo_oa_token: '', zalo_refresh_token: '', zalo_app_id: '', zalo_app_secret: '', zalo_template_id: '', zalo_templates: '', zalo_param_name: 'ten_hoc_vien', zalo_param_title: 'tieu_de', zalo_param_content: 'noi_dung', zalo_dev_mode: 0, zalo_types: ZALO_DEFAULT_TYPES, email_types: '', vietqr_bank: '', vietqr_account: '', push_enabled: 1, push_types: '', contact_phone: '', contact_zalo: '', contact_center_name: '', contact_hours: '', contact_address: '', vietqr_account_name: '', momo_partner_code: '', momo_access_key: '', momo_secret_key: '', zalopay_app_id: '', zalopay_key1: '', zalopay_key2: '' };
-    return { ...d, ...((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings')) ?? {}) };
+    const st = outboundState(await this.settings.get<OutboundSwitch>(OUTBOUND_KEY));
+    return { ...d, ...((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings')) ?? {}), outbound_send: st.enabled ? 1 : 0, outbound_locked: st.locked ? 1 : 0, outbound_source: st.source, outbound_default: outboundDefault() ? 1 : 0 };
   }
   async saveNotifySettings(u: AuthUser, b: Record<string, any>) {
     const t = (k: string) => sanitizeText(b[k]), on = (k: string) => (b[k] ? 1 : 0), email = t('admin_email');
     const v = { email_enabled: on('email_enabled'), email_delivery_verified: on('email_delivery_verified'), admin_email: isEmail(email) ? email : '', sms_enabled: on('sms_enabled'), sms_provider: 'esms', sms_api_key: t('sms_api_key'), sms_api_secret: t('sms_api_secret'), sms_brandname: t('sms_brandname'), zalo_oa_enabled: on('zalo_oa_enabled'), zalo_cs_enabled: on('zalo_cs_enabled'), zalo_oa_secret: t('zalo_oa_secret'), zalo_cs_hours: Math.min(168, Math.max(1, parseInt(String(b.zalo_cs_hours ?? '24'), 10) || 24)), zalo_oa_token: t('zalo_oa_token'), zalo_refresh_token: t('zalo_refresh_token'), zalo_app_id: t('zalo_app_id'), zalo_app_secret: t('zalo_app_secret'), zalo_template_id: t('zalo_template_id').replace(/[^0-9]/g, ''), zalo_templates: Object.entries(zaloTemplateMap(String(b.zalo_templates ?? ''))).map(([k, v]) => `${k}=${v}`).join(','), zalo_param_name: t('zalo_param_name').replace(/[^A-Za-z0-9_]/g, '') || 'ten_hoc_vien', zalo_param_title: t('zalo_param_title').replace(/[^A-Za-z0-9_]/g, '') || 'tieu_de', zalo_param_content: t('zalo_param_content').replace(/[^A-Za-z0-9_]/g, '') || 'noi_dung', zalo_dev_mode: on('zalo_dev_mode'), zalo_types: cleanTypes(b.zalo_types) || ZALO_DEFAULT_TYPES, email_types: cleanTypes(b.email_types), vietqr_bank: t('vietqr_bank'), vietqr_account: t('vietqr_account'), push_enabled: on('push_enabled'), push_types: cleanTypes(b.push_types), contact_phone: t('contact_phone').replace(/[^0-9+ .()-]/g, '').slice(0, 30), contact_zalo: t('contact_zalo').slice(0, 200), contact_center_name: t('contact_center_name').slice(0, 100), contact_hours: t('contact_hours').slice(0, 200), contact_address: t('contact_address').slice(0, 300), vietqr_account_name: t('vietqr_account_name'), momo_partner_code: t('momo_partner_code'), momo_access_key: t('momo_access_key'), momo_secret_key: t('momo_secret_key'), zalopay_app_id: t('zalopay_app_id'), zalopay_key1: t('zalopay_key1'), zalopay_key2: t('zalopay_key2') };
     await this.settings.set(u, 'dtlx_qldt_notify_settings', v);
+    // chỉ đổi công tắc khi biểu mẫu Cài đặt có gửi kèm ô này (outbound_present); gọi API không kèm thì giữ nguyên, tránh vô tình tắt gửi thông báo
+    if (b.outbound_present !== undefined && !outboundState(null).locked) { await this.settings.set(u, OUTBOUND_KEY, { on: !!b.outbound_send, host: hostname() } satisfies OutboundSwitch); resetOutboundCache(); }
     await this.auditSvc.log(u, 'update', 'cai-dat', 0, 'Cài đặt thông báo');
     return { message: 'Đã lưu cài đặt thông báo.' };
   }
