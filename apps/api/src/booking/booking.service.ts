@@ -57,7 +57,12 @@ export class BookingService {
         if (ok) { notes.push(`${r.ten}: ${text} (đã đủ)`); continue; }
         const isFull = r.don_vi === 'gio' ? p.value + plan.hours + 1e-4 >= r.so_luong : r.don_vi === 'km' ? !!r.gio_kem && p.hours + plan.hours + 1e-4 >= r.gio_kem : p.value + plan.sessions + 1e-4 >= lim;
         if (isFull) { notes.push(`${r.ten}: ${text} (đã xếp đủ)`); full = true; continue; }
-        open = { name: r.ten, note: text + (plan.sessions ? ` · đã xếp thêm ${plan.sessions} buổi chờ học/chờ duyệt` : '') }; break;
+        // Ghi rõ cho học viên: đã học bao nhiêu, đã xếp (chờ học/chờ duyệt) bao nhiêu, còn đăng ký thêm được bao nhiêu
+        const unit = ({ buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' } as Record<string, string>)[r.don_vi] ?? '', f1 = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
+        const byHours = r.don_vi === 'gio' || (r.don_vi === 'km' && !!r.gio_kem);   // tính theo giờ: số giờ DAT/ban đêm...
+        const done = byHours ? (r.don_vi === 'km' ? p.hours : p.value) : p.value, need: number = byHours ? (r.don_vi === 'km' ? r.gio_kem ?? 0 : r.so_luong) : lim, queued = byHours ? plan.hours : plan.sessions;
+        const left = Math.max(0, need - done - queued), u = byHours ? 'giờ' : unit;
+        open = { name: r.ten, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · CÒN ĐĂNG KÝ THÊM ĐƯỢC ${f1(left)} ${u}` }; break;
       }
       if (!has) continue;
       const label = SESSION_CATEGORIES[cat][0];
