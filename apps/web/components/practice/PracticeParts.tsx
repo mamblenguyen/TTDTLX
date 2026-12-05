@@ -38,7 +38,7 @@ export interface QueueItem {
 const Needs = ({ n }: { n: { text: string }[] }) => (n.length ? <span className="flex flex-wrap gap-1">{n.map((x, i) => <Tag key={i} tone="warn">{x.text}</Tag>)}</span> : <Tag tone="ok">Đủ</Tag>);
 
 /** Bảng học viên chờ xếp thực hành: tick chọn nhiều người rồi "Xếp trọn gói" (xem trước cả gói); gợi ý từng người; nhắc học viên. */
-export function QueueTable({ items }: { items: QueueItem[] }) {
+export function QueueTable({ items, earlyDat = false }: { items: QueueItem[]; earlyDat?: boolean }) {
   const hasThi = items.some((s) => s.needs.some((n) => n.loai === 'thi_thu')), pickable = items.map((s) => s.id), [sel, setSel] = useState<Set<number>>(new Set()), [days, setDays] = useState('14');
   // đổi bộ lọc hạng: bỏ chọn các học viên đang bị ẩn để không xếp nhầm người ngoài bộ lọc
   useEffect(() => {
@@ -76,8 +76,8 @@ export function QueueTable({ items }: { items: QueueItem[] }) {
                 <td className="px-3 py-2.5"><Needs n={s.needs} />{s.plan && (s.plan.sa_hinh > 0 || s.plan.duong_truong > 0) ? <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5 text-[13px] text-slate-600">{([['sa_hinh', 'Sa hình', s.plan.sa_hinh], ['duong_truong', 'DAT', s.plan.duong_truong]] as const).filter(([, , max]) => max > 0).map(([c, l, max]) => <label key={c} className="flex items-center gap-1.5">{l}<input type="number" min={0} max={max} inputMode="numeric" value={cnt[`${s.id}_${c}`] ?? ''} placeholder={String(max)} onChange={(e) => setN(s.id, c, e.target.value, max)} aria-label={`Số buổi ${l} của ${s.name}`} className="min-h-[32px] w-16 rounded-lg border border-slate-300 bg-white px-2 text-sm" /><small className="text-slate-500">/ {max} buổi</small></label>)}</div> : null}</td>
                 <td className="px-3 py-2.5">{s.upcoming ? <><strong>{s.upcoming}</strong> buổi<small className="block text-slate-500">{when(s.next)}</small></> : <span className="text-slate-400">Chưa có</span>}</td>
                 <td className="px-3 py-2.5"><div className="flex flex-wrap items-center gap-1.5">
-                  {CATS.filter(([k, , need]) => s.needs.some((n) => n.loai && need.includes(n.loai)) && !(s.early && k === 'duong_truong')).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
-                  {s.early && s.needs.some((n) => n.loai === 'duong_truong') ? <small className="text-slate-500" title="Học sớm chỉ được sân thô và sa hình; đường trường (DAT) mở khi xong lý thuyết">DAT mở sau {s.theoryEnd ? dmy(s.theoryEnd) : 'khi xong lý thuyết'}</small> : null}
+                  {CATS.filter(([k, , need]) => s.needs.some((n) => n.loai && need.includes(n.loai)) && !(s.early && k === 'duong_truong' && !earlyDat)).map(([k, l]) => <a key={k} href={adminUrl('xep-thuc-hanh', { id: s.id, loai: k })} className={linkBtn}>{l}</a>)}
+                  {s.early && !earlyDat && s.needs.some((n) => n.loai === 'duong_truong') ? <small className="text-slate-500" title="Học sớm chỉ được sân thô và sa hình; đường trường (DAT) mở khi xong lý thuyết">DAT mở sau {s.theoryEnd ? dmy(s.theoryEnd) : 'khi xong lý thuyết'}</small> : null}
                   <ConfirmForm action={remindPracticeAction} fields={{ studentId: s.id }} label="Nhắc học viên" variant="secondary" confirm={`Gửi nhắc phần thực hành còn thiếu cho ${s.name}?`} /></div></td>
               </tr>
             ))}

@@ -36,10 +36,10 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
 const dmy = (d: string) => d.split('-').reverse().join('/');
 /** Học viên chỉ được học sớm sân thô và sa hình: bỏ các nội dung còn lại khỏi phần cần xếp. */
-const restrictNeeds = (needs: Need[], access: PracticeAccess): Need[] => (access === 'early' ? needs.filter((n) => n.loai === 'sa_hinh') : needs);
+const restrictNeeds = (needs: Need[], access: PracticeAccess, earlyDat = false): Need[] => (access === 'early' ? needs.filter((n) => n.loai === 'sa_hinh' || (earlyDat && (n.loai === 'duong_truong' || n.loai === 'ban_dem'))) : needs);
 const ACTIVE = ['Đang học', 'Chờ thi'];
 const BLOCKED_MSG = 'Học viên đang học lý thuyết và chưa được bật học thực hành sớm. Hãy bật ở Chờ xếp thực hành → Học viên đang học lý thuyết.';
-const EARLY_MSG = 'Học viên đang học lý thuyết: chỉ xếp được sân thô và sa hình. DAT và các nội dung khác xếp sau khi xong lý thuyết.';
+const EARLY_MSG = 'Học viên đang học lý thuyết: chỉ xếp được sân thô và sa hình. DAT và các nội dung khác xếp sau khi xong lý thuyết (hoặc bật "Cho học sớm xếp DAT" ở Cài đặt → Sân thô).';
 const isCategory = (v: unknown): v is SuggestCategory => (SUGGEST_CATEGORIES as readonly string[]).includes(String(v));
 
 @Injectable()
@@ -48,6 +48,8 @@ export class PracticeService {
 
   /* ---------- cấu hình sân thô ---------- */
   async config() { return this.sessions.practiceConfig(); }
+  /** Cài đặt "cho học viên học sớm xếp DAT". */
+  private async earlyDatOn() { return (await this.config()).earlyDat; }
   /** Các buổi sân thô sắp tới (chưa điểm danh) kèm học viên đã có và số chỗ còn trống, để thêm học viên vào nhanh. */
   /** Các buổi nhóm sắp tới (thi thử): kể cả buổi mới tạo chưa có học viên, để ghép thêm người. */
   async groupSessions(u: AuthUser, q: Record<string, any>) {
@@ -72,7 +74,7 @@ export class PracticeService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const sessionId = Number(b?.sessionId) || 0, ids = [...new Set((Array.isArray(b?.studentIds) ? b.studentIds : []).map(Number).filter((n: number) => n > 0))].slice(0, 200) as number[];
     if (!sessionId || !ids.length) throw new BadRequestException('Chưa chọn buổi hoặc học viên.');
-    const results: { studentId: number; name: string; ok: boolean; message: string }[] = [];
+    const results: { studentId: number; name: string; ok: boolean; message: string }[] = [], earlyDat = await this.earlyDatOn();
     let last: any = null;
     for (const id of ids) {
       const st = await this.prisma.student.findUnique({ where: { id }, select: { fullName: true, status: true } });
@@ -81,7 +83,7 @@ export class PracticeService {
         if (INACTIVE_STATUSES.includes(st.status)) throw new BadRequestException('Học viên đang bảo lưu/nghỉ.');
         const acc = await this.accessOf(id);
         const cur = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { category: true } });
-        if (!cur || !categoryAllowed(acc, cur.category ?? '')) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
+        if (!cur || !categoryAllowed(acc, cur.category ?? '', earlyDat)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
         last = await this.sessions.joinGroup(u, sessionId, id);
         const msg = `${SESSION_CATEGORIES[last.category ?? 'thi_thu']?.[0] ?? 'Buổi thực hành'} ngày ${dmy(last.date)} ${last.start}–${last.end}${last.teacherName ? ' · ' + teacherTitle(last.teacherName) : ''}${last.vehicleName ? ' · Xe ' + last.vehicleName : ''}${last.location ? ' · ' + last.location : ''} (học nhóm).`;
         await this.notify.send('hoc_vien', id, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${sessionId}-${id}`).catch(() => false);
@@ -294,10 +296,10 @@ export class PracticeService {
   /** Danh sách "Chờ xếp thực hành": đã xong lý thuyết, còn thiếu nội dung thực hành bắt buộc. Chưa có buổi sắp tới được đưa lên đầu. */
   async queue(u: AuthUser, q: { mine?: string }) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
-    const rows = await this.candidates(q.mine === '1' ? { ownerId: u.entityId } : {});
+    const rows = await this.candidates(q.mine === '1' ? { ownerId: u.entityId } : {}), earlyDat = await this.earlyDatOn();
     const items = [];
     for (const r of rows) {
-      const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access), st = sanThoInfo(items0), want = this.wantOf(r);
+      const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access, earlyDat), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
       const upBy = await this.upcomingBy(r.id);   // số buổi sa hình / DAT còn phải xếp (trừ buổi đã xếp sắp tới) để người sắp lịch chọn từng người
       const sa = needs.find((n) => n.loai === 'sa_hinh'), dt = needs.find((n) => n.loai === 'duong_truong'), dh = 2;
@@ -307,7 +309,7 @@ export class PracticeService {
         sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
     }
     items.sort((a, b) => Number(a.upcoming > 0) - Number(b.upcoming > 0) || a.theoryEnd.localeCompare(b.theoryEnd));
-    return { items, mine: q.mine === '1' };
+    return { items, mine: q.mine === '1', earlyDat };
   }
 
   /** Thầy: ưu tiên thầy thực hành của lớp; lớp chưa gán thì lấy mọi thầy dạy thực hành đang làm việc. */
@@ -339,7 +341,7 @@ export class PracticeService {
     if (INACTIVE_STATUSES.includes(st.status)) return { ...base, suggestions: [], warning: 'Học viên đang bảo lưu/nghỉ.' };
     const acc = await this.accessOf(studentId);
     if (acc === 'blocked') return { ...base, suggestions: [], warning: BLOCKED_MSG };
-    if (!categoryAllowed(acc, category)) return { ...base, suggestions: [], warning: EARLY_MSG };
+    if (!categoryAllowed(acc, category, await this.earlyDatOn())) return { ...base, suggestions: [], warning: EARLY_MSG };
     // Lớp là tùy chọn: có lớp thì ưu tiên thầy của lớp; không có thì lấy mọi thầy thực hành đang làm việc và xét theo hạng học viên đăng ký.
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
     if (st.classId && !cls) return { ...base, suggestions: [], warning: 'Không tìm thấy lớp của học viên.' };
@@ -377,7 +379,7 @@ export class PracticeService {
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true, fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const acc = await this.accessOf(studentId);
-    if (!categoryAllowed(acc, category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
+    if (!categoryAllowed(acc, category, await this.earlyDatOn())) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
     const joinId = Number(b.joinSessionId) || 0;
     if (joinId) {
       if (!isGroupCategory(category)) throw new BadRequestException('Chỉ buổi sân thô hoặc thi thử mới ghép nhiều học viên.');
@@ -618,7 +620,7 @@ export class PracticeService {
       const cls = r.classId ? classes.get(r.classId) : null, items0 = (await this.progress.forStudent(id))?.items ?? [];
       const up = await this.upcomingBy(id), upSan = up[SAN_THO]?.count ?? 0;
       // trừ phần đã có buổi sắp tới
-      const needs = restrictNeeds(practiceNeeds(items0), r.access).map((n) => {
+      const needs = restrictNeeds(practiceNeeds(items0), r.access, cfg.earlyDat).map((n) => {
         if (n.loai === 'sa_hinh') return { ...n, sessions: Math.max(0, n.sessions - (up['sa_hinh']?.count ?? 0)) };
         if (n.loai === 'thi_thu') return { ...n, sessions: Math.max(0, n.sessions - (up['thi_thu']?.count ?? 0)) };
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
@@ -627,7 +629,7 @@ export class PracticeService {
       const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
-      if (only?.length === 1 && only[0] === 'duong_truong' && r.access === 'early') { skipped.push({ id, name: r.fullName, reason: `Học viên đang học sớm: chỉ xếp được sân thô và sa hình. DAT mở sau khi xong lý thuyết${dataOf(r).theory?.endDate ? ' (' + dmy(String(dataOf(r).theory.endDate)) + ')' : ''}.` }); continue; }
+      if (only?.length === 1 && only[0] === 'duong_truong' && r.access === 'early' && !cfg.earlyDat) { skipped.push({ id, name: r.fullName, reason: `Học viên đang học sớm: chỉ xếp được sân thô và sa hình. DAT mở sau khi xong lý thuyết${dataOf(r).theory?.endDate ? ' (' + dmy(String(dataOf(r).theory.endDate)) + ')' : ''}.` }); continue; }
       if (only?.length === 1 && (only[0] === 'sa_hinh' || only[0] === 'duong_truong') && !(only[0] === 'sa_hinh' ? needs.some((n) => n.loai === 'sa_hinh') : needs.some((n) => n.loai === 'duong_truong'))) { skipped.push({ id, name: r.fullName, reason: only[0] === 'sa_hinh' ? 'Không còn buổi sa hình cần xếp (đã đủ hoặc đã có buổi sắp tới).' : 'Không còn buổi DAT cần xếp (đã đủ hoặc đã có buổi sắp tới).' }); continue; }
       if (!sanThoRemaining && needs.length && !needs.some((n) => ['sa_hinh', 'duong_truong', 'ban_dem', 'thi_thu'].includes(n.loai))) { skipped.push({ id, name: r.fullName, reason: `Hạng ${cls?.licenseClass ?? r.licenseClass ?? ''} chỉ còn ${needs.map((n) => n.label).join(', ')} — không có nội dung nào để tự xếp, hãy xếp thủ công.` }); continue; }
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
@@ -676,7 +678,7 @@ export class PracticeService {
     if (!raw.length) throw new BadRequestException('Chưa chọn buổi nào để xếp.');
     const items: (PlanItem & { seats?: number })[] = raw.map((x) => ({ key: String(x?.key ?? ''), studentId: Number(x?.studentId) || 0, category: x?.category, date: String(x?.date ?? ''), start: String(x?.start ?? ''), end: String(x?.end ?? ''), teacherId: Number(x?.teacherId) || 0, teacherName: '', vehicleId: Number(x?.vehicleId) || 0, plate: '', night: false, joinSessionId: Number(x?.joinSessionId) || undefined, group: x?.group ? String(x.group).slice(0, 20) : undefined, seats: Number(x?.seats) || undefined }));
     for (const it of items) if (!it.studentId || !(PLAN_ORDER as string[]).includes(it.category) || !isDate(it.date) || !/^\d{2}:\d{2}$/.test(it.start) || !/^\d{2}:\d{2}$/.test(it.end)) throw new BadRequestException('Dữ liệu gói thực hành không hợp lệ. Hãy xem lại gói rồi thử lại.');
-    const results: { key: string; studentId: number; ok: boolean; message: string }[] = [], accessCache = new Map<number, PracticeAccess>();
+    const results: { key: string; studentId: number; ok: boolean; message: string }[] = [], accessCache = new Map<number, PracticeAccess>(), earlyDatPlan = await this.earlyDatOn();
     const okRows: { it: PlanItem; ev: any }[] = [], groupSession = new Map<string, number>(), students = new Map<number, { fullName: string; classId: number | null; phone: string | null }>(), locations = new Map<number, string | null>();
     for (const it of items) {
       try {
@@ -688,7 +690,7 @@ export class PracticeService {
         }
         const st = students.get(it.studentId)!;
         let acc = accessCache.get(it.studentId); if (!acc) { acc = await this.accessOf(it.studentId); accessCache.set(it.studentId, acc); }
-        if (!categoryAllowed(acc, it.category)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
+        if (!categoryAllowed(acc, it.category, earlyDatPlan)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
         let ev: any;
         const joinId = isGroupCategory(it.category) ? (it.joinSessionId || (it.group ? groupSession.get(it.group) : 0) || 0) : 0;
         if (joinId) ev = await this.sessions.joinGroup(u, joinId, it.studentId);

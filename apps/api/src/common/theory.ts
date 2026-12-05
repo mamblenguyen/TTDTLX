@@ -165,4 +165,5 @@ export function practiceAccess(cfg: TheoryConfig, license: string | null | undef
   if (theoryFinished(th, now)) return { access: 'full', noTheory: false, unscheduled: false };
   return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
 }
-export const categoryAllowed = (access: PracticeAccess, category: string): boolean => access === 'full' || (access === 'early' && EARLY_CATEGORIES.includes(category));
+/** `earlyDat` (cài đặt): cho học viên học sớm cũng được xếp đường trường (DAT). */
+export const categoryAllowed = (access: PracticeAccess, category: string, earlyDat = false): boolean => access === 'full' || (access === 'early' && (EARLY_CATEGORIES.includes(category) || (earlyDat && category === 'duong_truong')));
