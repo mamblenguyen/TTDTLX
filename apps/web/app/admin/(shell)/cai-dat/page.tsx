@@ -7,6 +7,7 @@ import { BizField } from '@/components/forms/BizForm';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
+import { PanelTabs } from '@/components/ui/PanelTabs';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
@@ -21,8 +22,8 @@ type S = Record<string, any>;
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 
 /** Nhóm cài đặt đóng/mở: ô trong nhóm đóng vẫn được lưu cùng biểu mẫu. */
-const Section = ({ title, hint, children, open }: { title: ReactNode; hint?: ReactNode; children: ReactNode; open?: boolean }) => (
-  <details open={open} className="mb-3 rounded-xl border border-slate-200 bg-white px-4"><summary className="cursor-pointer py-3 text-base font-bold text-slate-800">{title}</summary><div className="pb-2">{hint ? <p className="mb-3 mt-0 text-[13px] leading-relaxed text-slate-500">{hint}</p> : null}{children}</div></details>
+const Section = ({ title, hint, children }: { title: ReactNode; hint?: ReactNode; children: ReactNode }) => (
+  <section className="mb-4 rounded-xl border border-slate-200 bg-white px-4 pb-1 pt-3"><h3 className="m-0 text-[15px] font-bold text-slate-800">{title}</h3>{hint ? <p className="mb-3 mt-1 text-[13px] text-slate-500">{hint}</p> : <div className="mb-3" />}{children}</section>
 );
 const Check = ({ name, checked, children }: { name: string; checked: boolean; children: ReactNode }) => <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" name={name} value="1" defaultChecked={checked} className="mt-0.5 size-4 accent-brand" /><span>{children}</span></label>;
 const Types = ({ name, selected }: { name: string; selected: string[] }) => <div className="mb-1 grid gap-1 sm:grid-cols-2">{TYPES.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" name={name} value={k} defaultChecked={selected.includes(k)} className="size-4 accent-brand" />{l}</label>)}</div>;
@@ -42,26 +43,46 @@ export default async function SettingsPage() {
   const row = (k: string, param: ReactNode) => <tr key={k} className="border-t border-slate-100"><td className="px-3 py-2.5"><label className="flex items-center gap-2"><input type="checkbox" name={`${k}_enabled`} value="1" defaultChecked={!!g?.[k].enabled} className="size-4 accent-brand" /><strong>{L[k] ?? k}</strong></label></td><td className="px-3 py-2.5"><input type="time" name={`${k}_time`} defaultValue={g?.[k].time} required className={sel} /></td><td className="px-3 py-2.5">{param}</td></tr>;
   const num = (name: string, val: unknown, min: number, max: number) => <input type="number" name={name} min={min} max={max} defaultValue={String(val)} className={`${sel} w-20`} />;
 
+
+  const DEF: string = 'chung';
+  const TABS = [
+    { id: 'chung', label: <>Chung <Tag tone={s.outbound_send ? 'ok' : 'warn'}>{s.outbound_send ? 'Đang gửi' : 'Đã tắt gửi'}</Tag></> },
+    { id: 'app', label: 'Thông báo đẩy' },
+    { id: 'zalo', label: <>Zalo {z ? <Tag tone={z.ready ? 'ok' : 'warn'}>{z.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}</Tag> : null}</> },
+    { id: 'email', label: 'Thư điện tử & SMS' },
+    { id: 'pay', label: 'Thanh toán' },
+    ...(g ? [{ id: 'lich', label: 'Lịch gửi tự động' }] : []),
+    { id: 'thu', label: 'Gửi thử & nhật ký' },
+  ];
+  const SETTING_TABS = 'chung app zalo email pay';
+
   return (
     <>
       <PageHeader me={me} slug="cai-dat" title="Cài đặt thông báo" pending={shell.pending} />
+      <PanelTabs tabs={TABS} initial={DEF} />
+      <div data-panel={SETTING_TABS} hidden={!SETTING_TABS.split(' ').includes(DEF)}>
       <Card className="mb-5">
+        <p className="mb-3 mt-0 text-[13px] text-slate-500">Các tab Chung, Thông báo đẩy, Zalo, Thư điện tử & SMS và Thanh toán dùng chung một nút <strong>Lưu cài đặt</strong> ở cuối trang.</p>
         <ActionForm action={saveSettingsAction} submit="Lưu cài đặt" className="max-w-[1100px]">
-          <Section title="Thư điện tử" open>
-            <Check name="email_enabled" checked={!!s.email_enabled}>Bật gửi Thư điện tử thông báo</Check>
-            <Check name="email_delivery_verified" checked={!!s.email_delivery_verified}>Tôi đã kiểm tra Thư điện tử/SMTP gửi thành công<br /><small className="text-slate-500">Chỉ bật ô này sau khi xử lý lỗi tiện ích gửi thư SMTP. Nếu chưa bật, thông báo vẫn lưu trong hệ thống nhưng không gọi dịch vụ Thư điện tử, nên không làm lỗi thao tác lưu.</small></Check>
-            {T('admin_email', 'Thư điện tử nhận cảnh báo chung (Quản trị viên)')}
+<div data-panel="chung" hidden={DEF !== 'chung'}>
+          <Section title={<>Gửi thông báo ra ngoài (Push, Email, SMS, Zalo) <Tag tone={s.outbound_send ? 'ok' : 'warn'}>{s.outbound_send ? 'Đang bật' : 'Đang tắt'}</Tag></>} hint="Công tắc tổng. Tắt thì hệ thống không gửi gì tới điện thoại, thư hay Zalo của người dùng (vẫn lưu thông báo trong ứng dụng). Máy chạy thử (local) nên để tắt vì dữ liệu sao từ server thật chứa thiết bị của người dùng thật.">
+            {s.outbound_locked ? <p className="mb-3 text-sm text-slate-600">Đang bị khóa bởi biến môi trường <code>NOTIFY_SEND_ENABLED</code> của máy chủ ({s.outbound_send ? 'bật' : 'tắt'}). Muốn đổi, sửa biến này rồi khởi động lại.</p> : null}
+            <label className="mb-3 flex items-start gap-2 text-sm"><input type="hidden" name="outbound_present" value="1" /><input type="checkbox" name="outbound_send" value="1" defaultChecked={!!s.outbound_send} disabled={!!s.outbound_locked} className="mt-0.5 size-4 accent-brand" /><span>Cho phép gửi thông báo ra ngoài từ máy chủ này{!s.outbound_locked ? <small className="block text-slate-500">Mặc định của máy này: {s.outbound_default ? 'bật (máy chủ thật)' : 'tắt (máy thử)'}. Công tắc chỉ có hiệu lực trên đúng máy chủ đã lưu.</small> : null}</span></label>
           </Section>
           <Section title="Thông tin liên hệ & trợ giúp" hint="Hiển thị cho học viên, giáo viên và người sắp lịch ở nút “Gọi trung tâm”, trang Trợ giúp và màn hình hướng dẫn.">
             <Grid>{T('contact_phone', 'Số điện thoại / hotline')}{T('contact_zalo', 'Liên kết Zalo (https://zalo.me/…)')}</Grid>
             {T('contact_center_name', 'Tên trung tâm (mở đầu tin báo Zalo)')}
             <Grid>{T('contact_hours', 'Giờ làm việc')}{T('contact_address', 'Địa chỉ trung tâm')}</Grid>
           </Section>
+</div>
+<div data-panel="app" hidden={DEF !== 'app'}>
           <Section title="Thông báo đẩy trên ứng dụng (miễn phí)" hint="Gửi thẳng tới điện thoại / máy tính đã cài ứng dụng và bấm “Bật thông báo lịch học” (cần HTTPS). Không tốn phí như Zalo ZNS hay SMS, nên có thể bật cho mọi loại tin.">
             <Check name="push_enabled" checked={!(s.push_enabled === 0 || s.push_enabled === '0')}>Bật thông báo đẩy</Check>
             <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Loại thông báo gửi đẩy</span><Types name="push_types" selected={list('push_types')} />
             <p className="mb-0 mt-1 text-xs text-slate-500">Không tick loại nào = gửi mọi loại thông báo.</p>
           </Section>
+</div>
+<div data-panel="zalo" hidden={DEF !== 'zalo'}>
           {z ? (
             <Section title={<>Zalo OA: bảng kiểm cấu hình <Tag tone={z.ready ? 'ok' : 'warn'}>{z.ready ? 'Sẵn sàng' : 'Chưa sẵn sàng'}</Tag></>}>
               <ul className="m-0 mb-2 grid list-none gap-1.5 p-0">
@@ -84,6 +105,16 @@ export default async function SettingsPage() {
               <Grid>{T('zalo_app_id', 'App ID')}{T('zalo_app_secret', 'App Secret')}</Grid>{T('zalo_refresh_token', 'Refresh token')}</details>
             <Check name="zalo_dev_mode" checked={!!s.zalo_dev_mode}>Chế độ thử (development): chỉ gửi tới số điện thoại đã đăng ký thử với Zalo</Check>
             <span className="mb-1.5 block text-[13px] font-bold text-slate-700">Loại thông báo gửi qua Zalo</span><Types name="zalo_types" selected={list('zalo_types', 'debt,schedule')} />
+            <p className="mb-0 mt-1 text-xs text-slate-500">Không tick loại nào = gửi mọi loại thông báo.</p>
+          </Section>
+</div>
+<div data-panel="email" hidden={DEF !== 'email'}>
+          <Section title="Thư điện tử (SMTP)">
+            <Check name="email_enabled" checked={!!s.email_enabled}>Bật gửi Thư điện tử thông báo</Check>
+            <Check name="email_delivery_verified" checked={!!s.email_delivery_verified}>Tôi đã kiểm tra Thư điện tử/SMTP gửi thành công<br /><small className="text-slate-500">Chỉ bật ô này sau khi xử lý lỗi tiện ích gửi thư SMTP. Nếu chưa bật, thông báo vẫn lưu trong hệ thống nhưng không gọi dịch vụ Thư điện tử, nên không làm lỗi thao tác lưu.</small></Check>
+            {T('admin_email', 'Thư điện tử nhận cảnh báo chung (Quản trị viên)')}
+          </Section>
+          <Section title="Loại thông báo gửi qua thư điện tử">
             <span className="mb-1.5 mt-3 block text-[13px] font-bold text-slate-700">Loại thông báo gửi qua Thư điện tử</span><Types name="email_types" selected={list('email_types')} />
             <p className="mb-0 mt-1 text-xs text-slate-500">Không tick loại nào = gửi mọi loại thông báo.</p>
           </Section>
@@ -91,14 +122,19 @@ export default async function SettingsPage() {
             <Check name="sms_enabled" checked={!!s.sms_enabled}>Bật gửi SMS</Check>
             <Grid>{T('sms_api_key', 'API Key')}{T('sms_api_secret', 'Secret Key')}</Grid>{T('sms_brandname', 'Brandname (nếu có)')}
           </Section>
+</div>
+<div data-panel="pay" hidden={DEF !== 'pay'}>
           <Section title="Thanh toán trực tuyến" hint="Lưu sẵn thông tin tích hợp. Chức năng tạo giao dịch chỉ được bật sau khi trung tâm cung cấp và kiểm tra API chính thức.">
             <Grid>{T('vietqr_bank', 'VietQR — ngân hàng')}{T('vietqr_account', 'Số tài khoản')}</Grid>{T('vietqr_account_name', 'Chủ tài khoản VietQR')}
             <Grid>{T('momo_partner_code', 'MoMo Partner Code')}{T('momo_access_key', 'MoMo Access Key')}</Grid>{T('momo_secret_key', 'MoMo Secret Key')}
             <Grid>{T('zalopay_app_id', 'ZaloPay App ID')}{T('zalopay_key1', 'ZaloPay Key 1')}</Grid>{T('zalopay_key2', 'ZaloPay Key 2')}
           </Section>
+</div>
         </ActionForm>
       </Card>
+      </div>
 
+      <div data-panel="lich" hidden={DEF !== 'lich'}>
       {g ? (
         <Card className="mb-5">
           <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch gửi thông báo tự động</h2>
@@ -118,7 +154,9 @@ export default async function SettingsPage() {
           </ActionForm>
         </Card>
       ) : null}
+      </div>
 
+      <div data-panel="thu" hidden={DEF !== 'thu'}>
       <Card className="mb-5">
         <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Gửi thử</h2>
         <p className="mb-3 mt-0 text-[13px] text-slate-500">Lưu cài đặt trước, rồi gửi thử tới số điện thoại / email của bạn để kiểm tra kênh đã chạy đúng.</p>
@@ -140,6 +178,7 @@ export default async function SettingsPage() {
           ))}</ul>
         ) : <p className="m-0 text-sm text-slate-500">Chưa có lần gửi nào.</p>}
       </Card>
+      </div>
     </>
   );
 }

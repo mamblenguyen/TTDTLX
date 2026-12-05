@@ -3,6 +3,7 @@ import { createTransport } from 'nodemailer';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from './settings.service';
 import { PushService } from './push.service';
+import { outboundAllowed } from './outbound-guard';
 import { ZaloQueueService } from './zalo-queue.service';
 import { ZaloContactService } from './zalo-contact.service';
 import { CsRequest, csRequest, csText } from './zalo-cs';
@@ -158,19 +159,21 @@ export class NotifyService {
   /** SMTP qua biến môi trường SMTP_HOST/PORT/USER/PASS/FROM (không lưu trong DB). */
   private async smtp(to: string, subject: string, text: string) {
     const host = process.env.SMTP_HOST;
-    if (!host) return;
+    if (!host || !(await outboundAllowed(this.settings))) return;
     const port = Number(process.env.SMTP_PORT || 587);
     const t = createTransport({ host, port, secure: port === 465, auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? '' } : undefined });
     await t.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text });
   }
 
   private async esms(body: object) {
+    if (!(await outboundAllowed(this.settings))) return;
     const res = await fetch('https://rest.esms.vn/MainService.svc/json/SendMultipleMessage_V4_post_json/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error('eSMS HTTP ' + res.status);
   }
 
   /** Gọi ZNS; token hết hạn thì làm mới bằng refresh token (OAuth v4) rồi gửi lại một lần. Lỗi của Zalo được ném kèm mã để dễ tra. */
   private async zns(req: { url: string; body: object }, retried = false): Promise<void> {
+    if (!(await outboundAllowed(this.settings))) { this.log.warn('Bỏ qua gửi Zalo (máy dev; bật ở Cài đặt › Gửi thông báo ra ngoài).'); return; }
     const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
     const res = await fetch(req.url, { method: 'POST', headers: { 'content-type': 'application/json', access_token: String(s.zalo_oa_token ?? '') }, body: JSON.stringify(req.body), signal: AbortSignal.timeout(10000) });
     const j: any = await res.json().catch(() => ({}));

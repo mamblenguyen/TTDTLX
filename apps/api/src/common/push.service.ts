@@ -5,6 +5,7 @@ import { SettingsService } from './settings.service';
 import { CurrentUser } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { typeAllowed } from './notify-delivery';
+import { outboundAllowed } from './outbound-guard';
 
 interface Sub { endpoint: string; keys: { p256dh: string; auth: string }; at: number }
 export interface PushPayload { title: string; body: string; url: string; tag?: string; notificationId?: number }
@@ -91,6 +92,7 @@ export class PushService {
   async sendTo(role: string, id: number, p: PushPayload): Promise<number> {
     const subs = await this.subsOf(role, id);
     if (!subs.length) return 0;
+    if (!(await outboundAllowed(this.settings))) { this.log.warn(`Bỏ qua đẩy thông báo tới ${role}:${id} (máy dev; bật ở Cài đặt › Gửi thông báo ra ngoài).`); return 0; }
     await this.vapid();
     const body = JSON.stringify({ title: p.title.slice(0, 80), body: p.body.slice(0, 160), url: p.url, tag: p.tag, notificationId: p.notificationId || 0 });
     const dead = new Set<string>(); let ok = 0;
