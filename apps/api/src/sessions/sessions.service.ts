@@ -120,13 +120,16 @@ export class SessionsService {
     if (classId ? !cls : type !== 'Thực hành') throw new BadRequestException('Lớp không hợp lệ hoặc ngoài phạm vi phụ trách.');
     if (classId && !(await this.scope.canSeeClass(u, classId))) throw new ForbiddenException('Lớp không hợp lệ hoặc ngoài phạm vi phụ trách.');
     // Hạng để kiểm tra thầy / xe: hạng của lớp; không có lớp thì lấy hạng học viên đăng ký.
-    const hang = cls?.licenseClass ?? (await db.student.findFirst({ where: { id: { in: [...(input.participantIds ?? []), ...(input.studentId ? [input.studentId] : [])].map(Number).filter((n) => n > 0) } }, select: { licenseClass: true } }))?.licenseClass ?? null;
+    // Mọi học viên trong buổi đều phải hợp thầy và xe: kiểm tra theo TỪNG hạng (không chỉ hạng của người đầu tiên) khi buổi không gắn lớp.
+    const ids0 = [...(input.participantIds ?? []), ...(input.studentId ? [input.studentId] : [])].map(Number).filter((n) => n > 0);
+    const hangs: (string | null)[] = cls ? [cls.licenseClass ?? null] : [...new Set((await db.student.findMany({ where: { id: { in: ids0 } }, select: { licenseClass: true } })).map((r: any) => (r.licenseClass ?? null) as string | null))];
+    if (!hangs.length) hangs.push(null);
     const teacherId = intOrNull(input.teacherId);
     if (!teacherId) throw new BadRequestException('Cần chọn giáo viên hợp lệ.');
     if (!isOffice(u) && teacherId !== u.entityId) throw new ForbiddenException('Giáo viên chỉ được xếp lịch dạy của chính mình trong lớp phụ trách.');
     const t = await db.staff.findUnique({ where: { id: teacherId } });
     const kind = type === 'Thực hành' ? 'Thực hành' : 'Lý thuyết';
-    const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, kind, hang, date);
+    const issues = [...new Set(hangs.flatMap((hang) => teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, kind, hang, date)))];
     if (issues.length) throw new BadRequestException(issues.join(' '));
     const av = availabilityErrors(await this.slotsOf(db, teacherId, date), date, start, end);
     if (av.length) throw new BadRequestException(av.join(' '));
@@ -142,7 +145,7 @@ export class SessionsService {
       if (!vehicleId && category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
       if (vehicleId) {
       const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
-      const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, date);
+      const ve = [...new Set(hangs.flatMap((hang) => vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, date)))];
       if (ve.length) throw new BadRequestException(ve.join(' '));
       }
     } else {

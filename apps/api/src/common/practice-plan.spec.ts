@@ -153,3 +153,14 @@ describe('Thi thử thực hành: không bắt buộc có xe', () => {
     expect(sa.items).toHaveLength(0);
   });
 });
+
+describe('Xếp trọn gói: ghép nhóm không lẫn hạng với xe', () => {
+  it('không ghép học viên C1 vào buổi sân thô của xe hạng B (mở buổi riêng khi có xe C1)', () => {
+    const grp = { id: 9, date: DAYS[1], start: '07:00', end: '08:30', teacherId: 1, teacherName: 'Thầy A', vehicleId: 3, plate: '65A-1', members: [1] };
+    const c1 = student(2, [], { classHang: 'C1', sanThoRemaining: 1, teachers: [teacher(1, 'Thầy A', { specialty: 'B, C1' })] });
+    const r = planPackage(base([c1], { groups: [grp], vehicles: [vehicle(3, '65A-1'), vehicle(4, '65C-1', { licenseClass: 'C1' })] } as any));
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0].joinSessionId).toBeUndefined();   // không ghép vào buổi xe B
+    expect(r.items[0].vehicleId).toBe(4);               // mà dùng xe hạng C1
+  });
+});
