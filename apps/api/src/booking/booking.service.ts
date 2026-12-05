@@ -68,10 +68,10 @@ export class BookingService {
       const label = SESSION_CATEGORIES[cat][0];
       items[cat] = open ? { label, name: open.name, status: 'open', note: open.note } : { label, name: label, status: full ? 'full' : 'done', note: notes.join(' ') };
     }
-    if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử.`; break; }
+    if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}`; break; }
     // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
     const acc = practiceAccess(await this.theory.config(), st.licenseClass, (st.data as any)?.theory, (st.data as any)?.practiceEarly === true, nowVN()).access;
-    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat)) items[cat] = { ...it, status: 'locked', note: acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.' };
+    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat)) items[cat] = { ...it, status: 'locked', note: (acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
     return { error: '', items };
   }
 
@@ -165,8 +165,12 @@ export class BookingService {
       if (base.length) return base.map((x) => x.startsWith('Chuyên môn giáo viên') ? 'Không dạy thực hành: giáo viên chỉ phụ trách lý thuyết' : x.startsWith('Chuyên môn phải') ? `Không dạy hạng ${hang}: hồ sơ giáo viên chưa khai báo hạng này` : x.includes('tạm ngưng') ? 'Tạm ngưng: giáo viên đang tạm ngưng/ngừng công tác' : x.includes('hết hạn') ? 'Hết hạn giấy phép dạy thực hành tại ngày học' : x.includes('ngoài thời gian') ? 'Ngoài thời gian công tác của giáo viên' : 'Không dạy: giáo viên không khả dụng');
       return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy: giáo viên chỉ nhận dạy trong khung đã khai báo' : 'Nghỉ: giáo viên có lịch nghỉ/không nhận dạy giờ này');
     };
-    for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) {
-      const start = toClock(m), end = toClock(m + duration);
+    // các khung giờ của bảng: lưới theo thời lượng đã chọn + khung của từng buổi sân thô chung còn chỗ (để học viên thấy và ghép được)
+    const windows: { start: string; end: string }[] = [];
+    for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) windows.push({ start: toClock(m), end: toClock(m + duration) });
+    for (const k of groups.keys()) { const [, gs, ge] = k.split('|'); if (!windows.some((w) => w.start === gs && w.end === ge)) windows.push({ start: gs, end: ge }); }
+    windows.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+    for (const { start, end } of windows) {
       if (ts(q.date, start) <= now) continue;
       const row: any = { start, end, cells: {} };
       for (const t of teachers) {
