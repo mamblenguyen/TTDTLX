@@ -62,11 +62,11 @@ export class BookingService {
         const byHours = r.don_vi === 'gio' || (r.don_vi === 'km' && !!r.gio_kem);   // tính theo giờ: số giờ DAT/ban đêm...
         const done = byHours ? (r.don_vi === 'km' ? p.hours : p.value) : p.value, need: number = byHours ? (r.don_vi === 'km' ? r.gio_kem ?? 0 : r.so_luong) : lim, queued = byHours ? plan.hours : plan.sessions;
         const left = Math.max(0, need - done - queued), u = byHours ? 'giờ' : unit;
-        open = { name: r.ten, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · CÒN ĐĂNG KÝ THÊM ĐƯỢC ${f1(left)} ${u}` }; break;
+        open = { name: r.ten, stats: { need: f1(need), done: f1(done), queued: f1(queued), left: f1(left), unit: u, min: cat === SAN_THO && lim > r.so_luong ? f1(r.so_luong) : '' }, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · CÒN ĐĂNG KÝ THÊM ĐƯỢC ${f1(left)} ${u}` }; break;
       }
       if (!has) continue;
       const label = SESSION_CATEGORIES[cat][0];
-      items[cat] = open ? { label, name: open.name, status: 'open', note: open.note } : { label, name: label, status: full ? 'full' : 'done', note: notes.join(' ') };
+      items[cat] = open ? { label, name: open.name, status: 'open', note: open.note, stats: open.stats } : { label, name: label, status: full ? 'full' : 'done', note: notes.join(' ') };
     }
     if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}`; break; }
     // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
