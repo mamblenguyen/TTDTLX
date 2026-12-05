@@ -279,3 +279,30 @@ describe('Chuyển Chờ thi bằng một nút', () => {
     await (await login('gv1')).post(`/api/students/${done.id}/cho-thi`).expect(403);   // giáo viên không được chuyển
   });
 });
+
+describe('Rước ở buổi DAT của các ngày trước ngày học', () => {
+  it('lịch DAT chỉ gồm các buổi từ hôm nay đến ngày học; ghép được buổi ngày trước, không ghép buổi sau ngày học', async () => {
+    const hv = (await prisma.student.create({ data: { fullName: 'HV Tỉnh Xa', status: 'Đang học', province: 'Sóc Trăng', phone: '0900000099', address: 'Ấp 2, Sóc Trăng' } })).id;
+    await sanTho(d(20), hv);
+    const early = (await dat(d(17), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent)).id;
+    const late = (await dat(d(23), '08:00', '10:00', ids.teacher, ids.vehicle, ids.dayStudent)).id;
+    await sched.get('/api/pickup/queue').expect(200);
+    const req = await prisma.pickupRequest.findFirstOrThrow({ where: { studentId: hv } });
+    const q = (await sched.get('/api/pickup/queue').expect(200)).body.items.find((i: any) => i.id === req.id);
+    expect(q.noDat).toBe(false);   // có DAT ở ngày trước ngày học nên không còn cảnh báo "chưa có DAT"
+    const c = (await sched.get(`/api/pickup/${req.id}/candidates`).expect(200)).body;
+    const got = c.items.map((x: any) => x.sessionId);
+    expect(got).toContain(early); expect(got).not.toContain(late);   // buổi sau ngày học bị loại
+    expect(c.items.every((x: any) => x.date <= d(20))).toBe(true);
+    expect(c.items.find((x: any) => x.sessionId === early)).toMatchObject({ date: d(17), sameDay: false, daysBefore: 3, ok: true, learnAt: '' });
+    await sched.post(`/api/pickup/${req.id}/assign`).send({ datSessionId: late, extraMinutes: 60, address: 'Ấp 2' }).expect(400);
+    const ok = await sched.post(`/api/pickup/${req.id}/assign`).send({ datSessionId: early, extraMinutes: 60, address: 'Ấp 2, Sóc Trăng' }).expect(201);
+    expect(ok.body).toMatchObject({ datDate: d(17), date: d(20) });
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: early } })).endTime).toBe('11:00');
+    const msg = await prisma.notification.findFirst({ where: { title: 'Lịch rước học viên', recipientId: hv }, orderBy: { id: 'desc' } });
+    expect(msg?.message).toContain('Thầy đón bạn trước đó, vào ngày');
+    // buổi DAT bị dời sang SAU ngày học → báo cần ghép lại
+    await prisma.session.update({ where: { id: early }, data: { date: dateToDb(d(21)) } });
+    expect((await sched.get('/api/pickup/queue').expect(200)).body.items.find((i: any) => i.id === req.id).broken).toBe(true);
+  });
+});

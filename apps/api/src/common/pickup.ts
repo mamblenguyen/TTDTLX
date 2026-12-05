@@ -42,20 +42,21 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const wd = (d: string) => WD[new Date(d + 'T12:00:00Z').getUTCDay()];
 
-export interface PickupLine { studentName: string; kind: PickupKind; address: string; phone?: string; pickupAt?: string; learnAt?: string }
+export interface PickupLine { studentName: string; kind: PickupKind; address: string; phone?: string; pickupAt?: string; learnAt?: string; learnDate?: string }
 
 /** Tin cho học viên được rước. */
-export function studentPickupMessage(p: { kind: PickupKind; date: string; teacherName: string; address: string; extra: number; start: string; pickupAt?: string; learnAt?: string }): { title: string; message: string } {
+export function studentPickupMessage(p: { kind: PickupKind; date: string; teacherName: string; address: string; extra: number; start: string; pickupAt?: string; learnAt?: string; datDate?: string }): { title: string; message: string } {
+  const early = !!p.datDate && p.datDate !== p.date;   // rước ở buổi DAT của ngày trước buổi học
   return {
     title: 'Lịch rước học viên',
-    message: [`Trung tâm sẽ rước bạn để đi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}.`, `Điểm đón: ${p.address}.`, p.pickupAt ? `Thầy dự kiến đón bạn lúc khoảng ${p.pickupAt}${p.learnAt ? `, kịp về trung tâm trước giờ học ${p.learnAt}` : ''}.` : '', p.teacherName ? `Giáo viên phụ trách: ${teacherTitle(p.teacherName)}.` : '', 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].filter(Boolean).join('\n'),
+    message: [`Trung tâm sẽ rước bạn để đi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}.`, early ? `Thầy đón bạn trước đó, vào ngày ${wd(p.datDate!)} ${dmy(p.datDate!)}.` : '', `Điểm đón: ${p.address}.`, p.pickupAt ? `Thầy dự kiến đón bạn lúc khoảng ${p.pickupAt}${p.learnAt && !early ? `, kịp về trung tâm trước giờ học ${p.learnAt}` : ''}.` : '', p.teacherName ? `Giáo viên phụ trách: ${teacherTitle(p.teacherName)}.` : '', 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].filter(Boolean).join('\n'),
   };
 }
 /** Tin cho thầy: danh sách người cần rước trong buổi DAT. */
 export function teacherPickupMessage(date: string, start: string, end: string, lines: PickupLine[]): { title: string; message: string } {
   return {
     title: `Buổi DAT kèm rước (${lines.length} học viên)`,
-    message: [`Buổi DAT ${wd(date)} ${dmy(date)} ${start}–${end} có đi rước học viên. Thầy tự sắp tuyến cho hợp lý:`, ...lines.map((l) => `• ${l.studentName} (${PICKUP_KIND_LABEL[l.kind]}) – ${l.address}${l.phone ? ' · ' + l.phone : ''}${l.pickupAt ? ` · đón khoảng ${l.pickupAt}${l.learnAt ? `, học ${l.learnAt}` : ''}` : ''}`)].join('\n'),
+    message: [`Buổi DAT ${wd(date)} ${dmy(date)} ${start}–${end} có đi rước học viên. Thầy tự sắp tuyến cho hợp lý:`, ...lines.map((l) => `• ${l.studentName} (${PICKUP_KIND_LABEL[l.kind]}${l.learnDate ? ' ngày ' + dmy(l.learnDate) : ''}) – ${l.address}${l.phone ? ' · ' + l.phone : ''}${l.pickupAt ? ` · đón khoảng ${l.pickupAt}${l.learnAt ? `, học ${l.learnAt}` : ''}` : ''}`)].join('\n'),
   };
 }
 
