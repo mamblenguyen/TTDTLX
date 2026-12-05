@@ -68,4 +68,19 @@ describe('mã QR CCCD và lọc kết quả đọc chữ', () => {
     expect(vetOcrCccd({ so: '042083009480', ho_ten: 'Nguyễn Văn An', ngay_sinh: '1990-01-01' }, 90)).toMatchObject({ ho_ten: 'Nguyễn Văn An' });
     expect(vetOcrCccd({ so: '042083009480', ngay_sinh: '1990-01-01' }, 90).ngay_sinh).toBeUndefined(); // năm sinh không khớp số CCCD
   });
+  it('ảnh đọc kém (nền họa tiết, nhãn hỏng): vẫn lấy được số, ngày sinh khớp số và họ tên in hoa', () => {
+    const f = parseCccd(`CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+CĂN CƯỚC CÔNG DÂN
+Sô/No.: 091208013651
+Ho va tén
+TRẦN ĐỨC HUY
+Ngày sinh 14/11/2008
+Giới tính: Nam`);
+    expect(f).toMatchObject({ so: '091208013651', ho_ten: 'Trần Đức Huy', ngay_sinh: '2008-11-14' });
+    expect(parseCccd(`Họ và tên
+TRẤN ĐỨC HUY
+091208013651`).ho_ten).toBe('Trần Đức Huy');   // họ bị đọc sai dấu được chuẩn hóa
+    expect(vetOcrCccd(f, 50)).toMatchObject({ so: '091208013651', ngay_sinh: '2008-11-14', ho_ten: 'Trần Đức Huy' });
+    expect(vetOcrCccd(f, 30)).toEqual({ so: '091208013651', gioi_tinh: 'Nam', ngay_sinh: '2008-11-14' });   // quá kém: chỉ giữ phần đã kiểm chéo
+  });
 });
