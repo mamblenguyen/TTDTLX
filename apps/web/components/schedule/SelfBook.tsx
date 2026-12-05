@@ -9,7 +9,7 @@ import { cn } from '@/components/ui/cn';
 
 export interface Panel {
   today: string; until: string; error?: string; lead_hours: number; default_duration: number; durations: number[]; busy: Record<string, string[]>;
-  items: Record<string, { label: string; name: string; note: string; status: 'open' | 'full' | 'done' | 'locked' }>; moves: Record<string, { label: string; date: string }>;
+  items: Record<string, { label: string; name: string; note: string; status: 'open' | 'full' | 'done' | 'locked'; stats?: { need: string; done: string; queued: string; left: string; unit: string; min?: string } }>; moves: Record<string, { label: string; date: string }>;
   mine: { id: number; kind: string; status: string; statusLabel: string; content?: string; adminNote?: string; to: { ngay: string; gio_bat_dau: string; gio_ket_thuc: string }; toTeacher: string; toVehicle: string; from?: { ngay: string; gio_bat_dau: string } }[];
 }
 interface Slot { teacher: number; teacher_name: string; vehicle: number; vehicle_name: string; date: string; start: string; end: string }
@@ -55,6 +55,21 @@ function SlotTable({ data, day, hint, busy, picked, onPick }: { data: SlotData; 
 }
 const slotStr = (s: Slot) => [s.teacher, s.vehicle, s.date, s.start, s.end].join('|');
 
+/** Tiến độ một nội dung: Cần / Đã học / Đã xếp và ô nổi bật "còn đăng ký thêm được". */
+function Stats({ s, off }: { s: { need: string; done: string; queued: string; left: string; unit: string; min?: string }; off: boolean }) {
+  const chip = (k: string, v: string, tone: string) => <span className={cn('inline-flex items-baseline gap-1 rounded-lg border px-2 py-1 text-[13px]', tone)}>{k}<b className="text-[15px] tabular-nums">{v}</b></span>;
+  const none = Number(s.left.replace(',', '.')) <= 0;
+  return (
+    <span className={cn('mt-1.5 flex flex-wrap items-center gap-1.5', off && 'opacity-80')}>
+      {chip('Cần', `${s.need} ${s.unit}`, 'border-slate-200 bg-slate-50 text-slate-700')}
+      {chip('Đã học', s.done, 'border-emerald-200 bg-emerald-50 text-emerald-800')}
+      {chip('Đã xếp', s.queued, 'border-blue-200 bg-blue-50 text-blue-800')}
+      <span className={cn('inline-flex items-baseline gap-1.5 rounded-lg px-2.5 py-1 text-[13px] font-semibold', none ? 'bg-slate-200 text-slate-600' : 'bg-brand text-white')}>{none ? 'Đã đủ, không đăng ký thêm' : 'Còn đăng ký thêm được'}{none ? null : <b className="text-[17px] tabular-nums">{s.left} {s.unit}</b>}</span>
+      {s.min ? <small className="text-slate-500">(tối thiểu {s.min} {s.unit})</small> : null}
+    </span>
+  );
+}
+
 /** Đặt giờ học thực hành: chọn nội dung, ngày, thời lượng → bảng giờ trống → gửi đề nghị (giáo viên rồi quản lý duyệt). */
 export function BookDialog({ p, init, onClose }: { p: Panel; init: { day: string; time: string }; onClose: () => void }) {
   const router = useRouter(), ref = useRef<HTMLDialogElement>(null), open = Object.entries(p.items).filter(([, i]) => i.status === 'open');
@@ -83,7 +98,7 @@ export function BookDialog({ p, init, onClose }: { p: Panel; init: { day: string
           <>
             <p className="mb-3 mt-0 text-[13px] text-slate-500">Chọn nội dung cần học và giờ còn trống. Đề nghị sẽ được giáo viên rồi quản lý duyệt; lịch chính thức chỉ có sau khi quản lý duyệt.</p>
             <fieldset className="m-0 mb-3 rounded-lg border border-slate-200 px-3 pb-2"><legend className="px-1 text-[13px] font-bold text-slate-700">Nội dung muốn học</legend>
-              {Object.entries(p.items).map(([k, i]) => <label key={k} className="flex items-start gap-2 py-1 text-sm"><input type="radio" name="sb-cat" disabled={i.status !== 'open'} checked={cat === k} onChange={() => setCat(k)} className="mt-1 accent-brand" /><span><strong>{i.label}</strong><small className="block text-slate-500">{i.note}{i.status === 'open' ? '' : ` — ${OFF[i.status]}`}</small></span></label>)}
+              {Object.entries(p.items).map(([k, i]) => <label key={k} className="flex items-start gap-2 py-1 text-sm"><input type="radio" name="sb-cat" disabled={i.status !== 'open'} checked={cat === k} onChange={() => setCat(k)} className="mt-1 accent-brand" /><span className="min-w-0 flex-1"><strong className="text-[15px]">{i.label}</strong>{i.stats ? <Stats s={i.stats} off={i.status !== 'open'} /> : <small className="block text-slate-500">{i.note}</small>}{i.status === 'open' ? null : <small className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[12.5px] text-amber-900">{i.stats ? i.note.split(' — Tiến độ:')[0] : OFF[i.status]}</small>}</span></label>)}
             </fieldset>
             {open.length ? (
               <>
