@@ -125,3 +125,16 @@ describe('học online 120 giờ (LMS)', () => {
     expect(theoryMessage('online', [{ date: '2026-12-03', start: '07:00', end: '10:00' }], c.online, '', c.lms, '1').message).toContain('https://abc.vn');
   });
 });
+
+describe('categoryAllowed: học sớm và DAT', () => {
+  const { categoryAllowed } = require('./theory');
+  it('mặc định học sớm chỉ sân thô, sa hình; bật earlyDat thì thêm DAT; học xong thì tất cả', () => {
+    expect(categoryAllowed('early', 'san_tho')).toBe(true);
+    expect(categoryAllowed('early', 'sa_hinh')).toBe(true);
+    expect(categoryAllowed('early', 'duong_truong')).toBe(false);
+    expect(categoryAllowed('early', 'duong_truong', true)).toBe(true);
+    expect(categoryAllowed('early', 'thi_thu', true)).toBe(false);
+    expect(categoryAllowed('blocked', 'duong_truong', true)).toBe(false);
+    expect(categoryAllowed('full', 'duong_truong')).toBe(true);
+  });
+});

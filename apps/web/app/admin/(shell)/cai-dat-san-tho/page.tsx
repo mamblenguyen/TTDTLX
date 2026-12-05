@@ -16,8 +16,8 @@ const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-
 export default async function SanThoSettingsPage() {
   const { me, shell } = await requirePage('cai-dat-san-tho');
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
-  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number }>('/practice/config');
-  const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2 }, admin = true;
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean }>('/practice/config');
+  const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false }, admin = true;
   return (
     <>
       <PageHeader me={me} slug="cai-dat-san-tho" title="Cấu hình sân thô" pending={shell.pending} />
@@ -27,6 +27,7 @@ export default async function SanThoSettingsPage() {
           <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
           <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className="size-4 accent-brand" />Tự xếp sân thô cho mọi học viên</label>
+          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className="size-4 accent-brand" />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả đường trường (DAT)</label>
           <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className="size-4 accent-brand" />Tự đề xuất sân thô khi học viên xong lý thuyết</label>
           <label className="grid gap-1 font-bold text-slate-700">Bắt đầu sau khi xong lý thuyết<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
           {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}

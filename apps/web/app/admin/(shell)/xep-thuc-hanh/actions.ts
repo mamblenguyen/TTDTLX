@@ -42,7 +42,7 @@ export async function earlyPracticeAction(form: FormData): Promise<void> {
 export async function practiceConfigAction(form: FormData): Promise<void> {
   const me = await office();
   if (me.role !== 'admin') to({ msg: 'Chỉ quản trị viên được đổi cấu hình.', type: 'error' });
-  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f(form, 'sanThoMax')), sanThoDuration: Number(f(form, 'sanThoDuration')), sanThoAuto: f(form, 'sanThoAuto') === '1' } });
+  const r = await api<{ message?: string }>('/practice/config', { method: 'PUT', body: { sanThoMax: Number(f(form, 'sanThoMax')), sanThoDuration: Number(f(form, 'sanThoDuration')), sanThoAuto: f(form, 'sanThoAuto') === '1', earlyDat: f(form, 'earlyDat') === '1' } });
   to(r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: r.data?.message || FAIL_MSG, type: 'error' });
 }
 /** Nhắc học viên phần thực hành còn thiếu. */

@@ -175,7 +175,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
 
   // ---- Danh sách chờ xếp ----
   const mine = one('mine') === '1';
-  const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[] }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
+  const [r, zt, cfg] = await Promise.all([api<{ items: QueueItem[]; earlyDat?: boolean }>(`/practice/queue${mine ? '?mine=1' : ''}`), api<{ pending?: number }>('/zalo-tasks/count'), api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean }>('/practice/config')]);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
   const proposals = await loadProposals();
   const sr = await api<{ items: { id: number; category: string; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; className: string }[] }>('/practice/sessions?cats=sa_hinh,duong_truong');
@@ -193,7 +193,7 @@ export default async function PracticeQueuePage({ searchParams }: { searchParams
         <p className="mb-3 mt-0"><Link href={adminUrl('xep-thuc-hanh', mine ? {} : { mine: 1 })} aria-pressed={mine} className={`inline-flex min-h-[36px] items-center rounded-full border px-3.5 text-[13px] font-semibold ${mine ? 'border-brand bg-brand-soft text-brand' : 'border-slate-300 bg-white text-slate-700 hover:border-brand'}`}>{mine ? '✓ ' : ''}Chỉ học viên tôi phụ trách</Link></p>
         {zPending > 0 ? <p className="mb-3 mt-0 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm"><strong>{zPending}</strong> học viên đang chờ báo tay qua Zalo (không dùng app hoặc chọn nhận Zalo). <Link className="font-semibold text-brand hover:underline" href={adminUrl('bao-zalo')}>Mở danh sách báo Zalo</Link></p> : null}
         {ready ? <p className="mb-3 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm"><strong>{ready}</strong> học viên chưa có buổi thực hành sắp tới. <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh', { plan: 1, all: 1, days: 14 })}>Xếp tự động cho tất cả ({ready})</Link> <small className="text-slate-500">Hệ thống đề xuất cả gói, bạn xem lại rồi bấm duyệt một lần.</small></p> : null}
-        <QueueTable items={items} />
+        <QueueTable items={items} earlyDat={!!r.data.earlyDat} />
       </Card>
       <p className="mb-5 mt-0 rounded-lg bg-blue-50 px-3.5 py-2.5 text-sm">Học viên còn đang học lý thuyết muốn học thực hành sớm: bật ở tab <Link className="font-semibold text-brand hover:underline" href={adminUrl('hoc-som')}>Cho học sớm</Link>.</p>
       {admin ? <p className="mt-5 text-[13px] text-slate-500">Số học viên tối đa mỗi buổi sân thô và tùy chọn tự xếp sân thô nằm ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('cai-dat-san-tho')}>Cài đặt → Sân thô</Link>.</p> : null}
