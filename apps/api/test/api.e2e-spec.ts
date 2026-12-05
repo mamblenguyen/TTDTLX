@@ -3450,8 +3450,8 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(iso((await prisma.session.findUniqueOrThrow({ where: { id: gs[0].id } })).date)).toBe(free);
     // 3) chỉ người văn phòng được đổi
     await teacher.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: free }] }).expect(403);
-    // 4) hoán đổi ngày hai buổi (buổi thứ hai đứng trước nhưng phải đợi buổi kia dời đi): được thử lại nên thành công
-    const swap = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[1].id, date: free, startTime: '10:00' }, { id: gs[0].id, date: iso(gs[1].date) }] }).expect(201)).body;
+    // 4) hoán đổi ngày VÀ giờ hai buổi (buổi thứ hai đứng trước nhưng phải đợi buổi kia dời đi): được thử lại nên thành công. Dùng đúng giờ của nhau để không phụ thuộc giờ nhận dạy của thầy theo ngày chạy test
+    const swap = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[1].id, date: free, startTime: gs[1].startTime !== gs[0].startTime ? gs[1].startTime : '10:00' }, { id: gs[0].id, date: iso(gs[1].date), startTime: gs[1].startTime }] }).expect(201)).body;
     expect([swap.okCount, swap.failCount]).toEqual([2, 0]);
   });
 
