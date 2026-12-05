@@ -48,6 +48,11 @@ export class PracticeService {
 
   /* ---------- cấu hình sân thô ---------- */
   async config() { return this.sessions.practiceConfig(); }
+  /** Buổi thi thử chỉ dành cho học viên mà khóa học có nội dung "Thực hành thi thử" (hạng A, A1). */
+  private async thiThuError(studentId: number): Promise<string | null> {
+    const has = ((await this.progress.forStudent(studentId))?.items ?? []).some((x: any) => x.row?.loai === 'thi_thu');
+    return has ? null : 'Khóa học của học viên không có nội dung Thực hành thi thử (thi thử dành cho hạng A, A1).';
+  }
   /** Cài đặt "cho học viên học sớm xếp DAT". */
   private async earlyDatOn() { return (await this.config()).earlyDat; }
   /** Các buổi sân thô sắp tới (chưa điểm danh) kèm học viên đã có và số chỗ còn trống, để thêm học viên vào nhanh. */
@@ -84,6 +89,7 @@ export class PracticeService {
         const acc = await this.accessOf(id);
         const cur = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { category: true } });
         if (!cur || !categoryAllowed(acc, cur.category ?? '', earlyDat)) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
+        if (cur.category === 'thi_thu') { const why = await this.thiThuError(id); if (why) throw new BadRequestException(why); }
         last = await this.sessions.joinGroup(u, sessionId, id);
         const msg = `${SESSION_CATEGORIES[last.category ?? 'thi_thu']?.[0] ?? 'Buổi thực hành'} ngày ${dmy(last.date)} ${last.start}–${last.end}${last.teacherName ? ' · ' + teacherTitle(last.teacherName) : ''}${last.vehicleName ? ' · Xe ' + last.vehicleName : ''}${last.location ? ' · ' + last.location : ''} (học nhóm).`;
         await this.notify.send('hoc_vien', id, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${sessionId}-${id}`).catch(() => false);
@@ -383,6 +389,7 @@ export class PracticeService {
     const joinId = Number(b.joinSessionId) || 0;
     if (joinId) {
       if (!isGroupCategory(category)) throw new BadRequestException('Chỉ buổi sân thô hoặc thi thử mới ghép nhiều học viên.');
+      if (category === 'thi_thu') { const why = await this.thiThuError(studentId); if (why) throw new BadRequestException(why); }
       const ev = await this.sessions.joinGroup(u, joinId, studentId);
       const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
       await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${ev.id}-${studentId}`).catch(() => false);

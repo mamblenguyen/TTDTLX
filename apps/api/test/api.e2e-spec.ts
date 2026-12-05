@@ -3331,6 +3331,8 @@ describe('Xếp trọn gói + báo một lượt', () => {
     { id: 'sh', ten: 'Thực hành sa hình', loai: 'sa_hinh', so_luong: 2, don_vi: 'buoi', bat_buoc: true },
     { id: 'dat', ten: 'DAT', loai: 'duong_truong', so_luong: 30, don_vi: 'km', gio_kem: 2, bat_buoc: true },
   ];
+  const TT = { id: 'tt', ten: 'Thực hành thi thử', loai: 'thi_thu', so_luong: 1, don_vi: 'buoi', bat_buoc: true };
+  const giveTt = (...ids: number[]) => prisma.student.updateMany({ where: { id: { in: ids } }, data: { curriculumSnapshot: { rows: [...rows, TT] } as any } });   // học viên có mục thi thử trong khóa
   const people: number[] = []; let P: number, Q: number, R: number; let preview: any;
   const mk = async (name: string, want: string, extra: any = {}) => {
     const s = await prisma.student.create({ data: { fullName: name, licenseClass: 'B', classId: ids.class, status: 'Đang học', phone: '0900000' + String(people.length + 700), curriculumSnapshot: { rows },
@@ -3484,6 +3486,7 @@ describe('Xếp trọn gói + báo một lượt', () => {
   });
 
   it('đổi lịch RIÊNG một học viên trong buổi thi thử nhóm: học viên sang buổi mới, các bạn còn lại giữ nguyên', async () => {
+    await giveTt(P, Q, R);
     const made = (await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(45), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(201)).body.session.id;
     await sched.post('/api/practice/group-sessions/join').send({ sessionId: made, studentIds: [P, Q, R] }).expect(201);
     const rev = (await sched.get('/api/calendar/event?id=' + made).expect(200)).body.event.revision;
@@ -3496,6 +3499,14 @@ describe('Xếp trọn gói + báo một lượt', () => {
     // revision cũ không còn đúng → bị chặn; buổi chỉ còn một người thì phải đổi cả buổi
     await sched.post('/api/calendar/write').send({ calendar_action: 'move_student', id: made, revision: rev, student_id: Q, ngay: d(46), gio_bat_dau: '13:00', gio_ket_thuc: '15:00' }).expect(409);
   });
+  it('buổi không gắn lớp có nhiều hạng: xe và thầy phải hợp MỌI hạng của học viên (không chỉ người đầu tiên)', async () => {
+    const c1 = await mk('Gói C1', '', { licenseClass: 'C1' });
+    const body = { teacherId: ids.teacher, vehicleId: ids.vehicle, category: 'sa_hinh', date: d(50), start: '07:00', end: '09:00' };   // xe tập lái hạng B
+    const mixed = (await sched.post('/api/practice/check-slot').send({ ...body, studentIds: [P, c1] }).expect(201)).body;
+    expect(mixed.ok).toBe(false);
+    const swapped = (await sched.post('/api/practice/check-slot').send({ ...body, studentIds: [c1, P] }).expect(201)).body;   // thứ tự không được ảnh hưởng kết quả
+    expect(swapped.ok).toBe(false); expect(swapped.message).toBe(mixed.message);
+  });
   it('dữ liệu gói sai bị từ chối', async () => {
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'sa_hinh', date: 'khong-phai-ngay', start: '07:00', end: '09:00' }] }).expect(400);
     await sched.post('/api/practice/plan/confirm').send({ items: [{ studentId: P, category: 'khong_co', date: d(3), start: '07:00', end: '09:00' }] }).expect(400);
@@ -3506,15 +3517,20 @@ describe('Xếp trọn gói + báo một lượt', () => {
     await teacher.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(403);
     await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00' }).expect(400);          // thiếu giáo viên
     await sched.post('/api/practice/group-sessions').send({ category: 'san_tho', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher }).expect(400);   // chỉ mở riêng thi thử
+    await giveTt(P, Q, R);
     const made = (await sched.post('/api/practice/group-sessions').send({ category: 'thi_thu', date: d(40), start: '08:00', end: '10:00', teacherId: ids.teacher, location: 'Sân tập A' }).expect(201)).body;
     const sid = made.session.id;
     const listed = (await sched.get('/api/practice/group-sessions?category=thi_thu').expect(200)).body.items.find((x: any) => x.id === sid);
     expect(listed).toMatchObject({ location: 'Sân tập A', members: [] });
-    const extra = await mk('Gói S', ''), extra2 = await mk('Gói T', ''), extra3 = await mk('Gói U', '');
+    const extra = await mk('Gói S', ''), extra2 = await mk('Gói T', ''), extra3 = await mk('Gói U', ''); await giveTt(extra, extra2, extra3);
     const j = (await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [P, Q, R, extra, extra2, extra3] }).expect(201)).body;
     expect(j.okCount).toBe(6); expect(j.failCount).toBe(0);    // 6 người > mức sân thô (3) vẫn vào chung một buổi
     const after = (await sched.get('/api/practice/group-sessions?category=thi_thu').expect(200)).body.items.find((x: any) => x.id === sid);
     expect(after.members).toHaveLength(6);
+    // học viên mà khóa không có mục thi thử (ví dụ hạng B không có) thì không ghép được vào buổi thi thử
+    const noTt = await mk('Gói V', '');
+    const rej = (await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [noTt] }).expect(201)).body;
+    expect(rej.okCount).toBe(0); expect(rej.results[0].message).toMatch(/thi thử/);
     const again = (await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [P] }).expect(201)).body;
     expect(again.okCount).toBe(0); expect(again.failCount).toBe(1);   // đã có trong buổi
     await sched.post('/api/practice/group-sessions/join').send({ sessionId: sid, studentIds: [] }).expect(400);
