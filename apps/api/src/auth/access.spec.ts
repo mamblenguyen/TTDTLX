@@ -16,6 +16,15 @@ describe('phân quyền (chuyển từ co_quyen_module)', () => {
     for (const ok of ['hoc-vien', 'lich-ca-nhan', 'lich-tong', 'dang-ky-lich', 'xin-nghi', 'lop-hoc']) expect(canOpenPage(s, ok)).toBe(true);
     for (const no of ['hoc-phi', 'thu-chi', 'nhan-vien', 'bao-cao', 'cong-cu', 'nhat-ky', 'sat-hach', 'hop-dong', 'xe-tap-lai', 'ghi-danh', 'cai-dat']) expect(canOpenPage(s, no)).toBe(false);
   });
+  it('Sắp lịch được cấp thêm mục xe (người xếp xe): chỉ mục xe, các mục khác vẫn chặn', () => {
+    const x = u('sap_lich', { modulePermissions: ['xe-tap-lai', 'chi-phi-xe', 'hoc-phi', 'nhat-ky'] });
+    for (const ok of ['xe-tap-lai', 'chi-phi-xe', 'xep-thuc-hanh']) expect(canOpenPage(x, ok)).toBe(true);
+    for (const no of ['hoc-phi', 'nhat-ky', 'bao-duong-xe', 'thue-xe']) expect(canOpenPage(x, no)).toBe(false);
+    expect(canAccess(x, 'xe-tap-lai')).toBe(true); expect(canAccess(u('sap_lich'), 'xe-tap-lai')).toBe(false);
+    expect(buildMenu(x).flatMap((g) => g.items).map((i) => i.hub)).toContain('xe');
+    expect(tabsFor(x, 'xe').flatMap((t) => t.pages.map((p) => p.slug))).toEqual(['xe-tap-lai', 'chi-phi-xe']);
+    expect(buildMenu(u('sap_lich')).flatMap((g) => g.items).map((i) => i.hub)).not.toContain('xe');
+  });
   it('học viên không vào module nhân viên', () => { const h = u('hoc_vien'); expect(canAccess(h, 'hoc-vien')).toBe(false); expect(canOpenPage(h, 'lich-ca-nhan')).toBe(true); expect(canOpenPage(h, 'hoc-phi')).toBe(false); });
   it('học phí: có module, hoặc Sắp lịch khi tạo mới', () => { expect(feeEditor(u('sap_lich'), 0)).toBe(true); expect(feeEditor(u('sap_lich'), 9)).toBe(false); expect(feeEditor(u('giao_vien'), 0)).toBe(false); expect(feeEditor(u('admin'), 9)).toBe(true); });
 });

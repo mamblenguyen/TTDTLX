@@ -18,6 +18,7 @@ import { DEFAULT_THEORY, MODE_LABEL, THEORY_MODES, TheoryConfig, modeWithSchedul
 import { jwtSecret } from '../auth/auth.service';
 import { SessionsService } from './sessions.service';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 export const THEORY_KEY = 'theory_schedule';
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
 const isTheorySession = (s: { type: string; classId: number | null; data: any }) => s.type === 'Lý thuyết' && s.classId === null && dataOf(s).theory === true;
@@ -47,13 +48,13 @@ export class TheoryService {
       const t = await this.prisma.staff.findUnique({ where: { id: cfg.teacherId }, select: { id: true, fullName: true, role: true } });
       if (t && ['giao_vien', 'admin'].includes(t.role)) return { id: t.id, name: t.fullName };
     }
-    const t = await this.prisma.staff.findFirst({ where: { role: 'giao_vien', workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Lý thuyết', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { id: 'asc' }, select: { id: true, fullName: true } });
+    const t = await this.prisma.staff.findFirst({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Lý thuyết', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { id: 'asc' }, select: { id: true, fullName: true } });
     return t ? { id: t.id, name: t.fullName } : null;
   }
 
   async configView() {
     const cfg = await this.config();
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Lý thuyết', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
+    const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Lý thuyết', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
     return { config: cfg, teacher: await this.teacherFor(cfg), teachers: teachers.map((t) => ({ id: t.id, name: t.fullName, type: t.teacherType ?? '' })) };
   }
 

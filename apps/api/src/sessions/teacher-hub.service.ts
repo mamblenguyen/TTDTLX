@@ -12,6 +12,7 @@ import { withNamedLock } from '../common/lock';
 import { SessionsService } from './sessions.service';
 import { SlotsService } from '../slots/slots.module';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const text = (b: any, k: string, required: boolean, max: number) => { const v = b?.[k] ?? ''; if (typeof v === 'object') fail(`Dữ liệu ${k} không hợp lệ.`); const s = sanitizeText(v); if ((required && !s) || s.length > max) fail(`Vui lòng kiểm tra ${k}.`); return s; };
 const idIn = (b: any, k: string, required = true): number => { const v = b?.[k]; if (!required && (v === undefined || v === '' || v === 0 || v === '0')) return 0; if (typeof v === 'object' || !/^[1-9][0-9]{0,17}$/.test(String(v ?? ''))) fail('Mã đối tượng không hợp lệ: ' + k); return Number(v); };
@@ -53,7 +54,7 @@ export class TeacherHubService {
     const [slots, ops, teachers, classes, vehicles, payroll, staff] = await Promise.all([
       this.prisma.teacherSlot.findMany({ where: mine, orderBy: { id: 'desc' }, take: 200, include: { teacher: { select: { fullName: true } } } }),
       this.prisma.businessOperation.findMany({ where: { kind: 'schedule', ...(admin ? {} : { requestedBy: u.entityId }) }, orderBy: { id: 'desc' }, take: 100 }),
-      this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }),
+      this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }),
       this.prisma.class.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true } }),
       this.prisma.payroll.findMany({ where: admin ? {} : { teacherId: u.entityId }, orderBy: { id: 'desc' }, take: 200 }), admin ? this.prisma.staff.findMany({ select: { id: true, fullName: true, data: true } }) : Promise.resolve([] as any[]),
     ]);

@@ -23,6 +23,7 @@ import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kind
 import { HocPhiService } from '../finance/hoc-phi.service';
 import { SettingsService } from '../common/settings.service';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const TYPES = ['leave', 'makeup', 'reserve', 'booking', 'reschedule'];
 export const TYPE_LABEL: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đề nghị đổi lịch học', payment: 'Xác nhận thanh toán' };
@@ -184,7 +185,7 @@ export class RequestsService {
     let sessions: any[] = [], teachers: any[] = [], vehicles: any[] = [];
     if (admin) {
       sessions = (await this.prisma.session.findMany({ where: { date: { gte: dateToDb(nowVN().date) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: INC })).map((s) => ({ id: s.id, label: `${s.class?.name ?? ''} · ${dbToDate(s.date)} ${s.startTime}–${s.endTime} · ${s.type} · ${s.teacher?.fullName ?? ''}` }));
-      teachers = (await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } })).map((t) => ({ id: t.id, name: t.fullName }));
+      teachers = (await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } })).map((t) => ({ id: t.id, name: t.fullName }));
       vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true } })).map((v) => ({ id: v.id, name: v.plateNumber }));
     }
     return { admin, token: await this.token(u), exchanges, manual, preview, sessions, teachers, vehicles, types: SESSION_TYPES, today: nowVN().date };
