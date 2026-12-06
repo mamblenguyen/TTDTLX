@@ -74,21 +74,13 @@ function attach(form: HTMLFormElement, name: string, file: File): boolean {
 /**
  * Tải ảnh CCCD: ưu tiên đọc mã QR trên thẻ (chính xác nhất), nếu không có QR thì đọc chữ ngay trên máy chủ (ảnh không gửi ra ngoài).
  * Tự điền các ô liên quan và gắn ảnh vào bảng giấy tờ để lưu cùng hồ sơ.
- * `required` = CCCD bắt buộc (thêm mới học viên trong nước): thiếu số CCCD hoặc ảnh hai mặt thì không gửi được biểu mẫu.
+ * Ảnh CCCD KHÔNG bắt buộc: không tải ảnh vẫn lưu được, các ô thông tin nhập tay như bình thường.
  */
-export function DocScanner({ getForm, required }: { getForm: () => HTMLFormElement | null; required: boolean }) {
+export function DocScanner({ getForm }: { getForm: () => HTMLFormElement | null }) {
   const [files, setFiles] = useState<Partial<Record<SlotKey, File>>>({}), [thumbs, setThumbs] = useState<Partial<Record<SlotKey, string>>>({});
   const [busy, setBusy] = useState<SlotKey | ''>(''), [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null), [filled, setFilled] = useState<string[]>([]);
   const filesRef = useRef(files); filesRef.current = files;
   const qrRef = useRef('');
-  // CCCD bắt buộc: hai ô tải ảnh CCCD trong bảng giấy tờ phải có ảnh (ảnh chọn ở trên được gắn vào đó)
-  useEffect(() => {
-    const form = getForm(), i = form ? docIndex(form, 'CCCD') : -1;
-    if (!form || i < 0) return;
-    const els = [`doc_file_${i}`, `doc_file_${i}_b`].map((n) => form.elements.namedItem(n) as HTMLInputElement | null).filter(Boolean) as HTMLInputElement[];
-    for (const el of els) el.required = required;
-    return () => { for (const el of els) el.required = false; };
-  }, [required, getForm]);
   useEffect(() => () => { Object.values(thumbs).forEach((u) => u && URL.revokeObjectURL(u)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Gửi lên máy chủ (ảnh + nội dung QR nếu có) rồi điền form theo kết quả. */
@@ -140,7 +132,6 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
     <section aria-label="Tải ảnh CCCD" className="mb-5 rounded-2xl border border-brand/25 bg-gradient-to-br from-brand/5 to-white p-4 sm:p-5" data-doc-scan>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h3 className="m-0 text-[15px] font-bold text-slate-800">Ảnh CCCD — tự điền thông tin</h3>
-        {required ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Bắt buộc</span> : null}
       </div>
       <p className="mb-3 mt-0 text-[13px] text-slate-600">Tải ảnh hai mặt CCCD: hệ thống đọc mã QR trên thẻ để điền sẵn các ô bên dưới và lưu ảnh vào hồ sơ. Luôn kiểm tra lại các ô vừa điền (viền vàng) trước khi lưu.</p>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -151,7 +142,7 @@ export function DocScanner({ getForm, required }: { getForm: () => HTMLFormEleme
               {thumbs[s.key] ? <img src={thumbs[s.key]} alt={s.label} className="h-[104px] w-[150px] shrink-0 rounded-lg border border-slate-200 bg-slate-100 object-contain" />
                 : <span className="grid h-[104px] w-[150px] shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-400 group-hover:bg-white" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="11" r="2" /><path d="M14 10h4M14 14h4M6 16c.6-1.6 1.6-2.4 3-2.4s2.4.8 3 2.4" /></svg></span>}
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold text-slate-800">{s.label}{required ? <span className="text-red-600"> *</span> : null}</span>
+                <span className="block text-sm font-bold text-slate-800">{s.label}</span>
                 <small className="mt-0.5 block text-xs leading-snug text-slate-500">{s.hint}</small>
                 <span className={`mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold ${has ? 'bg-white text-emerald-700 ring-1 ring-emerald-300' : 'bg-brand text-white shadow-sm group-hover:brightness-110'}`}>
                   {loading ? 'Đang đọc ảnh…' : has ? '✓ Đã nhận · Chọn ảnh khác' : '＋ Chọn ảnh'}
