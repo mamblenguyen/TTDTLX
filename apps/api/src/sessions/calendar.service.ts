@@ -17,6 +17,7 @@ import { PickupService } from './pickup.service';
 import { TheoryService } from './theory.service';
 import { confirmState } from '../common/theory';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const err = (status: number, message: string, code: string): never => { throw new HttpException({ message, code }, status); };
 const firstOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + delta, 1)); return x.toISOString().slice(0, 10); };
 const lastOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m + delta, 0)); return x.toISOString().slice(0, 10); };
@@ -106,7 +107,7 @@ export class CalendarService {
     const clsLic = new Map((clsIds.length ? await this.prisma.class.findMany({ where: { id: { in: clsIds } }, select: { id: true, licenseClass: true } }) : []).map((c) => [c.id, c.licenseClass]));
     for (const e of evs as any[]) e.hang = [...new Set([clsLic.get(e.class_id), ...(e.participants ?? []).map((id: number) => stuLic.get(id)), stuLic.get(e.student_id)].filter(Boolean))];
     const classes = student ? [] : await this.prisma.class.findMany({ where: visible === null ? {} : { id: { in: visible.length ? visible : [0] } }, orderBy: { name: 'asc' }, include: { teachers: true } });
-    const teachers = student ? [] : await this.prisma.staff.findMany({ where: { role: 'giao_vien', ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
+    const teachers = student ? [] : await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true, teacherType: true } });
     const vehicles = student ? [] : await this.prisma.vehicle.findMany({ orderBy: { name: 'asc' } });
     const tlist = (c: any, k: 'lt' | 'th') => { const ids = c.teachers.filter((t: any) => t.kind === k).map((t: any) => t.staffId); const one = k === 'lt' ? c.theoryTeacherId : c.practiceTeacherId; if (one && !ids.includes(one)) ids.unshift(one); return ids; };
     return {
@@ -356,7 +357,7 @@ export class CalendarService {
     const rows = await this.prisma.session.findMany({ where: { date: dateToDb(date), ...(exclude ? { id: { not: exclude } } : {}), teacherId: { not: null } }, select: { teacherId: true, startTime: true, endTime: true } });
     const busy = new Map<number, string>();
     for (const r of rows) { const s = toMinutes(r.startTime), e = toMinutes(r.endTime); if (s >= 0 && e > s && (a >= e || z <= s)) continue; busy.set(r.teacherId!, `Đã có buổi ${r.startTime}–${r.endTime}`); }
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const slots = await this.prisma.teacherSlot.findMany({ where: { status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) }, teacherId: { in: teachers.map((t) => t.id) } } });
     let pref: number[] = [];
     if (classId) { const c = await this.prisma.class.findUnique({ where: { id: classId }, include: { teachers: true } }); if (c) { const k = loai === 'Thực hành' ? 'th' : 'lt'; pref = c.teachers.filter((t) => t.kind === k).map((t) => t.staffId); const one = k === 'th' ? c.practiceTeacherId : c.theoryTeacherId; if (one && !pref.includes(one)) pref.unshift(one); } }

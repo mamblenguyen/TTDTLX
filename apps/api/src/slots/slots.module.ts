@@ -10,6 +10,7 @@ import { availabilityErrors, sessionConflicts, slotsFor, teacherIssues } from '.
 import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, overlaps, toMinutes, weekdayOf } from '../common/time';
 import { str } from '../common/util';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 @Injectable()
 export class SlotsService {
   constructor(private prisma: PrismaService, private sessions: SessionsService, private audit: AuditService, private notify: NotifyService) {}
@@ -81,7 +82,7 @@ export class SlotsService {
     const date = dbToDate(s.date); const cls = s.classId ? await db.class.findUnique({ where: { id: s.classId }, include: { teachers: true } }) : null;
     const kind = s.type === 'Thực hành' ? 'Thực hành' : 'Lý thuyết';
     const pool = new Set<number>(); if (cls) { for (const t of cls.teachers.filter((x: any) => x.kind === (kind === 'Thực hành' ? 'th' : 'lt'))) pool.add(t.staffId); const main = kind === 'Thực hành' ? cls.practiceTeacherId : cls.theoryTeacherId; if (main) pool.add(main); }
-    const teachers = await db.staff.findMany({ where: { role: { in: ['giao_vien'] }, workStatus: 'Đang làm việc', id: { not: leaveTeacher } } });
+    const teachers = await db.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc', id: { not: leaveTeacher } } });
     const rows = await this.sessions.dayRows(db, date, s.id); const out: { id: number; name: string }[] = [];
     for (const t of teachers) {
       if (pool.size && !pool.has(t.id)) continue;

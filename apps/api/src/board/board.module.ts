@@ -9,6 +9,7 @@ import { CurrentUser, OfficeOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { dbToDate, dateToDb, isDate, nowVN, toMinutes, weekdayOf, addDays } from '../common/time';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 /** Lịch tổng 1 ngày: giáo viên theo cột, các buổi, khung nghỉ/rảnh đã duyệt và danh sách xe. */
 @Injectable()
 export class BoardService {
@@ -16,7 +17,7 @@ export class BoardService {
 
   async day(date: string) {
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const known = new Set(teachers.map((t) => t.id));
     const rows = await this.prisma.session.findMany({ where: { date: dateToDb(date) }, include: { class: { select: { name: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true, studentId: true } }, attendance: { select: { id: true } } } });
     const sessions = rows.filter((r) => r.teacherId && known.has(r.teacherId)).map((r) => {
@@ -39,7 +40,7 @@ export class BoardService {
   /** Xuất Excel theo bố cục trang tính của trung tâm: giáo viên theo cột; mỗi ngày Sáng/Chiều/Tối + dòng xe; màu theo người sắp lịch. */
   async xlsx(from: string, to: string) {
     if (!isDate(from) || !isDate(to) || from > to || addDays(from, 92) < to) throw new BadRequestException('Khoảng ngày xuất không hợp lệ (tối đa 3 tháng).');
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' } });
+    const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' } });
     const sessions = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { class: { select: { name: true } }, vehicle: { select: { plateNumber: true } }, student: { include: { owner: { select: { id: true, fullName: true } } } }, participants: true } });
     const leaves = await this.prisma.teacherSlot.findMany({ where: { status: 'approved', slotType: 'unavailable', dateFrom: { lte: dateToDb(to) }, dateTo: { gte: dateToDb(from) } } });
     const ids = teachers.map((t) => t.id); for (const s of sessions) if (s.teacherId && !ids.includes(s.teacherId)) { ids.push(s.teacherId); const t = await this.prisma.staff.findUnique({ where: { id: s.teacherId } }); if (t) teachers.push(t); }
