@@ -374,6 +374,95 @@ describe('Học viên tự đặt giờ / đổi giờ / rút đơn', () => {
   });
 });
 
+describe('Bot Zalo OA: đăng ký / đổi giờ bằng nút bấm', () => {
+  const KEY = 'k'.repeat(40), U = 'zu_hv_a_e2e';
+  const call = (path: string, body: any, key: string | null = KEY) => { const r = request(app.getHttpServer()).post('/api/zalo-bot/' + path); return (key ? r.set('x-bot-key', key) : r).send(body); };
+  const tap = async (text: string) => (await call('handle', { userId: U, text }).expect(201)).body;
+  const created: number[] = [];
+  let sent: any[] = [], prevSettings: any = null, prevZaloCs: any;
+  beforeAll(async () => {
+    process.env.ZALO_BOT_KEY = KEY;
+    await prisma.zaloContact.create({ data: { userId: U, studentId: ids.studentA, lastInteractAt: new Date(), following: true } });
+  });
+  afterAll(async () => {
+    delete process.env.ZALO_BOT_KEY;
+    await prisma.zaloContact.deleteMany({ where: { userId: U } });
+    if (created.length) await prisma.request.deleteMany({ where: { id: { in: created } } });
+    const notify = app.get(NotifyService); if (prevZaloCs) notify.sender.zaloCs = prevZaloCs;
+    if (prevSettings !== undefined) await app.get(SettingsService).set(null, 'dtlx_qldt_notify_settings', prevSettings ?? {});
+  });
+
+  it('thiếu hoặc sai khóa bot → 401', async () => {
+    await call('handle', { userId: U, text: 'menu' }, null).expect(401);
+    await call('handle', { userId: U, text: 'menu' }, 'sai-khoa-' + 'x'.repeat(31)).expect(401);
+    await call('send', { userId: U, messages: [{ text: 'x' }] }, null).expect(401);
+  });
+  it('chưa liên kết hồ sơ → xin số điện thoại', async () => {
+    const r = (await call('handle', { userId: 'zu_chua_lien_ket', text: 'xin chào' }).expect(201)).body;
+    expect(r.linked).toBe(false); expect(r.messages[0].text).toContain('SỐ ĐIỆN THOẠI');
+  });
+  it('đã liên kết: chào → menu 3 nút; tin lạ → menu + ghi nhật ký để học thêm', async () => {
+    const hi = await tap('xin chào'); expect(hi.unknown).toBe(false); expect(hi.messages[0].buttons.map((b: any) => b.payload)).toEqual(['b~reg', 'b~chg', 'b~mine']);
+    const odd = await tap('học phí còn thiếu bao nhiêu'); expect(odd.unknown).toBe(true); expect(odd.messages[0].buttons).toHaveLength(3);
+    expect(await prisma.auditLog.count({ where: { moduleName: 'zalo-bot', actionName: 'unknown', entityTitle: 'học phí còn thiếu bao nhiêu' } })).toBe(1);
+  });
+  it('tin trùng msgId chỉ xử lý một lần', async () => {
+    const a = (await call('handle', { userId: U, text: 'menu', msgId: 'm-1' }).expect(201)).body, b = (await call('handle', { userId: U, text: 'menu', msgId: 'm-1' }).expect(201)).body;
+    expect(a.messages).toHaveLength(1); expect(b.duplicate).toBe(true); expect(b.messages).toHaveLength(0);
+  });
+  it('đăng ký: môn → ngày → giờ → xác nhận → tạo đề nghị chờ duyệt; bấm lại không tạo trùng', async () => {
+    let r = (await tap('b~reg')).messages[0];
+    if (r.buttons[0].payload.startsWith('b~days~csa_hinh') === false) r = (await tap(r.buttons.find((b: any) => b.payload.startsWith('b~days~csa_hinh')).payload)).messages[0];
+    else r = (await tap(r.buttons[0].payload)).messages[0];
+    const day = r.buttons.find((b: any) => b.payload.startsWith('b~times~csa_hinh~')); expect(day).toBeTruthy();
+    r = (await tap(day.payload)).messages[0];
+    const time = r.buttons.find((b: any) => b.payload.startsWith('b~cf~csa_hinh~')); expect(time).toBeTruthy();
+    const slot = time.payload.split('~')[3];
+    r = (await tap(time.payload)).messages[0]; expect(r.text).toContain('Xác nhận'); const ok = r.buttons.find((b: any) => b.title === 'Xác nhận');
+    const done = (await tap(ok.payload)).messages[0]; expect(done.text).toContain('Đã gửi đề nghị');
+    const [, , date, start] = slot.split('|');
+    const reqs = (await prisma.request.findMany({ where: { studentId: ids.studentA, requestType: 'booking', status: 'pending' } })).filter((x) => (x.proposedData as any)?.to?.ngay === date && (x.proposedData as any)?.to?.gio_bat_dau === start);
+    expect(reqs).toHaveLength(1); created.push(reqs[0].id);
+    expect((await tap(ok.payload)).messages[0].text).toContain('đã được gửi trước đó');
+    expect(await prisma.request.count({ where: { studentId: ids.studentA, requestType: 'booking', status: 'pending', id: { notIn: created } } })).toBe(0);
+  });
+  it('khung giờ bị chỉnh sửa bậy trong payload bị từ chối, không tạo đề nghị', async () => {
+    const bad = await tap(`b~ok~csa_hinh~${ids.teacher}|${ids.vehicle}|${d(2)}|03:00|04:00`);   // 3h sáng: ngoài giờ nhận dạy
+    expect(bad.messages[0].text).toContain('không còn trống hoặc không hợp lệ');
+    expect((await tap(`b~cf~csa_hinh~${ids.teacher}|${ids.vehicle}|${d(2)}|03:00|04:00`)).messages[0].text).toContain('không còn trống hoặc không hợp lệ');
+    expect(await prisma.request.count({ where: { studentId: ids.studentA, requestType: 'booking', status: 'pending', id: { notIn: created } } })).toBe(0);
+    expect((await tap('b~ok~csa_hinh~khong-phai-khung-gio')).messages[0].text).toContain('không hợp lệ');
+    expect((await tap('b~days~m99999999')).messages[0].text).toContain('không còn đổi được');
+  });
+  it('lịch của tôi liệt kê buổi sắp tới', async () => {
+    const m = (await tap('b~mine')).messages[0]; expect(m.text).toContain('Lịch sắp tới'); expect(m.text).toContain('•');
+  });
+  it('đổi giờ: chọn buổi → ngày → giờ → xác nhận → tạo đề nghị đổi', async () => {
+    let r = (await tap('b~chg')).messages[0]; const sess = r.buttons.find((b: any) => /^b~days~m\d+$/.test(b.payload)); expect(sess).toBeTruthy();
+    r = (await tap(sess.payload)).messages[0]; const day = r.buttons.find((b: any) => b.payload.startsWith('b~times~m')); expect(day).toBeTruthy();
+    r = (await tap(day.payload)).messages[0]; const time = r.buttons.find((b: any) => b.payload.startsWith('b~cf~m')); expect(time).toBeTruthy();
+    r = (await tap(time.payload)).messages[0]; const ok = r.buttons.find((b: any) => b.title === 'Xác nhận');
+    expect((await tap(ok.payload)).messages[0].text).toContain('Đã gửi đề nghị');
+    const mv = await prisma.request.findMany({ where: { studentId: ids.studentA, requestType: 'reschedule', status: 'pending' } }); expect(mv).toHaveLength(1); created.push(mv[0].id);
+  });
+  it('gửi tin qua OA: chưa bật → 400; bật thì gọi đúng một lần gửi tư vấn kèm nút (không SMS)', async () => {
+    const settings = app.get(SettingsService), notify = app.get(NotifyService);
+    prevSettings = await settings.get('dtlx_qldt_notify_settings'); prevZaloCs = notify.sender.zaloCs;
+    await settings.set(null, 'dtlx_qldt_notify_settings', { ...(prevSettings ?? {}), zalo_cs_enabled: 0, zalo_oa_token: '' });
+    await call('send', { userId: U, messages: [{ text: 'xin chào' }] }).expect(400);
+    await settings.set(null, 'dtlx_qldt_notify_settings', { ...(prevSettings ?? {}), zalo_cs_enabled: 1, zalo_oa_token: 'tok' });
+    sent = []; notify.sender.zaloCs = async (req: any) => { sent.push(req); };
+    const smsBefore = jest.spyOn(notify.sender, 'sms');
+    const r = (await call('send', { userId: U, messages: [{ text: 'Chọn', buttons: [{ title: 'Đăng ký', payload: 'b~reg' }] }] }).expect(201)).body;
+    expect(r).toEqual({ ok: true, sent: 1 }); expect(sent).toHaveLength(1);
+    expect(sent[0].url).toContain('/oa/message/cs'); expect(sent[0].body.recipient.user_id).toBe(U);
+    expect(sent[0].body.message.attachment.payload.buttons[0]).toEqual({ title: 'Đăng ký', type: 'oa.query.hide', payload: 'b~reg' });
+    expect(smsBefore).not.toHaveBeenCalled();
+    await prisma.zaloContact.update({ where: { userId: U }, data: { lastInteractAt: new Date(Date.now() - 200 * 3600e3) } });
+    await call('send', { userId: U, messages: [{ text: 'x' }] }).expect(400);   // quá khung thời gian
+  });
+});
+
 describe('Học phí, sát hạch, thông báo, nhật ký', () => {
   it('phiếu thu đã ghi nhận (Decimal) hiện trong hồ sơ học viên', async () => {
     // Phiếu thu tạo qua Đóng học phí đã có test riêng; ở đây chỉ dựng dữ liệu nền cho các bài sau.

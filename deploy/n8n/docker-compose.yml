@@ -1,0 +1,44 @@
+# n8n chạy trên cloud server riêng (có IP công khai). HTTPS tự động bằng Caddy + Let's Encrypt.
+# Dùng:  cp .env.example .env  →  điền giá trị  →  docker compose up -d
+name: n8n
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      N8N_HOST: ${N8N_DOMAIN:?Thiếu N8N_DOMAIN}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: https
+      N8N_WEBHOOK_URL: https://${N8N_DOMAIN}/        # địa chỉ công khai (n8n >= 2.30; bản cũ dùng WEBHOOK_URL)
+      N8N_EDITOR_BASE_URL: https://${N8N_DOMAIN}/
+      N8N_PROXY_HOPS: "1"                            # đứng sau Caddy
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Thiếu N8N_ENCRYPTION_KEY}   # mã hóa credential; MẤT khóa này là mất toàn bộ credential
+      GENERIC_TIMEZONE: Asia/Ho_Chi_Minh
+      TZ: Asia/Ho_Chi_Minh
+      EXECUTIONS_DATA_PRUNE: "true"                  # tự xóa lịch sử chạy cũ
+      EXECUTIONS_DATA_MAX_AGE: "168"                 # giờ (7 ngày)
+    volumes:
+      - n8n-data:/home/node/.n8n
+    expose:
+      - "5678"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      N8N_DOMAIN: ${N8N_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - n8n
+
+volumes:
+  n8n-data:
+  caddy-data:
+  caddy-config:
