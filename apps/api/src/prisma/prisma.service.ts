@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { getRequestContext } from '../common/request-context';
+import { getRequestContext, recordChange } from '../common/request-context';
+import { TRACKED_MODELS, diffRecord, snapshotChanges } from '../common/change-diff';
 
 /** Bảng có cột branch_id trực tiếp. */
 export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction', 'ZaloTask'] as const;
@@ -30,6 +31,20 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   constructor() {
     super();
+    // Ghi nhận thay đổi dữ liệu (cũ → mới) của các bảng nghiệp vụ trong request, để dòng nhật ký kế tiếp có chi tiết "đổi gì, từ gì sang gì".
+    this.$use(async (params, next) => {
+      const model = params.model as string | undefined;
+      if (!model || !TRACKED_MODELS.has(model) || !['create', 'update', 'delete'].includes(params.action) || !getRequestContext()) return next(params);
+      const delegate = (this as any)[model.charAt(0).toLowerCase() + model.slice(1)];
+      const before: Record<string, unknown> | null = params.action === 'create' ? null : await delegate.findUnique({ where: params.args?.where }).catch(() => null);
+      const res = await next(params);
+      try {
+        const id = Number((res as any)?.id ?? before?.id ?? 0);
+        const changes = params.action === 'update' ? diffRecord(before, params.args?.data ?? {}) : params.action === 'create' ? snapshotChanges(res as any, 'to') : snapshotChanges(before, 'from');
+        if (changes.length || params.action !== 'update') recordChange({ model, id, action: params.action as 'create' | 'update' | 'delete', changes });
+      } catch { /* nhật ký chi tiết không được làm hỏng thao tác chính */ }
+      return res;
+    });
     this.$use(async (params, next) => {
       const ctx = getRequestContext(), scope = ctx?.branch;
       if (!scope || !params.model || PrismaService.branchFilterError) return next(params);

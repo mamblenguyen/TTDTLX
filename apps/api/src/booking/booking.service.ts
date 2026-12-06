@@ -11,7 +11,8 @@ import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toM
 import { TheoryService } from '../sessions/theory.service';
 import { categoryAllowed, practiceAccess } from '../common/theory';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
-
+
+import { TEACHER_STAFF } from '../common/teacher-staff';
 export const SETTINGS = { leadMinutes: 120, horizonDays: 30, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
 const PRACTICE = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'];
 const SAN_THO = 'san_tho';
@@ -143,7 +144,7 @@ export class BookingService {
     const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
     const hang = cls?.licenseClass ?? st?.licenseClass ?? null;
     const pool = new Set(cls ? ([cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean) as number[]) : []);   // không lớp: mọi thầy thực hành đang làm việc
-    let teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, take: 40 });
+    let teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, take: 40 });
     if (pool.size) teachers = teachers.filter((t) => pool.has(t.id));
     const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, q.date).length);
     if (!teachers.length || !vehicles.length) return { teachers: [], rows: [], slots: [], message: 'Hiện chưa có giáo viên hoặc xe phù hợp để đặt giờ.' };

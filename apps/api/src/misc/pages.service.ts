@@ -10,8 +10,17 @@ import { OUTBOUND_KEY, OutboundSwitch, outboundDefault, outboundState, resetOutb
 import { PrismaService } from '../prisma/prisma.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, isAdmin } from '../auth/access';
+import { REF_FIELD, RecordChange, fieldLabel } from '../common/change-diff';
 
 const ACTION_LABEL: Record<string, string> = { create: 'Thêm mới', update: 'Cập nhật', delete: 'Xóa' };
+const MODEL_LABEL: Record<string, string> = { Student: 'Học viên', Staff: 'Nhân viên', Account: 'Tài khoản', Course: 'Khóa học', Class: 'Lớp', ClassTeacher: 'Giáo viên của lớp', Vehicle: 'Xe', Session: 'Buổi học', SessionParticipant: 'Học viên trong buổi', Attendance: 'Điểm danh', Payment: 'Phiếu thu', Contract: 'Hợp đồng', ExamSession: 'Kỳ thi', ExamResult: 'Kết quả thi', FinanceEntry: 'Thu chi', Obligation: 'Công nợ', RevenueEntry: 'Doanh thu', VehicleCost: 'Chi phí xe', VehicleMaintenance: 'Bảo dưỡng xe', RentalOrder: 'Đơn thuê xe', RentalVehicle: 'Xe cho thuê', Request: 'Yêu cầu', Branch: 'Chi nhánh', Payroll: 'Bảng lương', TeacherSlot: 'Lịch rảnh', PickupRequest: 'Yêu cầu rước', StudentFeedback: 'Nhận xét' };
+/** Thiết bị thao tác, rút gọn từ User-Agent: "Chrome · Windows", "Safari · iPhone"… */
+export function deviceOf(ua: string | null | undefined): string {
+  const s = String(ua ?? ''); if (!s) return '';
+  const os = /Windows/i.test(s) ? 'Windows' : /iPhone|iPad|iOS/i.test(s) ? 'iPhone/iPad' : /Android/i.test(s) ? 'Android' : /Mac OS|Macintosh/i.test(s) ? 'Mac' : /Linux/i.test(s) ? 'Linux' : '';
+  const br = /Edg\//i.test(s) ? 'Edge' : /OPR\/|Opera/i.test(s) ? 'Opera' : /Zalo/i.test(s) ? 'Zalo' : /Chrome|CriOS/i.test(s) ? 'Chrome' : /Firefox|FxiOS/i.test(s) ? 'Firefox' : /Safari/i.test(s) ? 'Safari' : /curl|node|axios|supertest/i.test(s) ? 'Công cụ' : '';
+  return [br, os].filter(Boolean).join(' · ') || s.slice(0, 40);
+}
 
 const cleanTypes = (v: unknown) => String(Array.isArray(v) ? v.join(',') : v ?? '').split(',').map((x) => x.trim().toLowerCase().replace(/[^a-z0-9_*]/g, '')).filter(Boolean).join(',');
 @Injectable()
@@ -87,12 +96,39 @@ export class PagesService {
   }
 
   /** Nhật ký: lần đầu 20 dòng; "Tải thêm" gửi `before` (id dòng cuối đang hiện) và `limit` (10) để lấy các dòng cũ hơn, không bị lệch khi có dòng mới phát sinh. `paged` giữ cho cách gọi cũ. */
-  async audit(q: { module?: string; entity?: string; paged?: string; before?: string; limit?: string }) {
+  /** Tên người dùng thấy được cho các trường là mã tham chiếu (giáo viên, xe, học viên, lớp…) trong chi tiết thay đổi. */
+  private async refNames(rows: { details: unknown }[]): Promise<Record<string, string>> {
+    const need: Record<string, Set<number>> = { staff: new Set(), student: new Set(), vehicle: new Set(), class: new Set(), course: new Set(), branch: new Set() };
+    for (const r of rows) for (const rc of Array.isArray(r.details) ? (r.details as RecordChange[]) : []) for (const c of rc.changes ?? []) {
+      const kind = REF_FIELD[c.field]; if (!kind) continue;
+      for (const v of [c.from, c.to]) { const n = Number(v); if (Number.isInteger(n) && n > 0 && need[kind].size < 200) need[kind].add(n); }
+    }
+    const ids = (k: string) => [...need[k]], out: Record<string, string> = {}, p = this.prisma as any;
+    const put = (kind: string, list: { id: number; n: string | null }[]) => { for (const x of list) out[kind + ':' + x.id] = x.n ?? ''; };
+    if (ids('staff').length) put('staff', (await p.staff.findMany({ where: { id: { in: ids('staff') } }, select: { id: true, fullName: true } })).map((x: any) => ({ id: x.id, n: x.fullName })));
+    if (ids('student').length) put('student', (await p.student.findMany({ where: { id: { in: ids('student') } }, select: { id: true, fullName: true } })).map((x: any) => ({ id: x.id, n: x.fullName })));
+    if (ids('vehicle').length) put('vehicle', (await p.vehicle.findMany({ where: { id: { in: ids('vehicle') } }, select: { id: true, plateNumber: true } })).map((x: any) => ({ id: x.id, n: x.plateNumber })));
+    if (ids('class').length) put('class', (await p.class.findMany({ where: { id: { in: ids('class') } }, select: { id: true, name: true } })).map((x: any) => ({ id: x.id, n: x.name })));
+    if (ids('course').length) put('course', (await p.course.findMany({ where: { id: { in: ids('course') } }, select: { id: true, title: true } })).map((x: any) => ({ id: x.id, n: x.title })));
+    if (ids('branch').length) put('branch', (await p.branch.findMany({ where: { id: { in: ids('branch') } }, select: { id: true, name: true } })).map((x: any) => ({ id: x.id, n: x.name })));
+    return out;
+  }
+
+  async audit(q: { module?: string; entity?: string; paged?: string; before?: string; limit?: string; actor?: string; action?: string; q?: string }) {
     const module = String(q.module ?? ''), page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1), limit = Math.min(100, Math.max(1, parseInt(String(q.limit ?? '20'), 10) || 20));
-    const before = parseInt(String(q.before ?? '0'), 10) || 0, entity = parseInt(String(q.entity ?? '0'), 10) || 0, base = { ...(module ? { moduleName: module } : {}), ...(module && entity ? { entityId: entity } : {}) }, where = before ? { ...base, id: { lt: before } } : base;
+    const before = parseInt(String(q.before ?? '0'), 10) || 0, entity = parseInt(String(q.entity ?? '0'), 10) || 0, actor = String(q.actor ?? '').trim().slice(0, 100), act = String(q.action ?? '').trim().slice(0, 30), text = String(q.q ?? '').trim().slice(0, 100), base = { ...(module ? { moduleName: module } : {}), ...(module && entity ? { entityId: entity } : {}), ...(actor ? { actorName: { contains: actor } } : {}), ...(act ? { actionName: act } : {}), ...(text ? { entityTitle: { contains: text } } : {}) }, where = before ? { ...base, id: { lt: before } } : base;
     const [total, rows, mods] = await Promise.all([this.prisma.auditLog.count({ where: base }), this.prisma.auditLog.findMany({ where, orderBy: { id: 'desc' }, skip: before ? 0 : (page - 1) * limit, take: limit }), this.prisma.auditLog.findMany({ distinct: ['moduleName'], select: { moduleName: true }, orderBy: { moduleName: 'asc' } })]);
     const lastId = rows.length ? rows[rows.length - 1].id : 0, remaining = lastId ? await this.prisma.auditLog.count({ where: { ...base, id: { lt: lastId } } }) : 0;
-    return { total, page, limit, remaining, module, modules: mods.map((m) => m.moduleName), rows: rows.map((l) => ({ logId: l.id, at: new Date(l.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), actor: l.actorName ?? '', action: ACTION_LABEL[l.actionName] ?? l.actionName, module: l.moduleName, title: l.entityTitle ?? '', id: l.entityId, ip: l.ipAddress ?? '' })) };
+    // Tài khoản người thao tác: tên đăng nhập, vai trò, email/SĐT (để biết chính xác ai làm).
+    const accIds = [...new Set(rows.map((l) => l.accountId).filter((x) => x > 0))];
+    const accs = accIds.length ? await this.prisma.account.findMany({ where: { id: { in: accIds } }, select: { id: true, username: true, role: true, entityId: true } }) : [];
+    const staffIds = accs.filter((a) => a.role !== 'hoc_vien').map((a) => a.entityId), stuIds = accs.filter((a) => a.role === 'hoc_vien').map((a) => a.entityId);
+    const staffRows = staffIds.length ? await this.prisma.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, email: true, phone: true } }) : [], stuRows = stuIds.length ? await this.prisma.student.findMany({ where: { id: { in: stuIds } }, select: { id: true, email: true, phone: true } }) : [];
+    const ROLE_LABEL: Record<string, string> = { admin: 'Quản trị viên', giao_vien: 'Giáo viên', sap_lich: 'Sắp lịch', hoc_vien: 'Học viên' };
+    const who = (id: number) => { const a = accs.find((x) => x.id === id); if (!a) return { username: '', roleLabel: '', contact: '' }; const c = (a.role === 'hoc_vien' ? stuRows : staffRows).find((x) => x.id === a.entityId); return { username: a.username, roleLabel: ROLE_LABEL[a.role] ?? a.role, contact: c?.email || c?.phone || '' }; };
+    const names = await this.refNames(rows as any).catch(() => ({} as Record<string, string>));   // tên tham chiếu chỉ để dễ đọc: lỗi thì hiện mã, không làm hỏng trang nhật ký
+    const show = (field: string, v: unknown) => { const kind = REF_FIELD[field]; const n = Number(v); return kind && Number.isInteger(n) && n > 0 && names[kind + ':' + n] ? `${names[kind + ':' + n]} (#${n})` : v; };
+    return { total, page, limit, remaining, module, actor, action: act, q: text, modules: mods.map((m) => m.moduleName), rows: rows.map((l) => ({ logId: l.id, at: new Date(l.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), actor: l.actorName ?? '', action: ACTION_LABEL[l.actionName] ?? l.actionName, module: l.moduleName, title: l.entityTitle ?? '', id: l.entityId, ip: l.ipAddress ?? '', device: deviceOf(l.userAgent), userAgent: l.userAgent ?? '', accountId: l.accountId, ...who(l.accountId), actionCode: l.actionName, changes: (Array.isArray(l.details) ? (l.details as unknown as RecordChange[]) : []).map((rc) => ({ model: MODEL_LABEL[rc.model] ?? rc.model, id: rc.id, action: ACTION_LABEL[rc.action] ?? rc.action, items: (rc.changes ?? []).map((c) => ({ field: fieldLabel(c.field), from: show(c.field, c.from), to: show(c.field, c.to) })) })) })) };
   }
 }
 

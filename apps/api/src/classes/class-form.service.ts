@@ -12,6 +12,7 @@ import { NotifyService } from '../common/notify.service';
 import { studentChanges } from '../common/student-rules';
 import { EXAM_PARTS, REQ_KEYS, classTeacherIds, normalizeTeacherPick, teacherIssues, teacherNames, validateClass } from '../common/class-rules';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const dataOf = (c: any): Record<string, any> => (c?.data && typeof c.data === 'object' && !Array.isArray(c.data) ? { ...c.data } : {});
 const PER_PAGE = 20;
@@ -63,7 +64,7 @@ export class ClassFormService {
       if (!isOffice(u) && !(await this.teacherCanEdit(u, id))) throw new ForbiddenException('Giáo viên chỉ sửa được lớp mình được phân công.');
     }
     const courses = await this.prisma.course.findMany({ where: { status: { in: ['publish', 'draft'] } }, orderBy: { title: 'asc' }, take: 100, select: { id: true, title: true, licenseClass: true, curriculum: true } });
-    const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+    const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const d = dataOf(c);
     // Lớp mới: điền sẵn khóa học của lớp tạo gần nhất và ngày khai giảng = thứ Hai tới, để người dùng gần như chỉ cần chọn học viên.
     let defCourse = 0, defStart = '';
@@ -114,7 +115,7 @@ export class ClassFormService {
   async eligibleTeachers(u: AuthUser, q: { kind?: string; license?: string; date?: string }) {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
     const license = sanitizeText(q.license ?? ''), date = isDate(String(q.date ?? '')) ? String(q.date) : nowVN().date;
-    const rows: any[] = await this.prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { fullName: 'asc' } });
+    const rows: any[] = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, orderBy: { fullName: 'asc' } });
     const eligible: number[] = [], skipped: { id: number; name: string; reasons: string[] }[] = [];
     for (const t of rows) {
       const issues = teacherIssues({ ...this.factsOf(t), type: '' }, 'Lý thuyết', license, date);
@@ -164,7 +165,7 @@ export class ClassFormService {
       if (!r.ok) return fail(r.error);
       const v = r.value;
       // Giáo viên được tick: kiểm tra chuyên môn / hạn giấy phép tại ngày khai giảng
-      const staffAll: any[] = await tx.staff.findMany({ where: { role: 'giao_vien' } });
+      const staffAll: any[] = await tx.staff.findMany({ where: { AND: [TEACHER_STAFF] } });
       const byId = new Map<number, any>(staffAll.map((s) => [s.id as number, s]));
       const pickLt = normalizeTeacherPick(body.gv_lt_ids, body.gv_lt_id, new Set(byId.keys())), pickTh = normalizeTeacherPick(body.gv_th_ids, body.gv_th_id, new Set(byId.keys()));
       for (const [ids, kind] of [[pickLt.ids, 'Lý thuyết'], [pickTh.ids, 'Thực hành']] as const) for (const t of ids) {

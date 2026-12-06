@@ -12,6 +12,7 @@ import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-del
 import { InboxService } from './inbox.service';
 import { PickupService } from '../sessions/pickup.service';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const KINDS: Record<string, string> = { leave: 'Xin nghỉ', makeup: 'Học bù', reserve: 'Bảo lưu', booking: 'Đăng ký lịch học', reschedule: 'Đổi lịch', payment: 'Xác nhận thanh toán' };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7; return [addDays(d, -dow), addDays(d, 6 - dow)] as const; };
@@ -118,7 +119,7 @@ export class DashboardExtrasService {
       const pend = await this.pending(u);
       out.pending = { total: pend.total, 'dang-ky-lich': pend['dang-ky-lich'], 'xin-nghi': pend['xin-nghi'], items: pend.items };
       out.todo = await this.schedulerTodo(u);
-      const teachers = await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
+      const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
       const busyToday = new Set(todayRows.map((r) => r.teacherId).filter(Boolean)), busyWeek = new Set(weekRows.map((r) => r.teacherId).filter(Boolean));
       out.resources = { teachers: teachers.length, teachersToday: busyToday.size, vehiclesToday: new Set(todayRows.map((r) => r.vehicleId).filter(Boolean)).size, idleWeek: teachers.filter((t) => !busyWeek.has(t.id)).slice(0, 8) };
       out.gaps = todayList.filter((x) => x.type === 'Thực hành' && (!x.teacher || !x.vehicle)).slice(0, 8);
@@ -150,7 +151,7 @@ export class DashboardExtrasService {
     // load_idle_card (chỉ admin): giáo viên đang làm việc chưa có buổi dạy trong tuần
     let idle: any = null;
     if (admin) {
-      const teachers = (await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }));
+      const teachers = (await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }));
       const busy = new Set((await this.prisma.session.findMany({ where: { teacherId: { in: teachers.map((t) => t.id) }, date: { gte: dateToDb(from), lte: dateToDb(to) } }, select: { teacherId: true } })).map((s) => s.teacherId));
       idle = { teachers: teachers.length, idle: teachers.filter((t) => !busy.has(t.id)), from, to };
     }

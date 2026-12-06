@@ -43,7 +43,7 @@ async function truncateAll() {
 }
 
 const ids: Record<string, number> = {};
-let admin: Agent, teacher: Agent, teacher2: Agent, sched: Agent, student: Agent, restrictedAdmin: Agent;
+let admin: Agent, teacher: Agent, teacher2: Agent, sched: Agent, sched2: Agent, student: Agent, restrictedAdmin: Agent;
 
 beforeAll(async () => {
   await truncateAll();
@@ -63,7 +63,8 @@ beforeAll(async () => {
   ids.teacher = await mk('GV Một', 'giao_vien', 'gv1');
   ids.teacher2 = await mk('GV Hai', 'giao_vien', 'gv2');
   ids.sched = await mk('Sắp lịch Một', 'sap_lich', 'sl1');
-  admin = await login('admin'); restrictedAdmin = await login('restricted'); teacher = await login('gv1'); teacher2 = await login('gv2'); sched = await login('sl1');
+  ids.sched2 = await mk('Sắp lịch Xếp xe', 'sap_lich', 'sl2', { modulePermissions: ['xe-tap-lai', 'chi-phi-xe', 'hoc-phi'], teacherType: 'Thực hành' });   // người xếp xe kiêm dạy lái
+  admin = await login('admin'); restrictedAdmin = await login('restricted'); teacher = await login('gv1'); teacher2 = await login('gv2'); sched = await login('sl1'); sched2 = await login('sl2');
 });
 
 afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
@@ -1777,6 +1778,35 @@ describe('Thông báo, nhật ký, cài đặt, công cụ', () => {
     const r = (await admin.get('/api/audit-page').expect(200)).body; expect(r.total).toBeGreaterThan(0); expect(r.modules.length).toBeGreaterThan(0);
     const f = (await admin.get('/api/audit-page?module=' + encodeURIComponent(r.modules[0])).expect(200)).body; expect(f.rows.every((x: any) => x.module === r.modules[0])).toBe(true);
     expect((await student.get('/api/audit-page')).status).toBe(403);
+  });
+  it('nhật ký ghi chi tiết đổi gì: cũ → mới, che mật khẩu/CCCD, có thiết bị', async () => {
+    const st = (await admin.post('/api/students').send({ fullName: 'Nguyễn Văn Nhật Ký', licenseClass: 'B', dob: '1999-09-09' }).expect(201)).body;
+    await admin.patch(`/api/students/${st.id}`).send({ fullName: 'Nguyễn Văn Nhật Ký Mới', phone: '0988777666' }).expect(200);
+    const rows = (await admin.get('/api/audit-page').query({ module: 'hoc-vien', entity: String(st.id) }).expect(200)).body.rows as any[];
+    const items = rows.flatMap((r) => r.changes.flatMap((c: any) => c.items.map((i: any) => ({ ...i, model: c.model, action: c.action }))));
+    expect(items).toContainEqual(expect.objectContaining({ model: 'Học viên', action: 'Cập nhật', field: 'Họ tên', from: 'Nguyễn Văn Nhật Ký', to: 'Nguyễn Văn Nhật Ký Mới' }));
+    expect(items).toContainEqual(expect.objectContaining({ field: 'Số điện thoại', to: '0988777666' }));
+    expect(rows.every((r) => typeof r.device === 'string')).toBe(true);
+    expect(rows[0]).toMatchObject({ username: 'admin', roleLabel: 'Quản trị viên', actionCode: expect.any(String) });   // cửa sổ chi tiết hiện đúng người thao tác (tên đăng nhập, vai trò)
+    // lọc theo người thực hiện / hành động / đối tượng
+    const q = (await admin.get('/api/audit-page').query({ action: 'update', q: 'Nhật Ký' }).expect(200)).body;
+    expect(q.total).toBeGreaterThan(0); expect(q.rows.every((r: any) => r.action === 'Cập nhật')).toBe(true);
+    expect((await admin.get('/api/audit-page').query({ actor: 'khong-co-ai-ten-nay' }).expect(200)).body.total).toBe(0);
+    // mật khẩu không bao giờ lộ giá trị trong nhật ký
+    const all = JSON.stringify((await admin.get('/api/audit-page').query({ limit: '100' }).expect(200)).body);
+    expect(all).not.toMatch(/\$2[aby]\$/);
+  });
+  it('Sắp lịch được cấp thêm quyền xe (người xếp xe): mở mục xe, không mở mục khác; có dạy thì được chọn làm thầy', async () => {
+    const me = (await sched2.get('/api/auth/me').expect(200)).body;
+    expect(me.access).toEqual(expect.arrayContaining(['xe-tap-lai', 'chi-phi-xe'])); expect(me.access).not.toContain('hoc-phi');   // hoc-phi không thuộc mục được cấp cho Sắp lịch
+    expect(me.schedulerPages).toEqual(expect.arrayContaining(['xe-tap-lai', 'chi-phi-xe', 'xep-thuc-hanh'])); expect(me.schedulerPages).not.toContain('bao-duong-xe');
+    expect(JSON.stringify(me.menu)).toContain('xe-tap-lai');
+    await sched2.post('/api/vehicles').send({}).expect(400);      // có quyền (thiếu dữ liệu nên 400)
+    await sched.post('/api/vehicles').send({}).expect(403);       // Sắp lịch thường: không có quyền
+    await sched2.get('/api/hoc-phi').expect(403);
+    const t = (await admin.get('/api/calendar/config').expect(200)).body.teachers as { id: number }[];
+    expect(t.some((x) => x.id === ids.sched2)).toBe(true);        // đánh dấu có dạy → xuất hiện trong danh sách thầy
+    expect(t.some((x) => x.id === ids.sched)).toBe(false);
   });
   it('cài đặt thông báo: mặc định, lưu, email sai bị bỏ', async () => {
     expect((await admin.get('/api/notify-settings').expect(200)).body).toMatchObject({ email_enabled: 1, sms_provider: 'esms' });

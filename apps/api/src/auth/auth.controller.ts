@@ -3,9 +3,9 @@ import { Request, Response } from 'express';
 import { AuthService, csrfOf } from './auth.service';
 import { COOKIE } from './auth.guard';
 import { CurrentUser, Public } from './decorators';
-import { AuthUser, canAccess, isStudent } from './access';
+import { AuthUser, canAccess, isStudent, schedulerPagesOf } from './access';
 import { buildMenu, tabsFor, TAB_GROUPS } from './menu';
-import { MODULES, SCHEDULER_PAGES } from '../common/constants';
+import { MODULES } from '../common/constants';
 
 @Controller('auth')
 export class AuthController {
@@ -69,7 +69,7 @@ export class AuthController {
     for (const g of Object.keys(TAB_GROUPS)) tabs[g] = tabsFor(u, g);
     return { id: u.entityId, name: u.name, username: u.username, role: u.role, superAdmin: u.superAdmin, isStudent: isStudent(u),
       roleLabel: { admin: u.superAdmin ? 'Quản trị viên cấp cao' : 'Quản trị viên', giao_vien: 'Giáo viên', sap_lich: 'Sắp lịch', hoc_vien: 'Học viên' }[u.role] ?? u.role,
-      menu: buildMenu(u), tabs, schedulerPages: u.role === 'sap_lich' ? SCHEDULER_PAGES : undefined,
+      menu: buildMenu(u), tabs, schedulerPages: u.role === 'sap_lich' ? schedulerPagesOf(u) : undefined,
       /** Các module (slug) tài khoản này được vào – dùng để dựng menu/tab phía giao diện. */
       access: Object.keys(MODULES).filter((m) => canAccess(u, m)), csrf: csrfOf(token) };
   }

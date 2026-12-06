@@ -35,7 +35,7 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
       ) : null}
       <div className="grid gap-x-5 sm:grid-cols-2">
         <BizField name="sdt" f={{ label: 'Số điện thoại', value: v.phone }} /><BizField name="email" f={{ label: 'Thư điện tử', value: v.email }} />
-        <Sel name="loai_giao_vien" label="Phân loại giáo viên" value={v.teacherType} blank="— Không áp dụng —" options={['Lý thuyết', 'Thực hành', 'Cả hai']} />
+        <Sel name="loai_giao_vien" label="Phân loại giáo viên (Sắp lịch: chọn để được xếp dạy lái)" value={v.teacherType} blank="— Không áp dụng —" options={['Lý thuyết', 'Thực hành', 'Cả hai']} />
         <BizField name="hang_gplx" f={{ label: 'Hạng GPLX', value: v.license }} />
       </div>
 
@@ -68,7 +68,7 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
       <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Phân quyền (chỉ Quản trị viên cấp cao thấy mục này)</summary>
         <label className="mb-1 flex items-start gap-2 text-sm"><input type="checkbox" name="super_admin" value="1" defaultChecked={!!v.superAdmin} disabled={selfEdit} className="mt-0.5 size-4 accent-brand" />Quản trị viên cấp cao (toàn quyền, có thể cấp/thu hồi quyền truy cập từng mục cho Quản trị viên khác)</label>
         {selfEdit ? <><p className="mb-3 mt-0 text-xs text-slate-500">Không thể tự bỏ quyền Quản trị viên cấp cao của chính mình ở đây — nhờ một Quản trị viên cấp cao khác thực hiện nếu cần.</p><input type="hidden" name="super_admin" value="1" /></> : null}
-        <span className={`${lab} mt-3`}>Được truy cập các mục sau (chỉ áp dụng khi Vai trò = Quản trị viên, không phải Quản trị viên cấp cao)</span>
+        <span className={`${lab} mt-3`}>Được truy cập các mục sau (áp dụng khi Vai trò = Quản trị viên, không phải cấp cao. Vai trò Sắp lịch: chỉ các mục xe — Danh sách xe, Chi phí xe, Bảo dưỡng, Thuê xe — được cấp thêm cho người xếp xe; mục khác giữ như mặc định)</span>
         <p className="mb-2 mt-0 text-xs text-slate-500">Không chọn mục nào khi lưu = không được truy cập phân hệ nào. Tài khoản chưa cấu hình được áp dụng quyền mặc định. Các mục không chọn sẽ tự ẩn khỏi trình đơn và chặn truy cập trực tiếp.</p>
         <input type="hidden" name="module_quyen_submitted" value="1" />
         {f.modules.filter(([slug]) => isHiddenPage(slug) && perms.includes(slug)).map(([slug]) => <input key={slug} type="hidden" name="module_quyen[]" value={slug} />)}

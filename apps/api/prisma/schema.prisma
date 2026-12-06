@@ -406,6 +406,8 @@ model AuditLog {
   entityId    Int      @default(0) @map("entity_id")
   entityTitle String?  @map("entity_title") @db.VarChar(255)
   ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  userAgent   String?  @map("user_agent") @db.VarChar(255)
+  details     Json? // chi tiết thay đổi: [{ model, id, action, changes: [{ field, from, to }] }]
   createdAt   DateTime @default(now()) @map("created_at")
 
   @@index([createdAt])

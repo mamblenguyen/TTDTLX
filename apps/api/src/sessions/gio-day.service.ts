@@ -6,6 +6,7 @@ import { AuthUser, isOffice, isStudent } from '../auth/access';
 import { addDays, dateToDb, dbToDate, isDate, nowVN, toMinutes } from '../common/time';
 import { DAY_END, DAY_START, LoadSession, addMonth, buildGrid, cellRowspan, monday, monthEnd, monthStart, offDays } from '../common/teacher-load';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 @Injectable()
 export class GioDayService {
   constructor(private prisma: PrismaService) {}
@@ -25,7 +26,7 @@ export class GioDayService {
   async view(u: AuthUser, q: { che_do?: string; ngay?: string; gv?: string; tuan?: string }) {
     if (isStudent(u)) throw new ForbiddenException('Bạn không có quyền.');
     const admin = isOffice(u), today = nowVN().date;
-    const all = (await this.prisma.staff.findMany({ where: { role: 'giao_vien', OR: [{ workStatus: 'Đang làm việc' }, { workStatus: '' }] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } })).map((t) => ({ id: t.id, name: t.fullName }));
+    const all = (await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], OR: [{ workStatus: 'Đang làm việc' }, { workStatus: '' }] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } })).map((t) => ({ id: t.id, name: t.fullName }));
     const visible = admin ? all : all.filter((t) => t.id === u.entityId);
     const mode = ['ngay', 'tuan', 'thang'].includes(String(q.che_do)) ? String(q.che_do) : 'ngay';
     const date = isDate(String(q.ngay ?? '')) ? String(q.ngay) : today;

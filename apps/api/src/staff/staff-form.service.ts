@@ -9,7 +9,7 @@ import { PrivateFilesService } from '../common/private-files.service';
 import { StudentDocsService, teacherMeta } from '../students/student-docs.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin } from '../auth/access';
-import { MODULES } from '../common/constants';
+import { MODULES, SCHEDULER_EXTRA_MODULES } from '../common/constants';
 import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { isEmail, sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
@@ -115,7 +115,9 @@ export class StaffFormService {
         // Chỉ quản trị cấp cao được đổi cấp cao/phân quyền (đã chắc chắn ở trên); không tự bỏ cấp cao của chính mình.
         if (id !== u.entityId) row.superAdmin = !!b.super_admin;
         if ('module_quyen_submitted' in b && role === 'admin') row.modulePermissions = [...new Set((Array.isArray(b.module_quyen) ? b.module_quyen : []).map(String).filter((k: string) => k in MODULES))] as any;
-        else if (role !== 'admin') row.modulePermissions = Prisma.DbNull;
+        else if (role === 'sap_lich') {   // Sắp lịch: chỉ nhận thêm các mục xe được cấp (người xếp xe); mục khác đã có sẵn hoặc không áp dụng
+          row.modulePermissions = 'module_quyen_submitted' in b ? ([...new Set((Array.isArray(b.module_quyen) ? b.module_quyen : []).map(String).filter((k: string) => SCHEDULER_EXTRA_MODULES.includes(k)))] as any) : (before?.modulePermissions ?? Prisma.DbNull);
+        } else if (role !== 'admin') row.modulePermissions = Prisma.DbNull;
         data.staff_events = [...events, { at: new Date().toISOString(), actor: u.entityId, from: before?.workStatus ?? '', to: work, role_from: before?.role ?? '', role_to: role, reason }];
         row.data = data;
         if (before?.superAdmin && (role !== 'admin' || work !== 'Đang làm việc' || row.superAdmin === false)) {

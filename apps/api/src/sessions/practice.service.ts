@@ -21,6 +21,7 @@ import { TheoryService } from './theory.service';
 import { needsPickup } from '../common/pickup';
 import { paidAmount } from '../common/student-rules';
 
+import { TEACHER_STAFF } from '../common/teacher-staff';
 const PROPOSALS_KEY = 'san_tho_proposals';
 const PROPOSAL_MAX_COUNT = 6;
 type PropCat = 'san_tho' | 'sa_hinh' | 'duong_truong';
@@ -323,7 +324,7 @@ export class PracticeService {
     const classTeacherIds = [...new Set([...(cls.practiceTeacherId ? [cls.practiceTeacherId] : []), ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)])];
     const staffRows = classTeacherIds.length
       ? await this.prisma.staff.findMany({ where: { id: { in: classTeacherIds } } })
-      : await this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Thực hành', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { fullName: 'asc' } });
+      : await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc', OR: [{ teacherType: { in: ['Thực hành', 'Cả hai'] } }, { teacherType: null }] }, orderBy: { fullName: 'asc' } });
     const order = new Map(classTeacherIds.map((id, i) => [id, i]));
     return staffRows.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99)).map((t) => ({ id: t.id, name: t.fullName, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }));
   }
