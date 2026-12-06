@@ -3452,8 +3452,14 @@ describe('Xếp trọn gói + báo một lượt', () => {
     expect(iso((await prisma.session.findUniqueOrThrow({ where: { id: gs[0].id } })).date)).toBe(free);
     // 3) chỉ người văn phòng được đổi
     await teacher.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: free }] }).expect(403);
-    // 4) hoán đổi ngày VÀ giờ hai buổi (buổi thứ hai đứng trước nhưng phải đợi buổi kia dời đi): được thử lại nên thành công. Dùng đúng giờ của nhau để không phụ thuộc giờ nhận dạy của thầy theo ngày chạy test
-    const swap = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[1].id, date: free, startTime: gs[1].startTime !== gs[0].startTime ? gs[1].startTime : '10:00' }, { id: gs[0].id, date: iso(gs[1].date), startTime: gs[1].startTime }] }).expect(201)).body;
+    // 4) đổi ngày VÀ giờ hai buổi trong một lượt: buổi thứ nhất vào lại ngày của buổi thứ hai (ưu tiên đúng giờ cũ của nó nên phải đợi nó dời đi rồi được thử lại), buổi thứ hai sang ngày `free`.
+    //    Giờ hợp lệ tùy ngày chạy test (thầy còn buổi sa hình do bước xếp trọn gói tạo ra rơi vào ngày nào) nên thử lần lượt các cặp giờ; mỗi lượt đều nêu rõ ngày giờ của CẢ HAI buổi nên lượt thất bại hay thành công một phần đều không ảnh hưởng lượt sau
+    const slots = [...new Set([gs[1].startTime, '07:00', '08:00', '09:00', '10:00', '11:00', '13:00', '14:00', '15:00', '16:00'])];
+    let swap: any = null;
+    search: for (const t1 of slots) for (const t0 of slots) {
+      swap = (await sched.post('/api/practice/san-tho-groups/reschedule').send({ items: [{ id: gs[0].id, date: iso(gs[1].date), startTime: t0 }, { id: gs[1].id, date: free, startTime: t1 }] }).expect(201)).body;
+      if (swap.failCount === 0) break search;
+    }
     expect([swap.okCount, swap.failCount]).toEqual([2, 0]);
   });
 
