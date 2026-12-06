@@ -97,7 +97,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <AccountMessage site={data.siteName} user={user} pass={pass} phone={phone} getName={() => String(new FormData(formRef.current!).get('ho_ten') ?? '')} />
         </section>
         ) : <p className="mb-4 mt-0 rounded-lg bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-600">Tài khoản đăng nhập học viên được <strong>tự tạo theo số điện thoại</strong>, mật khẩu tự sinh và hiện một lần sau khi lưu. Không cần nhập gì thêm.</p>}
-        <DocScanner getForm={getForm} required={isNew && !foreign} />
+        <DocScanner getForm={getForm} />
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Thông tin học viên</h3>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
