@@ -59,6 +59,8 @@ services:
       PUSH_ENDPOINT_ALLOW: ${PUSH_ENDPOINT_ALLOW:-}
       JOBS_DISABLED: ${JOBS_DISABLED:-0}
       JOBS_DAILY_AT: ${JOBS_DAILY_AT:-}
+      ZALO_BOT_KEY: ${ZALO_BOT_KEY:-}            # khóa n8n dùng để gọi /api/zalo-bot/* (>= 16 ký tự). Trống = bot tắt
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}      # địa chỉ webhook n8n nhận tin Zalo (https://<n8n>/webhook/zalo-in). Trống = không chuyển tin sang n8n
     volumes:
       - uploads:/data/uploads
     depends_on:

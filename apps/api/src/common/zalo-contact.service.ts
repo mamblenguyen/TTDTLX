@@ -43,7 +43,17 @@ export class ZaloContactService {
       const sid = await this.matchStudent(ev.text);
       if (sid) await this.attach(row.id, sid, 0);
     }
+    if (ev.kind === 'text') this.forward(ev.userId, ev.text, String(body?.message?.msg_id ?? ''), at);
     return { ok: true };
+  }
+
+  /** Chuyển tin của học viên sang n8n (nếu có cấu hình N8N_WEBHOOK_URL) để bot trả lời. Chạy nền: lỗi n8n không được làm Zalo gửi lại webhook. */
+  private forward(userId: string, text: string, msgId: string, at: Date) {
+    const url = String(process.env.N8N_WEBHOOK_URL ?? '').trim();
+    if (!url) return;
+    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bot-key': String(process.env.ZALO_BOT_KEY ?? '') }, body: JSON.stringify({ userId, text, msgId, at: at.toISOString() }), signal: AbortSignal.timeout(5000) })
+      .then((r) => { if (!r.ok) this.log.warn('n8n trả HTTP ' + r.status); })
+      .catch((e) => this.log.warn('Không chuyển được tin sang n8n: ' + (e?.message ?? e)));
   }
 
   /** Gắn một người dùng Zalo với học viên (mỗi học viên chỉ giữ một liên kết: liên kết cũ bị gỡ). */
