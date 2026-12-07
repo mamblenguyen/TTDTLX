@@ -4,7 +4,7 @@ import { SettingsService } from './settings.service';
 import { AuditService } from './audit.service';
 import { CurrentUser, OfficeOnly, Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
-import { CS_DEFAULT_HOURS, keysFromText, parseZaloEvent, signatureOk, testUserAllowed, windowOk } from './zalo-cs';
+import { CS_DEFAULT_HOURS, keysFromText, parseZaloEvent, signatureOk, windowOk } from './zalo-cs';
 import { NotifySettings } from './notify-delivery';
 
 const vn = (d: Date | null) => (d ? new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : '');
@@ -35,8 +35,6 @@ export class ZaloContactService {
     if (secret && !signatureOk(String(body?.app_id ?? s.zalo_app_id ?? ''), raw, String(body?.timestamp ?? ''), secret, signature)) throw new UnauthorizedException('Chữ ký không hợp lệ.');
     const ev = parseZaloEvent(body);
     if (!ev) return { ok: true, ignored: true };
-    // Chế độ thử (ZALO_TEST_USERS): người ngoài danh sách bị bỏ qua hoàn toàn để không ảnh hưởng OA đang dùng cho việc khác.
-    if (!testUserAllowed(ev.userId)) { this.log.log(`Chế độ thử (ZALO_TEST_USERS): bỏ qua user_id=${ev.userId}`); return { ok: true, ignored: true }; }
     const at = ev.at ?? new Date(), cur = await this.prisma.zaloContact.findUnique({ where: { userId: ev.userId } });
     if (ev.kind === 'unfollow') { if (cur) await this.prisma.zaloContact.update({ where: { id: cur.id }, data: { following: false } }); return { ok: true }; }
     const data = { lastInteractAt: cur?.lastInteractAt && cur.lastInteractAt > at ? cur.lastInteractAt : at, following: true, ...(ev.kind === 'text' ? { lastText: ev.text.slice(0, 500) } : {}) };
@@ -45,17 +43,7 @@ export class ZaloContactService {
       const sid = await this.matchStudent(ev.text);
       if (sid) await this.attach(row.id, sid, 0);
     }
-    if (ev.kind === 'text') this.forward(ev.userId, ev.text, String(body?.message?.msg_id ?? ''), at);
     return { ok: true };
-  }
-
-  /** Chuyển tin của học viên sang n8n (nếu có cấu hình N8N_WEBHOOK_URL) để bot trả lời. Chạy nền: lỗi n8n không được làm Zalo gửi lại webhook. */
-  private forward(userId: string, text: string, msgId: string, at: Date) {
-    const url = String(process.env.N8N_WEBHOOK_URL ?? '').trim();
-    if (!url) return;
-    fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bot-key': String(process.env.ZALO_BOT_KEY ?? '') }, body: JSON.stringify({ userId, text, msgId, at: at.toISOString() }), signal: AbortSignal.timeout(5000) })
-      .then((r) => { if (!r.ok) this.log.warn('n8n trả HTTP ' + r.status); })
-      .catch((e) => this.log.warn('Không chuyển được tin sang n8n: ' + (e?.message ?? e)));
   }
 
   /** Gắn một người dùng Zalo với học viên (mỗi học viên chỉ giữ một liên kết: liên kết cũ bị gỡ). */

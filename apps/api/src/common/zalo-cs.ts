@@ -59,10 +59,3 @@ export type CsRequest = ReturnType<typeof csRequest>;
 
 /** Nội dung gửi: tiêu đề và nội dung gộp trong một tin. */
 export const csText = (title: string, message: string) => (title ? `${title}\n${message}` : message).slice(0, 2000);
-
-/** Chế độ thử (biến ZALO_TEST_USERS, user_id Zalo cách nhau dấu phẩy): chỉ xử lý những người này, mọi người khác bị bỏ qua hoàn toàn. Trống = xử lý tất cả. */
-export function testUsers(raw: string | undefined): Set<string> | null {
-  const list = String(raw ?? '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
-  return list.length ? new Set(list) : null;
-}
-export const testUserAllowed = (userId: string, raw: string | undefined = process.env.ZALO_TEST_USERS): boolean => { const set = testUsers(raw); return !set || set.has(userId); };

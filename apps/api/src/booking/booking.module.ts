@@ -1,6 +1,5 @@
 import { Body, Controller, Get, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { BookingService, SETTINGS } from './booking.service';
-import { ZaloBotController, ZaloBotService } from './zalo-bot.service';
 import { SessionsModule } from '../sessions/sessions.module';
 import { CurrentUser, StaffOnly, StudentOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isOffice } from '../auth/access';
@@ -21,5 +20,5 @@ export class BookingController {
   @Get('waiting') @StaffOnly() waiting(@CurrentUser() u: AuthUser) { return this.s.waiting(u); }
   @Post(':id/review') @StaffOnly() review(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.review(u, id, b); }
 }
-@Module({ imports: [SessionsModule], controllers: [BookingController, ZaloBotController], providers: [BookingService, ZaloBotService], exports: [BookingService] })
+@Module({ imports: [SessionsModule], controllers: [BookingController], providers: [BookingService], exports: [BookingService] })
 export class BookingModule {}
