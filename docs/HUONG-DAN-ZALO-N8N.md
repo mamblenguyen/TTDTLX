@@ -107,3 +107,7 @@ Mọi tin bot gửi là **tin tư vấn trả lời trong khung sau lần học 
 ## 7. Giai đoạn 2 (chưa làm)
 - Nhận ý định tin gõ tay bằng AI (Claude) trong n8n khi API trả `unknown: true`: vẫn chỉ nhận **ý định** rồi đẩy vào luồng nút bấm.
 - "Học hằng ngày": workflow n8n chạy theo lịch, đọc các tin `unknown` trong nhật ký, đề xuất từ khóa/ví dụ mới để **người duyệt** rồi mới đưa vào; kiểm tra lại trên bộ tin mẫu trước khi áp dụng.
+
+## 8. Chế độ thử khi dùng chung OA với hệ thống khác
+Nếu OA đang dùng cho việc khác (ví dụ website/CSKH của công ty khác), **đặt `ZALO_TEST_USERS` trước khi bật webhook**: chỉ những `user_id` Zalo trong danh sách được xử lý; mọi người khác bị bỏ qua hoàn toàn (không trả lời, không lưu, không chuyển sang n8n, không gửi). `user_id` của bạn xuất hiện trong nhật ký API (`./dc.sh logs api`, dòng "Chế độ thử (ZALO_TEST_USERS): bỏ qua user_id=…") ngay khi bạn nhắn OA lần đầu. Điền `user_id` đó vào biến rồi `./dc.sh up -d api`. Đổi sang OA riêng của trung tâm thì để trống biến này.
+

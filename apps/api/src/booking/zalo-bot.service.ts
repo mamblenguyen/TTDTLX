@@ -6,7 +6,7 @@ import { SESSION_CATEGORIES } from '../common/constants';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { ZaloContactService } from '../common/zalo-contact.service';
-import { CS_URL, keysFromText, windowOk } from '../common/zalo-cs';
+import { CS_URL, keysFromText, testUserAllowed, windowOk } from '../common/zalo-cs';
 import { NotifySettings } from '../common/notify-delivery';
 import { addDaysStr, BotButton, BotMsg, botKeyOk, btn, csBody, ctxKey, ctxOf, Ctx, dayLabel, dmShort, intentOf, pageOf, PAGE_SIZE, parsePayload, SeenSet, SLOT_RE, slotParts, uniqueWindows } from '../common/zalo-bot';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
@@ -24,9 +24,10 @@ export class ZaloBotService {
   constructor(private prisma: PrismaService, private booking: BookingService, private contacts: ZaloContactService, private notify: NotifyService, private settings: SettingsService) {}
 
   /** Nhận một tin của học viên, trả về các tin cần gửi lại. `unknown`: tin gõ tay chưa hiểu được (n8n có thể đẩy sang bước phân tích). */
-  async handle(b: any): Promise<{ messages: BotMsg[]; unknown: boolean; linked: boolean; duplicate?: boolean }> {
+  async handle(b: any): Promise<{ messages: BotMsg[]; unknown: boolean; linked: boolean; duplicate?: boolean; ignored?: boolean }> {
     const userId = String(b?.userId ?? '').slice(0, 64), text = String(b?.text ?? '').slice(0, 1000), msgId = String(b?.msgId ?? '').slice(0, 100);
     if (!/^[0-9A-Za-z_-]{3,64}$/.test(userId)) throw new BadRequestException('Thiếu hoặc sai userId.');
+    if (!testUserAllowed(userId)) return { messages: [], unknown: false, linked: false, ignored: true };   // chế độ thử
     if (this.dup.seen(msgId)) return { messages: [], unknown: false, linked: true, duplicate: true };
     const c = await this.prisma.zaloContact.findUnique({ where: { userId } });
     if (!c?.studentId) return { messages: [{ text: NEED_LINK }], unknown: false, linked: false };
@@ -187,6 +188,7 @@ export class ZaloBotService {
   async send(b: any): Promise<{ ok: boolean; sent: number }> {
     const userId = String(b?.userId ?? '').slice(0, 64);
     if (!/^[0-9A-Za-z_-]{3,64}$/.test(userId)) throw new BadRequestException('Thiếu hoặc sai userId.');
+    if (!testUserAllowed(userId)) return { ok: true, sent: 0 };   // chế độ thử: không gửi cho người ngoài danh sách
     const msgs: BotMsg[] = (Array.isArray(b?.messages) ? b.messages : []).filter((m: any) => m && typeof m.text === 'string' && m.text.trim()).slice(0, 3);
     if (!msgs.length) return { ok: true, sent: 0 };
     const c = await this.prisma.zaloContact.findUnique({ where: { userId } });
