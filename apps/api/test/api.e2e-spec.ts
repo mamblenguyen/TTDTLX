@@ -445,23 +445,6 @@ describe('Bot Zalo OA: đăng ký / đổi giờ bằng nút bấm', () => {
     expect((await tap(ok.payload)).messages[0].text).toContain('Đã gửi đề nghị');
     const mv = await prisma.request.findMany({ where: { studentId: ids.studentA, requestType: 'reschedule', status: 'pending' } }); expect(mv).toHaveLength(1); created.push(mv[0].id);
   });
-  it('chế độ thử (ZALO_TEST_USERS): người ngoài danh sách bị bỏ qua hoàn toàn, người trong danh sách vẫn chạy', async () => {
-    const evt = (id: string) => request(app.getHttpServer()).post('/api/zalo-oa/webhook').send({ event_name: 'user_send_text', timestamp: String(Date.now()), sender: { id }, message: { text: 'menu', msg_id: 'm-' + id } });
-    process.env.ZALO_TEST_USERS = U + ',nguoi_khac_cung_duoc';
-    try {
-      // khách khác (ví dụ khách của OA đang dùng cho việc khác): không lưu, không trả lời, không gửi
-      const r = await evt('zu_khach_cua_oa_khac_999'); expect(r.status).toBe(201); expect(r.body).toEqual({ ok: true, ignored: true });
-      expect(await prisma.zaloContact.count({ where: { userId: 'zu_khach_cua_oa_khac_999' } })).toBe(0);
-      const h = (await call('handle', { userId: 'zu_khach_cua_oa_khac_999', text: 'menu' }).expect(201)).body; expect(h.messages).toEqual([]); expect(h.ignored).toBe(true);
-      expect((await call('send', { userId: 'zu_khach_cua_oa_khac_999', messages: [{ text: 'x' }] }).expect(201)).body).toEqual({ ok: true, sent: 0 });
-      // người trong danh sách: bot vẫn trả lời bình thường
-      expect((await tap('menu')).messages[0].buttons).toHaveLength(3);
-      const ok = await evt(U); expect(ok.body).toEqual({ ok: true });
-    } finally { delete process.env.ZALO_TEST_USERS; }
-    // tắt chế độ thử: mọi người được xử lý lại
-    expect((await evt('zu_khach_moi_sau_khi_tat')).body).toEqual({ ok: true });
-    await prisma.zaloContact.deleteMany({ where: { userId: 'zu_khach_moi_sau_khi_tat' } });
-  });
   it('gửi tin qua OA: chưa bật → 400; bật thì gọi đúng một lần gửi tư vấn kèm nút (không SMS)', async () => {
     const settings = app.get(SettingsService), notify = app.get(NotifyService);
     prevSettings = await settings.get('dtlx_qldt_notify_settings'); prevZaloCs = notify.sender.zaloCs;

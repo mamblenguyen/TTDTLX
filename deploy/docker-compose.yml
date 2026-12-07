@@ -61,7 +61,6 @@ services:
       JOBS_DAILY_AT: ${JOBS_DAILY_AT:-}
       ZALO_BOT_KEY: ${ZALO_BOT_KEY:-}            # khóa n8n dùng để gọi /api/zalo-bot/* (>= 16 ký tự). Trống = bot tắt
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}      # địa chỉ webhook n8n nhận tin Zalo (https://<n8n>/webhook/zalo-in). Trống = không chuyển tin sang n8n
-      ZALO_TEST_USERS: ${ZALO_TEST_USERS:-}      # chế độ thử: chỉ xử lý user_id Zalo trong danh sách (cách nhau dấu phẩy); người khác bị bỏ qua hoàn toàn. Trống = xử lý tất cả
     volumes:
       - uploads:/data/uploads
     depends_on:
