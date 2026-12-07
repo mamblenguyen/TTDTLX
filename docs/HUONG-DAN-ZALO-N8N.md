@@ -111,3 +111,11 @@ Mọi tin bot gửi là **tin tư vấn trả lời trong khung sau lần học 
 ## 8. Chế độ thử khi dùng chung OA với hệ thống khác
 Nếu OA đang dùng cho việc khác (ví dụ website/CSKH của công ty khác), **đặt `ZALO_TEST_USERS` trước khi bật webhook**: chỉ những `user_id` Zalo trong danh sách được xử lý; mọi người khác bị bỏ qua hoàn toàn (không trả lời, không lưu, không chuyển sang n8n, không gửi). `user_id` của bạn xuất hiện trong nhật ký API (`./dc.sh logs api`, dòng "Chế độ thử (ZALO_TEST_USERS): bỏ qua user_id=…") ngay khi bạn nhắn OA lần đầu. Điền `user_id` đó vào biến rồi `./dc.sh up -d api`. Đổi sang OA riêng của trung tâm thì để trống biến này.
 
+
+## 9. Câu tự do ("tôi học sa hình vào ngày 18/12 lúc 9h")
+Học viên có thể nhắn một câu thay vì bấm nhiều nút. Hệ thống đọc **theo luật (không dùng AI, không tốn phí)**: môn (sa hình, sân thô, DAT viết hoa/"đường trường", thi thử), ngày (`18/12`, `18/12/2026`, `ngày 18 tháng 12`, `mai`, `ngày kia`, `thứ 6`, `tuần sau thứ 5`, `chủ nhật`), giờ (`9h`, `9h30`, `9:30`, `9 giờ rưỡi`, `lúc 9`, kèm sáng/chiều/tối).
+- **Đủ môn + ngày + giờ** và giờ đó còn trống → bot hỏi **xác nhận** (nút Xác nhận / Chọn lại). **Không bao giờ tự tạo đề nghị** khi học viên chưa bấm Xác nhận. Thời lượng mặc định 60 phút.
+- Giờ đã kín → gợi ý các giờ gần nhất còn trống (nút). Thiếu ngày → hiện các ngày còn trống; thiếu giờ → hiện các giờ trống của ngày đó; thiếu môn → hỏi môn (nút), nếu chỉ có một môn đăng ký được thì dùng luôn.
+- Ngày đã qua, ngày không có thật, hoặc xa hơn 30 ngày → báo và cho chọn lại. Môn chưa đăng ký được (chưa đủ điều kiện tiến độ…) → nêu lý do.
+- Quy ước hiểu: ngày không ghi năm là lần gần nhất sắp tới (tháng đã qua thì hiểu là năm sau); giờ 1–5 mà không ghi sáng/chiều hiểu là buổi chiều (2h = 14:00); "tối"/"sáng" nhận khi viết có dấu hoặc ngay sau giờ (vì "tôi" trùng "tối" khi bỏ dấu).
+- Câu hoàn toàn không hiểu vẫn trả menu và ghi nhật ký `zalo-bot / unknown` để bổ sung luật sau. Nếu thấy nhiều câu hợp lệ bị bỏ sót, cân nhắc thêm AI (nút "unknown" trong workflow n8n đã chừa chỗ).
