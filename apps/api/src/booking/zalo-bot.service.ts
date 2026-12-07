@@ -9,7 +9,6 @@ import { ZaloContactService } from '../common/zalo-contact.service';
 import { CS_URL, keysFromText, testUserAllowed, windowOk } from '../common/zalo-cs';
 import { NotifySettings } from '../common/notify-delivery';
 import { addDaysStr, BotButton, BotMsg, botKeyOk, btn, csBody, ctxKey, ctxOf, Ctx, dayLabel, dmShort, intentOf, pageOf, PAGE_SIZE, parsePayload, SeenSet, SLOT_RE, slotParts, uniqueWindows } from '../common/zalo-bot';
-import { parseSchedule, ParsedSchedule } from '../common/zalo-nlu';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
 import { BookingService, SETTINGS } from './booking.service';
 
@@ -37,17 +36,11 @@ export class ZaloBotService {
     const u: AuthUser = { accountId: 0, role: 'hoc_vien', entityId: st.id, name: st.fullName, username: 'zalo-bot', superAdmin: false, modulePermissions: null };
 
     const p = parsePayload(text);
-    let act: string, args: string[], unknown = false, free: ParsedSchedule | undefined;
+    let act: string, args: string[], unknown = false;
     if (p) { act = p.act; args = p.args; }
-    else {
-      const it = intentOf(text), k = keysFromText(text);
-      // Câu tự do ("tôi học sa hình vào ngày 18/12 lúc 9h"): chỉ khi học viên muốn đăng ký (hoặc chưa rõ ý) và không phải tin gửi số điện thoại/mã hồ sơ.
-      const f = (it === 'reg' || it === 'unknown') && !k.phones.length && !k.codes.length ? parseSchedule(text, nowVN().date) : null;
-      if (f?.found && (f.cat || f.date || f.dateIssue || it === 'reg')) { act = 'free'; args = []; free = f; }
-      else { act = it === 'unknown' ? 'menu' : it; args = []; unknown = it === 'unknown'; }
-    }
+    else { const it = intentOf(text); act = it === 'unknown' ? 'menu' : it; args = []; unknown = it === 'unknown'; }
     let messages: BotMsg[];
-    try { messages = await this.route(u, st, act, args, free); }
+    try { messages = await this.route(u, st, act, args); }
     catch (e: any) { this.log.warn(`Bot lỗi (${act}): ${e?.message ?? e}`); messages = [{ text: 'Xin lỗi, hệ thống đang bận. Bạn thử lại sau ít phút hoặc nhắn trung tâm để được hỗ trợ.', buttons: [btn('Về menu', 'menu')] }]; }
     // Tin gõ tay chưa hiểu (trừ khi chỉ là số điện thoại/mã hồ sơ để liên kết): ghi lại để học thêm cách hiểu.
     if (unknown) {
@@ -58,10 +51,8 @@ export class ZaloBotService {
     return { messages, unknown, linked: true };
   }
 
-  private async route(u: AuthUser, st: { id: number; fullName: string; classId: number | null }, act: string, a: string[], free?: ParsedSchedule): Promise<BotMsg[]> {
+  private async route(u: AuthUser, st: { id: number; fullName: string; classId: number | null }, act: string, a: string[]): Promise<BotMsg[]> {
     switch (act) {
-      case 'free': return this.freeBook(u, free ?? { found: false });
-      case 'fb': return this.freeBookFromButton(u, a[0] ?? '', a[1] ?? '-', a[2] ?? '-');
       case 'reg': return this.reg(u);
       case 'chg': return this.chg(u);
       case 'mine': return this.mine(st);
@@ -101,43 +92,6 @@ export class ZaloBotService {
     return '';
   }
   private slotQuery = (c: Ctx, date: string) => (c.kind === 'move' ? { date, source: String(c.sessionId) } : { date, duration: String(SETTINGS.defaultDuration), hang_muc: c.cat });
-
-  /* ---------- câu tự do: "tôi học sa hình vào ngày 18/12 lúc 9h" ---------- */
-  /** Bấm nút chọn môn sau khi học viên đã ghi ngày/giờ: mang theo ngày/giờ trong payload. */
-  private freeBookFromButton(u: AuthUser, key: string, date: string, time: string): Promise<BotMsg[]> {
-    const c = ctxOf(key);
-    if (!c || c.kind !== 'book') return Promise.resolve(this.menu(u.name));
-    return this.freeBook(u, { found: true, cat: c.cat, ...(/^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}), ...(/^\d{2}:\d{2}$/.test(time) ? { time } : {}) });
-  }
-
-  /** Dùng môn/ngày/giờ đã đọc được; thiếu gì thì hỏi bằng nút, đủ thì hỏi xác nhận. Không bao giờ tạo đề nghị khi chưa có bấm "Xác nhận". Thời lượng mặc định theo hệ thống (60 phút). */
-  private async freeBook(u: AuthUser, f: ParsedSchedule): Promise<BotMsg[]> {
-    const r = await this.booking.items(u.entityId);
-    if (r.error) return [{ text: r.error, buttons: this.back() }];
-    const items = r.items as Record<string, any>, open = Object.entries(items).filter(([, it]) => it.status === 'open');
-    let cat = f.cat;
-    if (cat) {
-      const it = items[cat];
-      if (!it) return [{ text: `Chương trình của anh/chị không có môn ${catLabel(cat)}.`, buttons: this.back([btn('Đăng ký giờ học', 'reg')]) }];
-      if (it.status !== 'open') return [{ text: `Hiện chưa đăng ký được ${it.label}: ${String(it.note ?? '').slice(0, 400)}`, buttons: this.back() }];
-    } else if (open.length === 1) cat = open[0][0];
-    else if (!open.length) return this.reg(u);
-    else return [{ text: 'Anh/chị muốn đăng ký môn nào?', buttons: open.slice(0, 5).map(([k, it]) => btn(it.label, 'fb', 'c' + k, f.date ?? '-', f.time ?? '-')) }];
-    const c: Ctx = { kind: 'book', cat }, key = ctxKey(c), today = nowVN().date, end = addDaysStr(today, SETTINGS.horizonDays);
-    const ask = async (text: string) => { const m = await this.days(u, key, ''); return [{ text: [text, m[0]?.text ?? ''].filter(Boolean).join('\n'), buttons: m[0]?.buttons }] as BotMsg[]; };
-    if (f.dateIssue === 'invalid') return ask('Em chưa hiểu ngày anh/chị ghi (ngày không hợp lệ).');
-    if (f.dateIssue === 'past') return ask('Ngày đó đã qua rồi ạ.');
-    if (f.date && (f.date < today || f.date > end)) return ask(`Chỉ đăng ký được trong ${SETTINGS.horizonDays} ngày tới (từ hôm nay đến ${dmShort(end)}).`);
-    if (!f.date) return this.days(u, key, '');
-    if (!f.time) return this.times(u, key, f.date, 0);
-    const res: any = await this.booking.slots(u, this.slotQuery(c, f.date) as any), wins = uniqueWindows<any>(res.slots ?? []);
-    if (!wins.length) return [{ text: res.message || `Ngày ${dmShort(f.date)} đã hết giờ trống. Anh/chị chọn ngày khác nhé.`, buttons: [btn('Chọn ngày khác', 'days', key), ...this.back()].slice(0, 5) }];
-    const hit = wins.find((w) => w.start === f.time);
-    if (hit) return this.confirm(u, key, `${hit.teacher}|${hit.vehicle}|${hit.date}|${hit.start}|${hit.end}`);
-    const toMin = (x: string) => +x.slice(0, 2) * 60 + +x.slice(3, 5), want = toMin(f.time);
-    const near = [...wins].sort((a, b) => Math.abs(toMin(a.start) - want) - Math.abs(toMin(b.start) - want)).slice(0, PAGE_SIZE).sort((a, b) => a.start.localeCompare(b.start));
-    return [{ text: `${f.time} ngày ${dmShort(f.date)} không còn trống. Các giờ gần nhất còn trống:`, buttons: near.map((w) => btn(`${w.start}–${w.end}${w.night ? ' (tối)' : ''}`, 'cf', key, `${w.teacher}|${w.vehicle}|${w.date}|${w.start}|${w.end}`)) }];
-  }
 
   /* ---------- chọn ngày ---------- */
   private async days(u: AuthUser, key: string, from: string): Promise<BotMsg[]> {

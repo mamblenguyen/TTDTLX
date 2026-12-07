@@ -445,38 +445,6 @@ describe('Bot Zalo OA: đăng ký / đổi giờ bằng nút bấm', () => {
     expect((await tap(ok.payload)).messages[0].text).toContain('Đã gửi đề nghị');
     const mv = await prisma.request.findMany({ where: { studentId: ids.studentA, requestType: 'reschedule', status: 'pending' } }); expect(mv).toHaveLength(1); created.push(mv[0].id);
   });
-  it('câu tự do: "tôi học sa hình vào ngày dd/mm lúc 9h" → hỏi xác nhận (không tự tạo); thiếu thông tin thì hỏi tiếp bằng nút; giờ kín thì gợi ý giờ gần nhất', async () => {
-    // tìm một ngày và một giờ còn trống thật (không phụ thuộc ngày chạy test)
-    let day = '', start = '';
-    for (let n = 9; n <= 20 && !day; n++) { const sl = (await student.get(`/api/booking/slots?date=${d(n)}&duration=60`).expect(200)).body.slots as any[]; const w = sl.find((x) => x.start >= '08:00' && x.start <= '17:00'); if (w) { day = d(n); start = w.start; } }
-    expect(day).not.toBe('');
-    const dm = `${day.slice(8, 10)}/${day.slice(5, 7)}`, hh = +start.slice(0, 2), mm = start.slice(3), say = `${hh}h${mm === '00' ? '' : mm}`;
-    const before = await prisma.request.count({ where: { studentId: ids.studentA, requestType: 'booking' } });
-    // 1) đủ môn + ngày + giờ → hỏi xác nhận, chưa tạo gì
-    const r1 = (await tap(`tôi học sa hình vào ngày ${dm} lúc ${say}`)); expect(r1.unknown).toBe(false);
-    const m1 = r1.messages[0]; expect(m1.text).toContain('Xác nhận'); expect(m1.text).toContain(start + '–'); expect(m1.text).toContain('sa hình');
-    expect(m1.buttons.map((b: any) => b.title)).toEqual(['Xác nhận', 'Chọn lại']);
-    expect(await prisma.request.count({ where: { studentId: ids.studentA, requestType: 'booking' } })).toBe(before);
-    // 2) bấm Xác nhận → đề nghị chờ duyệt đúng ngày giờ
-    expect((await tap(m1.buttons[0].payload)).messages[0].text).toContain('Đã gửi đề nghị');
-    const mine = (await prisma.request.findMany({ where: { studentId: ids.studentA, requestType: 'booking', status: 'pending' } })).filter((x) => (x.proposedData as any)?.to?.ngay === day && (x.proposedData as any)?.to?.gio_bat_dau === start);
-    expect(mine).toHaveLength(1); created.push(mine[0].id);
-    // 3) cùng câu lần nữa: giờ đã bị giữ → báo hết và gợi ý các giờ gần nhất còn trống (nút chọn giờ)
-    const m3 = (await tap(`tôi học sa hình vào ngày ${dm} lúc ${say}`)).messages[0]; expect(m3.text).toContain('không còn trống');
-    expect(m3.buttons.length).toBeGreaterThan(0); expect(m3.buttons.every((b: any) => b.payload.startsWith('b~cf~csa_hinh~'))).toBe(true);
-    // 4) thiếu giờ → danh sách giờ trống của ngày đó; thiếu ngày → danh sách ngày; chỉ có giờ → hỏi môn hoặc ngày
-    expect((await tap(`sa hình ngày ${dm}`)).messages[0].buttons.some((b: any) => b.payload.startsWith('b~cf~csa_hinh~') || b.payload.startsWith('b~times~csa_hinh~'))).toBe(true);
-    expect((await tap('tôi muốn học sa hình')).messages[0].buttons.some((b: any) => b.payload.startsWith('b~times~csa_hinh~'))).toBe(true);
-    // 5) ngày đã qua / không có thật / quá xa → không tạo gì, có nút chọn lại
-    expect((await tap('sa hình ngày 01/01/2020 lúc 9h')).messages[0].text).toContain('đã qua');
-    expect((await tap('sa hình ngày 30/02 lúc 9h')).messages[0].text).toContain('không hợp lệ');
-    expect((await tap('sa hình mai lúc 3h sáng')).messages[0].text).not.toContain('Đã gửi đề nghị');
-    // 6) câu không liên quan vẫn là tin lạ (menu + ghi nhật ký); "đặt lịch" không bị hiểu thành môn DAT
-    const odd = await tap('học phí còn thiếu bao nhiêu nữa'); expect(odd.unknown).toBe(true);
-    expect((await tap('đặt lịch')).messages[0].buttons.length).toBeGreaterThan(0);
-    // 7) không bao giờ tạo thêm đề nghị ngoài cái đã xác nhận
-    expect(await prisma.request.count({ where: { studentId: ids.studentA, requestType: 'booking', status: 'pending', id: { notIn: created } } })).toBe(0);
-  });
   it('chế độ thử (ZALO_TEST_USERS): người ngoài danh sách bị bỏ qua hoàn toàn, người trong danh sách vẫn chạy', async () => {
     const evt = (id: string) => request(app.getHttpServer()).post('/api/zalo-oa/webhook').send({ event_name: 'user_send_text', timestamp: String(Date.now()), sender: { id }, message: { text: 'menu', msg_id: 'm-' + id } });
     process.env.ZALO_TEST_USERS = U + ',nguoi_khac_cung_duoc';
