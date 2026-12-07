@@ -1,3 +1,4 @@
+import { testUserAllowed, testUsers } from './zalo-cs';
 import { MAX_BUTTONS, SeenSet, botKeyOk, btn, csBody, ctxKey, ctxOf, dayLabel, enc, intentOf, pageOf, parsePayload, sanitize, SLOT_RE, uniqueWindows } from './zalo-bot';
 
 describe('zalo-bot', () => {
@@ -66,4 +67,11 @@ describe('zalo-bot', () => {
     expect(s.seen('a')).toBe(false);
   });
   it('nhãn ngày có thứ', () => { expect(dayLabel('2026-12-18')).toBe('Thứ 6 18/12'); });
+  it('chế độ thử: trống = cho tất cả; có danh sách = chỉ người trong danh sách', () => {
+    expect(testUsers('')).toBeNull(); expect(testUsers(undefined)).toBeNull(); expect(testUsers(' , ;')).toBeNull();
+    expect(testUserAllowed('bat_ky', '')).toBe(true);
+    expect(testUserAllowed('abc123', 'abc123, def456')).toBe(true);
+    expect(testUserAllowed('def456', 'abc123;def456')).toBe(true);
+    expect(testUserAllowed('nguoi_la', 'abc123,def456')).toBe(false);
+  });
 });
