@@ -11,6 +11,11 @@ interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number }
 
+const PARTS = [
+  { key: 'sang', label: 'Buổi sáng', test: (t: string) => t < '12:00' },
+  { key: 'chieu', label: 'Buổi chiều', test: (t: string) => t >= '12:00' && t < '17:00' },
+  { key: 'toi', label: 'Buổi tối', test: (t: string) => t >= '17:00' },
+];
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const btn = 'rounded-lg border px-3 py-1.5 text-sm';
 const on = 'border-brand bg-brand text-white', off = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
@@ -131,19 +136,34 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
               <>
                 <label className="mb-2 flex flex-wrap items-center gap-2">Giáo viên
                   <select value={teacherId} onChange={(e) => { setTeacher(e.target.value); setAsk(''); }} className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2">
-                    {teachers.map((t, i) => <option key={t.id} value={t.id}>GV {t.name} ({t.n} khung giờ){i === 0 ? ' · gợi ý' : ''}</option>)}
+                    {teachers.map((t, i) => <option key={t.id} value={t.id}>{t.name} ({t.n} khung giờ){i === 0 ? ' · gợi ý' : ''}</option>)}
                   </select>
                 </label>
-                <ul className="m-0 list-none space-y-2 p-0">
-                  {mine.map(({ w, o }) => (
-                    <li key={`${w.start}-${w.end}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5">
-                      <span><strong>{w.start}–{w.end}</strong>{w.night ? ' (tối)' : ''}{o.group ? <><br /><small className="text-slate-500">Ghép nhóm có sẵn</small></> : null}</span>
-                      {ask === o.slot
-                        ? <span className="flex gap-1"><button type="button" disabled={busy} className={cn(btn, on)} onClick={() => void send(o.slot)}>{busy ? 'Đang gửi…' : 'Xác nhận'}</button><button type="button" className={cn(btn, off)} onClick={() => setAsk('')}>Hủy</button></span>
-                        : <button type="button" className={cn(btn, on)} onClick={() => setAsk(o.slot)}>Đăng ký</button>}
-                    </li>
-                  ))}
-                </ul>
+                {(() => {
+                  const chosen = mine.find((x) => x.o.slot === ask);
+                  return chosen ? (
+                    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand bg-blue-50 p-2.5">
+                      <span className="min-w-0 flex-1">Đăng ký <strong>{chosen.w.start}–{chosen.w.end}</strong> ngày {dmy(sel)} với <strong>{teachers.find((t) => t.id === teacherId)?.name}</strong>?</span>
+                      <button type="button" disabled={busy} className={cn(btn, on)} onClick={() => void send(chosen.o.slot)}>{busy ? 'Đang gửi…' : 'Xác nhận'}</button>
+                      <button type="button" className={cn(btn, off)} onClick={() => setAsk('')}>Hủy</button>
+                    </div>
+                  ) : null;
+                })()}
+                {PARTS.map((part) => {
+                  const items = mine.filter((x) => part.test(x.w.start));
+                  return items.length ? (
+                    <div key={part.key} className="mb-3">
+                      <p className="mb-1.5 mt-0 text-[13px] font-semibold text-slate-700">{part.label} <span className="font-normal text-slate-500">({items.length} khung)</span></p>
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                        {items.map(({ w, o }) => (
+                          <button key={`${w.start}-${w.end}`} type="button" onClick={() => setAsk(o.slot)} className={cn('rounded-lg border px-2 py-2 text-center text-[13px] leading-tight', ask === o.slot ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50')}>
+                            {w.start}–{w.end}{o.group ? <span className="block text-[10px] opacity-80">ghép nhóm</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null;
+                })}
               </>
             ) : <p className="m-0 text-slate-600">{slotMsg || 'Ngày này không còn giờ trống, bạn chọn ngày khác nhé.'}</p>}
             <p className="mb-0 mt-3 text-xs text-slate-500">Chọn giáo viên rồi chọn khung giờ phù hợp (hệ thống tự chọn xe). Đăng ký xong, trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
