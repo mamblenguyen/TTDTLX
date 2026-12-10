@@ -7,7 +7,8 @@ import { INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { SessionsService } from '../sessions/sessions.service';
 import { AuditService } from '../common/audit.service';
 import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link';
-import { addDays, isDate, nowVN } from '../common/time';
+import { addDays, dateToDb, isDate, nowVN } from '../common/time';
+import { pickLeastLoaded } from '../common/slot-pick';
 import { BookingService, SETTINGS } from './booking.service';
 
 /** Hạng mục học viên được tự đăng ký bằng link (thi thử do người sắp lịch xếp). */
@@ -74,18 +75,25 @@ export class SanThoPublicService {
     return { name: last, state: 'open' as const, message: '', cats, days, pending };
   }
 
-  /** Giờ còn trống của một ngày (đã lọc đúng quy tắc); mỗi khung giờ chỉ một dòng, hệ thống tự chọn giáo viên/xe (sân thô ưu tiên buổi nhóm có sẵn để ghép). */
+  /** Mọi khung giờ còn trống của một ngày, theo đúng quy tắc của học viên đăng nhập (chưa gộp theo giờ). */
+  private async rawSlots(u: AuthUser, cat: string, date: string, dur: number) {
+    const r: any = await this.booking.slots(u, { date, duration: String(dur), hang_muc: cat });
+    return { slots: (r.slots ?? []) as any[], message: String(r.message ?? '') };
+  }
+
+  /** Giờ còn trống của một ngày; mỗi khung giờ một dòng, hệ thống tự chọn giáo viên ít buổi nhất quanh ngày đó (sân thô ưu tiên buổi nhóm có sẵn để ghép). */
   async slots(token: string, catIn: unknown, date: string, durIn?: unknown) {
     const u = await this.userOf(token), cat = this.catOf(catIn);
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
-    const dur = await this.durationOf(cat, durIn);
-    const r: any = await this.booking.slots(u, { date, duration: String(dur), hang_muc: cat });
-    const by = new Map<string, any>();
-    for (const s of (r.slots ?? []) as any[]) {
-      const k = `${s.start}-${s.end}`, cur = by.get(k);
-      if (!cur || (s.group && !cur.group)) by.set(k, s);
+    const dur = await this.durationOf(cat, durIn), r = await this.rawSlots(u, cat, date, dur);
+    const ids = [...new Set(r.slots.map((s) => Number(s.teacher)))], load = new Map<number, number>();
+    if (ids.length) {
+      const rows = await this.prisma.session.groupBy({ by: ['teacherId'], where: { teacherId: { in: ids }, type: 'Thực hành', date: { gte: dateToDb(addDays(date, -3)), lte: dateToDb(addDays(date, 3)) } }, _count: { _all: true } });
+      for (const x of rows) if (x.teacherId) load.set(x.teacherId, x._count._all);
     }
-    const items = [...by.values()].sort((a, b) => a.start.localeCompare(b.start)).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, start: s.start, end: s.end, group: !!s.group, night: !!s.night, teacher: s.teacher_name }));
+    const byWindow = new Map<string, any[]>();
+    for (const s of r.slots) { const k = `${s.start}-${s.end}`; (byWindow.get(k) ?? byWindow.set(k, []).get(k)!).push(s); }
+    const items = [...byWindow.values()].map((c) => pickLeastLoaded(c, load)!).sort((a, b) => a.start.localeCompare(b.start)).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, start: s.start, end: s.end, group: !!s.group, night: !!s.night, teacher: s.teacher_name }));
     return { cat, date, duration: dur, message: items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items };
   }
 
@@ -94,7 +102,8 @@ export class SanThoPublicService {
     if (!SLOT_RE.test(slot)) throw new BadRequestException('Khung giờ không hợp lệ.');
     const [, , date, start] = slot.split('|');
     // Chỉ nhận khung giờ nằm đúng trong danh sách vừa tính lại (không tin dữ liệu người dùng gửi lên).
-    const offered = ((await this.slots(token, cat, date, durIn)).items as any[]).some((x) => x.slot === slot);
+    const raw = await this.rawSlots(u, cat, date, await this.durationOf(cat, durIn));
+    const offered = raw.slots.some((x) => `${x.teacher}|${x.vehicle}|${x.date}|${x.start}|${x.end}` === slot);
     if (!offered) throw new BadRequestException('Khung giờ này không còn trống. Vui lòng chọn giờ khác.');
     const dup = (await this.booking.mine(u)).some((x: any) => x.category === cat && x.status === 'pending' && x.to?.ngay === date && x.to?.gio_bat_dau === start);
     if (dup) throw new BadRequestException('Bạn đã gửi đề nghị cho khung giờ này, đang chờ duyệt.');
