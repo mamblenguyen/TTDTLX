@@ -3307,11 +3307,11 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: Array.from({ length: 11 }, (_, i) => `x${i}`) }).expect(400);
       await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'sa_hinh', slots: picks }).expect(400);
       expect(await prisma.request.count({ where: { studentId: V2, status: 'pending' } })).toBe(3);
-      const left0 = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body.maxPick; expect(left0).toBeLessThanOrEqual(10);
+      const inf2 = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body, left0 = inf2.maxPick; expect(left0).toBeGreaterThan(0); expect(left0).toBeLessThanOrEqual(10 - 3);   // link nới giới hạn chờ duyệt lên 10 (luồng đăng nhập vẫn 3)
       // vượt hạn mức: chọn thêm cho tới khi hết chỗ thì buổi vượt bị từ chối riêng, không ghi nhận
       const more = dd.days.slice(2, 12).map((x: any) => x.items[0].options[0].slot);
       const bm2 = (await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: more.slice(0, 10) }).expect(201)).body; expect(bm2.ok).toBeLessThanOrEqual(left0);
-      expect((await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body.maxPick).toBe(Math.max(0, left0 - bm2.ok));
+      const after = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body; expect(after.maxPick ?? 0).toBe(Math.max(0, left0 - bm2.ok));   // hết hạn mức thì trang đóng (không còn maxPick)
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
       await anon().get('/api/san-tho-public/abc').expect(404);
       await anon().get('/api/san-tho-public/abc/days').expect(404);

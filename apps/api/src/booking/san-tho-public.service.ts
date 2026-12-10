@@ -67,15 +67,16 @@ export class SanThoPublicService {
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return closed('Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô. Cần thay đổi xin liên hệ trung tâm.');
     if (it.status !== 'open') return closed(String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500));
-    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: await this.duration(), pending: await this.pendingList(u), maxPick: await this.maxPick(it) };
+    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: await this.duration(), pending: await this.pendingList(u), ...(await this.maxPick(u, it)) };
   }
 
-  /** Số buổi còn đăng ký thêm được (đã trừ buổi đã học/đã xếp/đang chờ duyệt), tối đa MAX_BATCH một lần. */
-  private async maxPick(it: any): Promise<number> {
+  /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
+  private async maxPick(u: AuthUser, it: any): Promise<{ maxPick: number; maxReason: 'full' | 'pending' | '' }> {
     const left = Number(String(it?.stats?.left ?? '').replace(',', '.')), unit = String(it?.stats?.unit ?? '');
-    if (!Number.isFinite(left)) return MAX_BATCH;
-    const n = unit === 'giờ' ? Math.floor((left * 60) / (await this.duration()) + 1e-6) : Math.floor(left + 1e-6);
-    return Math.max(0, Math.min(MAX_BATCH, n));
+    const byQuota = !Number.isFinite(left) ? MAX_BATCH : Math.max(0, unit === 'giờ' ? Math.floor((left * 60) / (await this.duration()) + 1e-6) : Math.floor(left + 1e-6));
+    const pending = await this.prisma.request.count({ where: { studentId: u.entityId, requestType: 'booking', status: 'pending' } });
+    const byPending = Math.max(0, MAX_BATCH - pending), n = Math.min(MAX_BATCH, byQuota, byPending);
+    return { maxPick: n, maxReason: n > 0 ? '' : byQuota <= byPending ? 'full' : 'pending' };
   }
 
   private async pendingList(u: AuthUser) {
@@ -161,7 +162,7 @@ export class SanThoPublicService {
     const raw = await this.rawSlots(u, date);
     if (!raw.slots.some((x) => `${x.teacher}|${x.vehicle}|${x.date}|${x.start}|${x.end}` === slot)) throw new BadRequestException('Khung giờ này không còn trống. Vui lòng chọn giờ khác.');
     if ((await this.pendingList(u)).some((x) => x.date === date && x.start === start)) throw new BadRequestException('Bạn đã gửi đề nghị cho khung giờ này, đang chờ duyệt.');
-    try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: 'Đăng ký sân thô qua liên kết riêng' }); }
+    try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: 'Đăng ký sân thô qua liên kết riêng' }, { maxPending: MAX_BATCH }); }
     catch (e: any) { if (e instanceof ForbiddenException) throw new BadRequestException(e.message); throw e; }
     await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký sân thô qua liên kết: ${dmy(date)} ${start}`).catch(() => undefined);
     return { message: `Đã gửi đề nghị sân thô ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };

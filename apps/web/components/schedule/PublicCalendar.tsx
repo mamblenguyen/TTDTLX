@@ -10,7 +10,7 @@ interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { slot: string; ok: boolean; message: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', test: (t: string) => t < '12:00' },
@@ -28,7 +28,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   const [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start);
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const [free, setFree] = useState<Record<string, Slot[]>>({}), [dayErr, setDayErr] = useState(''), [loadingFree, setLoadingFree] = useState(false);
-  const [cap, setCap] = useState(Math.min(MAX_PICK, info.maxPick ?? MAX_PICK)), [picked, setPicked] = useState<string[]>([]), [busy, setBusy] = useState(false), [results, setResults] = useState<Res[] | null>(null);
+  const [cap, setCap] = useState(Math.min(MAX_PICK, info.maxPick ?? MAX_PICK)), [capWhy, setCapWhy] = useState(info.maxReason ?? ''), [picked, setPicked] = useState<string[]>([]), [busy, setBusy] = useState(false), [results, setResults] = useState<Res[] | null>(null);
   const api = `/api/san-tho-public/${encodeURIComponent(token)}`;
 
   const range = useMemo((): [string, string] => {
@@ -86,7 +86,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa gửi được đề nghị.', bad: true }); return; }
     setResults((j.results ?? []).map((x: Res) => ({ ...x, slot: label(x.slot) }))); setPicked([]);
-    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => setCap(Math.min(MAX_PICK, x.maxPick ?? MAX_PICK))).catch(() => undefined)]);
+    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.maxReason ?? ''); }).catch(() => undefined)]);
   }
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);
@@ -106,7 +106,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
-      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">Bạn đã xếp đủ số buổi sân thô nên chưa đăng ký thêm được.</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn còn đăng ký thêm được tối đa {cap} buổi.</p>}
+      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : 'Bạn đã xếp đủ số buổi sân thô nên chưa đăng ký thêm được.'}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
       <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn khung giờ (khoảng {info.duration} phút/buổi). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần; trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
