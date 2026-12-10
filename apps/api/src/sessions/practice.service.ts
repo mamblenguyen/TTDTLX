@@ -405,13 +405,13 @@ export class PracticeService {
     return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.`, session: ev };
   }
 
-  /** Dòng mời đăng ký giờ thực hành bằng link riêng (không cần đăng nhập); rỗng nếu học viên không còn gì để tự đăng ký hoặc chưa cấu hình WEB_ORIGIN. */
+  /** Dòng mời đăng ký giờ SÂN THÔ bằng link riêng (không cần đăng nhập); rỗng nếu học viên không còn đăng ký được sân thô hoặc chưa cấu hình WEB_ORIGIN. */
   private async sanThoLinkLine(studentId: number, studentRow?: any): Promise<string> {
     const st = studentRow ?? await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } });
     const info = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []);
-    if (!sanThoOpen(info, this.wantOf(st)) && !(await this.needsOf(studentId)).some((n) => ['sa_hinh', 'duong_truong'].includes(n.loai))) return '';
+    if (!sanThoOpen(info, this.wantOf(st))) return '';
     const { url, exp } = sanThoLinkUrl(studentId, jwtSecret());
-    return url ? `\nĐăng ký giờ học thực hành không cần đăng nhập (đến ${expDate(exp).split('-').reverse().join('/')}): ${url}` : '';
+    return url ? `\nĐăng ký giờ sân thô không cần đăng nhập (đến ${expDate(exp).split('-').reverse().join('/')}): ${url}` : '';
   }
 
   /** Nhắc học viên phần thực hành còn thiếu (mỗi ngày tối đa một lần). */
