@@ -8,7 +8,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { AuditService } from '../common/audit.service';
 import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
-import { pickLeastLoaded } from '../common/slot-pick';
+import { orderByLoad } from '../common/slot-pick';
 import { BookingService, SETTINGS } from './booking.service';
 
 /** Link công khai CHỈ cho phép đăng ký sân thô. */
@@ -56,7 +56,7 @@ export class SanThoPublicService {
   }
 
   async info(token: string) {
-    const u = await this.userOf(token), last = u.name.trim().split(/\s+/).pop() ?? '';
+    const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
     const r = await this.booking.items(u.entityId);
@@ -95,7 +95,7 @@ export class SanThoPublicService {
     return { slots: (r.slots ?? []) as any[], message: String(r.message ?? '') };
   }
 
-  /** Giờ còn trống của một ngày; mỗi khung giờ một dòng, ưu tiên buổi nhóm có sẵn để ghép, còn lại chọn giáo viên ít buổi nhất quanh ngày đó. */
+  /** Giờ còn trống của một ngày: mỗi khung giờ liệt kê TẤT CẢ giáo viên còn rảnh (buổi nhóm có sẵn trước, rồi giáo viên ít buổi hơn); học viên tự chọn giáo viên. */
   async slots(token: string, cat: unknown, date: string) {
     this.onlySanTho(cat);
     const u = await this.userOf(token);
@@ -108,7 +108,10 @@ export class SanThoPublicService {
     }
     const byWindow = new Map<string, any[]>();
     for (const s of r.slots) { const k = `${s.start}-${s.end}`; (byWindow.get(k) ?? byWindow.set(k, []).get(k)!).push(s); }
-    const items = [...byWindow.values()].map((c) => pickLeastLoaded(c, load)!).sort((a, b) => a.start.localeCompare(b.start)).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, start: s.start, end: s.end, group: !!s.group, night: !!s.night, teacher: s.teacher_name }));
+    const items = [...byWindow.values()].sort((a, b) => a[0].start.localeCompare(b[0].start) || a[0].end.localeCompare(b[0].end)).map((c) => ({
+      start: c[0].start, end: c[0].end, night: c.some((s) => !!s.night),
+      options: orderByLoad(c, load).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, teacher: String(s.teacher_name ?? ''), group: !!s.group })),
+    }));
     return { cat: CAT, date, duration: await this.duration(), message: items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items };
   }
 
