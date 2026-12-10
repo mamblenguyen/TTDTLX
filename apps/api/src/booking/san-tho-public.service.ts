@@ -56,7 +56,7 @@ export class SanThoPublicService {
   }
 
   async info(token: string) {
-    const u = await this.userOf(token), last = u.name.trim().split(/\s+/).pop() ?? '';
+    const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
     const r = await this.booking.items(u.entityId);

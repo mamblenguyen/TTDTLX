@@ -3257,7 +3257,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await teacher.get(`/api/san-tho-link/${V}`).expect(403);
       const lk = (await sched.get(`/api/san-tho-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-san-tho\?t=/); expect(lk.text).toContain(lk.url);
       const tok = lk.url.split('t=')[1];
-      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'Link', today, until: d(30) }); expect(info.cats).toBeUndefined();
+      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'ST Link', today, until: d(30) }); expect(info.cats).toBeUndefined();
       // chỉ sân thô: các hạng mục khác bị từ chối ở cả xem giờ lẫn đặt giờ
       for (const cat of ['sa_hinh', 'duong_truong', 'thi_thu', 'abc']) await anon().get(`/api/san-tho-public/${tok}/slots?cat=${cat}&date=${d(2)}`).expect(400);
       // lịch của học viên: khoảng ngày hợp lệ, đảo ngược, quá dài
