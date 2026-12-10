@@ -23,7 +23,7 @@ describe('san-tho-link', () => {
   });
   it('địa chỉ đầy đủ và ngày hết hạn; thiếu WEB_ORIGIN thì rỗng', () => {
     const r = sanThoLinkUrl(5, S, 'https://admin.example.test/, https://khac');
-    expect(r.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-thuc-hanh\?t=/);
+    expect(r.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-san-tho\?t=/);
     expect(expDate(r.exp)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(sanThoLinkUrl(5, S, '').url).toBe('');
   });

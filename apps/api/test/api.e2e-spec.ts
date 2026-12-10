@@ -3248,52 +3248,57 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     expect(members).toEqual([X, W].sort());
   });
 
-  it('đăng ký sân thô / sa hình / DAT bằng link riêng, KHÔNG cần đăng nhập: hệ thống tự chọn giáo viên; link sai/hết hạn/giả bị từ chối; luồng cũ không đổi', async () => {
+  it('đăng ký SÂN THÔ bằng link riêng, KHÔNG cần đăng nhập, có lịch của học viên; sa hình/DAT bị từ chối; link sai/hết hạn/giả bị từ chối; luồng cũ không đổi', async () => {
     const dtRows = [...rows, { id: 'dt', ten: 'Đường trường', loai: 'duong_truong', so_luong: 3, don_vi: 'buoi', bat_buoc: true }];
     const V = (await prisma.student.create({ data: { fullName: 'ST Link', licenseClass: 'B', classId: ids.class, status: 'Đang học', curriculumSnapshot: { rows: dtRows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } })).id; people.push(V);
     const anon = () => request(app.getHttpServer()), prevOrigin = process.env.WEB_ORIGIN; process.env.WEB_ORIGIN = 'https://admin.example.test';
     try {
-      await anon().get(`/api/thuc-hanh-link/${V}`).expect(401);
-      await teacher.get(`/api/thuc-hanh-link/${V}`).expect(403);
-      const lk = (await sched.get(`/api/thuc-hanh-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-thuc-hanh\?t=/); expect(lk.text).toContain(lk.url);
+      await anon().get(`/api/san-tho-link/${V}`).expect(401);
+      await teacher.get(`/api/san-tho-link/${V}`).expect(403);
+      const lk = (await sched.get(`/api/san-tho-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-san-tho\?t=/); expect(lk.text).toContain(lk.url);
       const tok = lk.url.split('t=')[1];
-      const info = (await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'Link' }); expect(info.days).toHaveLength(14);
-      expect(info.cats.map((c: any) => c.cat)).toEqual(['san_tho', 'sa_hinh', 'duong_truong']);   // thi thử không có trong link
-      // hạng mục ngoài danh sách bị từ chối
-      await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=thi_thu&date=${d(2)}`).expect(400);
-      await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=abc&date=${d(2)}`).expect(400);
-      // mỗi hạng mục: tìm giờ trống thật → giờ giả bị từ chối → đặt đúng giờ → tạo đúng 1 đề nghị chờ duyệt → đặt lại 400
-      const booked: Record<string, string> = {};
-      for (const cat of ['san_tho', 'sa_hinh', 'duong_truong']) {
-        let day = '', slot = '';
-        for (const x of info.days.slice(1)) { const s = (await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${x}`).expect(200)).body; const free = s.items.find((i: any) => !Object.values(booked).includes(i.slot.split('|').slice(2, 4).join('|'))); if (free) { day = x; slot = free.slot; break; } }
-        expect(slot).not.toBe('');
-        const [tc, vh] = slot.split('|'), before = await prisma.request.count({ where: { studentId: V } });
-        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot: `${tc}|${vh}|${day}|03:00|04:30` }).expect(400);
-        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot: 'khong-phai-khung-gio' }).expect(400);
-        expect(await prisma.request.count({ where: { studentId: V } })).toBe(before);
-        const ok = (await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot }).expect(201)).body; expect(ok.message).toContain('Đã gửi đề nghị');
-        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot }).expect(400);
-        const req = (await prisma.request.findMany({ where: { studentId: V, requestType: 'booking', status: 'pending' } })).filter((r) => (r.proposedData as any)?.hang_muc === cat);
-        expect(req).toHaveLength(1); expect((req[0].proposedData as any).to).toMatchObject({ ngay: day, giao_vien_id: +tc }); booked[cat] = slot.split('|').slice(2, 4).join('|');
-        // sa hình / DAT: thời lượng chọn được; giá trị lạ thì dùng mặc định
-        if (cat !== 'san_tho') expect((await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${day}&dur=90`).expect(200)).body.duration).toBe(90);
-        if (cat !== 'san_tho') expect((await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${day}&dur=7`).expect(200)).body.duration).toBe(120);
-      }
-      expect((await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body.pending).toHaveLength(3);
+      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'Link', today, until: d(30) }); expect(info.cats).toBeUndefined();
+      // chỉ sân thô: các hạng mục khác bị từ chối ở cả xem giờ lẫn đặt giờ
+      for (const cat of ['sa_hinh', 'duong_truong', 'thi_thu', 'abc']) await anon().get(`/api/san-tho-public/${tok}/slots?cat=${cat}&date=${d(2)}`).expect(400);
+      // lịch của học viên: khoảng ngày hợp lệ, đảo ngược, quá dài
+      const cal0 = (await anon().get(`/api/san-tho-public/${tok}/calendar?from=${d(0)}&to=${d(30)}`).expect(200)).body; expect(cal0).toMatchObject({ from: d(0), to: d(30) }); expect(cal0.events.every((e: any) => !e.pending)).toBe(true);   // buổi của lớp hiện trên lịch như bên học viên
+      await anon().get(`/api/san-tho-public/${tok}/calendar?from=${d(5)}&to=${d(1)}`).expect(400);
+      await anon().get(`/api/san-tho-public/${tok}/calendar?from=${d(0)}&to=${d(200)}`).expect(400);
+      await anon().get(`/api/san-tho-public/${tok}/calendar?from=abc&to=${d(1)}`).expect(400);
+      // tìm giờ trống thật, giờ giả bị từ chối, đặt đúng giờ → đề nghị chờ duyệt hiện cả trên lịch
+      let day = '', slot = '';
+      for (let n = 1; n <= 14 && !slot; n++) { const s = (await anon().get(`/api/san-tho-public/${tok}/slots?date=${d(n)}`).expect(200)).body; if (s.items.length) { day = d(n); slot = s.items[0].slot; } }
+      expect(slot).not.toBe('');
+      const [tc, vh] = slot.split('|'), before = await prisma.request.count({ where: { studentId: V } });
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot: `${tc}|${vh}|${day}|03:00|04:30` }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot: 'khong-phai-khung-gio' }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'sa_hinh', slot }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'duong_truong', slot }).expect(400);
+      expect(await prisma.request.count({ where: { studentId: V } })).toBe(before);
+      expect((await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot }).expect(201)).body.message).toContain('Đã gửi đề nghị');
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'san_tho', slot }).expect(400);   // đặt lại cùng khung giờ
+      const req = await prisma.request.findMany({ where: { studentId: V, requestType: 'booking', status: 'pending' } });
+      expect(req).toHaveLength(1); expect((req[0].proposedData as any)).toMatchObject({ hang_muc: 'san_tho' }); expect((req[0].proposedData as any).to).toMatchObject({ ngay: day, giao_vien_id: +tc });
+      const cal = (await anon().get(`/api/san-tho-public/${tok}/calendar?from=${day}&to=${day}`).expect(200)).body.events.filter((e: any) => e.pending); expect(cal).toHaveLength(1); expect(cal[0]).toMatchObject({ pending: true, category: 'san_tho', date: day, type: 'Thực hành' });
+      expect((await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body.pending).toHaveLength(1);
+      // buổi đã được duyệt thì hiện trên lịch với giáo viên/xe
+      for (let i = 0; i < 4; i++) { const r = await prisma.request.findUniqueOrThrow({ where: { id: req[0].id } }); if (r.status !== 'pending') break; await app.get(BookingService).review({ role: 'admin', entityId: ids.admin, name: 'Quản trị', accountId: 0, superAdmin: true } as any, req[0].id, { approve: true, stage: (r.proposedData as any).approval_stage }); }
+      made.push(...(await prisma.session.findMany({ where: { requestId: req[0].id }, select: { id: true } })).map((s) => s.id));   // dọn buổi vừa được duyệt
+      const cal2 = (await anon().get(`/api/san-tho-public/${tok}/calendar?from=${day}&to=${day}`).expect(200)).body.events; expect(cal2.some((e: any) => !e.pending && e.category === 'san_tho' && e.date === day && e.teacher_name)).toBe(true);
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
-      await anon().get('/api/thuc-hanh-public/abc').expect(404);
-      await anon().get(`/api/thuc-hanh-public/${tok.slice(0, -2)}xx`).expect(404);
-      await anon().get(`/api/thuc-hanh-public/${tok.replace(/^[^.]+/, (+V + 1).toString(36))}`).expect(404);
-      await anon().get(`/api/thuc-hanh-public/${makeSanThoToken(V, jwtSecret(), Date.now() - 20 * 86400e3).token}`).expect(404);
-      await anon().get(`/api/thuc-hanh-public/${makeSanThoToken(V, 'khoa-khac-hoan-toan-xyz', Date.now()).token}`).expect(404);
-      // luồng cũ: nút Nhắc vẫn gửi tin như trước, nay kèm thêm một dòng link
+      await anon().get('/api/san-tho-public/abc').expect(404);
+      await anon().get('/api/san-tho-public/abc/calendar?from=2026-01-01&to=2026-01-02').expect(404);
+      await anon().get(`/api/san-tho-public/${tok.slice(0, -2)}xx`).expect(404);
+      await anon().get(`/api/san-tho-public/${tok.replace(/^[^.]+/, (+V + 1).toString(36))}`).expect(404);
+      await anon().get(`/api/san-tho-public/${makeSanThoToken(V, jwtSecret(), Date.now() - 20 * 86400e3).token}`).expect(404);
+      await anon().get(`/api/san-tho-public/${makeSanThoToken(V, 'khoa-khac-hoan-toan-xyz', Date.now()).token}`).expect(404);
+      // luồng cũ: nút Nhắc vẫn gửi tin như trước, nay kèm một dòng link sân thô
       await sched.post(`/api/practice/remind/${V}`).expect(201);
       const msg = (await prisma.notification.findFirstOrThrow({ where: { recipientRole: 'hoc_vien', recipientId: V, title: 'Nhắc tiến độ thực hành' } })).message;
-      expect(msg).toContain('Phần thực hành bạn còn thiếu'); expect(msg).toContain('/admin/dang-ky-thuc-hanh?t=');
-      // báo "không học sân thô" thì sân thô biến khỏi danh sách; hạng mục khác vẫn còn
+      expect(msg).toContain('Phần thực hành bạn còn thiếu'); expect(msg).toContain('Đăng ký giờ sân thô'); expect(msg).toContain('/admin/dang-ky-san-tho?t=');
+      // báo "không học sân thô" thì link đóng lại
       await sched.post(`/api/practice/san-tho/${V}`).send({ want: 'no' }).expect(201);
-      expect((await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body.cats.map((c: any) => c.cat)).not.toContain('san_tho');
+      expect((await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body).toMatchObject({ state: 'closed' });
     } finally { if (prevOrigin === undefined) delete process.env.WEB_ORIGIN; else process.env.WEB_ORIGIN = prevOrigin; }
   });
 });
