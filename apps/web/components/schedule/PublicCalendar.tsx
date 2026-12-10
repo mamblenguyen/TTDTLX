@@ -8,13 +8,16 @@ import { dmy, weekdayOf } from '@/lib/format';
 interface Ev { id: number; date: string; start: string; end: string; type: string; category: string; theory: boolean; content: string; teacher_name: string; vehicle_name: string; class_name: string; location: string; pending: boolean }
 interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number }
+interface FreeDay { date: string; items: Slot[] }
+interface Res { slot: string; ok: boolean; message: string }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', test: (t: string) => t < '12:00' },
   { key: 'chieu', label: 'Buổi chiều', test: (t: string) => t >= '12:00' && t < '17:00' },
   { key: 'toi', label: 'Buổi tối', test: (t: string) => t >= '17:00' },
 ];
+const MAX_PICK = 10;
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const btn = 'rounded-lg border px-3 py-1.5 text-sm';
 const on = 'border-brand bg-brand text-white', off = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
@@ -24,7 +27,8 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') ? initialDate! : info.today;
   const [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start);
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const [book, setBook] = useState(false), [slots, setSlots] = useState<Slot[] | null>(null), [slotMsg, setSlotMsg] = useState(''), [ask, setAsk] = useState(''), [teacher, setTeacher] = useState(''), [busy, setBusy] = useState(false);
+  const [free, setFree] = useState<Record<string, Slot[]>>({}), [dayErr, setDayErr] = useState(''), [loadingFree, setLoadingFree] = useState(false);
+  const [cap, setCap] = useState(Math.min(MAX_PICK, info.maxPick ?? MAX_PICK)), [picked, setPicked] = useState<string[]>([]), [busy, setBusy] = useState(false), [results, setResults] = useState<Res[] | null>(null);
   const api = `/api/san-tho-public/${encodeURIComponent(token)}`;
 
   const range = useMemo((): [string, string] => {
@@ -43,38 +47,47 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
 
   const inWindow = (d: string) => d >= info.today && d <= info.until;
   const list = (d: string) => events.filter((e) => e.date === d).sort((a, b) => a.start.localeCompare(b.start));
-  const pick = (d: string) => { setSel(d); setBook(false); setSlots(null); setAsk(''); };
-  const go = (n: number) => { const a = addMonths(anchor, n); setAnchor(a); setSel(a); setBook(false); setSlots(null); };
+  const pick = (d: string) => setSel(d);
+  const go = (n: number) => { const a = addMonths(anchor, n); setAnchor(a); setSel(a); };
   const [pickOpen, setPickOpen] = useState(false), [pickYear, setPickYear] = useState(+start.slice(0, 4)), pickRef = useRef<HTMLDivElement>(null);
   const thisYear = +info.today.slice(0, 4);
-  const goMonth = (y: number, m: number) => { const day = Math.min(+anchor.slice(8, 10), new Date(y, m, 0).getDate()), a = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`; setAnchor(a); setSel(a); setBook(false); setSlots(null); setAsk(''); setPickOpen(false); };
+  const goMonth = (y: number, m: number) => { const day = Math.min(+anchor.slice(8, 10), new Date(y, m, 0).getDate()), a = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`; setAnchor(a); setSel(a); setPickOpen(false); };
   useEffect(() => {
     if (!pickOpen) return;
     const h = (e: MouseEvent) => { if (pickRef.current && !pickRef.current.contains(e.target as Node)) setPickOpen(false); };
     document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
   }, [pickOpen]);
 
-  async function openBook() {
-    setBook(true); setSlots(null); setSlotMsg(''); setAsk(''); setMsg(null);
-    if (!inWindow(sel)) { setSlots([]); setSlotMsg(`Chỉ đăng ký được từ ${dmy(info.today)} đến ${dmy(info.until)}.`); return; }
-    const r = await fetch(`${api}/slots?date=${sel}`, { cache: 'no-store' }), j = await r.json().catch(() => ({}));
-    if (r.ok) { setSlots(j.items ?? []); setSlotMsg(j.message || ''); } else { setSlots([]); setSlotMsg(j.message || 'Không tải được giờ trống.'); }
-  }
-  async function send(slot: string) {
-    setBusy(true); setMsg(null);
-    const r = await fetch(`${api}/book`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: 'san_tho', slot }) }), j = await r.json().catch(() => ({}));
-    setBusy(false); setAsk('');
-    setMsg({ t: j.message || (r.ok ? 'Đã gửi đề nghị.' : 'Chưa gửi được đề nghị.'), bad: !r.ok });
-    await load(); if (r.ok) setBook(false); else await openBook();
-  }
+  /** Giờ trống của các ngày đang hiện trên lịch (trong hạn đăng ký): gọi một lần cho cả khoảng. */
+  const loadFree = useCallback(async () => {
+    const from = range[0] > info.today ? range[0] : info.today, to = range[1] < info.until ? range[1] : info.until;
+    if (from > to) return;
+    setLoadingFree(true); setDayErr('');
+    try {
+      const r = await fetch(`${api}/days?cat=san_tho&from=${from}&to=${to}`, { cache: 'no-store' }), j = await r.json().catch(() => ({}));
+      if (r.ok) setFree((old) => { const m = { ...old }; for (let d = from; d <= to; d = addDays(d, 1)) m[d] = []; for (const x of j.days ?? []) m[x.date] = x.items; return m; });
+      else setDayErr(j.message || 'Không tải được giờ trống.');
+    } catch { setDayErr('Không kết nối được. Vui lòng thử lại.'); }
+    setLoadingFree(false);
+  }, [api, range, info.today, info.until]);
+  useEffect(() => { void loadFree(); }, [loadFree]);
 
-  const teachers = useMemo(() => {
-    const m = new Map<string, { id: string; name: string; n: number }>();
-    for (const w of slots ?? []) for (const o of w.options) { const id = o.slot.split('|')[0], cur = m.get(id); if (cur) cur.n += 1; else m.set(id, { id, name: o.teacher, n: 1 }); }
-    return [...m.values()];
-  }, [slots]);
-  const teacherId = teachers.some((t) => t.id === teacher) ? teacher : (teachers[0]?.id ?? '');
-  const mine = useMemo(() => (slots ?? []).map((w) => ({ w, o: w.options.find((x) => x.slot.split('|')[0] === teacherId) })).filter((x): x is { w: Slot; o: Opt } => !!x.o), [slots, teacherId]);
+  /** Khung giờ còn trống của một ngày; giáo viên do hệ thống tự chọn (buổi ghép nhóm trước, rồi thầy ít buổi hơn). */
+  const mineOf = (d: string) => (free[d] ?? []).map((w) => ({ w, o: w.options[0] })).filter((x): x is { w: Slot; o: Opt } => !!x.o);
+  const label = (slot: string) => { const [, , d, s, e] = slot.split('|'); return `${weekdayOf(d)} ${dmy(d).slice(0, 5)} · ${s}–${e}`; };
+  const pickedSorted = useMemo(() => [...picked].sort((x, y) => x.split('|')[2].localeCompare(y.split('|')[2]) || x.split('|')[3].localeCompare(y.split('|')[3])), [picked]);
+  const pickedOn = (d: string) => picked.filter((p) => p.split('|')[2] === d).length;
+  const clash = (slot: string) => { const [, , d, s, e] = slot.split('|'); return picked.some((p) => { const q = p.split('|'); return p !== slot && q[2] === d && q[3] < e && s < q[4]; }); };
+  const toggle = (slot: string) => { setResults(null); setPicked((p) => (p.includes(slot) ? p.filter((x) => x !== slot) : p.length >= cap ? p : [...p, slot])); };
+
+  async function save() {
+    setBusy(true); setMsg(null);
+    const r = await fetch(`${api}/book-many`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: 'san_tho', slots: pickedSorted }) }), j = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { setMsg({ t: j.message || 'Chưa gửi được đề nghị.', bad: true }); return; }
+    setResults((j.results ?? []).map((x: Res) => ({ ...x, slot: label(x.slot) }))); setPicked([]);
+    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => setCap(Math.min(MAX_PICK, x.maxPick ?? MAX_PICK))).catch(() => undefined)]);
+  }
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);
   const month = anchor.slice(0, 7), today = info.today;
@@ -93,9 +106,20 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
+      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">Bạn đã xếp đủ số buổi sân thô nên chưa đăng ký thêm được.</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn còn đăng ký thêm được tối đa {cap} buổi.</p>}
+      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn khung giờ (khoảng {info.duration} phút/buổi). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần; trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
+      {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
+      {results ? (
+        <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+          <p className="m-0 mb-1 font-semibold">Kết quả gửi đăng ký</p>
+          <ul className="m-0 list-none space-y-1 p-0">{results.map((r, i) => <li key={i} className={r.ok ? 'text-emerald-800' : 'text-red-700'}>{r.ok ? '✓' : '✗'} <strong>{r.slot}</strong>{r.ok ? ' — đã gửi, chờ duyệt' : ` — ${r.message}`}</li>)}</ul>
+          <button type="button" className={cn(btn, off, 'mt-2')} onClick={() => setResults(null)}>Đóng</button>
+        </div>
+      ) : null}
+
       <div className="relative mb-2 flex items-center justify-between gap-2" ref={pickRef}>
         <button type="button" aria-expanded={pickOpen} onClick={() => { setPickYear(+anchor.slice(0, 4)); setPickOpen((o) => !o); }} className="flex items-center gap-1 rounded-lg px-1 py-1 text-left font-semibold hover:bg-slate-100">
-          {`Tháng ${month.slice(5)}/${month.slice(0, 4)}`} <span className="text-xs text-slate-500">▾</span>{loading ? <span className="ml-1 text-xs font-normal text-slate-500">đang tải…</span> : null}
+          {`Tháng ${month.slice(5)}/${month.slice(0, 4)}`} <span className="text-xs text-slate-500">▾</span>{loading || loadingFree ? <span className="ml-1 text-xs font-normal text-slate-500">đang tải…</span> : null}
         </button>
         <span className="flex items-center gap-1"><button type="button" aria-label="Trước" className={cn(btn, off)} onClick={() => go(-1)}>‹</button><button type="button" aria-label="Sau" className={cn(btn, off)} onClick={() => go(1)}>›</button></span>
         {pickOpen ? (
@@ -115,60 +139,53 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
       <div className="mb-4 grid grid-cols-7 gap-1">
           {NAMES.map((n) => <div key={n} className="py-1 text-center text-xs font-semibold text-slate-500">{n}</div>)}
           {days.map((d) => { const evs = list(d), out = d.slice(0, 7) !== month; return (
-            <button key={d} type="button" onClick={() => pick(d)} className={cn('min-h-[64px] rounded-lg border p-1 text-left align-top', d === sel ? 'border-brand bg-blue-50' : 'border-slate-200 bg-white', out && 'opacity-45')}>
+            <button key={d} type="button" onClick={() => pick(d)} className={cn('min-h-[64px] rounded-lg border p-1 text-left align-top', d === sel ? 'border-brand bg-blue-50' : 'border-slate-200 bg-white', (free[d]?.length ?? 0) > 0 && d !== sel && 'border-emerald-400 bg-emerald-50', out && 'opacity-45')}>
               <span className={cn('block text-center text-[13px]', d === today && 'font-bold text-brand')}>{parseDate(d).getDate()}</span>
+              {pickedOn(d) ? <span className="mt-0.5 block rounded bg-brand px-1 text-center text-[10px] font-semibold text-white">✓ {pickedOn(d)}</span> : null}
               <span className="mt-0.5 block space-y-0.5">{evs.slice(0, 2).map(chip)}{evs.length > 2 ? <span className="block text-[10px] text-slate-500">+{evs.length - 2}</span> : null}</span>
             </button>
           ); })}
         </div>
 
       <div className="rounded-xl border border-slate-200 p-3">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <strong>{weekdayOf(sel)}, {dmy(sel).slice(0, 5)}</strong>
-          <button type="button" className={cn(btn, off)} onClick={() => (book ? setBook(false) : void openBook())}>{book ? 'Đóng' : '+ Đăng ký giờ'}</button>
-        </div>
-        {list(sel).length ? <ul className="m-0 list-none space-y-1.5 p-0">{list(sel).map(row)}</ul> : <p className="m-0 text-slate-400">Không có lịch</p>}
-        {book ? (
-          <div className="mt-3 border-t border-slate-200 pt-3">
-            <p className="mb-2 mt-0 font-semibold">Giờ sân thô còn trống ngày {dmy(sel)} <span className="font-normal text-slate-500">(khoảng {info.duration} phút/buổi)</span></p>
-            {slots === null ? <p className="m-0 text-slate-500">Đang tải…</p> : slots.length ? (
-              <>
-                <label className="mb-2 flex flex-wrap items-center gap-2">Giáo viên
-                  <select value={teacherId} onChange={(e) => { setTeacher(e.target.value); setAsk(''); }} className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2">
-                    {teachers.map((t, i) => <option key={t.id} value={t.id}>{t.name} ({t.n} khung giờ){i === 0 ? ' · gợi ý' : ''}</option>)}
-                  </select>
-                </label>
-                {(() => {
-                  const chosen = mine.find((x) => x.o.slot === ask);
-                  return chosen ? (
-                    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-brand bg-blue-50 p-2.5">
-                      <span className="min-w-0 flex-1">Đăng ký <strong>{chosen.w.start}–{chosen.w.end}</strong> ngày {dmy(sel)} với <strong>{teachers.find((t) => t.id === teacherId)?.name}</strong>?</span>
-                      <button type="button" disabled={busy} className={cn(btn, on)} onClick={() => void send(chosen.o.slot)}>{busy ? 'Đang gửi…' : 'Xác nhận'}</button>
-                      <button type="button" className={cn(btn, off)} onClick={() => setAsk('')}>Hủy</button>
+        <strong className="mb-2 block">{weekdayOf(sel)}, {dmy(sel).slice(0, 5)}</strong>
+        {list(sel).length ? <ul className="m-0 mb-3 list-none space-y-1.5 p-0">{list(sel).map(row)}</ul> : null}
+        {(() => {
+          if (!inWindow(sel)) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Chỉ đăng ký được từ {dmy(info.today)} đến {dmy(info.until)}.</p>;
+          if (free[sel] === undefined) return <p className="m-0 text-slate-500">Đang tải giờ trống…</p>;
+          const items = mineOf(sel);
+          if (!items.length) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Ngày này không còn giờ trống, bạn chọn ngày khác (ô viền xanh) nhé.</p>;
+          return (
+            <>
+              <p className="mb-2 mt-0 font-semibold">Giờ sân thô còn trống <span className="font-normal text-slate-500">(hệ thống tự xếp giáo viên và xe)</span></p>
+              {PARTS.map((part) => {
+                const its = items.filter((x) => part.test(x.w.start));
+                return its.length ? (
+                  <div key={part.key} className="mb-2">
+                    <p className="mb-1 mt-0 text-[12px] text-slate-500">{part.label}</p>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      {its.map(({ w, o }) => { const on_ = picked.includes(o.slot), bad = !on_ && clash(o.slot); return (
+                        <button key={o.slot} type="button" disabled={bad || (!on_ && picked.length >= cap)} onClick={() => toggle(o.slot)} className={cn('rounded-lg border px-2 py-2 text-center text-[13px] leading-tight', on_ ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50', bad && 'cursor-not-allowed opacity-40')}>
+                          {on_ ? '✓ ' : ''}{w.start}–{w.end}{o.group ? <span className="block text-[10px] opacity-80">ghép nhóm</span> : null}
+                        </button>
+                      ); })}
                     </div>
-                  ) : null;
-                })()}
-                {PARTS.map((part) => {
-                  const items = mine.filter((x) => part.test(x.w.start));
-                  return items.length ? (
-                    <div key={part.key} className="mb-3">
-                      <p className="mb-1.5 mt-0 text-[13px] font-semibold text-slate-700">{part.label} <span className="font-normal text-slate-500">({items.length} khung)</span></p>
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                        {items.map(({ w, o }) => (
-                          <button key={`${w.start}-${w.end}`} type="button" onClick={() => setAsk(o.slot)} className={cn('rounded-lg border px-2 py-2 text-center text-[13px] leading-tight', ask === o.slot ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50')}>
-                            {w.start}–{w.end}{o.group ? <span className="block text-[10px] opacity-80">ghép nhóm</span> : null}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null;
-                })}
-              </>
-            ) : <p className="m-0 text-slate-600">{slotMsg || 'Ngày này không còn giờ trống, bạn chọn ngày khác nhé.'}</p>}
-            <p className="mb-0 mt-3 text-xs text-slate-500">Chọn giáo viên rồi chọn khung giờ phù hợp (hệ thống tự chọn xe). Đăng ký xong, trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
-          </div>
-        ) : null}
+                  </div>
+                ) : null;
+              })}
+            </>
+          );
+        })()}
       </div>
+
+      {picked.length ? (
+        <div className="sticky bottom-2 z-10 mt-3 rounded-xl border border-brand bg-white p-3 shadow-lg">
+          <p className="m-0 mb-1 font-semibold">Đã chọn {picked.length} buổi</p>
+          <ul className="m-0 mb-2 list-none space-y-0.5 p-0 text-[13px]">{pickedSorted.map((x) => <li key={x} className="flex items-center justify-between gap-2"><span>{label(x)}</span><button type="button" aria-label="Bỏ buổi này" className="px-1 text-slate-500" onClick={() => toggle(x)}>✕</button></li>)}</ul>
+          <div className="flex gap-2"><button type="button" disabled={busy} className={cn(btn, on, 'flex-1')} onClick={() => void save()}>{busy ? 'Đang lưu…' : 'Lưu đăng ký'}</button><button type="button" disabled={busy} className={cn(btn, off)} onClick={() => setPicked([])}>Bỏ chọn</button></div>
+          {picked.length >= cap ? <p className="mb-0 mt-1 text-xs text-slate-500">Bạn chỉ còn đăng ký thêm được {cap} buổi, đã chọn đủ.</p> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
