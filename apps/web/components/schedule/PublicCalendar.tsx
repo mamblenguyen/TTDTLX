@@ -1,11 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/components/ui/cn';
-import { addDays, addMonths, KIND_LIST, kindOf, monthRange, parseDate, weekStart } from '@/lib/calendar';
+import { addDays, addMonths, kindOf, monthRange, parseDate, weekStart } from '@/lib/calendar';
 import { dmy, weekdayOf } from '@/lib/format';
 
-type View = 'month' | 'week' | 'day';
 interface Ev { id: number; date: string; start: string; end: string; type: string; category: string; theory: boolean; content: string; teacher_name: string; vehicle_name: string; class_name: string; location: string; pending: boolean }
 interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
@@ -23,16 +22,14 @@ const on = 'border-brand bg-brand text-white', off = 'border-slate-300 bg-white 
 /** Lịch (tháng / tuần / ngày) của học viên trên trang công khai: xem buổi đã xếp và chỉ đăng ký thêm SÂN THÔ. Giờ và giáo viên do hệ thống chọn. */
 export function PublicCalendar({ token, info, initialDate }: { token: string; info: PublicInfo; initialDate?: string }) {
   const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') ? initialDate! : info.today;
-  const [view, setView] = useState<View>('month'), [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start), [kind, setKind] = useState('');
+  const [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start);
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const [book, setBook] = useState(false), [slots, setSlots] = useState<Slot[] | null>(null), [slotMsg, setSlotMsg] = useState(''), [ask, setAsk] = useState(''), [teacher, setTeacher] = useState(''), [busy, setBusy] = useState(false);
   const api = `/api/san-tho-public/${encodeURIComponent(token)}`;
 
   const range = useMemo((): [string, string] => {
-    if (view === 'day') return [anchor, anchor];
-    if (view === 'week') { const s = weekStart(anchor); return [s, addDays(s, 6)]; }
     const [a, b] = monthRange(anchor); return [weekStart(a), addDays(weekStart(b), 6)];
-  }, [view, anchor]);
+  }, [anchor]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,10 +42,17 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   useEffect(() => { void load(); }, [load]);
 
   const inWindow = (d: string) => d >= info.today && d <= info.until;
-  const list = (d: string) => events.filter((e) => e.date === d && (!kind || kindOf(e).key === kind)).sort((a, b) => a.start.localeCompare(b.start));
-  const pick = (d: string) => { setSel(d); setBook(false); setSlots(null); setAsk(''); if (view === 'day') setAnchor(d); };
-  const go = (n: number) => { const a = view === 'month' ? addMonths(anchor, n) : addDays(anchor, view === 'week' ? 7 * n : n); setAnchor(a); setSel(a); setBook(false); setSlots(null); };
-  const jump = (d: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) { setAnchor(d); setSel(d); setBook(false); setSlots(null); } };
+  const list = (d: string) => events.filter((e) => e.date === d).sort((a, b) => a.start.localeCompare(b.start));
+  const pick = (d: string) => { setSel(d); setBook(false); setSlots(null); setAsk(''); };
+  const go = (n: number) => { const a = addMonths(anchor, n); setAnchor(a); setSel(a); setBook(false); setSlots(null); };
+  const [pickOpen, setPickOpen] = useState(false), [pickYear, setPickYear] = useState(+start.slice(0, 4)), pickRef = useRef<HTMLDivElement>(null);
+  const thisYear = +info.today.slice(0, 4);
+  const goMonth = (y: number, m: number) => { const day = Math.min(+anchor.slice(8, 10), new Date(y, m, 0).getDate()), a = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`; setAnchor(a); setSel(a); setBook(false); setSlots(null); setAsk(''); setPickOpen(false); };
+  useEffect(() => {
+    if (!pickOpen) return;
+    const h = (e: MouseEvent) => { if (pickRef.current && !pickRef.current.contains(e.target as Node)) setPickOpen(false); };
+    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h);
+  }, [pickOpen]);
 
   async function openBook() {
     setBook(true); setSlots(null); setSlotMsg(''); setAsk(''); setMsg(null);
@@ -89,21 +93,26 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {(['month', 'week', 'day'] as View[]).map((v) => <button key={v} type="button" className={cn(btn, view === v ? on : off)} onClick={() => { setView(v); setBook(false); setSlots(null); }}>{v === 'month' ? 'Tháng' : v === 'week' ? 'Tuần' : 'Ngày'}</button>)}
-        <span className="ml-auto flex items-center gap-1"><button type="button" aria-label="Trước" className={cn(btn, off)} onClick={() => go(-1)}>‹</button><button type="button" aria-label="Sau" className={cn(btn, off)} onClick={() => go(1)}>›</button></span>
+      <div className="relative mb-2 flex items-center justify-between gap-2" ref={pickRef}>
+        <button type="button" aria-expanded={pickOpen} onClick={() => { setPickYear(+anchor.slice(0, 4)); setPickOpen((o) => !o); }} className="flex items-center gap-1 rounded-lg px-1 py-1 text-left font-semibold hover:bg-slate-100">
+          {`Tháng ${month.slice(5)}/${month.slice(0, 4)}`} <span className="text-xs text-slate-500">▾</span>{loading ? <span className="ml-1 text-xs font-normal text-slate-500">đang tải…</span> : null}
+        </button>
+        <span className="flex items-center gap-1"><button type="button" aria-label="Trước" className={cn(btn, off)} onClick={() => go(-1)}>‹</button><button type="button" aria-label="Sau" className={cn(btn, off)} onClick={() => go(1)}>›</button></span>
+        {pickOpen ? (
+          <div className="absolute left-0 top-full z-20 mt-1 w-[272px] max-w-full rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+            <div className="mb-2 flex items-center justify-between">
+              <button type="button" aria-label="Năm trước" className={cn(btn, off, 'py-1')} onClick={() => setPickYear((y) => Math.max(thisYear - 3, y - 1))}>‹</button>
+              <strong>Năm {pickYear}</strong>
+              <button type="button" aria-label="Năm sau" className={cn(btn, off, 'py-1')} onClick={() => setPickYear((y) => Math.min(thisYear + 3, y + 1))}>›</button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => <button key={m} type="button" onClick={() => goMonth(pickYear, m)} className={cn('rounded-lg border px-1 py-2 text-[13px]', pickYear === +anchor.slice(0, 4) && m === +anchor.slice(5, 7) ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50')}>Th {m}</button>)}
+            </div>
+          </div>
+        ) : null}
       </div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5">Đến ngày <input type="date" value={anchor} onChange={(e) => jump(e.target.value)} className="min-h-[38px] rounded-lg border border-slate-300 px-2" /></label>
-        <label className="flex items-center gap-1.5">Loại <select value={kind} onChange={(e) => setKind(e.target.value)} className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-2"><option value="">Tất cả</option>{KIND_LIST.filter((k) => k.key !== 'khac').map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}</select></label>
-        <button type="button" className={cn(btn, off)} onClick={() => setKind('')}>Xóa lọc</button>
-      </div>
-      <ul className="mb-3 flex list-none flex-wrap gap-x-3 gap-y-1 p-0 text-xs">{KIND_LIST.filter((k) => k.key !== 'khac').map((k) => <li key={k.key} className="flex items-center gap-1"><span className={cn('inline-block size-2.5 rounded-sm', k.dot)} />{k.label}</li>)}</ul>
 
-      <p className="mb-1.5 font-semibold">{view === 'month' ? `Tháng ${month.slice(5)}/${month.slice(0, 4)}` : view === 'week' ? `Tuần ${dmy(range[0]).slice(0, 5)} – ${dmy(range[1]).slice(0, 5)}` : `${weekdayOf(anchor)} ${dmy(anchor)}`}{loading ? <span className="ml-2 font-normal text-slate-500">đang tải…</span> : null}</p>
-
-      {view === 'month' ? (
-        <div className="mb-4 grid grid-cols-7 gap-1">
+      <div className="mb-4 grid grid-cols-7 gap-1">
           {NAMES.map((n) => <div key={n} className="py-1 text-center text-xs font-semibold text-slate-500">{n}</div>)}
           {days.map((d) => { const evs = list(d), out = d.slice(0, 7) !== month; return (
             <button key={d} type="button" onClick={() => pick(d)} className={cn('min-h-[64px] rounded-lg border p-1 text-left align-top', d === sel ? 'border-brand bg-blue-50' : 'border-slate-200 bg-white', out && 'opacity-45')}>
@@ -112,16 +121,6 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
             </button>
           ); })}
         </div>
-      ) : view === 'week' ? (
-        <div className="mb-4 space-y-1.5">
-          {days.map((d) => { const evs = list(d); return (
-            <button key={d} type="button" onClick={() => pick(d)} className={cn('block w-full rounded-lg border p-2 text-left', d === sel ? 'border-brand bg-blue-50' : 'border-slate-200 bg-white')}>
-              <strong className={d === today ? 'text-brand' : ''}>{weekdayOf(d)} {dmy(d).slice(0, 5)}</strong>
-              {evs.length ? <span className="mt-1 block space-y-0.5">{evs.map(chip)}</span> : <span className="ml-2 text-xs text-slate-400">Không có lịch</span>}
-            </button>
-          ); })}
-        </div>
-      ) : null}
 
       <div className="rounded-xl border border-slate-200 p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
