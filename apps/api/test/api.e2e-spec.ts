@@ -5,7 +5,8 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
-import { hashPassword } from '../src/auth/auth.service';
+import { hashPassword, jwtSecret } from '../src/auth/auth.service';
+import { makeSanThoToken } from '../src/common/san-tho-link';
 import { addDays, nowVN } from '../src/common/time';
 import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
@@ -3245,6 +3246,55 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     expect(done.status).toBe('approved'); expect(done.makeupSessionId).toBe(S2);
     const members = (await prisma.sessionParticipant.findMany({ where: { sessionId: S2, kind: 'participant' } })).map((p) => p.studentId).sort();
     expect(members).toEqual([X, W].sort());
+  });
+
+  it('đăng ký sân thô / sa hình / DAT bằng link riêng, KHÔNG cần đăng nhập: hệ thống tự chọn giáo viên; link sai/hết hạn/giả bị từ chối; luồng cũ không đổi', async () => {
+    const dtRows = [...rows, { id: 'dt', ten: 'Đường trường', loai: 'duong_truong', so_luong: 3, don_vi: 'buoi', bat_buoc: true }];
+    const V = (await prisma.student.create({ data: { fullName: 'ST Link', licenseClass: 'B', classId: ids.class, status: 'Đang học', curriculumSnapshot: { rows: dtRows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } })).id; people.push(V);
+    const anon = () => request(app.getHttpServer()), prevOrigin = process.env.WEB_ORIGIN; process.env.WEB_ORIGIN = 'https://admin.example.test';
+    try {
+      await anon().get(`/api/thuc-hanh-link/${V}`).expect(401);
+      await teacher.get(`/api/thuc-hanh-link/${V}`).expect(403);
+      const lk = (await sched.get(`/api/thuc-hanh-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-thuc-hanh\?t=/); expect(lk.text).toContain(lk.url);
+      const tok = lk.url.split('t=')[1];
+      const info = (await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'Link' }); expect(info.days).toHaveLength(14);
+      expect(info.cats.map((c: any) => c.cat)).toEqual(['san_tho', 'sa_hinh', 'duong_truong']);   // thi thử không có trong link
+      // hạng mục ngoài danh sách bị từ chối
+      await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=thi_thu&date=${d(2)}`).expect(400);
+      await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=abc&date=${d(2)}`).expect(400);
+      // mỗi hạng mục: tìm giờ trống thật → giờ giả bị từ chối → đặt đúng giờ → tạo đúng 1 đề nghị chờ duyệt → đặt lại 400
+      const booked: Record<string, string> = {};
+      for (const cat of ['san_tho', 'sa_hinh', 'duong_truong']) {
+        let day = '', slot = '';
+        for (const x of info.days.slice(1)) { const s = (await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${x}`).expect(200)).body; const free = s.items.find((i: any) => !Object.values(booked).includes(i.slot.split('|').slice(2, 4).join('|'))); if (free) { day = x; slot = free.slot; break; } }
+        expect(slot).not.toBe('');
+        const [tc, vh] = slot.split('|'), before = await prisma.request.count({ where: { studentId: V } });
+        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot: `${tc}|${vh}|${day}|03:00|04:30` }).expect(400);
+        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot: 'khong-phai-khung-gio' }).expect(400);
+        expect(await prisma.request.count({ where: { studentId: V } })).toBe(before);
+        const ok = (await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot }).expect(201)).body; expect(ok.message).toContain('Đã gửi đề nghị');
+        await anon().post(`/api/thuc-hanh-public/${tok}/book`).send({ cat, slot }).expect(400);
+        const req = (await prisma.request.findMany({ where: { studentId: V, requestType: 'booking', status: 'pending' } })).filter((r) => (r.proposedData as any)?.hang_muc === cat);
+        expect(req).toHaveLength(1); expect((req[0].proposedData as any).to).toMatchObject({ ngay: day, giao_vien_id: +tc }); booked[cat] = slot.split('|').slice(2, 4).join('|');
+        // sa hình / DAT: thời lượng chọn được; giá trị lạ thì dùng mặc định
+        if (cat !== 'san_tho') expect((await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${day}&dur=90`).expect(200)).body.duration).toBe(90);
+        if (cat !== 'san_tho') expect((await anon().get(`/api/thuc-hanh-public/${tok}/slots?cat=${cat}&date=${day}&dur=7`).expect(200)).body.duration).toBe(120);
+      }
+      expect((await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body.pending).toHaveLength(3);
+      // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
+      await anon().get('/api/thuc-hanh-public/abc').expect(404);
+      await anon().get(`/api/thuc-hanh-public/${tok.slice(0, -2)}xx`).expect(404);
+      await anon().get(`/api/thuc-hanh-public/${tok.replace(/^[^.]+/, (+V + 1).toString(36))}`).expect(404);
+      await anon().get(`/api/thuc-hanh-public/${makeSanThoToken(V, jwtSecret(), Date.now() - 20 * 86400e3).token}`).expect(404);
+      await anon().get(`/api/thuc-hanh-public/${makeSanThoToken(V, 'khoa-khac-hoan-toan-xyz', Date.now()).token}`).expect(404);
+      // luồng cũ: nút Nhắc vẫn gửi tin như trước, nay kèm thêm một dòng link
+      await sched.post(`/api/practice/remind/${V}`).expect(201);
+      const msg = (await prisma.notification.findFirstOrThrow({ where: { recipientRole: 'hoc_vien', recipientId: V, title: 'Nhắc tiến độ thực hành' } })).message;
+      expect(msg).toContain('Phần thực hành bạn còn thiếu'); expect(msg).toContain('/admin/dang-ky-thuc-hanh?t=');
+      // báo "không học sân thô" thì sân thô biến khỏi danh sách; hạng mục khác vẫn còn
+      await sched.post(`/api/practice/san-tho/${V}`).send({ want: 'no' }).expect(201);
+      expect((await anon().get(`/api/thuc-hanh-public/${tok}`).expect(200)).body.cats.map((c: any) => c.cat)).not.toContain('san_tho');
+    } finally { if (prevOrigin === undefined) delete process.env.WEB_ORIGIN; else process.env.WEB_ORIGIN = prevOrigin; }
   });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
