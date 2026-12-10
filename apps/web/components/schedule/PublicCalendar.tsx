@@ -7,7 +7,8 @@ import { dmy, weekdayOf } from '@/lib/format';
 
 type View = 'month' | 'week' | 'day';
 interface Ev { id: number; date: string; start: string; end: string; type: string; category: string; theory: boolean; content: string; teacher_name: string; vehicle_name: string; class_name: string; location: string; pending: boolean }
-interface Slot { slot: string; start: string; end: string; group: boolean; night: boolean; teacher: string }
+interface Opt { slot: string; teacher: string; group: boolean }
+interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number }
 
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -19,7 +20,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') ? initialDate! : info.today;
   const [view, setView] = useState<View>('month'), [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start), [kind, setKind] = useState('');
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const [book, setBook] = useState(false), [slots, setSlots] = useState<Slot[] | null>(null), [slotMsg, setSlotMsg] = useState(''), [ask, setAsk] = useState(''), [busy, setBusy] = useState(false);
+  const [book, setBook] = useState(false), [slots, setSlots] = useState<Slot[] | null>(null), [slotMsg, setSlotMsg] = useState(''), [ask, setAsk] = useState(''), [teacher, setTeacher] = useState(''), [busy, setBusy] = useState(false);
   const api = `/api/san-tho-public/${encodeURIComponent(token)}`;
 
   const range = useMemo((): [string, string] => {
@@ -57,6 +58,14 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
     setMsg({ t: j.message || (r.ok ? 'Đã gửi đề nghị.' : 'Chưa gửi được đề nghị.'), bad: !r.ok });
     await load(); if (r.ok) setBook(false); else await openBook();
   }
+
+  const teachers = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; n: number }>();
+    for (const w of slots ?? []) for (const o of w.options) { const id = o.slot.split('|')[0], cur = m.get(id); if (cur) cur.n += 1; else m.set(id, { id, name: o.teacher, n: 1 }); }
+    return [...m.values()];
+  }, [slots]);
+  const teacherId = teachers.some((t) => t.id === teacher) ? teacher : (teachers[0]?.id ?? '');
+  const mine = useMemo(() => (slots ?? []).map((w) => ({ w, o: w.options.find((x) => x.slot.split('|')[0] === teacherId) })).filter((x): x is { w: Slot; o: Opt } => !!x.o), [slots, teacherId]);
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);
   const month = anchor.slice(0, 7), today = info.today;
@@ -119,18 +128,25 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
           <div className="mt-3 border-t border-slate-200 pt-3">
             <p className="mb-2 mt-0 font-semibold">Giờ sân thô còn trống ngày {dmy(sel)} <span className="font-normal text-slate-500">(khoảng {info.duration} phút/buổi)</span></p>
             {slots === null ? <p className="m-0 text-slate-500">Đang tải…</p> : slots.length ? (
-              <ul className="m-0 list-none space-y-2 p-0">
-                {slots.map((s) => (
-                  <li key={s.slot} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5">
-                    <span><strong>{s.start}–{s.end}</strong>{s.night ? ' (tối)' : ''}<br /><small className="text-slate-500">{s.group ? 'Ghép nhóm có sẵn · ' : ''}GV {s.teacher}</small></span>
-                    {ask === s.slot
-                      ? <span className="flex gap-1"><button type="button" disabled={busy} className={cn(btn, on)} onClick={() => void send(s.slot)}>{busy ? 'Đang gửi…' : 'Xác nhận'}</button><button type="button" className={cn(btn, off)} onClick={() => setAsk('')}>Hủy</button></span>
-                      : <button type="button" className={cn(btn, on)} onClick={() => setAsk(s.slot)}>Đăng ký</button>}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <label className="mb-2 flex flex-wrap items-center gap-2">Giáo viên
+                  <select value={teacherId} onChange={(e) => { setTeacher(e.target.value); setAsk(''); }} className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2">
+                    {teachers.map((t, i) => <option key={t.id} value={t.id}>GV {t.name} ({t.n} khung giờ){i === 0 ? ' · gợi ý' : ''}</option>)}
+                  </select>
+                </label>
+                <ul className="m-0 list-none space-y-2 p-0">
+                  {mine.map(({ w, o }) => (
+                    <li key={`${w.start}-${w.end}`} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-2.5">
+                      <span><strong>{w.start}–{w.end}</strong>{w.night ? ' (tối)' : ''}{o.group ? <><br /><small className="text-slate-500">Ghép nhóm có sẵn</small></> : null}</span>
+                      {ask === o.slot
+                        ? <span className="flex gap-1"><button type="button" disabled={busy} className={cn(btn, on)} onClick={() => void send(o.slot)}>{busy ? 'Đang gửi…' : 'Xác nhận'}</button><button type="button" className={cn(btn, off)} onClick={() => setAsk('')}>Hủy</button></span>
+                        : <button type="button" className={cn(btn, on)} onClick={() => setAsk(o.slot)}>Đăng ký</button>}
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : <p className="m-0 text-slate-600">{slotMsg || 'Ngày này không còn giờ trống, bạn chọn ngày khác nhé.'}</p>}
-            <p className="mb-0 mt-3 text-xs text-slate-500">Hệ thống tự chọn giáo viên và xe phù hợp. Đăng ký xong, trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
+            <p className="mb-0 mt-3 text-xs text-slate-500">Chọn giáo viên rồi chọn khung giờ phù hợp (hệ thống tự chọn xe). Đăng ký xong, trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
           </div>
         ) : null}
       </div>

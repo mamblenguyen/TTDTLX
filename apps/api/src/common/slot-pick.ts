@@ -1,16 +1,9 @@
 /**
- * Khi nhiều giáo viên cùng rảnh một khung giờ, chọn người ít buổi nhất quanh ngày đó để việc tự xếp không dồn vào một thầy
- * (trước đây luôn lấy thầy đứng đầu bảng chữ cái). Buổi nhóm đã có (ghép) luôn được ưu tiên; hòa thì lấy giáo viên có mã nhỏ hơn cho kết quả ổn định.
+ * Khi nhiều giáo viên cùng rảnh một khung giờ, sắp thứ tự gợi ý: buổi nhóm đã có (ghép) trước, rồi giáo viên ÍT buổi hơn quanh ngày đó,
+ * hòa thì giáo viên có mã nhỏ hơn (kết quả ổn định). Học viên tự chọn giáo viên trong danh sách này.
  */
 export interface PickCandidate { teacher: number; group?: boolean }
 
-export function pickLeastLoaded<T extends PickCandidate>(cands: T[], load: Map<number, number>): T | undefined {
-  let best: T | undefined;
-  for (const c of cands) {
-    if (!best) { best = c; continue; }
-    if (!!c.group !== !!best.group) { if (c.group) best = c; continue; }
-    const lc = load.get(c.teacher) ?? 0, lb = load.get(best.teacher) ?? 0;
-    if (lc < lb || (lc === lb && c.teacher < best.teacher)) best = c;
-  }
-  return best;
+export function orderByLoad<T extends PickCandidate>(cands: T[], load: Map<number, number>): T[] {
+  return [...cands].sort((a, b) => (b.group ? 1 : 0) - (a.group ? 1 : 0) || (load.get(a.teacher) ?? 0) - (load.get(b.teacher) ?? 0) || a.teacher - b.teacher);
 }

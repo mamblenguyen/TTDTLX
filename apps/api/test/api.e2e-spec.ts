@@ -3267,7 +3267,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await anon().get(`/api/san-tho-public/${tok}/calendar?from=abc&to=${d(1)}`).expect(400);
       // tìm giờ trống thật, giờ giả bị từ chối, đặt đúng giờ → đề nghị chờ duyệt hiện cả trên lịch
       let day = '', slot = '';
-      for (let n = 1; n <= 14 && !slot; n++) { const s = (await anon().get(`/api/san-tho-public/${tok}/slots?date=${d(n)}`).expect(200)).body; if (s.items.length) { day = d(n); slot = s.items[0].slot; } }
+      for (let n = 1; n <= 14 && !slot; n++) { const s = (await anon().get(`/api/san-tho-public/${tok}/slots?date=${d(n)}`).expect(200)).body; if (s.items.length) { day = d(n); slot = s.items[0].options[0].slot; } }
       expect(slot).not.toBe('');
       const [tc, vh] = slot.split('|'), before = await prisma.request.count({ where: { studentId: V } });
       await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot: `${tc}|${vh}|${day}|03:00|04:30` }).expect(400);
@@ -3285,6 +3285,15 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       for (let i = 0; i < 4; i++) { const r = await prisma.request.findUniqueOrThrow({ where: { id: req[0].id } }); if (r.status !== 'pending') break; await app.get(BookingService).review({ role: 'admin', entityId: ids.admin, name: 'Quản trị', accountId: 0, superAdmin: true } as any, req[0].id, { approve: true, stage: (r.proposedData as any).approval_stage }); }
       made.push(...(await prisma.session.findMany({ where: { requestId: req[0].id }, select: { id: true } })).map((s) => s.id));   // dọn buổi vừa được duyệt
       const cal2 = (await anon().get(`/api/san-tho-public/${tok}/calendar?from=${day}&to=${day}`).expect(200)).body.events; expect(cal2.some((e: any) => !e.pending && e.category === 'san_tho' && e.date === day && e.teacher_name)).toBe(true);
+      // học viên KHÔNG thuộc lớp: mọi giáo viên thực hành hợp hạng đều rảnh → mỗi khung hiện đủ các giáo viên để tự chọn; chọn người thứ hai vẫn đặt được
+      const V2 = (await prisma.student.create({ data: { fullName: 'ST Link Hai', licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows: dtRows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } })).id; people.push(V2);
+      const tok2 = (await sched.get(`/api/san-tho-link/${V2}`).expect(200)).body.url.split('t=')[1];
+      let multi: any = null, day2 = '';
+      for (let n = 3; n <= 14 && !multi; n++) { const s = (await anon().get(`/api/san-tho-public/${tok2}/slots?date=${d(n)}`).expect(200)).body; const w = s.items.find((x: any) => x.options.length >= 2); if (w) { multi = w; day2 = d(n); } }
+      expect(multi).toBeTruthy(); expect(new Set(multi.options.map((o: any) => o.slot.split('|')[0])).size).toBe(multi.options.length);   // giáo viên khác nhau
+      expect(multi.options.every((o: any) => o.slot.includes(`|${day2}|${multi.start}|${multi.end}`))).toBe(true);
+      expect((await anon().post(`/api/san-tho-public/${tok2}/book`).send({ slot: multi.options[1].slot }).expect(201)).body.message).toContain('Đã gửi đề nghị');
+      expect((await prisma.request.findMany({ where: { studentId: V2, status: 'pending' } })).map((r) => (r.proposedData as any).to.giao_vien_id)).toEqual([+multi.options[1].slot.split('|')[0]]);
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
       await anon().get('/api/san-tho-public/abc').expect(404);
       await anon().get('/api/san-tho-public/abc/calendar?from=2026-01-01&to=2026-01-02').expect(404);
