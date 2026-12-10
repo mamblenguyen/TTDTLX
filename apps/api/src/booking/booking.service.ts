@@ -216,7 +216,7 @@ export class BookingService {
   private slotLabel = async (to: any) => `${to.ngay.split('-').reverse().join('/')} · ${to.gio_bat_dau}–${to.gio_ket_thuc} · GV ${(await this.prisma.staff.findUnique({ where: { id: to.giao_vien_id } }))?.fullName ?? ''} · Xe ${(await this.prisma.vehicle.findUnique({ where: { id: to.xe_id } }))?.plateNumber ?? ''}`;
 
   /* ---------- gửi đề nghị ---------- */
-  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }) {
+  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }, opts: { maxPending?: number } = {}) {
     if (!isStudent(u)) throw new ForbiddenException('Chỉ học viên gửi yêu cầu.');
     const sid = u.entityId; const slot = parseSlot(body.slot);
     const id = await this.sessions.withLock(async (tx) => {
@@ -226,7 +226,7 @@ export class BookingService {
       if (!item) throw new BadRequestException('Hạng mục không thuộc chương trình học của bạn.');
       if (item.status !== 'open') throw new BadRequestException(item.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : item.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : item.note);
       const pending = await tx.request.count({ where: { studentId: sid, requestType: 'booking', status: 'pending' } });
-      if (pending >= SETTINGS.maxPending) throw new BadRequestException(`Bạn đang có ${pending} đề nghị chờ duyệt. Hãy chờ duyệt xong hoặc rút bớt rồi đặt thêm.`);
+      if (pending >= (opts.maxPending ?? SETTINGS.maxPending)) throw new BadRequestException(`Bạn đang có ${pending} đề nghị chờ duyệt. Hãy chờ duyệt xong hoặc rút bớt rồi đặt thêm.`);
       if (!SETTINGS.durations.includes(toMinutes(slot.end) - toMinutes(slot.start))) throw new BadRequestException('Thời lượng buổi học không hợp lệ.');
       const errors = await this.checkSlot(tx, sid, slot, SETTINGS.leadMinutes, 0, 0, body.hangMuc);
       if (errors.length) throw new BadRequestException('Khung giờ không còn phù hợp: ' + errors.join(' '));

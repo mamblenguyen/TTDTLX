@@ -3257,7 +3257,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await teacher.get(`/api/san-tho-link/${V}`).expect(403);
       const lk = (await sched.get(`/api/san-tho-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-san-tho\?t=/); expect(lk.text).toContain(lk.url);
       const tok = lk.url.split('t=')[1];
-      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'ST Link', today, until: d(30) }); expect(info.cats).toBeUndefined();
+      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'ST Link', today, until: d(30) }); expect(info.cats).toBeUndefined(); expect(info.maxPick).toBeGreaterThan(0); expect(info.maxPick).toBeLessThanOrEqual(10);   // số buổi còn đăng ký được
       // chỉ sân thô: các hạng mục khác bị từ chối ở cả xem giờ lẫn đặt giờ
       for (const cat of ['sa_hinh', 'duong_truong', 'thi_thu', 'abc']) await anon().get(`/api/san-tho-public/${tok}/slots?cat=${cat}&date=${d(2)}`).expect(400);
       // lịch của học viên: khoảng ngày hợp lệ, đảo ngược, quá dài
@@ -3294,8 +3294,27 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       expect(multi.options.every((o: any) => o.slot.includes(`|${day2}|${multi.start}|${multi.end}`))).toBe(true);
       expect((await anon().post(`/api/san-tho-public/${tok2}/book`).send({ slot: multi.options[1].slot }).expect(201)).body.message).toContain('Đã gửi đề nghị');
       expect((await prisma.request.findMany({ where: { studentId: V2, status: 'pending' } })).map((r) => (r.proposedData as any).to.giao_vien_id)).toEqual([+multi.options[1].slot.split('|')[0]]);
+      // danh sách các ngày còn giờ + gửi nhiều buổi một lượt
+      const dd = (await anon().get(`/api/san-tho-public/${tok2}/days?cat=san_tho`).expect(200)).body;
+      expect(dd.days.length).toBeGreaterThan(1); expect(dd.days.every((x: any) => x.items.length > 0)).toBe(true); expect(dd.days.length).toBeLessThanOrEqual(14);
+      expect(dd.days.some((x: any) => x.date === day2 && x.items.some((w: any) => w.start === multi.start))).toBe(false);   // khung đã gửi (chờ duyệt) không hiện lại
+      await anon().get(`/api/san-tho-public/${tok2}/days?cat=sa_hinh`).expect(400);
+      const wide = (await anon().get(`/api/san-tho-public/${tok2}/days?cat=san_tho&from=${d(0)}&to=${d(40)}`).expect(200)).body; expect(wide.days.length).toBeGreaterThan(dd.days.length - 1); expect(wide.days.every((x: any) => x.date >= d(0) && x.date <= d(30))).toBe(true);   // khoảng dài hơn 14 ngày, không vượt hạn đăng ký
+      const picks = dd.days.slice(0, 2).map((x: any) => x.items[0].options[0].slot);
+      const bm = (await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: [...picks, 'khong-hop-le'] }).expect(201)).body;
+      expect(bm).toMatchObject({ ok: 2, fail: 1 }); expect(bm.results.map((r: any) => r.ok)).toEqual([true, true, false]);
+      await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: [] }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: Array.from({ length: 11 }, (_, i) => `x${i}`) }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'sa_hinh', slots: picks }).expect(400);
+      expect(await prisma.request.count({ where: { studentId: V2, status: 'pending' } })).toBe(3);
+      const inf2 = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body, left0 = inf2.maxPick; expect(left0).toBeGreaterThan(0); expect(left0).toBeLessThanOrEqual(10 - 3);   // link nới giới hạn chờ duyệt lên 10 (luồng đăng nhập vẫn 3)
+      // vượt hạn mức: chọn thêm cho tới khi hết chỗ thì buổi vượt bị từ chối riêng, không ghi nhận
+      const more = dd.days.slice(2, 12).map((x: any) => x.items[0].options[0].slot);
+      const bm2 = (await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: more.slice(0, 10) }).expect(201)).body; expect(bm2.ok).toBeLessThanOrEqual(left0);
+      const after = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body; expect(after.maxPick ?? 0).toBe(Math.max(0, left0 - bm2.ok));   // hết hạn mức thì trang đóng (không còn maxPick)
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
       await anon().get('/api/san-tho-public/abc').expect(404);
+      await anon().get('/api/san-tho-public/abc/days').expect(404);
       await anon().get('/api/san-tho-public/abc/calendar?from=2026-01-01&to=2026-01-02').expect(404);
       await anon().get(`/api/san-tho-public/${tok.slice(0, -2)}xx`).expect(404);
       await anon().get(`/api/san-tho-public/${tok.replace(/^[^.]+/, (+V + 1).toString(36))}`).expect(404);
