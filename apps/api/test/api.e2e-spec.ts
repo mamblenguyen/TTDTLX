@@ -5,7 +5,8 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
-import { hashPassword } from '../src/auth/auth.service';
+import { hashPassword, jwtSecret } from '../src/auth/auth.service';
+import { makeSanThoToken } from '../src/common/san-tho-link';
 import { addDays, nowVN } from '../src/common/time';
 import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
@@ -3245,6 +3246,45 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     expect(done.status).toBe('approved'); expect(done.makeupSessionId).toBe(S2);
     const members = (await prisma.sessionParticipant.findMany({ where: { sessionId: S2, kind: 'participant' } })).map((p) => p.studentId).sort();
     expect(members).toEqual([X, W].sort());
+  });
+
+  it('đăng ký sân thô bằng link riêng, KHÔNG cần đăng nhập: xem ngày giờ trống → gửi đề nghị chờ duyệt; link sai/hết hạn/giả bị từ chối', async () => {
+    const V = await mkStudent('ST Link', ids.class), anon = () => request(app.getHttpServer());
+    const prevOrigin = process.env.WEB_ORIGIN; process.env.WEB_ORIGIN = 'https://admin.example.test';
+    try {
+      // nhân viên lấy link; người ngoài / giáo viên không lấy được
+      await anon().get(`/api/san-tho-link/${V}`).expect(401);
+      await teacher.get(`/api/san-tho-link/${V}`).expect(403);
+      const lk = (await sched.get(`/api/san-tho-link/${V}`).expect(200)).body; expect(lk.url).toMatch(/^https:\/\/admin\.example\.test\/admin\/dang-ky-san-tho\?t=/); expect(lk.text).toContain(lk.url);
+      const tok = lk.url.split('t=')[1];
+      // xem thông tin (không cookie)
+      const info = (await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body; expect(info).toMatchObject({ state: 'open', name: 'Link' }); expect(info.days).toHaveLength(14);
+      // tìm một ngày có giờ trống thật
+      let day = '', slot = '';
+      for (const x of info.days.slice(1)) { const s = (await anon().get(`/api/san-tho-public/${tok}/slots?date=${x}`).expect(200)).body; if (s.items.length) { day = x; slot = s.items[0].slot; break; } }
+      expect(slot).not.toBe('');
+      // giờ ngoài danh sách (3 giờ sáng) bị từ chối, không tạo gì
+      const [tc, vh] = slot.split('|'); const before = await prisma.request.count({ where: { studentId: V } });
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot: `${tc}|${vh}|${day}|03:00|04:30` }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot: 'khong-phai-khung-gio' }).expect(400);
+      expect(await prisma.request.count({ where: { studentId: V } })).toBe(before);
+      // đặt đúng khung giờ → đề nghị chờ duyệt; đặt lại cùng khung → 400
+      const ok = (await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot }).expect(201)).body; expect(ok.message).toContain('Đã gửi đề nghị');
+      expect(await prisma.request.count({ where: { studentId: V, requestType: 'booking', status: 'pending' } })).toBe(1);
+      await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot }).expect(400);
+      expect((await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body.pending).toHaveLength(1);
+      // link sai, sửa số, của người khác, hết hạn → 404
+      await anon().get('/api/san-tho-public/abc').expect(404);
+      await anon().get(`/api/san-tho-public/${tok.slice(0, -2)}xx`).expect(404);
+      await anon().get(`/api/san-tho-public/${tok.replace(/^[^.]+/, (+V + 1).toString(36))}`).expect(404);
+      await anon().get(`/api/san-tho-public/${makeSanThoToken(V, jwtSecret(), Date.now() - 20 * 86400e3).token}`).expect(404);
+      await anon().get(`/api/san-tho-public/${makeSanThoToken(V, 'khoa-khac-hoan-toan-xyz', Date.now()).token}`).expect(404);
+      // nút Nhắc của nhân viên kèm link; học viên báo "không học sân thô" thì link chỉ hiện thông báo đã đóng
+      await sched.post(`/api/practice/remind/${V}`).expect(201);
+      expect((await prisma.notification.findFirstOrThrow({ where: { recipientRole: 'hoc_vien', recipientId: V, title: 'Nhắc tiến độ thực hành' } })).message).toContain('/admin/dang-ky-san-tho?t=');
+      await sched.post(`/api/practice/san-tho/${V}`).send({ want: 'no' }).expect(201);
+      expect((await anon().get(`/api/san-tho-public/${tok}`).expect(200)).body).toMatchObject({ state: 'closed' });
+    } finally { if (prevOrigin === undefined) delete process.env.WEB_ORIGIN; else process.env.WEB_ORIGIN = prevOrigin; }
   });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };

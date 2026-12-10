@@ -15,6 +15,8 @@ import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
 import { teacherTitle } from '../common/pickup';
+import { sanThoLinkUrl, expDate } from '../common/san-tho-link';
+import { jwtSecret } from '../auth/auth.service';
 import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, groupMax, isGroupCategory, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
 import { TheoryService } from './theory.service';
@@ -403,13 +405,22 @@ export class PracticeService {
     return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.`, session: ev };
   }
 
+  /** Dòng mời đăng ký sân thô bằng link riêng (không cần đăng nhập); rỗng nếu học viên không còn đăng ký được sân thô hoặc chưa cấu hình WEB_ORIGIN. */
+  private async sanThoLinkLine(studentId: number, studentRow?: any): Promise<string> {
+    const st = studentRow ?? await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } });
+    const info = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []);
+    if (!info || !sanThoOpen(info, this.wantOf(st))) return '';
+    const { url, exp } = sanThoLinkUrl(studentId, jwtSecret());
+    return url ? `\nĐăng ký giờ sân thô không cần đăng nhập (đến ${expDate(exp).split('-').reverse().join('/')}): ${url}` : '';
+  }
+
   /** Nhắc học viên phần thực hành còn thiếu (mỗi ngày tối đa một lần). */
   async remind(u: AuthUser, studentId: number) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const needs = await this.needsOf(studentId), up = await this.upcoming(studentId);
-    const sent = await this.notify.send('hoc_vien', studentId, 'reminder', 'Nhắc tiến độ thực hành', needsMessage(needs, up.count), `practice-remind-${studentId}-${nowVN().date}`);
+    const sent = await this.notify.send('hoc_vien', studentId, 'reminder', 'Nhắc tiến độ thực hành', needsMessage(needs, up.count) + await this.sanThoLinkLine(studentId), `practice-remind-${studentId}-${nowVN().date}`);
     if (sent) await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, 'Nhắc học viên phần thực hành còn thiếu');
     return { message: sent ? `Đã nhắc ${st.fullName} phần thực hành còn thiếu.` : `Hôm nay đã nhắc ${st.fullName} rồi.` };
   }
@@ -427,7 +438,7 @@ export class PracticeService {
       const up = await this.upcoming(r.id);
       const st = sanThoInfo((await this.progress.forStudent(r.id))?.items ?? []), want = this.wantOf(r);
       const extra = st && !want ? `\nBạn có thể học thêm sân thô (tự chọn, ${st.min}${st.max > st.min ? '–' + st.max : ''} buổi) để làm quen xe trước khi học sa hình/đường trường. Hãy báo trung tâm hoặc chọn trong ứng dụng.` : '';
-      if (await this.notify.send('hoc_vien', r.id, 'reminder', 'Hoàn thành lý thuyết — chuẩn bị học thực hành', needsMessage(needs, up.count) + extra, key).catch(() => false)) n++;
+      if (await this.notify.send('hoc_vien', r.id, 'reminder', 'Hoàn thành lý thuyết — chuẩn bị học thực hành', needsMessage(needs, up.count) + extra + await this.sanThoLinkLine(r.id, r), key).catch(() => false)) n++;
       const staffMsg = `${r.fullName}${r.profileCode ? ' (' + r.profileCode + ')' : ''} đã xong lý thuyết, chờ xếp thực hành. ${needs.map((x) => x.text).join('; ')}.`;
       if (r.ownerId) { if (await this.notify.send('sap_lich', r.ownerId, 'practice_ready', 'Học viên chờ xếp thực hành', staffMsg, key + '-owner').catch(() => false)) n++; }
       else if (await this.notify.send('admin', 0, 'practice_ready', 'Học viên chờ xếp thực hành', staffMsg, key + '-admin').catch(() => false)) n++;
