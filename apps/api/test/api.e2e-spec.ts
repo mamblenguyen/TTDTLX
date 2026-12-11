@@ -3570,8 +3570,8 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     const mkT = async (k: string, name: string) => { newT[k] = (await prisma.staff.create({ data: { fullName: name, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } })).id; };
     const mkV = async (k: string, plate: string) => { newV[k] = (await prisma.vehicle.create({ data: { plateNumber: plate, licenseClass: 'B' } })).id; };
     await mkT('ok1', 'AA Thầy tốt 1'); await mkT('ok2', 'AA Thầy tốt 2'); await mkT('leave', 'AA Thầy nghỉ phép'); await mkT('quit', 'AA Thầy nghỉ việc'); await mkT('win', 'AA Thầy giờ hẹp');
-    await mkV('ok1', '97X-000.01'); await mkV('ok2', '97X-000.02'); await mkV('off', '97X-000.03'); await mkV('exp', '97X-000.04');
-    const T = Object.values(newT), V = Object.values(newV), badT = [newT.leave, newT.quit, newT.win], badV = [newV.off, newV.exp];
+    await mkV('ok1', '97X-000.01'); await mkV('ok2', '97X-000.02'); await mkV('off', '97X-000.03'); await mkV('exp', '97X-000.04'); await mkV('sch', '97X-000.05');
+    const T = Object.values(newT), V = Object.values(newV), badT = [newT.leave, newT.quit, newT.win], badV = [newV.off, newV.exp, newV.sch];   // sch: có lịch tắt đúng buổi sáng ngày đó
     const restrict = async () => {
       await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } });
       await prisma.teacherSlot.create({ data: { teacherId: newT.leave, slotType: 'unavailable', dateFrom: new Date(`${day}T00:00:00Z`), dateTo: new Date(`${day}T00:00:00Z`), timeFrom: '00:00', timeTo: '23:59', status: 'approved', reason: 'nghỉ phép' } });   // lịch nghỉ đã duyệt
@@ -3579,12 +3579,13 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await prisma.staff.update({ where: { id: newT.quit }, data: { workStatus: 'Nghỉ việc' } });
       await prisma.vehicle.update({ where: { id: newV.off }, data: { data: { training_off: true } } });   // tắt khỏi lịch học (đúng khóa hệ thống dùng)
       await prisma.vehicle.update({ where: { id: newV.exp }, data: { inspectionExpiry: new Date('2020-01-01T00:00:00Z') } });   // hết hạn đăng kiểm
+      await prisma.vehicle.update({ where: { id: newV.sch }, data: { data: { off_ranges: [{ from: day, to: day, part: 'sang', reason: 'sửa' }] } } });   // tắt theo lịch: chỉ buổi sáng ngày đó
     };
     const heal = async () => {
       await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } }); await prisma.staff.update({ where: { id: newT.quit }, data: { workStatus: 'Đang làm việc' } });
-      await prisma.vehicle.update({ where: { id: newV.off }, data: { data: { training_off: false } } }); await prisma.vehicle.update({ where: { id: newV.exp }, data: { inspectionExpiry: null } });
+      await prisma.vehicle.update({ where: { id: newV.off }, data: { data: { training_off: false } } }); await prisma.vehicle.update({ where: { id: newV.exp }, data: { inspectionExpiry: null } }); await prisma.vehicle.update({ where: { id: newV.sch }, data: { data: { off_ranges: [] } } });
     };
-    const optionsOf = async (tok: string) => { const dd = (await anon().get(`/api/san-tho-public/${tok}/days?cat=san_tho&from=${day}&to=${day}`).expect(200)).body.days as any[]; const w = dd.find((x) => x.date === day)?.items.find((x: any) => x.start === '07:30'); const o = (w?.options ?? []).map((x: any) => x.slot.split('|').map(Number)); return { teachers: o.map((x: number[]) => x[0]), vehicles: o.map((x: number[]) => x[1]) }; };
+    const optionsOf = async (tok: string, start = '07:30') => { const dd = (await anon().get(`/api/san-tho-public/${tok}/days?cat=san_tho&from=${day}&to=${day}`).expect(200)).body.days as any[]; const w = dd.find((x) => x.date === day)?.items.find((x: any) => x.start === start); const o = (w?.options ?? []).map((x: any) => x.slot.split('|').map(Number)); return { teachers: o.map((x: number[]) => x[0]), vehicles: o.map((x: number[]) => x[1]) }; };
     try {
       for (let i = 0; i < 40; i++) { const st = await prisma.student.create({ data: { fullName: `ST Loại trừ ${i + 1}`, licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); stu.push(st.id); people.push(st.id); }
       const toks = stu.map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
@@ -3593,6 +3594,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       console.log('LOẠI TRỪ (có hạn chế): thầy gợi ý', r.teachers.length, '| xe gợi ý', r.vehicles.length, '| thầy bị loại vẫn lọt:', JSON.stringify(Object.entries(newT).filter(([, v]) => r.teachers.includes(v)).map(([k]) => k)), '| xe bị loại vẫn lọt:', JSON.stringify(Object.entries(newV).filter(([, v]) => r.vehicles.includes(v)).map(([k]) => k)));
       expect(r.teachers.filter((t: number) => badT.includes(t))).toEqual([]); expect(r.vehicles.filter((v: number) => badV.includes(v))).toEqual([]);
       expect(r.teachers).toEqual(expect.arrayContaining([newT.ok1, newT.ok2])); expect(r.vehicles).toEqual(expect.arrayContaining([newV.ok1, newV.ok2]));
+      const rc = await optionsOf(toks[0], '13:00'); expect(rc.vehicles).not.toContain(newV.off); expect(rc.vehicles).not.toContain(newV.exp);   // (buổi chiều xe 'sch' vẫn xếp được: đã kiểm tra riêng ở test XE TẮT THEO LỊCH)
       // 2) trả lại bình thường: đều xuất hiện (chứng tỏ chính hạn chế đã loại chứ không phải do thứ gì khác)
       await heal(); const h = await optionsOf(toks[0]);
       expect(h.teachers).toEqual(expect.arrayContaining(T)); expect(h.vehicles).toEqual(expect.arrayContaining(V));
@@ -3610,6 +3612,34 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await prisma.request.deleteMany({ where: { studentId: { in: stu } } }); await prisma.session.deleteMany({ where: { OR: [{ teacherId: { in: T } }, { vehicleId: { in: V } }] } });
       await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } }); await prisma.staff.deleteMany({ where: { id: { in: T } } }); await prisma.vehicle.deleteMany({ where: { id: { in: V } } });
     }
+  });
+
+  it('XE TẮT THEO LỊCH: tắt ngày 12 thì chỉ ngày 12 không xếp được, ngày khác vẫn xếp; theo buổi; báo các buổi đã xếp bị ảnh hưởng; chỉ người có quyền Xe tập lái sửa được', async () => {
+    const t = (await prisma.staff.create({ data: { fullName: 'GV Tắt xe', role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } })).id;
+    const v = (await prisma.vehicle.create({ data: { plateNumber: '96W-000.01', licenseClass: 'B' } })).id, s1 = (await prisma.student.create({ data: { fullName: 'ST Tắt xe', licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows } } })).id; people.push(s1);
+    const D = d(20), D1 = d(19), D2 = d(21), chk = async (date: string, start: string, end: string) => (await sched.post('/api/practice/check-slot').send({ studentIds: [s1], teacherId: t, vehicleId: v, category: 'san_tho', date, start, end }).expect(201)).body;
+    try {
+      expect((await chk(D, '07:30', '11:00')).ok).toBe(true);   // chưa tắt: xếp được
+      await request(app.getHttpServer()).patch(`/api/vehicles/${v}/off`).send({ ranges: [] }).expect(401); await teacher.patch(`/api/vehicles/${v}/off`).send({ ranges: [] }).expect(403);
+      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: D, to: D1 }] }).expect(400);   // ngày đảo ngược
+      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: D, to: D, part: 'khuya' }] }).expect(400); await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: 'x' }).expect(400); await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: 'abc', to: D }] }).expect(400);
+      // đã có một buổi xếp xe này đúng ngày D (sáng) và một buổi ngày D2: tắt ngày D thì báo đúng buổi bị ảnh hưởng
+      const mkS = async (date: string, st: string, en: string) => { const x = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(`${date}T00:00:00Z`), startTime: st, endTime: en, teacherId: t, vehicleId: v, studentId: s1 } }); made.push(x.id); return x.id; };
+      const onD = await mkS(D, '07:30', '11:00'); await mkS(D2, '07:30', '11:00');
+      const saved = (await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: D, to: D, part: 'all', reason: 'xe hỏng' }] }).expect(200)).body;
+      expect(saved.ranges).toEqual([{ from: D, to: D, part: 'all', reason: 'xe hỏng' }]); expect(saved.affected.map((a: any) => a.id)).toEqual([onD]);   // chỉ buổi ngày D bị ảnh hưởng
+      expect((await admin.get(`/api/vehicles/${v}/off`).expect(200)).body.ranges).toHaveLength(1); expect((await admin.get('/api/vehicles').expect(200)).body.find((x: any) => x.id === v).offCount).toBe(1);
+      // cả ngày D bị chặn mọi buổi; ngày liền trước và liền sau vẫn xếp được
+      for (const [a, b] of [['07:30', '11:00'], ['13:00', '17:30'], ['18:00', '21:00']]) { const r = await chk(D, a, b); expect(r.ok).toBe(false); expect(r.message).toMatch(/tạm tắt/); }
+      expect((await chk(D1, '13:00', '17:30')).ok).toBe(true);
+      // tắt theo buổi (chỉ chiều ngày D2): sáng ngày D2 vẫn xếp được ở mức xe (xe chỉ trùng buổi sáng đã có nên dùng giờ khác)
+      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: D2, to: D2, part: 'chieu' }] }).expect(200);
+      const rc = await chk(D2, '13:00', '17:30'); expect(rc.ok).toBe(false); expect(rc.message).toMatch(/buổi chiều/);
+      expect((await chk(D2, '18:00', '21:00')).ok).toBe(true);   // tối ngày D2 không bị tắt
+      expect((await chk(D, '13:00', '17:30')).ok).toBe(true);   // ngày D đã gỡ lịch tắt
+      // xóa hết lịch tắt: xếp lại bình thường
+      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [] }).expect(200); expect((await chk(D2, '13:00', '17:30')).ok).toBe(true);
+    } finally { await prisma.session.deleteMany({ where: { vehicleId: v } }); await prisma.staff.deleteMany({ where: { id: t } }); await prisma.vehicle.deleteMany({ where: { id: v } }); }
   });
 
   it('KHÓA GOOGLE nhập trong CMS: chỉ quản trị; kiểm tra định dạng; lưu mã hóa; không bao giờ trả lại khóa; thay và xóa được', async () => {

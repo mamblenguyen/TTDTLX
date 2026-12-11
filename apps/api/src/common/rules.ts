@@ -94,11 +94,32 @@ export function teacherIssues(t: TeacherLite | null | undefined, kind: string, h
   return issues;
 }
 
-export interface VehicleLite { plateNumber: string; licenseClass?: string | null; inspectionExpiry?: string | null; insuranceExpiry?: string | null; permitExpiry?: string | null; trainingOff?: boolean }
-export function vehicleErrors(v: VehicleLite | null | undefined, classHang: string | null | undefined, date: string): string[] {
+export type OffPart = 'all' | 'sang' | 'chieu' | 'toi';
+/** Lịch tắt xe theo ngày: từ ngày – đến ngày, cả ngày hoặc một buổi (Sáng trước 12h, Chiều 12h–17h30, Tối từ 17h30: khớp ba khối giờ 7h30–11h, 13h–17h30, 18h–21h). */
+export interface OffRange { from: string; to: string; part: OffPart; reason?: string }
+const PART_TIME: Record<Exclude<OffPart, 'all'>, [string, string]> = { sang: ['00:00', '12:00'], chieu: ['12:00', '17:30'], toi: ['17:30', '24:00'] };
+export const OFF_PART_LABEL: Record<OffPart, string> = { all: 'cả ngày', sang: 'buổi sáng', chieu: 'buổi chiều', toi: 'buổi tối' };
+/** Đọc an toàn danh sách lịch tắt từ dữ liệu xe (bỏ mục sai định dạng). */
+export function offRangesOf(raw: unknown): OffRange[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((r: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(r?.from)) && /^\d{4}-\d{2}-\d{2}$/.test(String(r?.to)) && String(r.from) <= String(r.to) && ['all', 'sang', 'chieu', 'toi'].includes(String(r?.part ?? 'all')) ? [{ from: String(r.from), to: String(r.to), part: String(r.part ?? 'all') as OffPart, reason: String(r.reason ?? '').slice(0, 200) }] : []);
+}
+/** Lịch tắt đang chặn xe vào ngày đó (và đúng buổi nếu biết giờ; chưa biết giờ thì chỉ các mục "cả ngày" chặn). */
+export function offHit(v: { offRanges?: OffRange[] | null } | null | undefined, date: string, start?: string, end?: string): OffRange | null {
+  for (const r of v?.offRanges ?? []) {
+    if (date < r.from || date > r.to) continue;
+    if (r.part === 'all') return r;
+    if (start && end) { const [a, b] = PART_TIME[r.part]; if (start < b && end > a) return r; }
+  }
+  return null;
+}
+export interface VehicleLite { plateNumber: string; licenseClass?: string | null; inspectionExpiry?: string | null; insuranceExpiry?: string | null; permitExpiry?: string | null; offRanges?: OffRange[] | null; trainingOff?: boolean }
+export function vehicleErrors(v: VehicleLite | null | undefined, classHang: string | null | undefined, date: string, start?: string, end?: string): string[] {
   if (!v) return ['Xe tập lái không hợp lệ.'];
   const e: string[] = [];
   if (v.trainingOff) e.push(`Xe ${v.plateNumber} đang tắt khỏi lịch học (dùng riêng), không xếp được. Hãy chọn xe khác hoặc bật lại xe ở mục Xe tập lái.`);
+  const off = offHit(v, date, start, end);
+  if (off) e.push(`Xe ${v.plateNumber} tạm tắt ${OFF_PART_LABEL[off.part]} ngày ${date.split('-').reverse().join('/')}${off.reason ? ` (${off.reason})` : ''}, không xếp được. Hãy chọn xe khác.`);
   if (v.inspectionExpiry && v.inspectionExpiry < date) e.push('Xe hết hạn kiểm định tại ngày học.');
   if (v.insuranceExpiry && v.insuranceExpiry < date) e.push('Xe hết hạn bảo hiểm tại ngày học.');
   if (v.permitExpiry && v.permitExpiry < date) e.push('Xe hết hạn giấy phép tập lái tại ngày học.');
