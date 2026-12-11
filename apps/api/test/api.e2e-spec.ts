@@ -12,6 +12,8 @@ import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
 import { BookingService } from '../src/booking/booking.service';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import { AppsScriptClient } from '../src/sheets/apps-script.client';
+import { FakeSheet, SECRET as SCRIPT_SECRET, startAppsScript } from './apps-script-sandbox';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
 import { NotifyService } from '../src/common/notify.service';
 import { SettingsService } from '../src/common/settings.service';
@@ -3482,7 +3484,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).expect(200);
   });
 
-  it('ĐỒNG BỘ GOOGLE SHEET: buổi sân thô tự ghi vào đúng ô thầy/ngày/buổi; chạy lại không đổi; xem trước không ghi; hủy buổi thì gỡ dòng; sửa tay thì không bị ghi đè', async () => {
+  for (const via of ['api', 'script'] as const) it((via === 'script' ? 'QUA APPS SCRIPT (mã .gs thật, qua HTTP) · ' : '') + 'ĐỒNG BỘ GOOGLE SHEET: buổi sân thô tự ghi vào đúng ô thầy/ngày/buổi; chạy lại không đổi; xem trước không ghi; hủy buổi thì gỡ dòng; sửa tay thì không bị ghi đè', async () => {
     const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), prevClient = svc.client;
     const names = (await prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { id: 'asc' } })).map((t) => t.fullName);
     const today = nowVN().date, monthsOf = new Set<string>(); for (let i = -7; i <= 60; i++) monthsOf.add(addDays(today, i).slice(0, 7));
@@ -3493,7 +3495,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) rows.push([`T2 (${day}/${m})`, 'Sáng'], ['', 'Chiều'], ['', 'Tối'], ['', 'Tối']);
       grids[`LLV T${m}.${String(y % 100).padStart(2, '0')}`] = rows;
     }
-    const writes: number[] = [];
+    const writes: number[] = []; let closeSrv = async () => undefined as void;
     const fake: SheetsApi = { configured: () => true, serviceEmail: () => 'bot@du-an.iam.gserviceaccount.com', tabs: async () => Object.keys(grids).map((title) => ({ title, merges: [] })), values: async (_i, tab) => grids[tab].map((r) => [...r]),
       write: async (_i, tab, edits) => { writes.push(edits.length); for (const e of edits) (grids[tab][e.row] ??= [])[e.col] = e.value; } };
     const cellsWith = (needle: string) => Object.values(grids).flat().flatMap((r) => r.filter((c) => typeof c === 'string' && c.includes(needle)));
@@ -3504,6 +3506,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const SID = 'TestSheetId1234567890abcdefghij';
       const st = (await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: `https://docs.google.com/spreadsheets/d/${SID}/edit#gid=0` }).expect(200)).body; expect(st.spreadsheetId).toBe(SID); expect(st.enabled).toBe(true);
       svc.client = fake;
+      if (via === 'script') { const fsheets = Object.entries(grids).map(([t, g]) => new FakeSheet(t, g, [], 80)), sv = await startAppsScript(fsheets, { ssId: SID, onWrite: (n) => writes.push(n) }), sc = new AppsScriptClient(); closeSrv = sv.close; sc.set({ url: sv.url, secret: SCRIPT_SECRET }); svc.client = sc; }   // cùng kịch bản, nhưng ghi qua đúng mã .gs
       expect((await admin.post('/api/sheet-sync/test').expect(201)).body).toMatchObject({ ok: true, hasCurrentTab: true });
       // hai học viên đăng ký sáng một ngày (tự xếp) → cùng khối, cùng thầy
       await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
@@ -3533,7 +3536,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       // tắt đồng bộ → bỏ qua
       await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: SID }).expect(200);
       const off = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(off.skipped).toContain('tắt');
-    } finally { svc.client = prevClient; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined); await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined); }
+    } finally { svc.client = prevClient; await closeSrv(); await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined); await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined); }
   });
 
   it('LẤP ĐẦY LỊCH: rất nhiều học viên đăng ký cùng lúc → xếp đúng bằng số chỗ (3 người × số cặp thầy-xe rảnh), không trùng; người dư nhận "hết chỗ", không lỗi hệ thống', async () => {
