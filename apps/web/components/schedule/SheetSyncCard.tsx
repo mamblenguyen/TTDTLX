@@ -1,0 +1,59 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+
+interface Last { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
+interface Status { configured: boolean; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
+const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
+
+/** Cài đặt → Sân thô: ghi lịch sân thô ra Google Sheet LLV (chỉ quản trị). Khóa tài khoản dịch vụ nằm trong cấu hình server, không nhập ở đây. */
+export function SheetSyncCard() {
+  const [st, setSt] = useState<Status | null>(null), [id, setId] = useState(''), [on, setOn] = useState(false), [busy, setBusy] = useState(''), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null), [res, setRes] = useState<Last | null>(null), [tabs, setTabs] = useState<string[] | null>(null);
+
+  const load = useCallback(async () => {
+    const r = await fetch('/api/sheet-sync', { cache: 'no-store' }); if (!r.ok) return;
+    const j: Status = await r.json(); setSt(j); setId(j.spreadsheetId); setOn(j.enabled); setRes(j.last);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function call(key: string, path: string, method = 'POST', body?: object) {
+    setBusy(key); setMsg(null);
+    const r = await fetch(`/api/sheet-sync${path}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }), j = await r.json().catch(() => ({}));
+    setBusy('');
+    if (!r.ok) { setMsg({ t: j.message || 'Chưa thực hiện được.', bad: true }); return null; }
+    return j;
+  }
+  const save = async () => { const j = await call('save', '', 'PUT', { enabled: on, spreadsheetId: id }); if (j) { setSt(j); setId(j.spreadsheetId); setMsg({ t: 'Đã lưu.' }); } };
+  const test = async () => { const j = await call('test', '/test'); if (j) { setTabs(j.tabs); setMsg(j.hasCurrentTab ? { t: `Kết nối được. Có ${j.tabs.length} tab, đã thấy tab của tháng này.` } : { t: `Kết nối được nhưng chưa thấy tab của tháng này (cần tab "${j.needTabs[0]}").`, bad: true }); } };
+  const preview = async () => { const j = await call('preview', '/preview'); if (j) { setRes(j); setMsg(j.error ? { t: j.error, bad: true } : j.skipped ? { t: j.skipped, bad: true } : { t: `Xem trước: sẽ ghi ${j.written} dòng, xóa ${j.removed} dòng. Chưa ghi gì vào sheet.` }); } };
+  const run = async () => { const j = await call('run', '/run'); if (j) { setRes(j); setMsg(j.error ? { t: j.error, bad: true } : j.skipped ? { t: j.skipped, bad: true } : { t: `Đã đồng bộ: ghi ${j.written} dòng, xóa ${j.removed} dòng.` }); await load(); } };
+
+  if (!st) return null;
+  return (
+    <Card className="mt-4">
+      <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Đồng bộ sang Google Sheet (LLV)</h2>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Buổi sân thô hệ thống xếp được tự ghi vào đúng ô trên sheet (cột thầy, dòng ngày và Sáng/Chiều/Tối), mỗi học viên một dòng. Dòng do người khác nhập, hoặc dòng bạn đã sửa tay, không bị ghi đè hay xóa.</p>
+      {!st.configured ? <div role="alert" className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-900">Server chưa có khóa tài khoản dịch vụ Google (biến GOOGLE_SERVICE_ACCOUNT_JSON). Cần cấu hình trên server trước khi dùng.</div>
+        : <p className="mb-3 mt-0 text-[13px]">Chia sẻ Google Sheet cho email này với quyền <strong>Người chỉnh sửa</strong>: <code className="select-all rounded bg-slate-100 px-1.5 py-0.5">{st.serviceEmail}</code></p>}
+      <label className="mb-2 block text-[13px] font-bold text-slate-700">Đường dẫn hoặc ID Google Sheet<input value={id} onChange={(e) => setId(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className={`${input} mt-1 font-normal`} /></label>
+      <label className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="size-4 accent-brand" />Bật đồng bộ tự động (khi có buổi mới / đổi / hủy và định kỳ 2 phút)</label>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Đang lưu…' : 'Lưu'}</Button>
+        <Button size="sm" variant="secondary" onClick={test} disabled={!!busy || !st.configured}>{busy === 'test' ? 'Đang kiểm tra…' : 'Kiểm tra kết nối'}</Button>
+        <Button size="sm" variant="secondary" onClick={preview} disabled={!!busy || !st.configured}>{busy === 'preview' ? 'Đang tính…' : 'Xem trước (không ghi)'}</Button>
+        <Button size="sm" variant="secondary" onClick={run} disabled={!!busy || !st.configured || !on}>{busy === 'run' ? 'Đang đồng bộ…' : 'Đồng bộ ngay'}</Button>
+      </div>
+      {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
+      {tabs ? <p className="mb-0 mt-2 text-xs text-slate-500">Các tab trên sheet: {tabs.join(' · ')}</p> : null}
+      {res ? (
+        <div className="mt-3 text-[13px]">
+          <p className="m-0 text-slate-600">{res.dryRun ? 'Xem trước' : 'Lần đồng bộ gần nhất'}: {new Date(res.at).toLocaleString('vi-VN')} · {res.trigger}{res.error ? ` · LỖI: ${res.error}` : res.skipped ? ` · ${res.skipped}` : ` · ghi ${res.written}, xóa ${res.removed}`}</p>
+          {res.preview?.length ? <ul className="m-0 mt-1 list-disc space-y-0.5 pl-5 text-slate-700">{res.preview.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
+          {res.conflicts.length ? <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900"><strong>Cần kiểm tra ({res.conflicts.length}):</strong><ul className="m-0 mt-1 list-disc space-y-0.5 pl-5">{res.conflicts.map((c, i) => <li key={i}>{c}</li>)}</ul></div> : null}
+        </div>
+      ) : null}
+    </Card>
+  );
+}

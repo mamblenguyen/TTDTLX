@@ -1,0 +1,121 @@
+import { BadRequestException, Controller, Get, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown, Post, Put, Body } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings.service';
+import { AdminOnly } from '../auth/decorators';
+import { AuthUser } from '../auth/access';
+import { CurrentUser } from '../auth/decorators';
+import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
+import { DesiredLine, SyncState, a1, lineText, periodOf, planTab } from '../common/sheet-plan';
+import { onSheetKick } from '../common/sheet-kick';
+import { GoogleSheetsClient, SheetsApi } from './google-sheets.client';
+
+const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state';
+const WINDOW_BACK = 7, WINDOW_AHEAD = 60;
+export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
+const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
+
+/**
+ * Đồng bộ lịch SÂN THÔ sang Google Sheet "LLV" (xem common/sheet-plan.ts). Hệ thống là nơi xếp; sheet chỉ nhận dòng của sân thô,
+ * không đụng dòng do người khác nhập. Chạy: ngay sau khi có buổi mới / đổi / hủy (chờ vài giây gom lại) và định kỳ mỗi 2 phút.
+ */
+@Injectable()
+export class SheetSyncService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private log = new Logger('SheetSync');
+  client: SheetsApi = new GoogleSheetsClient();   // thay được khi kiểm thử
+  private running = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
+  last: SheetStatus | null = null;
+  constructor(private prisma: PrismaService, private settings: SettingsService) {}
+
+  onApplicationBootstrap() {
+    if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
+    onSheetKick(() => this.kick());
+    this.timers.push(setTimeout(() => void this.run('khởi động'), 45_000), setInterval(() => void this.run('định kỳ'), 120_000));
+  }
+  onApplicationShutdown() { onSheetKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
+  kick() { if (this.kickT) return; this.kickT = setTimeout(() => { this.kickT = null; void this.run('có thay đổi'); }, 8_000); }
+
+  async config() {
+    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string };
+    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim() };
+  }
+  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown }) {
+    const id = String(b.spreadsheetId ?? '').trim();
+    const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
+    if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean });
+    return this.status();
+  }
+  private async state(): Promise<SyncState> { const s = await this.settings.get<SyncState>(STATE_KEY, null); return s && typeof s === 'object' && s.entries ? s : { entries: {} }; }
+
+  async status() {
+    const c = await this.config();
+    return { configured: this.client.configured(), serviceEmail: this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+  }
+
+  /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
+  async check() {
+    const c = await this.config();
+    if (!this.client.configured()) throw new BadRequestException('Chưa cấu hình khóa tài khoản dịch vụ Google trên server.');
+    if (!c.spreadsheetId) throw new BadRequestException('Chưa nhập ID Google Sheet.');
+    try { const tabs = await this.client.tabs(c.spreadsheetId); const now = nowVN().date, need = [tabTitle(+now.slice(5, 7), +now.slice(0, 4))]; return { ok: true, tabs: tabs.map((t) => t.title), needTabs: need, hasCurrentTab: tabs.some((t) => t.title === need[0]) }; }
+    catch (e: any) { throw new BadRequestException(String(e?.message ?? e)); }
+  }
+
+  /** Các dòng sân thô cần có trên sheet (mỗi học viên của mỗi buổi một dòng). */
+  async desired(from: string, to: string): Promise<DesiredLine[]> {
+    const ss = await this.prisma.session.findMany({ where: { type: 'Thực hành', category: 'san_tho', teacherId: { not: null }, date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], include: { teacher: { select: { id: true, fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } } } });
+    const ids = [...new Set(ss.flatMap((s) => [...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]))];
+    const st = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, dob: true, phone: true, licenseClass: true, class: { select: { name: true } } } })).map((x) => [x.id, x]));
+    const out: DesiredLine[] = [];
+    for (const s of ss) {
+      const members = [...new Set([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)])];
+      for (const sid of members) {
+        const x = st.get(sid); if (!x || !s.teacher) continue;
+        out.push({ id: `${s.id}:${sid}`, date: dbToDate(s.date), period: periodOf(s.startTime), teacherId: s.teacher.id, teacher: s.teacher.fullName, text: lineText({ start: s.startTime, end: s.endTime, name: x.fullName, dob: x.dob ? dbToDate(x.dob) : '', klass: x.class?.name || x.licenseClass || '', phone: x.phone ?? '', vehicle: s.vehicle?.plateNumber ?? '' }) });
+      }
+    }
+    return out;
+  }
+
+  async run(trigger = 'thủ công', dryRun = false): Promise<SheetStatus> {
+    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
+    if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
+    this.running = true;
+    try {
+      const c = await this.config();
+      if (!dryRun && !c.enabled) return (this.last = { ...base, skipped: 'Đồng bộ đang tắt.' });
+      if (!c.spreadsheetId || !this.client.configured()) return (this.last = { ...base, skipped: 'Chưa cấu hình đủ (khóa Google hoặc ID sheet).' });
+      const today = nowVN().date, from = addDays(today, -WINDOW_BACK), to = addDays(today, WINDOW_AHEAD);
+      let state = await this.state();
+      const before = JSON.stringify(state), desired = await this.desired(from, to), tabs = await this.client.tabs(c.spreadsheetId);
+      const months: { y: number; m: number }[] = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
+      for (const { y, m } of months) {
+        const title = tabTitle(m, y), tab = tabs.find((t) => t.title === title), prefix = `${y}-${String(m).padStart(2, '0')}-`;
+        if (!tab) { if (desired.some((d) => d.date.startsWith(prefix))) base.conflicts.push(`Chưa có tab "${title}" trên sheet: các buổi sân thô tháng ${m}/${y} chưa được ghi.`); continue; }
+        const grid = await this.client.values(c.spreadsheetId, title), plan = planTab({ year: y, month: m, grid, merges: tab.merges, desired, state, from, to });
+        if (dryRun) { for (const e of plan.edits.slice(0, 40)) base.preview!.push(`${title} · ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.value.split('\n').filter((l) => /sân thô/i.test(l)).slice(-3).join(' ⏎ ')}`); }
+        else if (plan.edits.length) await this.client.write(c.spreadsheetId, title, plan.edits);
+        state = plan.state; base.written += plan.written; base.removed += plan.removed; base.conflicts.push(...plan.conflicts);
+      }
+      if (!dryRun && JSON.stringify(state) !== before) await this.settings.set(null, STATE_KEY, state);
+      base.conflicts = [...new Set(base.conflicts)];
+      if (dryRun) return base;   // xem trước: không ghi sheet, không lưu trạng thái, không đổi "lần chạy gần nhất"
+      if (base.written || base.removed) this.log.log(`Đồng bộ sheet (${trigger}): ghi ${base.written}, xóa ${base.removed}, cảnh báo ${base.conflicts.length}`);
+      return (this.last = base);
+    } catch (e: any) {
+      this.log.warn(`Đồng bộ sheet lỗi: ${e?.message ?? e}`);
+      return (this.last = { ...base, ok: false, error: String(e?.message ?? e) });
+    } finally { this.running = false; }
+  }
+}
+
+@Controller('sheet-sync')
+export class SheetSyncController {
+  constructor(private s: SheetSyncService) {}
+  @AdminOnly() @Get() status() { return this.s.status(); }
+  @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b ?? {}); }
+  @AdminOnly() @Post('test') test() { return this.s.check(); }
+  @AdminOnly() @Post('preview') preview() { return this.s.run('xem trước', true); }
+  @AdminOnly() @Post('run') run() { return this.s.run('bấm tay'); }
+}

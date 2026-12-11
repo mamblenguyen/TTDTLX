@@ -8,6 +8,7 @@ import { isAdmin } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { sanThoConfigAction } from './actions';
+import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 
 export const metadata: Metadata = { title: 'Cấu hình sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -37,6 +38,7 @@ export default async function SanThoSettingsPage() {
         <p className="mb-0 mt-3 text-[13px] text-slate-500">Link học viên dùng 3 khối giờ cố định: Sáng 7h30–11h, Chiều 13h–17h30, Tối 18h–21h. Mỗi buổi do một thầy và một xe phụ trách, các học viên (tối đa số ở ô "Tối đa học viên mỗi buổi") chia nhau học trong khối; mỗi học viên tính 1 buổi. Tự xếp luôn (link học viên): học viên chọn buổi Sáng/Chiều/Tối rồi Lưu, hệ thống tự chọn thầy, xe không trùng lịch và tạo buổi chính thức ngay, báo kết quả từng buổi trên trang đăng ký. Người sắp lịch xem lại ở mục "Vừa tự xếp" (trang Đăng ký lịch học) và đổi thầy/xe hoặc hủy nếu cần. Tắt thì đề nghị vẫn chờ duyệt như cũ.</p>
         <p className="mb-0 mt-2 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
       </Card>
+      <SheetSyncCard />
     </>
   );
 }

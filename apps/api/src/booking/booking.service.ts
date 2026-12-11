@@ -13,6 +13,7 @@ import { categoryAllowed, practiceAccess } from '../common/theory';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
+import { kickSheetSync } from '../common/sheet-kick';
 export const SETTINGS = { leadMinutes: 120, horizonDays: 30, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
 const PRACTICE = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'];
 const SAN_THO = 'san_tho';
@@ -386,6 +387,7 @@ export class BookingService {
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
     else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
+    if (result.kind === 'done') kickSheetSync();   // buổi mới thành chính thức → ghi sang Google Sheet (nếu đã bật)
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
     return { ok: true, result: result.kind, sessionId: (result as any).sessionId as number | undefined, errors: (result as any).errors as string[] | undefined };
   }
@@ -468,6 +470,7 @@ export class BookingService {
     const students = [...new Set<number>([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)])];
     for (const sid of students) await this.notify.send('hoc_vien', sid, 'schedule', 'Thầy / xe buổi học đã đổi', 'Lịch chính thức: ' + label, `bk-${id}-chg-${teacher}-${vehicle}-${sid}`).catch(() => false);
     for (const t of new Set([teacher, old.teacher].filter(Boolean) as number[])) await this.notify.send('giao_vien', t, 'schedule', 'Lịch dạy có thay đổi', label, `bk-${id}-chg-t${t}-${teacher}-${vehicle}`).catch(() => false);
+    kickSheetSync();
     await this.audit.log(u, 'update', 'dang-ky-lich', id, 'Đổi thầy / xe buổi tự xếp');
     return { ok: true, changed: true };
   }
@@ -481,6 +484,7 @@ export class BookingService {
     const r = await this.prisma.request.findUniqueOrThrow({ where: { id } }), np: any = normalize(r.proposedData) ?? r.proposedData;
     np.history = [...(np.history ?? []), { at: new Date().toISOString(), event: 'Người sắp lịch hủy buổi tự xếp' }];
     await this.prisma.request.update({ where: { id }, data: { status: 'withdrawn', proposedData: np } });
+    kickSheetSync();
     return { ok: true };
   }
 

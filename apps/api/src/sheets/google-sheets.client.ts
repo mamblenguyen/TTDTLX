@@ -1,0 +1,69 @@
+import { createSign } from 'crypto';
+import { readFileSync } from 'fs';
+import { Merge, a1 } from '../common/sheet-plan';
+
+export interface TabInfo { title: string; merges: Merge[] }
+export interface SheetsApi {
+  configured(): boolean;
+  serviceEmail(): string;
+  tabs(spreadsheetId: string): Promise<TabInfo[]>;
+  values(spreadsheetId: string, tab: string): Promise<string[][]>;
+  write(spreadsheetId: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void>;
+}
+
+const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const b64 = (x: string | Buffer) => Buffer.from(x).toString('base64url');
+
+/** Tài khoản dịch vụ Google (khóa nằm trong cấu hình server, không lưu trong cơ sở dữ liệu): GOOGLE_SERVICE_ACCOUNT_JSON (JSON hoặc base64) hoặc GOOGLE_SERVICE_ACCOUNT_FILE. */
+function credentials(): { client_email: string; private_key: string } | null {
+  try {
+    let raw = String(process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '').trim();
+    if (!raw && process.env.GOOGLE_SERVICE_ACCOUNT_FILE) raw = readFileSync(String(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), 'utf8');
+    if (!raw) return null;
+    if (!raw.startsWith('{')) raw = Buffer.from(raw, 'base64').toString('utf8');
+    const j = JSON.parse(raw);
+    return j.client_email && j.private_key ? { client_email: String(j.client_email), private_key: String(j.private_key).replace(/\\n/g, '\n') } : null;
+  } catch { return null; }
+}
+
+/** Gọi Google Sheets API qua REST (không cần thêm thư viện): lấy token bằng JWT ký RS256 của tài khoản dịch vụ. */
+export class GoogleSheetsClient implements SheetsApi {
+  private tok = { v: '', exp: 0 };
+  configured() { return !!credentials(); }
+  serviceEmail() { return credentials()?.client_email ?? ''; }
+
+  private async token(): Promise<string> {
+    if (this.tok.v && Date.now() < this.tok.exp - 60_000) return this.tok.v;
+    const c = credentials(); if (!c) throw new Error('Chưa cấu hình tài khoản dịch vụ Google (GOOGLE_SERVICE_ACCOUNT_JSON).');
+    const now = Math.floor(Date.now() / 1000), head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })), claim = b64(JSON.stringify({ iss: c.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+    const sig = createSign('RSA-SHA256').update(`${head}.${claim}`).sign(c.private_key).toString('base64url');
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${sig}` }) });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) throw new Error(`Google từ chối khóa tài khoản dịch vụ: ${j.error_description || j.error || r.status}`);
+    this.tok = { v: j.access_token, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+    return this.tok.v;
+  }
+
+  private async call(path: string, init: RequestInit = {}): Promise<any> {
+    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' } });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 403 ? 'Tài khoản dịch vụ chưa được chia sẻ quyền Chỉnh sửa trên sheet này.' : r.status === 404 ? 'Không tìm thấy sheet (kiểm tra lại ID).' : `Google Sheets lỗi ${r.status}: ${j?.error?.message ?? ''}`);
+    return j;
+  }
+
+  async tabs(id: string): Promise<TabInfo[]> {
+    const j = await this.call(`${encodeURIComponent(id)}?fields=sheets(properties(title),merges)`);
+    return (j.sheets ?? []).map((s: any) => ({ title: String(s.properties?.title ?? ''), merges: (s.merges ?? []).map((m: any) => ({ r1: m.startRowIndex ?? 0, c1: m.startColumnIndex ?? 0, r2: m.endRowIndex ?? 0, c2: m.endColumnIndex ?? 0 })) }));
+  }
+
+  async values(id: string, tab: string): Promise<string[][]> {
+    const j = await this.call(`${encodeURIComponent(id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:Z1200`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`);
+    return ((j.values ?? []) as any[][]).map((r) => r.map((x) => String(x ?? '')));
+  }
+
+  async write(id: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void> {
+    for (let i = 0; i < edits.length; i += 100) {
+      await this.call(`${encodeURIComponent(id)}/values:batchUpdate`, { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: edits.slice(i, i + 100).map((e) => ({ range: a1(tab, e.row, e.col), majorDimension: 'ROWS', values: [[e.value]] })) }) });
+    }
+  }
+}

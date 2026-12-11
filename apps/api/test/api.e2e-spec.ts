@@ -11,6 +11,8 @@ import { addDays, nowVN } from '../src/common/time';
 import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
 import { BookingService } from '../src/booking/booking.service';
+import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import type { SheetsApi } from '../src/sheets/google-sheets.client';
 import { NotifyService } from '../src/common/notify.service';
 import { SettingsService } from '../src/common/settings.service';
 import { isoWeekday } from '../src/common/notify-delivery';
@@ -3475,6 +3477,60 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const rq = await prisma.request.findFirstOrThrow({ where: { studentId: ids4[0], status: 'approved', makeupSessionId: { not: null } }, orderBy: { id: 'desc' } }); made.push(rq.makeupSessionId!);
     }
     await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).expect(200);
+  });
+
+  it('ĐỒNG BỘ GOOGLE SHEET: buổi sân thô tự ghi vào đúng ô thầy/ngày/buổi; chạy lại không đổi; xem trước không ghi; hủy buổi thì gỡ dòng; sửa tay thì không bị ghi đè', async () => {
+    const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), prevClient = svc.client;
+    const names = (await prisma.staff.findMany({ where: { role: 'giao_vien' }, orderBy: { id: 'asc' } })).map((t) => t.fullName);
+    const today = nowVN().date, monthsOf = new Set<string>(); for (let i = -7; i <= 60; i++) monthsOf.add(addDays(today, i).slice(0, 7));
+    const grids: Record<string, string[][]> = {};
+    for (const ym of monthsOf) {
+      const y = +ym.slice(0, 4), m = +ym.slice(5, 7), rows: string[][] = Array.from({ length: 8 }, () => []);
+      rows.push(['', 'Buổi', ...names], ['', 'Buổi', ...names.map(() => '0900')], []);
+      for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) rows.push([`T2 (${day}/${m})`, 'Sáng'], ['', 'Chiều'], ['', 'Tối'], ['', 'Tối']);
+      grids[`LLV T${m}.${String(y % 100).padStart(2, '0')}`] = rows;
+    }
+    const writes: number[] = [];
+    const fake: SheetsApi = { configured: () => true, serviceEmail: () => 'bot@du-an.iam.gserviceaccount.com', tabs: async () => Object.keys(grids).map((title) => ({ title, merges: [] })), values: async (_i, tab) => grids[tab].map((r) => [...r]),
+      write: async (_i, tab, edits) => { writes.push(edits.length); for (const e of edits) (grids[tab][e.row] ??= [])[e.col] = e.value; } };
+    const cellsWith = (needle: string) => Object.values(grids).flat().flatMap((r) => r.filter((c) => typeof c === 'string' && c.includes(needle)));
+    try {
+      // quyền: chỉ quản trị; ID sai bị từ chối
+      await anon().get('/api/sheet-sync').expect(401); await sched.get('/api/sheet-sync').expect(403); await teacher.get('/api/sheet-sync').expect(403);
+      await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: 'abc' }).expect(400);
+      const SID = 'TestSheetId1234567890abcdefghij';
+      const st = (await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: `https://docs.google.com/spreadsheets/d/${SID}/edit#gid=0` }).expect(200)).body; expect(st.spreadsheetId).toBe(SID); expect(st.enabled).toBe(true);
+      svc.client = fake;
+      expect((await admin.post('/api/sheet-sync/test').expect(201)).body).toMatchObject({ ok: true, hasCurrentTab: true });
+      // hai học viên đăng ký sáng một ngày (tự xếp) → cùng khối, cùng thầy
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
+      const mk = async (n: string) => { const x = await prisma.student.create({ data: { fullName: n, licenseClass: 'B', phone: '0912345678', dob: new Date('2004-05-06T00:00:00Z'), status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); people.push(x.id); return x.id; };
+      const A = await mk('Sheet Học Viên Alpha'), B = await mk('Sheet Học Viên Beta'), tk = [A, B].map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
+      const dd = (await anon().get(`/api/san-tho-public/${tk[0]}/days?cat=san_tho`).expect(200)).body.days as any[], day = dd.find((x) => x.items.some((w: any) => w.start === '07:30' && w.options.length >= 1))!.date;
+      const r = [];
+      for (const t of tk) r.push((await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201)).body.results[0]);
+      expect(r.every((x) => x.ok)).toBe(true);
+      const reqs = await prisma.request.findMany({ where: { studentId: { in: [A, B] }, status: 'approved' } }); made.push(...(reqs.map((x) => x.makeupSessionId).filter(Boolean) as number[]));
+      // xem trước: không ghi gì
+      const pv = (await admin.post('/api/sheet-sync/preview').expect(201)).body; expect(pv.dryRun).toBe(true); expect(pv.preview.join(' ')).toContain('Alpha'); expect(writes).toEqual([]); expect(cellsWith('Alpha')).toHaveLength(0);
+      // chạy thật
+      const run1 = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(run1.ok).toBe(true); expect(run1.written).toBeGreaterThanOrEqual(2);
+      const cell = cellsWith('Alpha')[0]; expect(cell).toBeTruthy();
+      const lines = cell.split('\n'); expect(lines).toHaveLength(2); expect(lines[0]).toMatch(/^7h30-11h \| Sân thô \| Sheet Học Viên Alpha \| 06\/05\/2004 \| B \| 0912345678 \| - \| Xe /); expect(cell).toContain('Beta');
+      const y = +day.slice(0, 4), m = +day.slice(5, 7), dnum = +day.slice(8, 10), tab = grids[`LLV T${m}.${String(y % 100).padStart(2, '0')}`], rowIdx = tab.findIndex((row) => String(row[0]).includes(`(${dnum}/${m})`));
+      expect(tab[rowIdx].some((c) => c === cell)).toBe(true);   // đúng dòng Sáng của ngày đó
+      const w0 = writes.length; const run2 = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(run2.written).toBe(0); expect(run2.removed).toBe(0); expect(writes.length).toBe(w0);   // chạy lại không ghi thêm
+      // người sắp lịch sửa tay dòng của Beta → không bị ghi đè
+      const ci = tab[rowIdx].findIndex((c) => c === cell); tab[rowIdx][ci] = cell.replace('Beta | ', 'Beta | (đã sửa tay) '); const edited = tab[rowIdx][ci];
+      const run3 = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(tab[rowIdx][ci]).toBe(edited); expect(run3.conflicts.join(' ')).toContain('đã bị sửa tay');
+      // hủy buổi chung (ở trang Lịch học) → gỡ dòng Alpha; dòng Beta đã sửa tay vẫn giữ
+      const ssA = await prisma.session.findFirstOrThrow({ where: { id: { in: made } }, orderBy: { id: 'desc' } });
+      await admin.delete(`/api/sessions/${ssA.id}`).expect(200);
+      const run4 = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(run4.ok).toBe(true); expect(cellsWith('Alpha')).toHaveLength(0); expect(cellsWith('đã sửa tay')).toHaveLength(1);   // buổi bị hủy: dòng chưa ai sửa (Alpha) được gỡ; dòng đã sửa tay (Beta) được GIỮ NGUYÊN, không xóa
+      // tắt đồng bộ → bỏ qua
+      await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: SID }).expect(200);
+      const off = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(off.skipped).toContain('tắt');
+    } finally { svc.client = prevClient; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined); await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined); }
   });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };

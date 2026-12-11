@@ -1,0 +1,103 @@
+import { DesiredLine, Merge, SyncState, hLabel, keyOf, lineText, locate, normName, planTab } from './sheet-plan';
+
+const mkGrid = (): string[][] => [
+  ...Array.from({ length: 8 }, () => ['', '', '', '', '', '']),
+  ['', 'Buổi', 'Thầy Dũng', 'Thầy Khoa', 'KHƯƠNG', 'Thầy Lê Dũng'],
+  ['', 'Buổi', '0944412385', '0918932146', '0963445656', ''],
+  ['', '', '', '', '', ''],
+  ['T3 (1/12)', 'Sáng', 'NGHỈ', '', '', ''],
+  ['', 'Chiều', 'NGHỈ', '7h30-17h30 | DAT | Anh Hiếu | 11/03/2000 | BK1 | - | Hẹn 85 | -', '', ''],
+  ['', 'Tối', '', '', '', ''],
+  ['', 'Tối', '', 'Vios 37', '', ''],
+  ['T4 (2/12)', 'Sáng', '', '', '', ''],
+  ['', 'Chiều', '', '', '', ''],
+  ['', 'Tối', '', '', '', ''],
+  ['', 'Tối', '', '', '', ''],
+  ['T6 (1/1)', 'Sáng', '', '', '', ''],
+];
+const merges: Merge[] = [{ r1: 11, c1: 2, r2: 13, c2: 3 }, { r1: 12, c1: 3, r2: 13, c2: 4 }];   // C12:C13 (Thầy Dũng nghỉ cả ngày)
+const W = { from: '2026-12-01', to: '2026-12-31' };
+const khoa = (date: string, period: 'sang' | 'chieu' | 'toi', id: string, name: string, extra = ''): DesiredLine => ({ id, date, period, teacherId: 7, teacher: 'Thầy Khoa', text: lineText({ start: '07:30', end: '11:00', name, dob: '2005-04-01', klass: 'BK45', phone: '0901', vehicle: '65A-417.37' }) + extra });
+const empty = (): SyncState => ({ entries: {} });
+const run = (grid: string[][], desired: DesiredLine[], state: SyncState, m: Merge[] = merges) => planTab({ year: 2026, month: 12, grid, merges: m, desired, state, ...W });
+
+describe('sheet-plan', () => {
+  it('định dạng: giờ, tên, dòng như các ô nhập tay', () => {
+    expect(hLabel('07:30')).toBe('7h30'); expect(hLabel('11:00')).toBe('11h'); expect(hLabel('17:30')).toBe('17h30'); expect(hLabel('18:00')).toBe('18h');
+    expect(normName('KHƯƠNG')).toBe(normName('Thầy Khương')); expect(normName('Thầy Lê Dũng')).not.toBe(normName('Thầy Dũng'));
+    expect(lineText({ start: '07:30', end: '11:00', name: ' Nguyễn  Văn A ', dob: '2005-04-01', klass: 'BK45', phone: '0901', vehicle: '65A-417.37' })).toBe('7h30-11h | Sân thô | Nguyễn Văn A | 01/04/2005 | BK45 | 0901 | - | Xe 65A-417.37');
+    expect(lineText({ start: '13:00', end: '17:30', name: 'B' })).toBe('13h-17h30 | Sân thô | B | - | - | - | - | -');
+  });
+
+  it('nhận ra cột thầy (kể cả KHƯƠNG), dòng Sáng/Chiều/Tối của từng ngày; dòng "Tối" thứ hai (xe) bị bỏ; 1/1 thuộc năm sau', () => {
+    const l = locate(mkGrid(), 2026, 12)!;
+    expect(l.cols.get(normName('Thầy Khương'))).toBe(4); expect(l.cols.get(normName('Thầy Khoa'))).toBe(3);
+    expect(l.rows.get('2026-12-01')).toEqual({ sang: 11, chieu: 12, toi: 13 }); expect(l.rows.get('2026-12-02')).toEqual({ sang: 15, chieu: 16, toi: 17 });
+    expect(l.rows.get('2027-01-01')).toEqual({ sang: 19 });
+    expect(locate([['a']], 2026, 12)).toBeNull();
+  });
+
+  it('nhãn ngày lặp ở mọi dòng của ngày (đọc từ Excel) vẫn nhận đúng dòng Sáng/Chiều/Tối', () => {
+    const g = mkGrid(); for (const r of [12, 13, 14]) g[r][0] = 'T3 (1/12)';
+    expect(locate(g, 2026, 12)!.rows.get('2026-12-01')).toEqual({ sang: 11, chieu: 12, toi: 13 });
+  });
+
+  it('nhãn ngày viết tự do: "T4 ( 9/12 )", "CN ( 6/12)", "T5(3/12)"', () => {
+    const g = mkGrid(); g[15][0] = 'T4 ( 9/12 )'; g[19][0] = 'CN ( 6/12)';
+    const l = locate(g, 2026, 12)!; expect(l.rows.get('2026-12-09')).toEqual({ sang: 15, chieu: 16, toi: 17 }); expect(l.rows.get('2026-12-06')).toBeDefined();
+  });
+
+  it('ghi mỗi học viên một dòng vào ô của thầy; giữ dòng người khác nhập; chạy lại không đổi gì', () => {
+    const g = mkGrid(), d = [khoa('2026-12-01', 'chieu', '1:10', 'Học viên A'), khoa('2026-12-01', 'chieu', '1:11', 'Học viên B')], r = run(g, d, empty());
+    expect(r.edits).toHaveLength(1); expect(r.written).toBe(2);
+    const cell = g[12][3].split('\n'); expect(cell).toHaveLength(3); expect(cell[0]).toContain('DAT | Anh Hiếu'); expect(cell[1]).toContain('Học viên A'); expect(cell[2]).toContain('Học viên B');
+    const again = run(g, d, r.state); expect(again.edits).toEqual([]); expect(again.written).toBe(0); expect(again.conflicts).toEqual([]);
+  });
+
+  it('học viên rời buổi thì chỉ xóa đúng dòng của họ; dòng người khác giữ nguyên', () => {
+    const g = mkGrid(), d = [khoa('2026-12-01', 'chieu', '1:10', 'Học viên A'), khoa('2026-12-01', 'chieu', '1:11', 'Học viên B')], r1 = run(g, d, empty());
+    const r2 = run(g, [d[1]], r1.state);
+    expect(r2.removed).toBe(1); const lines = g[12][3].split('\n'); expect(lines).toHaveLength(2); expect(lines[0]).toContain('Anh Hiếu'); expect(lines[1]).toContain('Học viên B');
+    const r3 = run(g, [], r2.state); expect(r3.removed).toBe(1); expect(g[12][3]).toContain('Anh Hiếu'); expect(g[12][3]).not.toContain('Học viên'); expect(r3.state.entries).toEqual({});
+  });
+
+  it('đổi thầy/xe (nội dung dòng đổi): dòng cũ bị thay bằng dòng mới, không nhân đôi', () => {
+    const g = mkGrid(), a = khoa('2026-12-02', 'sang', '2:10', 'Học viên A'), r1 = run(g, [a], empty());
+    const a2 = { ...a, text: a.text.replace('65A-417.37', '65A-414.45') }, r2 = run(g, [a2], r1.state);
+    expect(g[15][3].split('\n')).toEqual([a2.text]); expect(r2.removed).toBe(1); expect(r2.written).toBe(1);
+  });
+
+  it('người sắp lịch đã sửa tay dòng do hệ thống ghi: KHÔNG ghi đè, KHÔNG nhân đôi, chỉ báo một lần', () => {
+    const g = mkGrid(), a = khoa('2026-12-02', 'sang', '2:10', 'Học viên A'), r1 = run(g, [a], empty());
+    g[15][3] = g[15][3].replace('- | Xe', 'Hẹn Tây Đô | Xe');   // sửa tay
+    const edited = g[15][3], r2 = run(g, [a], r1.state);
+    expect(r2.edits).toEqual([]); expect(g[15][3]).toBe(edited); expect(r2.conflicts.join(' ')).toContain('đã bị sửa tay');
+    const r3 = run(g, [a], r2.state); expect(r3.edits).toEqual([]); expect(r3.conflicts).toEqual([]);   // lần sau im lặng
+    const r4 = run(g, [], r3.state); expect(r4.edits).toEqual([]); expect(g[15][3]).toBe(edited); expect(r4.state.entries).toEqual({});   // học viên rời: dòng đã sửa tay vẫn giữ
+  });
+
+  it('học viên đã được người sắp lịch tự nhập dòng "Sân thô" trong ô: không thêm dòng trùng, không đụng dòng đó', () => {
+    const g = mkGrid(); g[15][3] = '7h30-9h | Sân thô | Học Viên A | 01/04/2005 | C1 | 0399 | Hẹn Tây Đô | ghi chú riêng';
+    const a = khoa('2026-12-02', 'sang', '2:10', 'Học viên A'), b2 = khoa('2026-12-02', 'sang', '2:11', 'Học viên B'), r = run(g, [a, b2], empty());
+    const lines = g[15][3].split('\n'); expect(lines).toHaveLength(2); expect(lines[0]).toContain('ghi chú riêng'); expect(lines[1]).toContain('Học viên B'); expect(r.written).toBe(1);
+    const r2 = run(g, [], r.state); expect(g[15][3]).toContain('ghi chú riêng'); expect(g[15][3]).not.toContain('Học viên B'); expect(r2.removed).toBe(1);   // chỉ xóa dòng do hệ thống ghi
+  });
+
+  it('ô gộp nhiều dòng (thầy nghỉ cả ngày) và thầy/ngày không có trên sheet: báo, không ghi', () => {
+    const g = mkGrid(), nghi: DesiredLine = { ...khoa('2026-12-01', 'sang', '9:1', 'A'), teacherId: 1, teacher: 'Thầy Dũng' };
+    const r = run(g, [nghi], empty()); expect(r.edits).toEqual([]); expect(r.conflicts.join(' ')).toContain('đang gộp');
+    const lạ = run(mkGrid(), [{ ...khoa('2026-12-01', 'sang', '9:2', 'A'), teacherId: 99, teacher: 'Thầy Lạ' }], empty()); expect(lạ.conflicts.join(' ')).toContain('Không thấy cột');
+    const ngay = run(mkGrid(), [khoa('2026-12-20', 'sang', '9:3', 'A')], empty()); expect(ngay.conflicts.join(' ')).toContain('Không thấy dòng');
+  });
+
+  it('chỉ ghi ngày thuộc tháng của tab và trong cửa sổ; buổi Tối ghi vào dòng Tối đầu (không phải dòng xe)', () => {
+    const g = mkGrid(), jan = khoa('2027-01-01', 'sang', '3:1', 'A'), toi = khoa('2026-12-01', 'toi', '3:2', 'B'), out = { ...khoa('2026-12-02', 'sang', '3:3', 'C') };
+    const r = planTab({ year: 2026, month: 12, grid: g, merges, desired: [jan, toi, out], state: empty(), from: '2026-12-01', to: '2026-12-01' });
+    expect(r.edits).toHaveLength(1); expect(g[13][3]).toContain('B'); expect(g[14][3]).toBe('Vios 37'); expect(g[19][3]).toBe(''); expect(g[15][3]).toBe('');
+  });
+
+  it('state của ngày ngoài cửa sổ không bị đụng', () => {
+    const g = mkGrid(), old: SyncState = { entries: { [keyOf('2026-11-30', 'sang', 7)]: [{ id: 'x', text: 'dòng cũ', teacher: 'Thầy Khoa', date: '2026-11-30', period: 'sang' }] } };
+    const r = run(g, [], old); expect(r.state.entries).toEqual(old.entries); expect(r.edits).toEqual([]);
+  });
+});
