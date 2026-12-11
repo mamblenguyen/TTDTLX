@@ -27,3 +27,20 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 
 ## Khi nào ghi
 Ngay sau khi có buổi mới thành chính thức / đổi thầy-xe / hủy (chờ vài giây gom lại), và quét lại định kỳ mỗi 2 phút (cũng bắt các thay đổi ở trang Lịch học).
+
+## Cách 2: ghi bằng Apps Script (khi tổ chức Google chặn tạo khóa tài khoản dịch vụ)
+Dùng khi chính sách của tổ chức Google Workspace chặn tạo khóa JSON (`iam.managed.disableServiceAccountKeyCreation`) và bạn không có quyền tắt. Cách này **không cần Google Cloud, không cần khóa JSON, không cần chia sẻ sheet cho ai**: một đoạn mã nhỏ gắn trong chính Google Sheet, chạy bằng tài khoản của chủ sheet. Phần xếp lịch và các nguyên tắc an toàn ở trên giữ nguyên.
+
+1. Vào **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → Cách 2 → Thiết lập**.
+2. Bấm **Tạo mã bí mật** và **Sao chép đoạn mã Apps Script** (đoạn mã cũng có ở `docs/apps-script/ghi-lich-san-tho.gs`).
+3. Mở Google Sheet LLV bằng tài khoản chủ sheet → **Tiện ích → Apps Script** → xóa mã mẫu → dán đoạn mã → thay `DAN_MA_BI_MAT_VAO_DAY` bằng mã bí mật vừa tạo → **Lưu**.
+4. **Triển khai → Triển khai mới → loại "Ứng dụng web"** → *Thực thi bằng*: **Tôi** → *Ai có quyền truy cập*: **Bất kỳ ai** → **Triển khai**, cấp quyền khi Google hỏi (Google có thể cảnh báo "ứng dụng chưa được xác minh": chọn Nâng cao → Tiếp tục, vì đây là mã của chính bạn). Sao chép **địa chỉ ứng dụng web** (kết thúc bằng `/exec`). Mở địa chỉ đó trên trình duyệt: thấy `{"ok":true,…}` là đã triển khai đúng.
+5. Dán địa chỉ và mã bí mật vào hệ thống → **Lưu**. Rồi dán đường dẫn/ID sheet → **Lưu** → **Kiểm tra kết nối** → **Xem trước** → bật đồng bộ như cách 1.
+
+Lưu ý:
+- Địa chỉ phải là `https://script.google.com/macros/s/…/exec` (hoặc `…/a/macros/<tên miền>/s/…/exec`); địa chỉ khác bị từ chối.
+- Quyền truy cập "Bất kỳ ai" là bắt buộc để máy chủ gọi được. Người ngoài chỉ ghi được khi biết **cả** địa chỉ lẫn mã bí mật; mã sai thì không ghi gì. Nếu Workspace của bạn cấm chia sẻ kiểu này, cách 2 cũng không dùng được.
+- Mã Apps Script kiểm tra ID sheet: dán nhầm vào sheet khác thì từ chối.
+- Mỗi lần **sửa** mã Apps Script phải **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**, nếu không bản cũ vẫn chạy.
+- Địa chỉ và mã bí mật được mã hóa trước khi lưu (như khóa Google) và không bao giờ hiện lại. Đổi mã: sửa trong Apps Script, triển khai bản mới, rồi lưu lại ở hệ thống.
+- Khi đã cấu hình Apps Script, nó được ưu tiên hơn khóa tài khoản dịch vụ; **Xóa** để quay lại khóa Google.

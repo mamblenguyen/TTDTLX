@@ -3845,6 +3845,30 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
 
+  it('APPS SCRIPT nhập trong CMS: chỉ quản trị; chỉ nhận địa chỉ script.google.com; mã bí mật hợp lệ; lưu mã hóa, không trả lại; được ưu tiên hơn khóa Google; xóa được', async () => {
+    const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), URL = 'https://script.google.com/macros/s/AKfycbxThuNghiem123/exec', SECRET = 'MaBiMat1234567890abcd';
+    await anon().put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(401); await sched.put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(403); await teacher.put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(403); await teacher.post('/api/sheet-sync/script/remove').expect(403); await anon().post('/api/sheet-sync/script/remove').expect(401);
+    try {
+      for (const url of ['', 'http://script.google.com/macros/s/A/exec', 'https://evil.example.com/macros/s/A/exec', 'https://script.google.com.evil.example.com/macros/s/A/exec', 'http://127.0.0.1:3000/macros/s/A/exec', URL + '?x=1']) await admin.put('/api/sheet-sync/script').send({ url, secret: SECRET }).expect(400);
+      for (const secret of ['', 'ngan', 'có dấu tiếng việt 123456789', 'co khoang trang 1234567890']) await admin.put('/api/sheet-sync/script').send({ url: URL, secret }).expect(400);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: '', configured: false });
+      const saved = (await admin.put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(200)).body;
+      expect(saved).toMatchObject({ configured: true, source: 'script', scriptHost: 'script.google.com', serviceEmail: '' });
+      const got = JSON.stringify((await admin.get('/api/sheet-sync').expect(200)).body); expect(got).not.toContain(SECRET); expect(got).not.toContain('AKfycbx');
+      expect(svc.client.configured()).toBe(true);
+      const rows = await prisma.dataVersion.findMany({ where: { moduleName: 'option:sheet_sync_script' } }); expect(rows.length).toBeGreaterThan(0);
+      for (const r of rows) { const txt = JSON.stringify(r.snapshot); expect(txt).not.toContain(SECRET); expect(txt).not.toContain('AKfycbx'); expect(String(r.snapshot).startsWith('v1:') || r.snapshot === '').toBe(true); }
+      const audit = JSON.stringify(await prisma.auditLog.findMany({ where: { moduleName: 'dong-bo-google-sheet' } })); expect(audit).not.toContain(SECRET); expect(audit).not.toContain('AKfycbx');
+      // có cả khóa Google: Apps Script được ưu tiên; xóa Apps Script thì quay về khóa Google
+      const pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
+      await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'service_account', client_email: 'dong-bo@du-an-123.iam.gserviceaccount.com', private_key: pem }) }).expect(200);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: 'script', configured: true });
+      const back = (await admin.post('/api/sheet-sync/script/remove').expect(201)).body; expect(back).toMatchObject({ source: 'cms', serviceEmail: 'dong-bo@du-an-123.iam.gserviceaccount.com' }); expect(svc.client.serviceEmail()).toBe('dong-bo@du-an-123.iam.gserviceaccount.com');
+      await admin.post('/api/sheet-sync/credentials/remove').expect(201);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: '', configured: false }); expect(svc.client.configured()).toBe(false);
+    } finally { await admin.post('/api/sheet-sync/script/remove').catch(() => undefined); await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
+  });
+
   it('ĐỦ THẦY VÀ XE (đã mở hạng): 10 học viên đăng ký CÙNG LÚC một buổi → cả 10 đều xếp được, nhóm tối đa 3, không trùng thầy/xe', async () => {
     const anon = () => request(app.getHttpServer()), N = 10, stu: number[] = [], newT: number[] = [], newV: number[] = [];
     for (let i = 0; i < 4; i++) { newT.push((await prisma.staff.create({ data: { fullName: `GV Đủ ${i + 1}`, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } })).id); newV.push((await prisma.vehicle.create({ data: { plateNumber: `99Z-000.0${i + 1}`, licenseClass: 'B' } })).id); }

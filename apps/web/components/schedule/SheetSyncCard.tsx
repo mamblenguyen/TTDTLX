@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { AppsScriptBox } from './AppsScriptBox';
 
 interface Last { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
-interface Status { configured: boolean; source: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
+interface Status { configured: boolean; source: string; scriptHost?: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: ghi lịch sân thô ra Google Sheet LLV (chỉ quản trị). Khóa tài khoản dịch vụ nằm trong cấu hình server, không nhập ở đây. */
@@ -38,8 +39,9 @@ export function SheetSyncCard() {
     <Card className="mt-4">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Đồng bộ sang Google Sheet (LLV)</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Buổi sân thô hệ thống xếp được tự ghi vào đúng ô trên sheet (cột thầy, dòng ngày và Sáng/Chiều/Tối), mỗi học viên một dòng. Dòng do người khác nhập, hoặc dòng bạn đã sửa tay, không bị ghi đè hay xóa.</p>
-      <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[13px]">
-        <p className="m-0 font-bold text-slate-700">Khóa tài khoản dịch vụ Google</p>
+      <AppsScriptBox source={st.source} host={st.scriptHost ?? ''} onChange={(j) => { setSt(j); setMsg(null); }} />
+      <div className={`mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[13px] ${st.source === 'script' ? 'hidden' : ''}`}>
+        <p className="m-0 font-bold text-slate-700">Cách 1: khóa tài khoản dịch vụ Google</p>
         {st.configured && !editKey ? (
           <>
             <p className="mb-1 mt-1">Đã có khóa{st.source === 'env' ? ' (cấu hình trên server)' : ' (lưu mã hóa trong hệ thống)'}. Chia sẻ Google Sheet cho email này với quyền <strong>Người chỉnh sửa</strong>: <code className="select-all rounded bg-white px-1.5 py-0.5">{st.serviceEmail}</code></p>
