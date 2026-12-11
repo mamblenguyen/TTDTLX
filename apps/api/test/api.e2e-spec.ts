@@ -3312,6 +3312,15 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const more = dd.days.slice(2, 12).map((x: any) => x.items[0].options[0].slot);
       const bm2 = (await anon().post(`/api/san-tho-public/${tok2}/book-many`).send({ cat: 'san_tho', slots: more.slice(0, 10) }).expect(201)).body; expect(bm2.ok).toBeLessThanOrEqual(left0);
       const after = (await anon().get(`/api/san-tho-public/${tok2}`).expect(200)).body; expect(after.maxPick ?? 0).toBe(Math.max(0, left0 - bm2.ok));   // hết hạn mức thì trang đóng (không còn maxPick)
+      // đăng ký theo BUỔI (sáng/chiều/tối): hệ thống tự chọn khung giờ; buổi/ngày sai bị từ chối riêng
+      const V3 = (await prisma.student.create({ data: { fullName: 'ST Link Ba', licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows: dtRows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } })).id; people.push(V3);
+      const tok3 = (await sched.get(`/api/san-tho-link/${V3}`).expect(200)).body.url.split('t=')[1];
+      const d3 = (await anon().get(`/api/san-tho-public/${tok3}/days?cat=san_tho`).expect(200)).body.days, k1 = `${d3[0].date}|${+d3[0].items[0].start.slice(0, 2) < 12 ? 'sang' : +d3[0].items[0].start.slice(0, 2) < 17 ? 'chieu' : 'toi'}`;
+      const bp = (await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'san_tho', parts: [k1, `${d3[0].date}|khuya`, 'abc|sang'] }).expect(201)).body;
+      expect(bp.results.map((r: any) => r.ok)).toEqual([true, false, false]); expect(bp.results[0].start).toBeTruthy();
+      expect(await prisma.request.count({ where: { studentId: V3, status: 'pending' } })).toBe(1);
+      await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'san_tho', parts: [] }).expect(400);
+      await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'sa_hinh', parts: [k1] }).expect(400);
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
       await anon().get('/api/san-tho-public/abc').expect(404);
       await anon().get('/api/san-tho-public/abc/days').expect(404);
