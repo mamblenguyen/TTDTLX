@@ -216,7 +216,7 @@ export class BookingService {
   private slotLabel = async (to: any) => `${to.ngay.split('-').reverse().join('/')} · ${to.gio_bat_dau}–${to.gio_ket_thuc} · GV ${(await this.prisma.staff.findUnique({ where: { id: to.giao_vien_id } }))?.fullName ?? ''} · Xe ${(await this.prisma.vehicle.findUnique({ where: { id: to.xe_id } }))?.plateNumber ?? ''}`;
 
   /* ---------- gửi đề nghị ---------- */
-  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }, opts: { maxPending?: number } = {}) {
+  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }, opts: { maxPending?: number; auto?: boolean } = {}) {
     if (!isStudent(u)) throw new ForbiddenException('Chỉ học viên gửi yêu cầu.');
     const sid = u.entityId; const slot = parseSlot(body.slot);
     const id = await this.sessions.withLock(async (tx) => {
@@ -232,12 +232,13 @@ export class BookingService {
       if (errors.length) throw new BadRequestException('Khung giờ không còn phù hợp: ' + errors.join(' '));
       const st = await tx.student.findUnique({ where: { id: sid } });
       const owner = await this.ownerOf(sid);
-      const p = newProposal('book', { hang_muc: body.hangMuc, noi_dung: item.name, lop_id: st!.classId, teacher: slot.teacher, to: { ngay: slot.date, gio_bat_dau: slot.start, gio_ket_thuc: slot.end, giao_vien_id: slot.teacher, xe_id: slot.vehicle } }, new Date().toISOString(), owner);
+      const p = newProposal('book', { hang_muc: body.hangMuc, noi_dung: item.name, lop_id: st!.classId, ...(opts.auto ? { auto: true } : {}), teacher: slot.teacher, to: { ngay: slot.date, gio_bat_dau: slot.start, gio_ket_thuc: slot.end, giao_vien_id: slot.teacher, xe_id: slot.vehicle } }, new Date().toISOString(), owner);
       const r = await tx.request.create({ data: { studentId: sid, requestType: 'booking', dateFrom: dateToDb(slot.date), dateTo: dateToDb(slot.date), reason: String(body.reason ?? '').trim() || `Học viên tự chọn giờ: ${item.name}`, status: 'pending', proposedData: p } });
       return { id: r.id, p, owner, item };
     });
     const label = await this.slotLabel(id.p.to);
-    if (id.owner) { await this.notify.send('sap_lich', id.owner, 'request', 'Học viên đặt giờ thực hành chờ bạn duyệt', `${u.name} · ${id.item.name}: ${label}`, `sb4-${id.id}-scheduler`); await this.notify.send('hoc_vien', sid, 'request', 'Đã gửi đề nghị đặt giờ học', 'Chờ người phụ trách lịch học duyệt: ' + label, `sb4-${id.id}-sent`); }
+    if (opts.auto) { /* tự xếp: không gửi tin chờ duyệt; kết quả báo ngay trên trang đăng ký */ }
+    else if (id.owner) { await this.notify.send('sap_lich', id.owner, 'request', 'Học viên đặt giờ thực hành chờ bạn duyệt', `${u.name} · ${id.item.name}: ${label}`, `sb4-${id.id}-scheduler`); await this.notify.send('hoc_vien', sid, 'request', 'Đã gửi đề nghị đặt giờ học', 'Chờ người phụ trách lịch học duyệt: ' + label, `sb4-${id.id}-sent`); }
     else { await this.notify.send('giao_vien', slot.teacher, 'request', 'Học viên đặt giờ thực hành chờ bạn duyệt', `${u.name} · ${id.item.name}: ${label}`, `sb4-${id.id}-teacher`); await this.notify.send('hoc_vien', sid, 'request', 'Đã gửi đề nghị đặt giờ học', 'Chờ giáo viên duyệt rồi quản lý duyệt: ' + label, `sb4-${id.id}-sent`); }
     return { id: id.id };
   }
@@ -329,7 +330,7 @@ export class BookingService {
     return { current: { teacher: cur.giao_vien_id, vehicle: cur.xe_id }, teachers, vehicles };
   }
 
-  async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string; teacherId?: number; vehicleId?: number }) {
+  async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string; teacherId?: number; vehicleId?: number }, opts: { silent?: boolean } = {}) {
     const note = String(body.note ?? '').trim();
     if (!body.approve && !note) throw new BadRequestException('Cần ghi ý kiến khi từ chối.');
     const result = await this.sessions.withLock(async (tx) => {
@@ -380,12 +381,103 @@ export class BookingService {
       return { kind: 'done' as const, r, p, sessionId };
     });
     const { r, p } = result as { r: any; p: Proposal }; const label = p.to ? await this.slotLabel(p.to) : '';
-    if (result.kind === 'rejected') await this.notify.send('hoc_vien', r.studentId, 'request', 'Đề nghị đặt/đổi giờ học bị từ chối', `${label}. ${note}`, `bk-${id}-no`);
+    if (opts.silent && result.kind !== 'done') { /* tự xếp: nơi gọi tự xử lý, không gửi tin trung gian */ }
+    else if (result.kind === 'rejected') await this.notify.send('hoc_vien', r.studentId, 'request', 'Đề nghị đặt/đổi giờ học bị từ chối', `${label}. ${note}`, `bk-${id}-no`);
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
     else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
-    return { ok: true, result: result.kind };
+    return { ok: true, result: result.kind, sessionId: (result as any).sessionId as number | undefined, errors: (result as any).errors as string[] | undefined };
+  }
+
+  /* ---------- tự xếp (link sân thô, công tắc "tự xếp luôn") ---------- */
+  private readonly SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (tự xếp)', username: 'tu-xep-link', superAdmin: false, modulePermissions: null };
+
+  /** Duyệt thay người sắp lịch cho một đề nghị vừa tạo (qua đúng các bước và kiểm tra lại không trùng như duyệt tay). Không gửi tin trung gian. */
+  async autoApprove(id: number): Promise<{ ok: boolean; sessionId?: number; errors?: string[] }> {
+    try {
+      for (let i = 0; i < 4; i++) {
+        const r = await this.prisma.request.findUnique({ where: { id } });
+        if (!r || r.status !== 'pending') break;
+        const p = normalize(r.proposedData);
+        if (!p) break;
+        const out = await this.review(this.SYSTEM, id, { approve: true, stage: p.approval_stage, note: '' }, { silent: true });
+        if (out.result === 'done') return { ok: true, sessionId: out.sessionId };
+        if (out.result === 'infeasible') return { ok: false, errors: out.errors };
+      }
+    } catch (e: any) { return { ok: false, errors: [String(e?.message ?? 'Chưa duyệt được.')] }; }
+    return { ok: false, errors: ['Chưa duyệt xong đề nghị.'] };
+  }
+
+  private officeOnly(u: AuthUser) { if (!isAdmin(u) && !isScheduler(u)) throw new ForbiddenException('Chỉ người sắp lịch hoặc quản trị.'); }
+
+  /** Các buổi sân thô hệ thống vừa tự xếp (từ hôm qua trở đi) cho người sắp lịch / quản trị xem lại. */
+  async autoPlaced(u: AuthUser) {
+    this.officeOnly(u);
+    const today = nowVN().date;
+    const rows = await this.prisma.request.findMany({ where: { requestType: 'booking', status: 'approved', dateFrom: { gte: dateToDb(addDays(today, -1)) }, proposedData: { path: '$.auto', equals: true } }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], take: 200, include: { student: { select: { fullName: true } } } });
+    const sess = await this.prisma.session.findMany({ where: { id: { in: rows.map((r) => r.makeupSessionId ?? 0).filter(Boolean) as number[] } }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } }, attendance: { select: { id: true } } } });
+    const byId = new Map(sess.map((x: any) => [x.id, x]));
+    return rows.map((r) => {
+      const x: any = byId.get(r.makeupSessionId ?? 0), p: any = r.proposedData;
+      const date = x ? dbToDate(x.date) : p.to.ngay, start = x?.startTime ?? p.to.gio_bat_dau, end = x?.endTime ?? p.to.gio_ket_thuc;
+      const members = x ? new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)]).size : 0;
+      return { id: r.id, studentId: r.studentId, studentName: r.student?.fullName ?? '', sessionId: x?.id ?? null, cancelled: !x, date, start, end, teacherId: x?.teacherId ?? null, teacherName: x?.teacher?.fullName ?? '', vehicleId: x?.vehicleId ?? null, vehicle: x?.vehicle?.plateNumber ?? '', members, locked: !!x && (x.attendance.length > 0 || (ts(date, start) <= Date.now())), at: r.updatedAt };
+    });
+  }
+
+  private async autoTarget(u: AuthUser, id: number) {
+    this.officeOnly(u);
+    const r = await this.prisma.request.findUnique({ where: { id } }), p: any = r?.proposedData;
+    if (!r || r.requestType !== 'booking' || r.status !== 'approved' || p?.auto !== true || !r.makeupSessionId) throw new NotFoundException('Không tìm thấy buổi tự xếp này.');
+    const s = await this.prisma.session.findUnique({ where: { id: r.makeupSessionId }, include: { participants: true, attendance: { select: { id: true } } } });
+    if (!s) throw new BadRequestException('Buổi này đã bị hủy.');
+    const date = dbToDate(s.date);
+    if (s.attendance.length || ts(date, s.startTime) <= Date.now()) throw new BadRequestException('Buổi đã diễn ra hoặc đã điểm danh, không đổi được.');
+    return { r, p, s, date };
+  }
+
+  /** Giáo viên / xe có thể đổi sang cho một buổi tự xếp (ok = không trùng lịch, đủ điều kiện). */
+  async autoOptions(u: AuthUser, id: number) {
+    const { r, s, date } = await this.autoTarget(u, id);
+    const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, SAN_THO);
+    const [ts_, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { plateNumber: 'asc' } })]);
+    const teachers = await Promise.all(ts_.map(async (t) => { const e = await check(t.id, s.vehicleId ?? 0); return { id: t.id, name: t.fullName, ok: !e.length, why: e.join(' ') }; }));
+    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(s.teacherId ?? 0, v.id); return { id: v.id, name: v.plateNumber, ok: !e.length, why: e.join(' ') }; }));
+    return { current: { teacher: s.teacherId, vehicle: s.vehicleId }, teachers, vehicles };
+  }
+
+  /** Đổi giáo viên / xe của một buổi tự xếp (kiểm tra lại không trùng); báo học viên và hai thầy. */
+  async autoChange(u: AuthUser, id: number, body: { teacherId?: number; vehicleId?: number }) {
+    const { r, p, s, date } = await this.autoTarget(u, id);
+    const teacher = Number(body.teacherId) || s.teacherId || 0, vehicle = Number(body.vehicleId) || s.vehicleId || 0;
+    if (teacher === s.teacherId && vehicle === s.vehicleId) return { ok: true, changed: false };
+    const old = { teacher: s.teacherId, vehicle: s.vehicleId };
+    await this.sessions.withLock(async (tx) => {
+      const errs = await this.checkSlot(tx, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, SAN_THO);
+      if (errs.length) throw new BadRequestException('Không đổi được vì: ' + errs.join(' '));
+      await tx.session.update({ where: { id: s.id }, data: { teacherId: teacher, vehicleId: vehicle } });
+      const np: any = normalize(p) ?? p; np.to = { ...p.to, giao_vien_id: teacher, xe_id: vehicle }; np.teacher = teacher; np.history = [...(np.history ?? []), { at: new Date().toISOString(), event: 'Người sắp lịch đổi giáo viên / xe sau khi tự xếp' }];
+      await tx.request.update({ where: { id }, data: { proposedData: np } });
+    });
+    const label = await this.slotLabel({ ngay: date, gio_bat_dau: s.startTime, gio_ket_thuc: s.endTime, giao_vien_id: teacher, xe_id: vehicle });
+    const students = [...new Set<number>([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)])];
+    for (const sid of students) await this.notify.send('hoc_vien', sid, 'schedule', 'Thầy / xe buổi học đã đổi', 'Lịch chính thức: ' + label, `bk-${id}-chg-${teacher}-${vehicle}-${sid}`).catch(() => false);
+    for (const t of new Set([teacher, old.teacher].filter(Boolean) as number[])) await this.notify.send('giao_vien', t, 'schedule', 'Lịch dạy có thay đổi', label, `bk-${id}-chg-t${t}-${teacher}-${vehicle}`).catch(() => false);
+    await this.audit.log(u, 'update', 'dang-ky-lich', id, 'Đổi thầy / xe buổi tự xếp');
+    return { ok: true, changed: true };
+  }
+
+  /** Hủy một buổi tự xếp (buổi riêng của học viên). Buổi ghép nhóm có người khác thì hủy ở trang Lịch học. */
+  async autoCancel(u: AuthUser, id: number) {
+    const { s } = await this.autoTarget(u, id);
+    const others = new Set<number>([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)]).size;
+    if (others > 1) throw new BadRequestException('Buổi ghép nhóm có học viên khác. Hãy hủy hoặc đổi ở trang Lịch học để không ảnh hưởng người còn lại.');
+    await this.sessions.remove(u, s.id);
+    const r = await this.prisma.request.findUniqueOrThrow({ where: { id } }), np: any = normalize(r.proposedData) ?? r.proposedData;
+    np.history = [...(np.history ?? []), { at: new Date().toISOString(), event: 'Người sắp lịch hủy buổi tự xếp' }];
+    await this.prisma.request.update({ where: { id }, data: { status: 'withdrawn', proposedData: np } });
+    return { ok: true };
   }
 
   async withdraw(u: AuthUser, id: number) {
