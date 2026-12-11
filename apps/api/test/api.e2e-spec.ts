@@ -3565,6 +3565,53 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     }
   });
 
+  it('LOẠI TRỪ: thầy nghỉ (lịch nghỉ, nghỉ việc, giờ nhận dạy không phủ khối) và xe không dùng được (tắt khỏi lịch, hết hạn đăng kiểm) không bao giờ được xếp; trả lại thì xếp được', async () => {
+    const anon = () => request(app.getHttpServer()), stu: number[] = [], newT: Record<string, number> = {}, newV: Record<string, number> = {}, day = d(26);
+    const mkT = async (k: string, name: string) => { newT[k] = (await prisma.staff.create({ data: { fullName: name, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } })).id; };
+    const mkV = async (k: string, plate: string) => { newV[k] = (await prisma.vehicle.create({ data: { plateNumber: plate, licenseClass: 'B' } })).id; };
+    await mkT('ok1', 'AA Thầy tốt 1'); await mkT('ok2', 'AA Thầy tốt 2'); await mkT('leave', 'AA Thầy nghỉ phép'); await mkT('quit', 'AA Thầy nghỉ việc'); await mkT('win', 'AA Thầy giờ hẹp');
+    await mkV('ok1', '97X-000.01'); await mkV('ok2', '97X-000.02'); await mkV('off', '97X-000.03'); await mkV('exp', '97X-000.04');
+    const T = Object.values(newT), V = Object.values(newV), badT = [newT.leave, newT.quit, newT.win], badV = [newV.off, newV.exp];
+    const restrict = async () => {
+      await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } });
+      await prisma.teacherSlot.create({ data: { teacherId: newT.leave, slotType: 'unavailable', dateFrom: new Date(`${day}T00:00:00Z`), dateTo: new Date(`${day}T00:00:00Z`), timeFrom: '00:00', timeTo: '23:59', status: 'approved', reason: 'nghỉ phép' } });   // lịch nghỉ đã duyệt
+      await prisma.teacherSlot.create({ data: { teacherId: newT.win, slotType: 'available', dateFrom: new Date(`${day}T00:00:00Z`), dateTo: new Date(`${day}T00:00:00Z`), timeFrom: '08:00', timeTo: '10:00', status: 'approved' } });   // chỉ nhận dạy 8h-10h: không phủ khối 7h30-11h
+      await prisma.staff.update({ where: { id: newT.quit }, data: { workStatus: 'Nghỉ việc' } });
+      await prisma.vehicle.update({ where: { id: newV.off }, data: { data: { training_off: true } } });   // tắt khỏi lịch học (đúng khóa hệ thống dùng)
+      await prisma.vehicle.update({ where: { id: newV.exp }, data: { inspectionExpiry: new Date('2020-01-01T00:00:00Z') } });   // hết hạn đăng kiểm
+    };
+    const heal = async () => {
+      await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } }); await prisma.staff.update({ where: { id: newT.quit }, data: { workStatus: 'Đang làm việc' } });
+      await prisma.vehicle.update({ where: { id: newV.off }, data: { data: { training_off: false } } }); await prisma.vehicle.update({ where: { id: newV.exp }, data: { inspectionExpiry: null } });
+    };
+    const optionsOf = async (tok: string) => { const dd = (await anon().get(`/api/san-tho-public/${tok}/days?cat=san_tho&from=${day}&to=${day}`).expect(200)).body.days as any[]; const w = dd.find((x) => x.date === day)?.items.find((x: any) => x.start === '07:30'); const o = (w?.options ?? []).map((x: any) => x.slot.split('|').map(Number)); return { teachers: o.map((x: number[]) => x[0]), vehicles: o.map((x: number[]) => x[1]) }; };
+    try {
+      for (let i = 0; i < 40; i++) { const st = await prisma.student.create({ data: { fullName: `ST Loại trừ ${i + 1}`, licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); stu.push(st.id); people.push(st.id); }
+      const toks = stu.map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
+      // 1) có hạn chế: thầy/xe bị loại không xuất hiện trong gợi ý
+      await restrict(); const r = await optionsOf(toks[0]);
+      console.log('LOẠI TRỪ (có hạn chế): thầy gợi ý', r.teachers.length, '| xe gợi ý', r.vehicles.length, '| thầy bị loại vẫn lọt:', JSON.stringify(Object.entries(newT).filter(([, v]) => r.teachers.includes(v)).map(([k]) => k)), '| xe bị loại vẫn lọt:', JSON.stringify(Object.entries(newV).filter(([, v]) => r.vehicles.includes(v)).map(([k]) => k)));
+      expect(r.teachers.filter((t: number) => badT.includes(t))).toEqual([]); expect(r.vehicles.filter((v: number) => badV.includes(v))).toEqual([]);
+      expect(r.teachers).toEqual(expect.arrayContaining([newT.ok1, newT.ok2])); expect(r.vehicles).toEqual(expect.arrayContaining([newV.ok1, newV.ok2]));
+      // 2) trả lại bình thường: đều xuất hiện (chứng tỏ chính hạn chế đã loại chứ không phải do thứ gì khác)
+      await heal(); const h = await optionsOf(toks[0]);
+      expect(h.teachers).toEqual(expect.arrayContaining(T)); expect(h.vehicles).toEqual(expect.arrayContaining(V));
+      // 3) hạn chế lại, rồi đăng ký dồn cho tới khi đầy lịch: không buổi nào dùng thầy/xe bị loại
+      await restrict(); await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
+      const pairs = r.teachers.length, N = Math.min(40, pairs * 3 + 3);
+      const res = await Promise.all(toks.slice(0, N).map((t) => anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201)));
+      const reqs = await prisma.request.findMany({ where: { studentId: { in: stu }, status: 'approved' } }), sids = [...new Set(reqs.map((x) => x.makeupSessionId).filter(Boolean) as number[])]; made.push(...sids);
+      const ss = await prisma.session.findMany({ where: { id: { in: sids } } });
+      console.log(`LOẠI TRỪ (đầy lịch): ${N} học viên, ${pairs} cặp → xếp ${res.filter((x) => x.body.results[0].ok).length}, ${ss.length} nhóm`);
+      expect(ss.length).toBeGreaterThan(0); expect(ss.filter((x) => badT.includes(x.teacherId!) || badV.includes(x.vehicleId!))).toEqual([]);
+      expect(res.map((x) => x.body.results[0]).filter((x) => !x.ok).every((x) => /hết chỗ/.test(x.message))).toBe(true);
+    } finally {
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined);
+      await prisma.request.deleteMany({ where: { studentId: { in: stu } } }); await prisma.session.deleteMany({ where: { OR: [{ teacherId: { in: T } }, { vehicleId: { in: V } }] } });
+      await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: T } } }); await prisma.staff.deleteMany({ where: { id: { in: T } } }); await prisma.vehicle.deleteMany({ where: { id: { in: V } } });
+    }
+  });
+
   it('KHÓA GOOGLE nhập trong CMS: chỉ quản trị; kiểm tra định dạng; lưu mã hóa; không bao giờ trả lại khóa; thay và xóa được', async () => {
     const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
     const good = JSON.stringify({ type: 'service_account', client_email: 'dong-bo@du-an-123.iam.gserviceaccount.com', private_key: pem, project_id: 'du-an-123' });
