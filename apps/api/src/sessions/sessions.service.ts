@@ -8,7 +8,7 @@ import { PRACTICE_CONFIG_KEY, PracticeConfig, SAN_THO, isGroupCategory, normaliz
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { withNamedLock } from '../common/lock';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
-import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, categoryOf, sessionConflicts, simulationCategory, teacherIssues, vehicleErrors } from '../common/rules';
+import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, categoryOf, sessionConflicts, simulationCategory, offRangesOf, teacherIssues, vehicleErrors } from '../common/rules';
 import { dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
 import { intOrNull, str } from '../common/util';
 import { norm } from '../common/time';
@@ -145,7 +145,7 @@ export class SessionsService {
       if (!vehicleId && category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
       if (vehicleId) {
       const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
-      const ve = [...new Set(hangs.flatMap((hang) => vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, date)))];
+      const ve = [...new Set(hangs.flatMap((hang) => vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true, offRanges: offRangesOf((v.data as any)?.off_ranges) }, hang, date, input.startTime, input.endTime)))];
       if (ve.length) throw new BadRequestException(ve.join(' '));
       }
     } else {

@@ -6,7 +6,7 @@ import { NotifyService } from '../common/notify.service';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, isAdmin, isScheduler, isStudent } from '../auth/access';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
-import { RowSession, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors } from '../common/rules';
+import { RowSession, availabilityErrors, offHit, offRangesOf, sessionConflicts, teacherIssues, vehicleErrors } from '../common/rules';
 import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toMinutes } from '../common/time';
 import { TheoryService } from '../sessions/theory.service';
 import { categoryAllowed, practiceAccess } from '../common/theory';
@@ -112,7 +112,7 @@ export class BookingService {
     const t = await db.staff.findUnique({ where: { id: s.teacher } });
     const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, s.date);
     const v = await db.vehicle.findUnique({ where: { id: s.vehicle } });
-    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, s.date);
+    const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true, offRanges: offRangesOf((v.data as any)?.off_ranges) }, hang, s.date, s.start, s.end);
     const av = availabilityErrors(await this.sessions.slotsOf(db, s.teacher, s.date), s.date, s.start, s.end);
     if (issues.length || ve.length || av.length) return [...new Set([...issues, ...ve, ...av])];
     if (category === SAN_THO) {
@@ -147,7 +147,9 @@ export class BookingService {
     const pool = new Set(cls ? ([cls.practiceTeacherId, ...cls.teachers.filter((t) => t.kind === 'th').map((t) => t.staffId)].filter(Boolean) as number[]) : []);   // không lớp: mọi thầy thực hành đang làm việc
     let teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, take: 40 });
     if (pool.size) teachers = teachers.filter((t) => pool.has(t.id));
-    const vehicles = (await this.prisma.vehicle.findMany({ take: 40 })).filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true }, hang, q.date).length);
+    const allVehicles = await this.prisma.vehicle.findMany({ take: 40 }), vById = new Map(allVehicles.map((v) => [v.id, v]));
+    const vOff = (v: { data?: unknown } | undefined, date: string, start: string, end: string) => !!offHit({ offRanges: offRangesOf((v?.data as any)?.off_ranges) }, date, start, end);   // lịch tắt xe theo ngày/buổi
+    const vehicles = allVehicles.filter((v) => !vehicleErrors({ plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true, offRanges: offRangesOf((v.data as any)?.off_ranges) }, hang, q.date).length);
     if (!teachers.length || !vehicles.length) return { teachers: [], rows: [], slots: [], message: 'Hiện chưa có giáo viên hoặc xe phù hợp để đặt giờ.' };
     const rows = [...(await this.sessions.dayRows(this.prisma, q.date, source)), ...(await this.holdRows(this.prisma, q.date))];
     const ctx = await this.sessions.studentsCtx(this.prisma, [studentId]);
@@ -160,7 +162,7 @@ export class BookingService {
       for (const g of await this.sessions.sanThoGroups(this.prisma, { from: q.date, to: q.date })) {
         if (g.members.includes(studentId) || !g.teacherId || !g.vehicleId) continue;
         const info = await this.sanThoSlot(this.prisma, { teacher: g.teacherId, vehicle: g.vehicleId, date: q.date, start: g.startTime, end: g.endTime });
-        if (info.seats > 0) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id });
+        if (info.seats > 0 && !vOff(vById.get(g.vehicleId), q.date, g.startTime, g.endTime)) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id });
       }
     }
     const teachIssues = (t: any, start: string, end: string): string[] => {
@@ -176,6 +178,8 @@ export class BookingService {
     for (const { start, end } of windows) {
       if (ts(q.date, start) <= now) continue;
       const row: any = { start, end, cells: {} };
+      // Khối giờ cố định (sân thô qua link): mỗi thầy được gợi ý một xe KHÁC nhau (và không lấy xe của nhóm đã có), để nhiều người đăng ký cùng lúc không đụng nhau ở cùng một xe
+      const taken = new Set<number>(); if (q.blocks) for (const [k, g] of groups) if (k.endsWith(`|${start}|${end}`)) taken.add(g.vehicle);
       for (const t of teachers) {
         const cell: any = { ok: false, reason: '' };
         const base = { classId: cls?.id ?? null, teacherId: t.id, date: q.date, start, end, studentIds: [studentId] };
@@ -194,10 +198,10 @@ export class BookingService {
         else if (teachIssues(t, start, end).length) cell.reason = teachIssues(t, start, end)[0];
         else {
           cell.reason = 'Hết xe';
-          for (const v of vehicles) if (!sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
+          for (const v of vehicles) if (!(q.blocks && taken.has(v.id)) && !vOff(v, q.date, start, end) && !sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
             const night = nightFraction(start, end) > 0;
             cell.ok = true; cell.reason = ''; cell.vehicle = v.id; cell.vehicle_name = v.plateNumber; cell.night = night;
-            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night }); break;
+            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night }); taken.add(v.id); break;
           }
         }
         row.cells[t.id] = cell;

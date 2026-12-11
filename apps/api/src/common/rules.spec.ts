@@ -1,4 +1,4 @@
-import { availabilityErrors, categoryOf, eligible, hangTokens, RowSession, sessionConflicts, simulationCategory, slotsFor, teacherIssues, vehicleErrors, vehicleTraits } from './rules';
+import { offHit, offRangesOf, availabilityErrors, categoryOf, eligible, hangTokens, RowSession, sessionConflicts, simulationCategory, slotsFor, teacherIssues, vehicleErrors, vehicleTraits  } from './rules';
 import { addDays, nightFraction, nowVN, toClock, toMinutes, weekdayOf, weekStart } from './time';
 import { metricsOf, overallPercent, progressOf } from './progress';
 
@@ -104,5 +104,29 @@ describe('isDate (valid_date của bản gốc)', () => {
     const { isDate } = require('./time');
     expect(isDate('2026-02-30')).toBe(false); expect(isDate('2026-04-31')).toBe(false); expect(isDate('2026-13-01')).toBe(false); expect(isDate('2025-02-29')).toBe(false);
     expect(isDate('2024-02-29')).toBe(true); expect(isDate('2026-10-30')).toBe(true); expect(isDate('2026-1-3')).toBe(false); expect(isDate(null)).toBe(false);
+  });
+});
+
+describe('lịch tắt xe theo ngày / buổi', () => {
+  const v = (r: any[]) => ({ plateNumber: '65A-111.11', licenseClass: 'B', offRanges: offRangesOf(r) });
+  it('đọc an toàn: bỏ mục sai định dạng, ngày đảo ngược, buổi lạ; mặc định cả ngày', () => {
+    expect(offRangesOf(null)).toEqual([]); expect(offRangesOf('x')).toEqual([]);
+    expect(offRangesOf([{ from: '2026-12-12', to: '2026-12-12' }, { from: '2026-12-14', to: '2026-12-12' }, { from: 'abc', to: '2026-12-01' }, { from: '2026-12-01', to: '2026-12-02', part: 'khuya' }, { from: '2026-12-20', to: '2026-12-21', part: 'sang', reason: 'sửa' }])).toEqual([{ from: '2026-12-12', to: '2026-12-12', part: 'all', reason: '' }, { from: '2026-12-20', to: '2026-12-21', part: 'sang', reason: 'sửa' }]);
+  });
+  it('tắt đúng ngày 12: chỉ ngày 12 bị chặn, 11 và 13 vẫn xếp được', () => {
+    const x = v([{ from: '2026-12-12', to: '2026-12-12', part: 'all', reason: 'xe hỏng' }]);
+    expect(offHit(x, '2026-12-12')).toBeTruthy(); expect(offHit(x, '2026-12-12', '07:30', '11:00')).toBeTruthy(); expect(offHit(x, '2026-12-12', '18:00', '21:00')).toBeTruthy();
+    expect(offHit(x, '2026-12-11')).toBeNull(); expect(offHit(x, '2026-12-13', '07:30', '11:00')).toBeNull();
+    expect(vehicleErrors(x, 'B', '2026-12-12', '07:30', '11:00').join(' ')).toContain('tạm tắt cả ngày ngày 12/12/2026 (xe hỏng)'); expect(vehicleErrors(x, 'B', '2026-12-13', '07:30', '11:00')).toEqual([]);
+  });
+  it('khoảng nhiều ngày và theo buổi: sáng chặn buổi sáng, không chặn chiều/tối; chưa biết giờ thì chỉ mục cả ngày chặn', () => {
+    const x = v([{ from: '2026-12-12', to: '2026-12-14', part: 'sang' }]);
+    expect(offHit(x, '2026-12-13', '07:30', '11:00')).toBeTruthy(); expect(offHit(x, '2026-12-13', '13:00', '17:30')).toBeNull(); expect(offHit(x, '2026-12-13', '18:00', '21:00')).toBeNull();
+    expect(offHit(x, '2026-12-14', '12:00', '13:00')).toBeNull(); expect(offHit(x, '2026-12-14', '11:00', '12:30')).toBeTruthy();   // giờ chồng sang buổi sáng thì vẫn chặn
+    expect(offHit(x, '2026-12-13')).toBeNull(); expect(offHit(x, '2026-12-15', '07:30', '11:00')).toBeNull();
+    const t = v([{ from: '2026-12-12', to: '2026-12-12', part: 'toi' }]); expect(offHit(t, '2026-12-12', '18:00', '21:00')).toBeTruthy(); expect(offHit(t, '2026-12-12', '13:00', '17:30')).toBeNull();
+  });
+  it('xe không có lịch tắt, hoặc công tắc tắt hẳn vẫn hoạt động độc lập', () => {
+    expect(offHit({ plateNumber: 'x' } as any, '2026-12-12', '07:30', '11:00')).toBeNull(); expect(vehicleErrors({ plateNumber: '65A-1', licenseClass: 'B', trainingOff: true }, 'B', '2026-12-12').join(' ')).toContain('tắt khỏi lịch học');
   });
 });

@@ -112,7 +112,7 @@ export function planPackage(i: PlanInput): PlanResult {
         if (i.startTime && g.start !== i.startTime) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
-        { const gv = i.vehicles.find((v) => v.id === g.vehicleId); if (gv && vehicleErrors(gv, s.classHang, g.date).length) continue; }   // xe của buổi nhóm phải hợp hạng của học viên ghép thêm
+        { const gv = i.vehicles.find((v) => v.id === g.vehicleId); if (gv && vehicleErrors(gv, s.classHang, g.date, g.start, g.end).length) continue; }   // xe của buổi nhóm phải hợp hạng của học viên ghép thêm
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;
         g.members.push(s.id); rowOf(g.date, g.rowId)?.participants.push(s.id); mark(s.id, g.date); cursor.set(`${s.id}|${cat}`, addDay(g.date, 1));
         return { key: '', studentId: s.id, category: cat, date: g.date, start: g.start, end: g.end, teacherId: g.teacherId, teacherName: g.teacherName, vehicleId: g.vehicleId, plate: g.plate, night: false, ...(g.virtual ? { group: g.virtual } : { joinSessionId: g.id }), seats: g.members.length };

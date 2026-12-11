@@ -10,6 +10,7 @@ import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
 import { SAN_THO_BLOCKS } from '../common/practice';
+import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
 
 /** Link công khai CHỈ cho phép đăng ký sân thô. */
@@ -185,6 +186,9 @@ export class SanThoPublicService {
     if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
     const u = await this.userOf(token), auto = (await this.sessions.practiceConfig()).sanThoLinkAuto, results: Record<string, any>[] = [];
+    // Kiểm tra điều kiện của học viên TRƯỚC khi tìm chỗ: chưa xong lý thuyết / không học sân thô / đã đủ buổi thì báo đúng lý do cho từng buổi, không báo nhầm là "hết chỗ".
+    const why = await this.ineligibleReason(u.entityId);
+    if (why) return { auto, results: list.sort().map((key) => ({ key, ok: false, message: why })), ok: 0, fail: list.length };
     for (const key of list.sort()) {
       const [date, part] = key.split('|');
       try {
@@ -195,6 +199,7 @@ export class SanThoPublicService {
         results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa xếp được buổi này.' });
       }
     }
+    if (results.some((r) => r.ok)) emitRegistration({ token: String(token), studentId: u.entityId, results: results as any });   // báo n8n (chạy nền, không chờ)
     return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
   }
 
@@ -202,16 +207,28 @@ export class SanThoPublicService {
   private async explainEmpty(u: AuthUser, date: string, part: string) {
     const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date), row = raw.rows.find((x: any) => x.start === b?.start);
     const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
+    if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException('Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp sân thô. Vui lòng liên hệ trung tâm.');
+    if (/ngày tới|30 ngày/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.horizonDays} ngày tới).`);
     if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
     const cells = Object.values(row.cells ?? {}) as any[];
     if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
+  }
+
+  /** Lý do học viên chưa đăng ký được sân thô (null = đủ điều kiện). Dùng đúng các thông báo của luồng đặt giờ. */
+  private async ineligibleReason(studentId: number): Promise<string | null> {
+    const st = await this.booking.items(studentId);
+    if (st.error) return String(st.error);
+    const it = (st.items as Record<string, any>)[CAT];
+    if (!it) return 'Hạng mục không thuộc chương trình học của bạn.';
+    if (it.status === 'open') return null;
+    return it.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : it.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : String(it.note || 'Hiện chưa đăng ký được sân thô.');
   }
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
   private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean) {
     const pending = await this.pendingList(u);
     let lastMsg = 'Buổi này đã hết giờ trống.';
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; round < 3; round++) {
       const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
       const ordered = [...inPart].sort((x, y) => Number(!!y.options[0]?.group) - Number(!!x.options[0]?.group) || x.start.localeCompare(y.start));
       const cands = ordered.flatMap((w) => w.options.map((o) => ({ w, o }))).slice(0, MAX_TRIES);
