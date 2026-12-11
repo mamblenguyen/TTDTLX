@@ -19,6 +19,7 @@ export class BookingController {
   @Post(':id/withdraw') @StudentOnly() withdraw(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.withdraw(u, id); }
   @Get('staff') @StaffOnly() staff(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.between(u, q); }
   @Get('waiting') @StaffOnly() waiting(@CurrentUser() u: AuthUser) { return this.s.waiting(u); }
+  @Get(':id/options') @StaffOnly() options(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.options(u, id); }
   @Post(':id/review') @StaffOnly() review(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.review(u, id, b); }
 }
 @Module({ imports: [SessionsModule], controllers: [BookingController, SanThoPublicController, SanThoLinkController], providers: [BookingService, SanThoPublicService], exports: [BookingService] })

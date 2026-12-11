@@ -314,7 +314,22 @@ export class BookingService {
     return this.decorate(rows.filter((r) => isSlotProposal(r.proposedData) && this.canReview(u, r, r.proposedData)).map((r) => this.shape(r, u)));
   }
 
-  async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string }) {
+  /** Cho người duyệt: danh sách giáo viên / xe có thể đổi sang cho đề nghị đặt giờ này (ok = không trùng lịch, đủ điều kiện). */
+  async options(u: AuthUser, id: number) {
+    const r = await this.prisma.request.findUnique({ where: { id } });
+    if (!r || !isSlotProposal(r.proposedData) || !this.canReview(u, r, r.proposedData)) throw new ForbiddenException('Bạn không phải người đang đến lượt duyệt hoặc đơn đã xử lý.');
+    if (!isAdmin(u) && !isScheduler(u)) throw new ForbiddenException('Chỉ người sắp lịch hoặc quản trị được đổi giáo viên / xe.');
+    const p = normalize(r.proposedData)!;
+    if (p.kind !== 'book') return { current: null, teachers: [], vehicles: [] };
+    const cur = p.to, base = { date: cur.ngay, start: cur.gio_bat_dau, end: cur.gio_ket_thuc };
+    const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, ...base }, 0, id, 0, p.hang_muc);
+    const [ts, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { plateNumber: 'asc' } })]);
+    const teachers = await Promise.all(ts.map(async (t) => { const e = await check(t.id, cur.xe_id); return { id: t.id, name: t.fullName, ok: !e.length, why: e.join(' ') }; }));
+    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(cur.giao_vien_id, v.id); return { id: v.id, name: v.plateNumber, ok: !e.length, why: e.join(' ') }; }));
+    return { current: { teacher: cur.giao_vien_id, vehicle: cur.xe_id }, teachers, vehicles };
+  }
+
+  async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string; teacherId?: number; vehicleId?: number }) {
     const note = String(body.note ?? '').trim();
     if (!body.approve && !note) throw new BadRequestException('Cần ghi ý kiến khi từ chối.');
     const result = await this.sessions.withLock(async (tx) => {
@@ -324,6 +339,17 @@ export class BookingService {
       const p = normalize(r.proposedData)!;
       if (canonicalStage(body.stage) !== p.approval_stage) throw new BadRequestException('Lượt duyệt đã thay đổi. Hãy tải lại trang.');
       const now = new Date().toISOString();
+      // Người sắp lịch / quản trị đổi giáo viên hoặc xe của đề nghị đặt giờ trước khi duyệt: phải không trùng lịch như lúc học viên chọn.
+      const newT = Number(body.teacherId) || 0, newV = Number(body.vehicleId) || 0;
+      if (body.approve && p.kind === 'book' && ((newT && newT !== p.to.giao_vien_id) || (newV && newV !== p.to.xe_id))) {
+        if (!isAdmin(u) && !isScheduler(u)) throw new ForbiddenException('Chỉ người sắp lịch hoặc quản trị được đổi giáo viên / xe.');
+        const to = { ...p.to, giao_vien_id: newT || p.to.giao_vien_id, xe_id: newV || p.to.xe_id };
+        const errs = await this.checkSlot(tx, r.studentId, { teacher: to.giao_vien_id, vehicle: to.xe_id, date: to.ngay, start: to.gio_bat_dau, end: to.gio_ket_thuc }, 0, id, 0, p.hang_muc);
+        if (errs.length) throw new BadRequestException('Không đổi được giáo viên / xe vì: ' + errs.join(' '));
+        const [ot, nt, ov, nv] = await Promise.all([tx.staff.findUnique({ where: { id: p.to.giao_vien_id } }), tx.staff.findUnique({ where: { id: to.giao_vien_id } }), tx.vehicle.findUnique({ where: { id: p.to.xe_id } }), tx.vehicle.findUnique({ where: { id: to.xe_id } })]);
+        p.history.push({ at: now, event: 'Người duyệt đổi giáo viên / xe', note: `GV ${ot?.fullName ?? ''} → ${nt?.fullName ?? ''}; Xe ${ov?.plateNumber ?? ''} → ${nv?.plateNumber ?? ''}` });
+        p.to = to; p.teacher = to.giao_vien_id;
+      }
       const save = (status: string, extra: any = {}) => tx.request.update({ where: { id }, data: { status, proposedData: p as any, adminNote: note || null, handledBy: u.entityId, ...extra } });
       const out = advance(p, { approve: !!body.approve, admin: isAdmin(u), staffId: u.entityId, note, now });
       if (out.kind === 'rejected') { await save('rejected'); return { kind: 'rejected' as const, r, p }; }

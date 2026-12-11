@@ -3320,6 +3320,22 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       expect(bp.results.map((r: any) => r.ok)).toEqual([true, false, false]); expect(bp.results[0].start).toBeTruthy();
       expect(await prisma.request.count({ where: { studentId: V3, status: 'pending' } })).toBe(1);
       await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'san_tho', parts: [] }).expect(400);
+      // người duyệt đổi giáo viên / xe: chỉ hợp lệ khi không trùng lịch; giáo viên không được đổi; có ghi lịch sử và buổi chính thức đúng người đã đổi
+      const rq = await prisma.request.findFirstOrThrow({ where: { studentId: V3, status: 'pending' } }), pr0 = rq.proposedData as any;
+      await anon().get(`/api/booking/${rq.id}/options`).expect(401);
+      await teacher.get(`/api/booking/${rq.id}/options`).expect(403);
+      const op = (await admin.get(`/api/booking/${rq.id}/options`).expect(200)).body;
+      expect(op.current).toEqual({ teacher: pr0.to.giao_vien_id, vehicle: pr0.to.xe_id }); expect(op.teachers.find((x: any) => x.id === pr0.to.giao_vien_id)).toBeTruthy(); expect(op.vehicles.length).toBeGreaterThan(0);
+      const alt = op.teachers.find((x: any) => x.ok && x.id !== pr0.to.giao_vien_id), bad = op.teachers.find((x: any) => !x.ok && x.id !== pr0.to.giao_vien_id);
+      if (bad) await admin.post(`/api/booking/${rq.id}/review`).send({ approve: true, stage: pr0.approval_stage, teacherId: bad.id }).expect(400);   // không hợp lệ thì không đổi
+      expect(alt).toBeTruthy();   // có giáo viên khác rảnh để đổi
+      if (alt) {
+        await admin.post(`/api/booking/${rq.id}/review`).send({ approve: true, stage: pr0.approval_stage, teacherId: alt.id }).expect(201);
+        for (let i = 0; i < 4; i++) { const r = await prisma.request.findUniqueOrThrow({ where: { id: rq.id } }); if (r.status !== 'pending') break; await admin.post(`/api/booking/${rq.id}/review`).send({ approve: true, stage: (r.proposedData as any).approval_stage }).expect(201); }
+        const done = await prisma.request.findUniqueOrThrow({ where: { id: rq.id } }), pd = done.proposedData as any;
+        expect(done.status).toBe('approved'); expect(pd.to.giao_vien_id).toBe(alt.id); expect(pd.history.some((h: any) => String(h.event).includes('đổi giáo viên'))).toBe(true);
+        const ss = await prisma.session.findMany({ where: { requestId: rq.id } }); made.push(...ss.map((x) => x.id)); expect(ss.length).toBeGreaterThan(0); expect(ss[0].teacherId).toBe(alt.id);
+      }
       await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'sa_hinh', parts: [k1] }).expect(400);
       // link sai, sửa số, của người khác, hết hạn, khóa khác → 404
       await anon().get('/api/san-tho-public/abc').expect(404);
