@@ -7,9 +7,12 @@ import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { DesiredLine, SyncState, a1, lineText, periodOf, planTab } from '../common/sheet-plan';
 import { onSheetKick } from '../common/sheet-kick';
-import { GoogleSheetsClient, SheetsApi } from './google-sheets.client';
+import { createSign } from 'crypto';
+import { GoogleSheetsClient, SheetsApi, envCredentials } from './google-sheets.client';
+import { openSecret, sealSecret } from '../common/secret-box';
+import { AuditService } from '../common/audit.service';
 
-const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state';
+const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred';
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60;
 export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
@@ -24,7 +27,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   client: SheetsApi = new GoogleSheetsClient();   // thay được khi kiểm thử
   private running = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
   last: SheetStatus | null = null;
-  constructor(private prisma: PrismaService, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService) {}
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
@@ -33,6 +36,34 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
   onApplicationShutdown() { onSheetKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
   kick() { if (this.kickT) return; this.kickT = setTimeout(() => { this.kickT = null; void this.run('có thay đổi'); }, 8_000); }
+
+  /** Khóa đã nhập ở CMS (lưu mã hóa). Trả null nếu chưa có hoặc không giải mã được (vd đã đổi JWT_SECRET). */
+  private async cmsCreds(): Promise<{ client_email: string; private_key: string } | null> {
+    const sealed = await this.settings.get<string>(CRED_KEY, null); if (!sealed) return null;
+    const plain = openSecret(String(sealed)); if (!plain) return null;
+    try { const j = JSON.parse(plain); return j.client_email && j.private_key ? { client_email: String(j.client_email), private_key: String(j.private_key) } : null; } catch { return null; }
+  }
+  /** Nạp khóa CMS vào client trước mỗi lần dùng (CMS ưu tiên, không có thì dùng biến môi trường). */
+  private async useCreds() { const c = await this.cmsCreds(); this.client.setCredentials?.(c); return c; }
+
+  /** Lưu khóa tài khoản dịch vụ do quản trị dán vào CMS: kiểm tra đúng định dạng, mã hóa rồi mới lưu; không bao giờ trả khóa về trình duyệt. */
+  async saveCredentials(u: AuthUser, raw: unknown) {
+    let j: any; try { j = JSON.parse(String(raw ?? '').trim()); } catch { throw new BadRequestException('Nội dung không phải JSON. Hãy dán nguyên nội dung file khóa (.json) tải từ Google Cloud.'); }
+    const email = String(j?.client_email ?? ''), key = String(j?.private_key ?? '').replace(/\\n/g, '\n');
+    if (j?.type && j.type !== 'service_account') throw new BadRequestException('Đây không phải khóa của "tài khoản dịch vụ" (service account).');
+    if (!/^[^@\s]+@[^@\s]+\.iam\.gserviceaccount\.com$/.test(email) || !/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(key)) throw new BadRequestException('Thiếu client_email hoặc private_key hợp lệ trong file JSON.');
+    try { createSign('RSA-SHA256').update('kiem-tra').sign(key); } catch { throw new BadRequestException('private_key không dùng được (hỏng hoặc sai định dạng). Hãy tải lại file khóa từ Google Cloud.'); }
+    await this.settings.set(u, CRED_KEY, sealSecret(JSON.stringify({ client_email: email, private_key: key })));
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập khóa tài khoản dịch vụ Google ' + email).catch(() => undefined);
+    await this.useCreds();
+    return this.status();
+  }
+  async removeCredentials(u: AuthUser) {
+    await this.settings.set(u, CRED_KEY, '');
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Xóa khóa tài khoản dịch vụ Google').catch(() => undefined);
+    await this.useCreds();
+    return this.status();
+  }
 
   async config() {
     const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string };
@@ -48,13 +79,13 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   private async state(): Promise<SyncState> { const s = await this.settings.get<SyncState>(STATE_KEY, null); return s && typeof s === 'object' && s.entries ? s : { entries: {} }; }
 
   async status() {
-    const c = await this.config();
-    return { configured: this.client.configured(), serviceEmail: this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    const c = await this.config(), cms = await this.useCreds();
+    return { configured: this.client.configured(), source: cms ? 'cms' : envCredentials() ? 'env' : '', serviceEmail: this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
   async check() {
-    const c = await this.config();
+    const c = await this.config(); await this.useCreds();
     if (!this.client.configured()) throw new BadRequestException('Chưa cấu hình khóa tài khoản dịch vụ Google trên server.');
     if (!c.spreadsheetId) throw new BadRequestException('Chưa nhập ID Google Sheet.');
     try { const tabs = await this.client.tabs(c.spreadsheetId); const now = nowVN().date, need = [tabTitle(+now.slice(5, 7), +now.slice(0, 4))]; return { ok: true, tabs: tabs.map((t) => t.title), needTabs: need, hasCurrentTab: tabs.some((t) => t.title === need[0]) }; }
@@ -82,7 +113,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
     this.running = true;
     try {
-      const c = await this.config();
+      const c = await this.config(); await this.useCreds();
       if (!dryRun && !c.enabled) return (this.last = { ...base, skipped: 'Đồng bộ đang tắt.' });
       if (!c.spreadsheetId || !this.client.configured()) return (this.last = { ...base, skipped: 'Chưa cấu hình đủ (khóa Google hoặc ID sheet).' });
       const today = nowVN().date, from = addDays(today, -WINDOW_BACK), to = addDays(today, WINDOW_AHEAD);
@@ -115,6 +146,8 @@ export class SheetSyncController {
   constructor(private s: SheetSyncService) {}
   @AdminOnly() @Get() status() { return this.s.status(); }
   @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b ?? {}); }
+  @AdminOnly() @Put('credentials') saveCred(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveCredentials(u, b?.json); }
+  @AdminOnly() @Post('credentials/remove') removeCred(@CurrentUser() u: AuthUser) { return this.s.removeCredentials(u); }
   @AdminOnly() @Post('test') test() { return this.s.check(); }
   @AdminOnly() @Post('preview') preview() { return this.s.run('xem trước', true); }
   @AdminOnly() @Post('run') run() { return this.s.run('bấm tay'); }

@@ -17,6 +17,7 @@ import { NotifyService } from '../src/common/notify.service';
 import { SettingsService } from '../src/common/settings.service';
 import { isoWeekday } from '../src/common/notify-delivery';
 import * as ExcelJS from 'exceljs';
+import { generateKeyPairSync } from 'crypto';
 
 const PW = 'Mat-khau-test-1';
 const prisma = new PrismaClient();
@@ -3531,6 +3532,33 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: SID }).expect(200);
       const off = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(off.skipped).toContain('tắt');
     } finally { svc.client = prevClient; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined); await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined); }
+  });
+
+  it('KHÓA GOOGLE nhập trong CMS: chỉ quản trị; kiểm tra định dạng; lưu mã hóa; không bao giờ trả lại khóa; thay và xóa được', async () => {
+    const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
+    const good = JSON.stringify({ type: 'service_account', client_email: 'dong-bo@du-an-123.iam.gserviceaccount.com', private_key: pem, project_id: 'du-an-123' });
+    await anon().put('/api/sheet-sync/credentials').send({ json: good }).expect(401); await sched.put('/api/sheet-sync/credentials').send({ json: good }).expect(403); await teacher.post('/api/sheet-sync/credentials/remove').expect(403);
+    await admin.put('/api/sheet-sync/credentials').send({ json: 'không phải json' }).expect(400);
+    await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'service_account', client_email: 'a@b.com', private_key: pem }) }).expect(400);   // email không phải tài khoản dịch vụ
+    await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'authorized_user', client_email: 'x@y.iam.gserviceaccount.com', private_key: pem }) }).expect(400);
+    await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'service_account', client_email: 'x@y.iam.gserviceaccount.com', private_key: '-----BEGIN PRIVATE KEY-----\nhong\n-----END PRIVATE KEY-----\n' }) }).expect(400);   // đúng khung nhưng không ký được
+    try {
+      const before = (await admin.get('/api/sheet-sync').expect(200)).body; expect(before.source).toBe(''); expect(before.configured).toBe(false);
+      const saved = (await admin.put('/api/sheet-sync/credentials').send({ json: good }).expect(200)).body;
+      expect(saved).toMatchObject({ configured: true, source: 'cms', serviceEmail: 'dong-bo@du-an-123.iam.gserviceaccount.com' }); expect(JSON.stringify(saved)).not.toContain('PRIVATE KEY'); expect(JSON.stringify(saved)).not.toContain(pem.slice(40, 80));
+      const got = (await admin.get('/api/sheet-sync').expect(200)).body; expect(JSON.stringify(got)).not.toMatch(/PRIVATE KEY|private_key/);
+      expect(svc.client.configured()).toBe(true); expect(svc.client.serviceEmail()).toBe('dong-bo@du-an-123.iam.gserviceaccount.com');
+      // trong cơ sở dữ liệu chỉ có bản mã hóa
+      const rows = await prisma.dataVersion.findMany({ where: { moduleName: 'option:sheet_sync_cred' } }); expect(rows.length).toBeGreaterThan(0);
+      for (const r of rows) { const txt = JSON.stringify(r.snapshot); expect(txt).not.toContain('PRIVATE'); expect(txt).not.toContain('du-an-123'); expect(String(r.snapshot).startsWith('v1:') || r.snapshot === '').toBe(true); }
+      // nhật ký thay đổi cũng không chứa khóa
+      expect(JSON.stringify(await prisma.auditLog.findMany({ where: { moduleName: 'dong-bo-google-sheet' } }))).not.toContain('PRIVATE');
+      // thay bằng khóa khác
+      const pem2 = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
+      expect((await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'service_account', client_email: 'khac@du-an-456.iam.gserviceaccount.com', private_key: pem2 }) }).expect(200)).body.serviceEmail).toBe('khac@du-an-456.iam.gserviceaccount.com');
+      // xóa
+      const gone = (await admin.post('/api/sheet-sync/credentials/remove').expect(201)).body; expect(gone).toMatchObject({ configured: false, source: '', serviceEmail: '' }); expect(svc.client.configured()).toBe(false);
+    } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };

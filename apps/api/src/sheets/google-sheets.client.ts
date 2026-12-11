@@ -3,7 +3,10 @@ import { readFileSync } from 'fs';
 import { Merge, a1 } from '../common/sheet-plan';
 
 export interface TabInfo { title: string; merges: Merge[] }
+export interface Creds { client_email: string; private_key: string }
 export interface SheetsApi {
+  /** Khóa lấy từ CMS (đã giải mã); null = dùng biến môi trường (nếu có). */
+  setCredentials?(c: Creds | null): void;
   configured(): boolean;
   serviceEmail(): string;
   tabs(spreadsheetId: string): Promise<TabInfo[]>;
@@ -15,7 +18,7 @@ const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const b64 = (x: string | Buffer) => Buffer.from(x).toString('base64url');
 
 /** Tài khoản dịch vụ Google (khóa nằm trong cấu hình server, không lưu trong cơ sở dữ liệu): GOOGLE_SERVICE_ACCOUNT_JSON (JSON hoặc base64) hoặc GOOGLE_SERVICE_ACCOUNT_FILE. */
-function credentials(): { client_email: string; private_key: string } | null {
+export function envCredentials(): Creds | null {
   try {
     let raw = String(process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? '').trim();
     if (!raw && process.env.GOOGLE_SERVICE_ACCOUNT_FILE) raw = readFileSync(String(process.env.GOOGLE_SERVICE_ACCOUNT_FILE), 'utf8');
@@ -28,13 +31,15 @@ function credentials(): { client_email: string; private_key: string } | null {
 
 /** Gọi Google Sheets API qua REST (không cần thêm thư viện): lấy token bằng JWT ký RS256 của tài khoản dịch vụ. */
 export class GoogleSheetsClient implements SheetsApi {
-  private tok = { v: '', exp: 0 };
-  configured() { return !!credentials(); }
-  serviceEmail() { return credentials()?.client_email ?? ''; }
+  private tok = { v: '', exp: 0 }; private override: Creds | null = null;
+  setCredentials(c: Creds | null) { if (c?.client_email !== this.override?.client_email || c?.private_key !== this.override?.private_key) this.tok = { v: '', exp: 0 }; this.override = c; }
+  private creds(): Creds | null { return this.override ?? envCredentials(); }
+  configured() { return !!this.creds(); }
+  serviceEmail() { return this.creds()?.client_email ?? ''; }
 
   private async token(): Promise<string> {
     if (this.tok.v && Date.now() < this.tok.exp - 60_000) return this.tok.v;
-    const c = credentials(); if (!c) throw new Error('Chưa cấu hình tài khoản dịch vụ Google (GOOGLE_SERVICE_ACCOUNT_JSON).');
+    const c = this.creds(); if (!c) throw new Error('Chưa có khóa tài khoản dịch vụ Google (nhập ở Cài đặt → Cấu hình sân thô).');
     const now = Math.floor(Date.now() / 1000), head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })), claim = b64(JSON.stringify({ iss: c.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
     const sig = createSign('RSA-SHA256').update(`${head}.${claim}`).sign(c.private_key).toString('base64url');
     const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${sig}` }) });
