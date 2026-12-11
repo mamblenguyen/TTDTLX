@@ -11,3 +11,4 @@ docs/screenshots
 *.log
 *.tsbuildinfo
 coverage
+.next-demo
