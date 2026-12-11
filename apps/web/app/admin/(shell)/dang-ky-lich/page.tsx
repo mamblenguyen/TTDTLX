@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { AutoPlaced } from '@/components/schedule/AutoPlaced';
 import { BookingWeek, WaitingQueue, type BEntry } from '@/components/schedule/BookingBoard';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/components/ui/cn';
@@ -34,6 +35,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Rec
   return (
     <>
       <PageHeader me={me} slug="dang-ky-lich" title="Đăng ký lịch học" pending={shell.pending} />
+      {admin || me.role === 'sap_lich' ? <AutoPlaced /> : null}
       {waiting.length ? (
         <Card className="mb-5">
           <h2 id="hang-cho" className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Hàng chờ duyệt ({all.length}) <span className="text-xs font-normal text-slate-500">cũ nhất ở trên</span></h2>

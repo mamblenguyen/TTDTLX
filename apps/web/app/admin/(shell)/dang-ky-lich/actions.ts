@@ -13,7 +13,7 @@ async function authed() { if (!(await getMe())) redirect('/admin/dang-nhap'); }
 export async function reviewBookingOneAction(form: FormData): Promise<void> {
   await authed();
   const id = Number(f(form, 'request_id')) || 0;
-  const r = await api<{ message?: string }>(`/booking/${id}/review`, { body: { approve: f(form, 'decision') === 'approve', stage: f(form, 'approval_stage'), note: f(form, 'admin_note') } });
+  const r = await api<{ message?: string }>(`/booking/${id}/review`, { body: { approve: f(form, 'decision') === 'approve', stage: f(form, 'approval_stage'), note: f(form, 'admin_note'), ...(Number(f(form, 'teacher_id')) ? { teacherId: Number(f(form, 'teacher_id')) } : {}), ...(Number(f(form, 'vehicle_id')) ? { vehicleId: Number(f(form, 'vehicle_id')) } : {}) } });
   const back = f(form, 'back');
   if (back.startsWith('/admin') && !back.startsWith('//')) { const u = new URL(back, 'http://x'); u.searchParams.set('msg', r.status < 400 ? 'Đã lưu nghiệp vụ.' : r.data?.message || FAIL_MSG); u.searchParams.set('type', r.status < 400 ? 'success' : 'error'); redirect(u.pathname + u.search); }
   to(r.status < 400 ? 'Đã lưu nghiệp vụ.' : r.data?.message || FAIL_MSG, r.status < 400);

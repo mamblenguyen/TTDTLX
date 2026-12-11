@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { bulkReviewBookingAction, reviewBookingOneAction } from '@/app/admin/(shell)/dang-ky-lich/actions';
 import { Tag } from '@/components/ui/Badge';
@@ -23,6 +23,23 @@ const tone = (e: BEntry) => (e.status === 'approved' ? 'border-emerald-400 bg-em
 
 function Decide({ value, children, danger }: { value: string; children: string; danger?: boolean }) { const { pending } = useFormStatus(); return <Button type="submit" name="decision" value={value} variant={danger ? 'danger' : 'primary'} disabled={pending}>{children}</Button>; }
 
+interface PickOpt { id: number; name: string; ok: boolean; why: string }
+/** Người sắp lịch / quản trị đổi giáo viên và xe trước khi duyệt: chỉ cho chọn người/xe không trùng lịch (ô không hợp lệ bị mờ, kèm lý do). Giáo viên duyệt thì không có ô này (API trả lỗi → ẩn). */
+function ChangePick({ id }: { id: number }) {
+  const [o, setO] = useState<{ current: { teacher: number; vehicle: number } | null; teachers: PickOpt[]; vehicles: PickOpt[] } | null>(null);
+  useEffect(() => { let off = false; fetch(`/api/booking/${id}/options`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((j) => { if (!off) setO(j); }).catch(() => undefined); return () => { off = true; }; }, [id]);
+  if (!o?.current) return null;
+  const sel = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm font-normal';
+  const opts = (l: PickOpt[], cur: number) => l.map((x) => <option key={x.id} value={x.id} disabled={!x.ok && x.id !== cur} title={x.why}>{x.name}{x.id === cur ? ' (hệ thống đã xếp)' : x.ok ? '' : ' — trùng/không đủ điều kiện'}</option>);
+  return (
+    <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+      <label className="text-[13px] font-bold text-slate-700">Giáo viên<select name="teacher_id" defaultValue={o.current.teacher} className={sel}>{opts(o.teachers, o.current.teacher)}</select></label>
+      <label className="text-[13px] font-bold text-slate-700">Xe<select name="vehicle_id" defaultValue={o.current.vehicle} className={sel}>{opts(o.vehicles, o.current.vehicle)}</select></label>
+      <p className="m-0 text-xs text-slate-500 sm:col-span-2">Hệ thống đã tự xếp giáo viên và xe không trùng lịch. Cần đổi thì chọn lại, rồi bấm Đồng ý.</p>
+    </div>
+  );
+}
+
 function Detail({ e, admin, back }: { e: BEntry; admin: boolean; back?: string }) {
   const move = e.kind === 'move', f = e.from ?? {}, t = e.to, last = ['manager', 'scheduler'].includes(e.stage);
   const approve = move ? (last ? 'Đồng ý — đổi lịch cho học viên' : 'Đồng ý — chuyển bước duyệt tiếp theo') : last ? 'Đồng ý — tạo buổi học' : admin ? 'Đồng ý thay giáo viên — chuyển quản lý' : 'Đồng ý — chuyển quản lý duyệt';
@@ -44,6 +61,7 @@ function Detail({ e, admin, back }: { e: BEntry; admin: boolean; back?: string }
       {e.canReview ? (
         <form action={reviewBookingOneAction} className="mt-3 grid gap-2">
           {back ? <input type="hidden" name="back" value={back} /> : null}<input type="hidden" name="request_id" value={e.id} /><input type="hidden" name="approval_stage" value={e.stage} />
+          {!move ? <ChangePick id={e.id} /> : null}
           <label className="text-[13px] font-bold text-slate-700">Ý kiến (bắt buộc khi từ chối)<textarea name="admin_note" rows={2} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" /></label>
           <div className="flex flex-wrap gap-2"><Decide value="approve">{approve}</Decide><Decide value="reject" danger>Từ chối</Decide></div>
         </form>

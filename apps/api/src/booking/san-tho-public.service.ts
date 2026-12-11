@@ -9,6 +9,7 @@ import { AuditService } from '../common/audit.service';
 import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
+import { SAN_THO_BLOCKS } from '../common/practice';
 import { BookingService, SETTINGS } from './booking.service';
 
 /** Link công khai CHỈ cho phép đăng ký sân thô. */
@@ -18,7 +19,10 @@ const MAX_RANGE_DAYS = 70;
 const DAYS_PER_PAGE = 14;
 const MAX_DAYS_RANGE = 42;
 const MAX_BATCH = 10;
-const PARTS: Record<string, (t: string) => boolean> = { sang: (t) => t < '12:00', chieu: (t) => t >= '12:00' && t < '17:00', toi: (t) => t >= '17:00' };
+const MAX_TRIES = 20;
+const PART_LABEL: Record<string, string> = { sang: 'sáng', chieu: 'chiều', toi: 'tối' };
+const BLOCKS = SAN_THO_BLOCKS.map((b) => ({ start: b.start, end: b.end }));
+const PARTS: Record<string, (t: string) => boolean> = Object.fromEntries(SAN_THO_BLOCKS.map((b) => [b.key, (t: string) => t === b.start]));
 const dmy = (d: string) => d.split('-').reverse().join('/');
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
@@ -68,13 +72,13 @@ export class SanThoPublicService {
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return closed('Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô. Cần thay đổi xin liên hệ trung tâm.');
     if (it.status !== 'open') return closed(String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500));
-    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: await this.duration(), pending: await this.pendingList(u), ...(await this.maxPick(u, it)) };
+    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: await this.duration(), pending: await this.pendingList(u), auto: (await this.sessions.practiceConfig()).sanThoLinkAuto, ...(await this.maxPick(u, it)) };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
   private async maxPick(u: AuthUser, it: any): Promise<{ maxPick: number; maxReason: 'full' | 'pending' | '' }> {
     const left = Number(String(it?.stats?.left ?? '').replace(',', '.')), unit = String(it?.stats?.unit ?? '');
-    const byQuota = !Number.isFinite(left) ? MAX_BATCH : Math.max(0, unit === 'giờ' ? Math.floor((left * 60) / (await this.duration()) + 1e-6) : Math.floor(left + 1e-6));
+    const byQuota = !Number.isFinite(left) ? MAX_BATCH : Math.max(0, unit === 'giờ' ? Math.floor((left * 60) / 210 + 1e-6) : Math.floor(left + 1e-6));
     const pending = await this.prisma.request.count({ where: { studentId: u.entityId, requestType: 'booking', status: 'pending' } });
     const byPending = Math.max(0, MAX_BATCH - pending), n = Math.min(MAX_BATCH, byQuota, byPending);
     return { maxPick: n, maxReason: n > 0 ? '' : byQuota <= byPending ? 'full' : 'pending' };
@@ -104,8 +108,8 @@ export class SanThoPublicService {
 
   /** Mọi khung giờ sân thô còn trống của một ngày, theo đúng quy tắc của học viên đăng nhập (chưa gộp theo giờ). */
   private async rawSlots(u: AuthUser, date: string) {
-    const r: any = await this.booking.slots(u, { date, duration: String(await this.duration()), hang_muc: CAT });
-    return { slots: (r.slots ?? []) as any[], message: String(r.message ?? '') };
+    const r: any = await this.booking.slots(u, { date, hang_muc: CAT, blocks: BLOCKS });
+    return { slots: (r.slots ?? []) as any[], message: String(r.message ?? ''), rows: (r.rows ?? []) as any[] };
   }
 
   /** Các khung giờ của một ngày: mỗi khung liệt kê TẤT CẢ giáo viên còn rảnh (buổi nhóm có sẵn trước, rồi giáo viên ít buổi hơn). */
@@ -169,28 +173,74 @@ export class SanThoPublicService {
     return { message: `Đã gửi đề nghị sân thô ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };
   }
 
-  /** Đăng ký theo BUỔI (sáng/chiều/tối) của nhiều ngày một lượt: mỗi mục dạng "YYYY-MM-DD|sang|chieu|toi"; hệ thống tự chọn khung giờ, giáo viên và xe (ưu tiên buổi ghép nhóm có sẵn, rồi khung sớm nhất). Mục nào lỗi thì báo riêng, các mục khác vẫn được ghi nhận. */
+  /**
+   * Đăng ký theo BUỔI (sáng/chiều/tối) của nhiều ngày một lượt: mỗi mục dạng "YYYY-MM-DD|sang|chieu|toi".
+   * Với từng buổi hệ thống thử LẦN LƯỢT các phương án (buổi ghép nhóm trước, rồi khung sớm nhất; mỗi khung thử các thầy/xe còn rảnh) cho tới khi xếp được,
+   * nên một phương án bị người khác chiếm không làm hỏng cả buổi. Công tắc "tự xếp luôn" bật: xếp được là buổi chính thức ngay; tắt: thành đề nghị chờ duyệt.
+   * Mục nào hết chỗ thì báo riêng để học viên chọn lại, các mục khác vẫn được ghi nhận.
+   */
   async bookParts(token: string, cat: unknown, partsIn: unknown) {
     this.onlySanTho(cat);
     const list = Array.isArray(partsIn) ? [...new Set(partsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
-    const u = await this.userOf(token), results: { key: string; ok: boolean; message: string; start?: string; end?: string }[] = [];
-    for (const key of list) {
+    const u = await this.userOf(token), auto = (await this.sessions.practiceConfig()).sanThoLinkAuto, results: Record<string, any>[] = [];
+    for (const key of list.sort()) {
       const [date, part] = key.split('|');
       try {
         if (!isDate(date ?? '') || !PARTS[part ?? '']) throw new BadRequestException('Buổi đăng ký không hợp lệ.');
-        const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start));
-        const w = inPart.find((x) => x.options[0]?.group) ?? inPart[0];
-        if (!w) throw new BadRequestException('Buổi này không còn giờ trống.');
-        const r = await this.book(token, cat, w.options[0].slot);
-        results.push({ key, ok: true, message: r.message, start: w.start, end: w.end });
+        results.push(await this.placePart(u, key, date, part, auto));
       } catch (e: any) {
         if (e instanceof NotFoundException || (e instanceof HttpException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS)) throw e;
-        results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa gửi được đề nghị này.' });
+        results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa xếp được buổi này.' });
       }
     }
-    return { results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
+    return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
+  }
+
+  /** Không còn khối nào để thử: nói đúng lý do (sát giờ / học viên đã có lịch / hết chỗ) thay vì chung chung. */
+  private async explainEmpty(u: AuthUser, date: string, part: string) {
+    const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date), row = raw.rows.find((x: any) => x.start === b?.start);
+    const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
+    if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
+    const cells = Object.values(row.cells ?? {}) as any[];
+    if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
+  }
+
+  /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
+  private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean) {
+    const pending = await this.pendingList(u);
+    let lastMsg = 'Buổi này đã hết giờ trống.';
+    for (let round = 0; round < 2; round++) {
+      const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
+      const ordered = [...inPart].sort((x, y) => Number(!!y.options[0]?.group) - Number(!!x.options[0]?.group) || x.start.localeCompare(y.start));
+      const cands = ordered.flatMap((w) => w.options.map((o) => ({ w, o }))).slice(0, MAX_TRIES);
+      if (!cands.length) { if (round === 0) await this.explainEmpty(u, date, part); break; }
+      let lost = false;
+      for (const { w, o } of cands) {
+        try {
+          const r = await this.booking.createBooking(u, { hangMuc: CAT, slot: o.slot, reason: 'Đăng ký sân thô qua liên kết riêng' }, { maxPending: MAX_BATCH, auto });
+          let members = 0;
+          if (auto) {
+            const ap = await this.booking.autoApprove(r.id);
+            if (!ap.ok) { lastMsg = (ap.errors ?? []).join(' ') || lastMsg; lost = true; continue; }
+            const x = ap.sessionId ? await this.prisma.session.findUnique({ where: { id: ap.sessionId }, include: { participants: true } }) : null;
+            members = x ? new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q) => q.kind === 'participant').map((q) => q.studentId)]).size : 0;
+          }
+          const [teacherId, vehicleId] = o.slot.split('|').map(Number), v = await this.prisma.vehicle.findUnique({ where: { id: vehicleId } });
+          await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký sân thô qua liên kết (${auto ? 'tự xếp' : 'chờ duyệt'}): ${dmy(date)} ${w.start}`).catch(() => undefined);
+          const label = `${w.start}–${w.end} · ${o.teacher}${v ? ` · Xe ${v.plateNumber}` : ''}`;
+          return { key, ok: true, official: auto, start: w.start, end: w.end, teacher: o.teacher, vehicle: v?.plateNumber ?? '', teacherId, members, message: auto ? `Đã xếp: ${label}${members > 1 ? ` · học cùng ${members - 1} bạn` : ''}` : `Đã gửi, chờ duyệt: ${w.start}–${w.end}` };
+        } catch (e: any) {
+          if (!(e instanceof BadRequestException || e instanceof ForbiddenException)) throw e;
+          const m = String(e.message);
+          if (!m.startsWith('Khung giờ không còn phù hợp')) throw new BadRequestException(m);   // hết hạn mức, đang chờ duyệt quá nhiều...: thử phương án khác cũng vô ích
+          lastMsg = m; lost = true;
+        }
+      }
+      if (!lost) break;
+    }
+    throw new BadRequestException(`Buổi ${PART_LABEL[part]} ngày ${dmy(date)} đã hết chỗ. Bạn chọn buổi hoặc ngày khác nhé.`);
   }
 
   /** Đăng ký nhiều khung giờ một lượt: xử lý lần lượt từng khung, buổi nào lỗi thì báo riêng, các buổi khác vẫn được ghi nhận. */

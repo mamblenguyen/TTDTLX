@@ -104,13 +104,19 @@ export const GROUP_CATEGORIES: readonly string[] = ['san_tho', 'thi_thu'];
 export const groupMax = (c: unknown, sanThoMax: number): number => (String(c) === 'san_tho' ? sanThoMax : Infinity);
 export const isGroupCategory = (c: unknown): boolean => GROUP_CATEGORIES.includes(String(c));
 /** sanThoAuto: bật thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho mọi học viên còn thiếu (trừ người đã ghi rõ không học). */
-export interface PracticeConfig { sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number; /** Cho học viên đang học sớm (chưa xong lý thuyết) cũng được xếp đường trường (DAT) như sân thô và sa hình. */ earlyDat: boolean }
-export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false };
+export interface PracticeConfig { sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number; /** Cho học viên đang học sớm (chưa xong lý thuyết) cũng được xếp đường trường (DAT) như sân thô và sa hình. */ earlyDat: boolean; /** Link sân thô của học viên: xếp được là thành buổi chính thức ngay (không qua người sắp lịch duyệt). */ sanThoLinkAuto: boolean }
+export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false };
 export const PRACTICE_CONFIG_KEY = 'practice_config';
+/** Link đăng ký sân thô của học viên: một BUỔI là cả khối giờ cố định, một thầy + một xe phụ trách, các học viên (tối đa sanThoMax) chia nhau học trong khối. */
+export const SAN_THO_BLOCKS = [
+  { key: 'sang', label: 'Sáng', start: '07:30', end: '11:00', time: '7h30–11h' },
+  { key: 'chieu', label: 'Chiều', start: '13:00', end: '17:30', time: '13h–17h30' },
+  { key: 'toi', label: 'Tối', start: '18:00', end: '21:00', time: '18h–21h' },
+] as const;
 export function normalizePracticeConfig(raw: unknown): PracticeConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {};
   const max = Math.trunc(Number(r.sanThoMax)), dur = Math.trunc(Number(r.sanThoDuration)), proposeDays = r.sanThoProposeDays === '' || r.sanThoProposeDays == null ? NaN : Math.trunc(Number(r.sanThoProposeDays));
-  return { sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration, sanThoAuto: r.sanThoAuto === true || r.sanThoAuto === 'true', sanThoPropose: r.sanThoPropose === undefined ? DEFAULT_PRACTICE_CONFIG.sanThoPropose : r.sanThoPropose === true || r.sanThoPropose === 'true', sanThoProposeDays: proposeDays >= 0 && proposeDays <= 14 ? proposeDays : DEFAULT_PRACTICE_CONFIG.sanThoProposeDays, earlyDat: r.earlyDat === true || r.earlyDat === 'true' };
+  return { sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration, sanThoAuto: r.sanThoAuto === true || r.sanThoAuto === 'true', sanThoPropose: r.sanThoPropose === undefined ? DEFAULT_PRACTICE_CONFIG.sanThoPropose : r.sanThoPropose === true || r.sanThoPropose === 'true', sanThoProposeDays: proposeDays >= 0 && proposeDays <= 14 ? proposeDays : DEFAULT_PRACTICE_CONFIG.sanThoProposeDays, earlyDat: r.earlyDat === true || r.earlyDat === 'true', sanThoLinkAuto: r.sanThoLinkAuto === true || r.sanThoLinkAuto === 'true' };
 }
 export type SanThoWant = 'yes' | 'no' | '';
 export const normWant = (v: unknown): SanThoWant => (v === 'yes' || v === 'no' ? v : '');

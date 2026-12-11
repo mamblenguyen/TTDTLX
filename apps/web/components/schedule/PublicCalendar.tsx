@@ -9,13 +9,13 @@ interface Ev { id: number; date: string; start: string; end: string; type: strin
 interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 interface FreeDay { date: string; items: Slot[] }
-interface Res { key: string; ok: boolean; message: string; start?: string; end?: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string }
+interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean }
 
 const PARTS = [
-  { key: 'sang', label: 'Buổi sáng', test: (t: string) => t < '12:00' },
-  { key: 'chieu', label: 'Buổi chiều', test: (t: string) => t >= '12:00' && t < '17:00' },
-  { key: 'toi', label: 'Buổi tối', test: (t: string) => t >= '17:00' },
+  { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', test: (t: string) => t < '12:00' },
+  { key: 'chieu', label: 'Buổi chiều', time: '13h–17h30', test: (t: string) => t >= '12:00' && t < '17:00' },
+  { key: 'toi', label: 'Buổi tối', time: '18h–21h', test: (t: string) => t >= '17:00' },
 ];
 const MAX_PICK = 10;
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -86,7 +86,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa gửi được đề nghị.', bad: true }); return; }
     setResults(j.results ?? []); setPicked([]);
-    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.maxReason ?? ''); }).catch(() => undefined)]);
+    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(x.state === 'closed' ? 0 : Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.state === 'closed' ? 'full' : x.maxReason ?? ''); }).catch(() => undefined)]);
   }
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);
@@ -107,12 +107,12 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
       {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : 'Bạn đã xếp đủ số buổi sân thô nên chưa đăng ký thêm được.'}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
-      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi học khoảng {info.duration} phút, trung tâm sẽ xếp giờ cụ thể). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần; trung tâm sẽ duyệt và báo kết quả cho bạn.</p>
+      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h30, Tối 18h–21h; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
         <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
           <p className="m-0 mb-1 font-semibold">Kết quả gửi đăng ký</p>
-          <ul className="m-0 list-none space-y-1 p-0">{results.map((r, i) => <li key={i} className={r.ok ? 'text-emerald-800' : 'text-red-700'}>{r.ok ? '✓' : '✗'} <strong>{label(r.key)}</strong>{r.ok ? ` (${r.start}–${r.end}) — đã gửi, chờ duyệt` : ` — ${r.message}`}</li>)}</ul>
+          <ul className="m-0 list-none space-y-1 p-0">{results.map((r, i) => <li key={i} className={r.ok ? 'text-emerald-800' : 'text-red-700'}>{r.ok ? '✓' : '✗'} <strong>{label(r.key)}</strong>{r.ok ? (r.official ? ` — đã xếp: ${r.start}–${r.end} · ${r.teacher}${r.vehicle ? ` · Xe ${r.vehicle}` : ''}${(r.members ?? 0) > 1 ? ` · học cùng ${(r.members ?? 1) - 1} bạn` : ''}` : ` (${r.start}–${r.end}) — đã gửi, chờ duyệt`) : ` — ${r.message}`}</li>)}</ul>
           <button type="button" className={cn(btn, off, 'mt-2')} onClick={() => setResults(null)}>Đóng</button>
         </div>
       ) : null}
@@ -157,11 +157,11 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
           if (!avail.length) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Ngày này không còn giờ trống, bạn chọn ngày khác (ô viền xanh) nhé.</p>;
           return (
             <>
-              <p className="mb-2 mt-0 font-semibold">Chọn buổi sân thô <span className="font-normal text-slate-500">(hệ thống tự xếp giờ, giáo viên và xe)</span></p>
+              <p className="mb-2 mt-0 font-semibold">Chọn buổi sân thô <span className="font-normal text-slate-500">(hệ thống tự xếp giáo viên và xe)</span></p>
               <div className="grid grid-cols-3 gap-1.5">
                 {PARTS.map((pt) => { const key = `${sel}|${pt.key}`, ok = avail.some((x) => x.key === pt.key), on_ = picked.includes(key); return (
                   <button key={pt.key} type="button" disabled={!ok || (!on_ && picked.length >= cap)} onClick={() => toggle(key)} className={cn('rounded-lg border px-2 py-3 text-center text-[13px] leading-tight', on_ ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50', !ok && 'cursor-not-allowed opacity-40')}>
-                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}{ok ? null : <span className="block text-[10px] opacity-80">hết giờ</span>}
+                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}<span className="block text-[10px] opacity-80">{ok ? pt.time : 'hết chỗ'}</span>
                   </button>
                 ); })}
               </div>
