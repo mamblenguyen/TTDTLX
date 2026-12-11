@@ -1,0 +1,114 @@
+/**
+ * Ghi lịch sân thô ra Google Sheet "LLV" (một tab mỗi tháng, cột = giáo viên, dòng = ngày × Sáng/Chiều/Tối).
+ * File này CHỈ chứa logic thuần (không gọi Google): đọc cấu trúc bảng, tìm ô, và tính các thay đổi cần ghi.
+ *
+ * Nguyên tắc vì người sắp lịch vẫn sửa tay trên sheet:
+ *  - Mỗi học viên một DÒNG trong ô của thầy; hệ thống nhớ chính xác dòng nào nó đã ghi (state).
+ *  - Chỉ xóa / đổi một dòng khi dòng đó còn NGUYÊN VĂN như hệ thống đã ghi. Đã bị sửa tay thì không đụng, chỉ báo.
+ *  - Dòng do người khác thêm (DAT, KDC, ghi chú...) trong cùng ô được giữ nguyên.
+ *  - Ô gộp nhiều dòng (thầy nghỉ cả ngày, DAT cả ngày) thì không ghi, chỉ báo.
+ */
+
+export type Period = 'sang' | 'chieu' | 'toi';
+export const PERIOD_LABEL: Record<Period, string> = { sang: 'Sáng', chieu: 'Chiều', toi: 'Tối' };
+export interface Merge { r1: number; c1: number; r2: number; c2: number }   // như Google Sheets: bắt đầu 0, kết thúc loại trừ
+
+export const periodOf = (start: string): Period => (start < '12:00' ? 'sang' : start < '17:00' ? 'chieu' : 'toi');
+/** 07:30 → 7h30, 11:00 → 11h (đúng cách ghi trong sheet). */
+export const hLabel = (t: string): string => { const [h, m] = String(t).split(':'); return m === '00' || m === undefined ? `${+h}h` : `${+h}h${m}`; };
+/** So khớp tên không phân biệt dấu, hoa thường, bỏ chữ "Thầy": "KHƯƠNG" = "Thầy Khương". */
+export const normName = (s: string): string => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\bthay\b/g, '').replace(/\s+/g, ' ').trim();
+export const colLetters = (c: number): string => { let n = c + 1, s = ''; while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); } return s; };
+export const a1 = (tab: string, row: number, col: number): string => `'${tab.replace(/'/g, "''")}'!${colLetters(col)}${row + 1}`;
+
+export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string }
+/** "7h30-11h | Sân thô | Họ tên | dd/mm/yyyy | lớp | SĐT | - | Xe 65A-xxx" (đúng thứ tự cột như các ô đang nhập tay). */
+export function lineText(i: LineInfo): string {
+  const dob = i.dob && /^\d{4}-\d{2}-\d{2}$/.test(i.dob) ? i.dob.split('-').reverse().join('/') : '-';
+  return [`${hLabel(i.start)}-${hLabel(i.end)}`, 'Sân thô', i.name.trim().replace(/\s+/g, ' '), dob, i.klass || '-', i.phone || '-', '-', i.vehicle ? `Xe ${i.vehicle}` : '-'].join(' | ');
+}
+
+export interface DesiredLine { id: string; date: string; period: Period; teacherId: number; teacher: string; text: string }
+export interface StateEntry { id: string; text: string; teacher: string; date: string; period: Period; manual?: boolean }
+export interface SyncState { entries: Record<string, StateEntry[]> }
+export const keyOf = (date: string, period: string, teacherId: number) => `${date}|${period}|${teacherId}`;
+
+interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>> }
+
+/** Tìm hàng tiêu đề (cột B = "Buổi", các cột sau là tên thầy) và các dòng Sáng/Chiều/Tối của từng ngày ("T3 (1/12)"). */
+export function locate(grid: string[][], year: number, month: number): Located | null {
+  const cell = (r: number, c: number) => String(grid[r]?.[c] ?? '').trim();
+  let h = -1;
+  for (let r = 0; r < Math.min(grid.length, 30); r++) if (normName(cell(r, 1)) === 'buoi' && [2, 3, 4].every((c) => cell(r, c) && !/^[\d\s/+.-]+$/.test(cell(r, c)))) { h = r; break; }
+  if (h < 0) return null;
+  const cols = new Map<string, number>();
+  for (let c = 2; c < (grid[h]?.length ?? 0); c++) { const n = normName(cell(h, c)); if (n && !cols.has(n)) cols.set(n, c); }
+  const rows = new Map<string, Partial<Record<Period, number>>>();
+  let cur = '', seen: Partial<Record<Period, number>> = {};
+  for (let r = h + 1; r < grid.length; r++) {
+    const m = /\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)/.exec(cell(r, 0));
+    if (m) {   // nhãn ngày chỉ ở dòng đầu của ô gộp (Google) hoặc lặp ở mọi dòng (đọc từ file Excel): cùng ngày thì không đặt lại
+      const d = +m[1], mo = +m[2], y = month === 12 && mo === 1 ? year + 1 : month === 1 && mo === 12 ? year - 1 : year, k = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (k !== cur) { cur = k; seen = rows.get(k) ?? {}; rows.set(k, seen); }
+    }
+    if (!cur) continue;
+    const p = ({ sang: 'sang', chieu: 'chieu', toi: 'toi' } as Record<string, Period>)[normName(cell(r, 1))];
+    if (p && seen[p] === undefined) seen[p] = r;   // lần "Tối" thứ hai là dòng ghi xe → bỏ qua
+  }
+  return { cols, rows };
+}
+
+function masterOf(r: number, c: number, merges: Merge[]): { r: number; c: number; span: boolean } {
+  const m = merges.find((x) => r >= x.r1 && r < x.r2 && c >= x.c1 && c < x.c2);
+  return m ? { r: m.r1, c: m.c1, span: m.r2 - m.r1 > 1 || m.c2 - m.c1 > 1 } : { r, c, span: false };
+}
+
+export interface PlanResult { edits: { row: number; col: number; value: string }[]; state: SyncState; conflicts: string[]; written: number; removed: number }
+
+/**
+ * Tính các thay đổi cho MỘT tab (tháng month/năm year). Chỉ xử lý các dòng thuộc tháng của tab và nằm trong cửa sổ [from, to].
+ * `grid` được cập nhật tại chỗ theo các thay đổi (để chạy lại ngay sau đó không ra thay đổi: idempotent).
+ */
+export function planTab(o: { year: number; month: number; grid: string[][]; merges: Merge[]; desired: DesiredLine[]; state: SyncState; from: string; to: string }): PlanResult {
+  const res: PlanResult = { edits: [], state: { entries: { ...o.state.entries } }, conflicts: [], written: 0, removed: 0 };
+  const loc = locate(o.grid, o.year, o.month), prefix = `${o.year}-${String(o.month).padStart(2, '0')}-`;
+  const inTab = (date: string) => date.startsWith(prefix) && date >= o.from && date <= o.to;
+  const want = new Map<string, DesiredLine[]>();
+  for (const d of o.desired) if (inTab(d.date)) (want.get(keyOf(d.date, d.period, d.teacherId)) ?? want.set(keyOf(d.date, d.period, d.teacherId), []).get(keyOf(d.date, d.period, d.teacherId))!).push(d);
+  const keys = new Set<string>([...want.keys(), ...Object.entries(o.state.entries).filter(([, v]) => v[0] && inTab(v[0].date)).map(([k]) => k)]);
+  if (!loc) { if (keys.size) res.conflicts.push('Không nhận ra cấu trúc tab (cần dòng tiêu đề có "Buổi" và tên các thầy).'); return res; }
+
+  for (const key of keys) {
+    const prev = o.state.entries[key] ?? [], wants = want.get(key) ?? [], [date, period] = key.split('|') as [string, Period];
+    const teacher = wants[0]?.teacher ?? prev[0]?.teacher ?? '', label = `${PERIOD_LABEL[period]} ${date.split('-').reverse().join('/')} · ${teacher}`;
+    const col = loc.cols.get(normName(teacher)), row = loc.rows.get(date)?.[period];
+    if (col === undefined) { res.conflicts.push(`Không thấy cột "${teacher}" trên sheet (${label}).`); continue; }
+    if (row === undefined) { res.conflicts.push(`Không thấy dòng ${PERIOD_LABEL[period]} ngày ${date.split('-').reverse().join('/')} trên sheet.`); continue; }
+    const m = masterOf(row, col, o.merges);
+    if (m.span) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng (thầy nghỉ hoặc DAT cả ngày): chưa ghi sân thô.`); continue; }
+    const cur = String(o.grid[m.r]?.[m.c] ?? ''), lines = cur === '' ? [] : cur.split('\n'), next: StateEntry[] = [];
+    for (const p of prev) {
+      const w = wants.find((x) => x.id === p.id);
+      if (p.manual) { if (w) next.push(p); continue; }
+      if (w && w.text === p.text) {
+        if (lines.includes(p.text)) next.push(p);
+        else { next.push({ ...p, manual: true }); res.conflicts.push(`Dòng của ${w.text.split(' | ')[2] ?? 'học viên'} (${label}) đã bị sửa tay: giữ nguyên, không ghi đè.`); }
+        continue;
+      }
+      const i = lines.indexOf(p.text);   // đã bỏ hoặc đổi nội dung: chỉ xóa khi còn nguyên văn
+      if (i >= 0) { lines.splice(i, 1); res.removed++; } else res.conflicts.push(`Dòng của ${p.text.split(' | ')[2] ?? 'học viên'} (${label}) đã bị sửa tay: không xóa.`);
+    }
+    for (const w of wants) {
+      if (next.some((e) => e.id === w.id)) continue;
+      // học viên đã có dòng sân thô trong ô (người sắp lịch tự nhập từ trước): coi như đã có, không thêm dòng trùng và không đụng tới
+      const who = normName(w.text.split(' | ')[2] ?? ''), typed = lines.some((l) => /sân thô/i.test(l) && normName(l.split('|')[2] ?? '') === who);
+      if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
+      if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
+      next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period });
+    }
+    const value = lines.join('\n');
+    if (value !== cur) { res.edits.push({ row: m.r, col: m.c, value }); (o.grid[m.r] ??= [])[m.c] = value; }
+    if (next.length) res.state.entries[key] = next; else delete res.state.entries[key];
+  }
+  return res;
+}

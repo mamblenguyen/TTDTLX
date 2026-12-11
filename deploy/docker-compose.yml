@@ -59,6 +59,9 @@ services:
       PUSH_ENDPOINT_ALLOW: ${PUSH_ENDPOINT_ALLOW:-}
       JOBS_DISABLED: ${JOBS_DISABLED:-0}
       JOBS_DAILY_AT: ${JOBS_DAILY_AT:-}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${GOOGLE_SERVICE_ACCOUNT_JSON:-}   # đồng bộ lịch sân thô sang Google Sheet (JSON hoặc base64 của khóa tài khoản dịch vụ); để trống = không dùng
+      SHEETS_SPREADSHEET_ID: ${SHEETS_SPREADSHEET_ID:-}
+      SHEETS_TAB_PATTERN: ${SHEETS_TAB_PATTERN:-}
     volumes:
       - uploads:/data/uploads
     depends_on:
