@@ -3320,7 +3320,8 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const tok3 = (await sched.get(`/api/san-tho-link/${V3}`).expect(200)).body.url.split('t=')[1];
       const d3 = (await anon().get(`/api/san-tho-public/${tok3}/days?cat=san_tho`).expect(200)).body.days, k1 = `${d3[0].date}|${+d3[0].items[0].start.slice(0, 2) < 12 ? 'sang' : +d3[0].items[0].start.slice(0, 2) < 17 ? 'chieu' : 'toi'}`;
       const bp = (await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'san_tho', parts: [k1, `${d3[0].date}|khuya`, 'abc|sang'] }).expect(201)).body;
-      expect(bp.results.map((r: any) => r.ok)).toEqual([true, false, false]); expect(bp.results[0].start).toBeTruthy();
+      const byKey = (k: string) => bp.results.find((r: any) => r.key === k);   // kết quả sắp theo ngày/buổi, không theo thứ tự gửi
+      expect(bp.results).toHaveLength(3); expect(byKey(k1).ok).toBe(true); expect(byKey(`${d3[0].date}|khuya`).ok).toBe(false); expect(byKey('abc|sang').ok).toBe(false); expect(byKey(k1).start).toBeTruthy();
       expect(await prisma.request.count({ where: { studentId: V3, status: 'pending' } })).toBe(1);
       await anon().post(`/api/san-tho-public/${tok3}/book-parts`).send({ cat: 'san_tho', parts: [] }).expect(400);
       // người duyệt đổi giáo viên / xe: chỉ hợp lệ khi không trùng lịch; giáo viên không được đổi; có ghi lịch sử và buổi chính thức đúng người đã đổi
