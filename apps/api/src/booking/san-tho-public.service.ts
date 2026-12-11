@@ -10,6 +10,7 @@ import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
 import { SAN_THO_BLOCKS } from '../common/practice';
+import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
 
 /** Link công khai CHỈ cho phép đăng ký sân thô. */
@@ -198,6 +199,7 @@ export class SanThoPublicService {
         results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa xếp được buổi này.' });
       }
     }
+    if (results.some((r) => r.ok)) emitRegistration({ token: String(token), studentId: u.entityId, results: results as any });   // báo n8n (chạy nền, không chờ)
     return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
   }
 

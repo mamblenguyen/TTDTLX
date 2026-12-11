@@ -18,6 +18,7 @@ import { SettingsService } from '../src/common/settings.service';
 import { isoWeekday } from '../src/common/notify-delivery';
 import * as ExcelJS from 'exceljs';
 import { generateKeyPairSync } from 'crypto';
+import * as nodeHttp from 'http';
 
 const PW = 'Mat-khau-test-1';
 const prisma = new PrismaClient();
@@ -3753,6 +3754,69 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await prisma.request.deleteMany({ where: { studentId: { in: stu } } });
     }
   }, 280000);
+
+  it('BÁO N8N sau khi học viên đăng ký: đúng nội dung và header họ yêu cầu; chạy nền (không chậm/hỏng đăng ký); thử lại khi lỗi; chỉ quản trị; không lộ khóa; mặc định tắt', async () => {
+    const anon = () => request(app.getHttpServer()), KEY = 'khoa-thu-nghiem-n8n-123456', got: { headers: any; body: any }[] = [];
+    let mode: 'ok' | 'flaky' | 'unauth' | 'slow' = 'ok', hits = 0;
+    const receiver = nodeHttp.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => { hits++; try { got.push({ headers: req.headers, body: JSON.parse(b) }); } catch { got.push({ headers: req.headers, body: {} }); } if (mode === 'slow') { setTimeout(() => { res.statusCode = 200; res.end('{}'); }, 1500); return; } res.statusCode = mode === 'unauth' ? 401 : mode === 'flaky' && hits < 3 ? 500 : 200; res.end('{}'); }); });
+    await new Promise<void>((r) => receiver.listen(0, '127.0.0.1', () => r()));
+    const url = `http://127.0.0.1:${(receiver.address() as any).port}/webhook/lich-hoc-santho`, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const until = async (f: () => boolean, ms = 4000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await wait(25); return f(); };
+    process.env.N8N_HOOK_BACKOFF_MS = '20,40'; process.env.N8N_HOOK_TIMEOUT_MS = '300';
+    const mk = async (n: string, theory = true) => { const x = await prisma.student.create({ data: { fullName: n, licenseClass: 'B', status: 'Đang học', phone: '0912000111', curriculumSnapshot: { rows }, data: { theory: theory ? { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } : { mode: 'online', count: 6, startDate: d(-2), endDate: d(14), endTime: '21:00', enrolledAt: '2026-12-01T01:00:00.000Z' } } } }); people.push(x.id); return { id: x.id, token: makeSanThoToken(x.id, jwtSecret(), Date.now()).token }; };
+    const book = async (st: { token: string }, parts: string[]) => (await anon().post(`/api/san-tho-public/${st.token}/book-parts`).send({ cat: 'san_tho', parts }).expect(201)).body;
+    try {
+      // quyền + kiểm tra đầu vào
+      await anon().get('/api/n8n-hook').expect(401); await sched.get('/api/n8n-hook').expect(403); await teacher.put('/api/n8n-hook').send({ enabled: false }).expect(403); await sched.put('/api/n8n-hook/key').send({ key: KEY }).expect(403); await teacher.post('/api/n8n-hook/test').expect(403);
+      const st0 = (await admin.get('/api/n8n-hook').expect(200)).body; expect(st0).toMatchObject({ enabled: false, hasKey: false, url: '' });   // mặc định tắt
+      await admin.put('/api/n8n-hook').send({ enabled: true, url: '' }).expect(400); await admin.put('/api/n8n-hook').send({ enabled: false, url: 'http://example.com/x' }).expect(400); await admin.put('/api/n8n-hook').send({ enabled: false, url: 'https://10.1.2.3/x' }).expect(400);
+      await admin.put('/api/n8n-hook/key').send({ key: 'ngan' }).expect(400); await admin.put('/api/n8n-hook/key').send({ key: 'co\nxuong-dong-12345' }).expect(400);
+      const kst = (await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200)).body; expect(kst.hasKey).toBe(true); expect(JSON.stringify(kst)).not.toContain(KEY);
+      expect(JSON.stringify((await admin.get('/api/n8n-hook').expect(200)).body)).not.toContain(KEY);
+      const rows2 = await prisma.dataVersion.findMany({ where: { moduleName: 'option:n8n_hook_key' } }); for (const r of rows2) expect(JSON.stringify(r.snapshot)).not.toContain(KEY);   // lưu mã hóa
+      await admin.put('/api/n8n-hook').send({ enabled: false, url }).expect(200);
+      // ngày có đủ khối sáng + chiều
+      const A = await mk('N8n Học viên A'), B = await mk('N8n Học viên B'), C = await mk('N8n Học viên C'), D = await mk('N8n Học viên D'), NT = await mk('N8n Chưa xong lý thuyết', false);
+      const dd = (await anon().get(`/api/san-tho-public/${A.token}/days?cat=san_tho`).expect(200)).body.days as any[], day = dd.find((x) => ['07:30', '13:00'].every((h) => x.items.some((w: any) => w.start === h)))!.date;
+      const keep = async (st: { id: number }) => { const rq = await prisma.request.findMany({ where: { studentId: st.id, status: 'approved' } }); made.push(...(rq.map((x) => x.makeupSessionId).filter(Boolean) as number[])); };
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
+      // 1) đang TẮT: đăng ký xong, n8n không nhận gì
+      await book(A, [`${day}|sang`]); await wait(300); expect(got).toHaveLength(0);
+      await prisma.request.updateMany({ where: { studentId: A.id }, data: { status: 'withdrawn' } });
+      // 2) BẬT: một lần Lưu 2 buổi → ĐÚNG MỘT lần gọi, đúng header và nội dung
+      await admin.put('/api/n8n-hook').send({ enabled: true, url }).expect(200);
+      const r2 = await book(B, [`${day}|chieu`, `${day}|sang`]); await keep(B); expect(r2.results.every((x: any) => x.ok)).toBe(true);
+      expect(await until(() => got.length === 1)).toBe(true); await wait(150); expect(got).toHaveLength(1);
+      const c1 = got[0]; expect(c1.headers['x-schedule-key']).toBe(KEY); expect(c1.headers['content-type']).toContain('application/json');
+      expect(c1.body).toMatchObject({ ma_link: B.token, sdt: '0912000111', su_kien: 'dang_ky', trang_thai: 'da_xep' }); expect(c1.body.cac_buoi.map((x: any) => [x.ngay, x.buoi])).toEqual([[day, 'sang'], [day, 'chieu']]);
+      for (const b of c1.body.cac_buoi) { expect(typeof b.giao_vien).toBe('string'); expect(b.giao_vien.length).toBeGreaterThan(0); expect(b.giao_vien).not.toMatch(/^Thầy/i); expect(b.xe).toMatch(/\S/); }
+      expect(Object.keys(c1.body).sort()).toEqual(['cac_buoi', 'ma_link', 'sdt', 'su_kien', 'trang_thai']);   // không gửi thêm trường nào khác
+      expect((await admin.get('/api/n8n-hook').expect(200)).body.last).toMatchObject({ ok: true, httpStatus: 200, attempts: 1, buoi: 2 });
+      // 3) buổi hết chỗ / học viên không đủ điều kiện: không gọi
+      got.length = 0; await book(NT, [`${day}|sang`]); await wait(250); expect(got).toHaveLength(0);
+      // 4) chế độ chờ duyệt: báo "cho_duyet"; tắt trang_thai thì không có trường đó
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).expect(200); got.length = 0;
+      await book(C, [`${day}|sang`]); expect(await until(() => got.length === 1)).toBe(true); expect(got[0].body.trang_thai).toBe('cho_duyet');
+      await admin.put('/api/n8n-hook').send({ enabled: true, url, includeStatus: false }).expect(200); got.length = 0;
+      await book(D, [`${day}|chieu`]); expect(await until(() => got.length === 1)).toBe(true); expect(got[0].body).not.toHaveProperty('trang_thai');
+      await admin.put('/api/n8n-hook').send({ enabled: true, url, includeStatus: true }).expect(200);
+      // 5) lỗi tạm thời bên n8n (500, 500, rồi 200): thử lại đúng 3 lần; sai khóa (401): không thử lại; chậm quá thời gian: đăng ký vẫn trả về nhanh
+      const E = await mk('N8n Học viên E'), F = await mk('N8n Học viên F'), G = await mk('N8n Học viên G');
+      mode = 'flaky'; hits = 0; got.length = 0; await book(E, [`${day}|sang`]); expect(await until(() => hits === 3)).toBe(true); expect(await until(() => (st0 as any) && true)).toBe(true);
+      await wait(120); expect((await admin.get('/api/n8n-hook').expect(200)).body.last).toMatchObject({ ok: true, attempts: 3 });
+      mode = 'unauth'; hits = 0; await book(F, [`${day}|chieu`]); expect(await until(() => hits >= 1)).toBe(true); await wait(200); expect(hits).toBe(1); expect((await admin.get('/api/n8n-hook').expect(200)).body.last).toMatchObject({ ok: false, httpStatus: 401, attempts: 1 });
+      mode = 'slow'; hits = 0; const t0 = Date.now(); await book(G, [`${day}|sang`]); const took = Date.now() - t0; expect(took).toBeLessThan(900);   // n8n chậm 1,5 giây nhưng đăng ký không bị chậm theo
+      expect(await until(() => hits >= 1)).toBe(true);
+      // 6) nút Gửi thử: nội dung mẫu có su_kien = thu_nghiem
+      mode = 'ok'; got.length = 0; const tr = (await admin.post('/api/n8n-hook/test').expect(201)).body; expect(tr).toMatchObject({ ok: true, test: true }); expect(got[0].body.su_kien).toBe('thu_nghiem'); expect(got[0].headers['x-schedule-key']).toBe(KEY);
+      // 7) xóa khóa: bật mà thiếu khóa thì không gọi
+      await admin.post('/api/n8n-hook/key/remove').expect(201); expect((await admin.get('/api/n8n-hook').expect(200)).body.hasKey).toBe(false); await admin.post('/api/n8n-hook/test').expect(400);
+    } finally {
+      delete process.env.N8N_HOOK_BACKOFF_MS; delete process.env.N8N_HOOK_TIMEOUT_MS; receiver.close();
+      await admin.put('/api/n8n-hook').send({ enabled: false, url: '' }).catch(() => undefined); await admin.post('/api/n8n-hook/key/remove').catch(() => undefined); await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined);
+      const left = await prisma.request.findMany({ where: { studentId: { in: people.slice(-12) } }, select: { makeupSessionId: true } }); made.push(...(left.map((x) => x.makeupSessionId).filter(Boolean) as number[]));
+    }
+  }, 60000);
 
   it('KHÓA GOOGLE nhập trong CMS: chỉ quản trị; kiểm tra định dạng; lưu mã hóa; không bao giờ trả lại khóa; thay và xóa được', async () => {
     const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
