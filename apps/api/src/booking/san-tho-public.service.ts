@@ -205,6 +205,8 @@ export class SanThoPublicService {
   private async explainEmpty(u: AuthUser, date: string, part: string) {
     const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date), row = raw.rows.find((x: any) => x.start === b?.start);
     const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
+    if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException('Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp sân thô. Vui lòng liên hệ trung tâm.');
+    if (/ngày tới|30 ngày/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.horizonDays} ngày tới).`);
     if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
     const cells = Object.values(row.cells ?? {}) as any[];
     if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
