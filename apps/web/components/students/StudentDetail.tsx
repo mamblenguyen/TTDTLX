@@ -12,6 +12,7 @@ import { isHiddenPage } from '@/lib/menu-data.ts';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 import { TheoryOfficeCard, type TheoryData } from './TheoryOfficeCard';
+import { SanThoLinkCard } from './SanThoLinkCard';
 
 const LEGAL_RULES_SINCE = '2026-10-17';
 export interface StudentDetailData {
@@ -86,6 +87,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
       </Fold>
 
       {office && theory ? <TheoryOfficeCard studentId={id} p={theory} /> : null}
+      {office && d.status === 'Đang học' ? <SanThoLinkCard studentId={id} /> : null}
 
       <Card className="mb-4">
         <h2 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Theo dõi học viên</h2>
