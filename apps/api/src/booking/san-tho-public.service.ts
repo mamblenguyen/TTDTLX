@@ -18,6 +18,7 @@ const MAX_RANGE_DAYS = 70;
 const DAYS_PER_PAGE = 14;
 const MAX_DAYS_RANGE = 42;
 const MAX_BATCH = 10;
+const PARTS: Record<string, (t: string) => boolean> = { sang: (t) => t < '12:00', chieu: (t) => t >= '12:00' && t < '17:00', toi: (t) => t >= '17:00' };
 const dmy = (d: string) => d.split('-').reverse().join('/');
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
@@ -168,6 +169,30 @@ export class SanThoPublicService {
     return { message: `Đã gửi đề nghị sân thô ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };
   }
 
+  /** Đăng ký theo BUỔI (sáng/chiều/tối) của nhiều ngày một lượt: mỗi mục dạng "YYYY-MM-DD|sang|chieu|toi"; hệ thống tự chọn khung giờ, giáo viên và xe (ưu tiên buổi ghép nhóm có sẵn, rồi khung sớm nhất). Mục nào lỗi thì báo riêng, các mục khác vẫn được ghi nhận. */
+  async bookParts(token: string, cat: unknown, partsIn: unknown) {
+    this.onlySanTho(cat);
+    const list = Array.isArray(partsIn) ? [...new Set(partsIn.map((x) => String(x ?? '')))] : [];
+    if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
+    if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
+    const u = await this.userOf(token), results: { key: string; ok: boolean; message: string; start?: string; end?: string }[] = [];
+    for (const key of list) {
+      const [date, part] = key.split('|');
+      try {
+        if (!isDate(date ?? '') || !PARTS[part ?? '']) throw new BadRequestException('Buổi đăng ký không hợp lệ.');
+        const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start));
+        const w = inPart.find((x) => x.options[0]?.group) ?? inPart[0];
+        if (!w) throw new BadRequestException('Buổi này không còn giờ trống.');
+        const r = await this.book(token, cat, w.options[0].slot);
+        results.push({ key, ok: true, message: r.message, start: w.start, end: w.end });
+      } catch (e: any) {
+        if (e instanceof NotFoundException || (e instanceof HttpException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS)) throw e;
+        results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa gửi được đề nghị này.' });
+      }
+    }
+    return { results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
+  }
+
   /** Đăng ký nhiều khung giờ một lượt: xử lý lần lượt từng khung, buổi nào lỗi thì báo riêng, các buổi khác vẫn được ghi nhận. */
   async bookMany(token: string, cat: unknown, slotsIn: unknown) {
     this.onlySanTho(cat);
@@ -202,6 +227,7 @@ export class SanThoPublicController {
   @Public() @Get(':token/calendar') calendar(@Param('token') t: string, @Query('from') from: string, @Query('to') to: string) { return this.s.calendar(t, from, to); }
   @Public() @Get(':token/slots') slots(@Param('token') t: string, @Query('cat') c: string, @Query('date') d: string) { return this.s.slots(t, c, d); }
   @Public() @Get(':token/days') days(@Param('token') t: string, @Query('cat') c: string, @Query('from') f: string, @Query('to') to: string) { return this.s.days(t, c, f, to); }
+  @Public() @Post(':token/book-parts') bookParts(@Param('token') t: string, @Body() b: any) { return this.s.bookParts(t, b?.cat, b?.parts); }
   @Public() @Post(':token/book-many') bookMany(@Param('token') t: string, @Body() b: any) { return this.s.bookMany(t, b?.cat, b?.slots); }
   @Public() @Post(':token/book') book(@Param('token') t: string, @Body() b: any) { return this.s.book(t, b?.cat, b?.slot); }
 }
