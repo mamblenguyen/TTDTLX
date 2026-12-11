@@ -1,5 +1,5 @@
 /** Xếp thực hành sau lý thuyết: tính phần còn thiếu theo nội dung học và gợi ý giờ rảnh (thầy + xe + học viên). Hàm thuần, không đụng CSDL. */
-import { RowSession, SlotLite, StudentCtx, TeacherLite, VehicleLite, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors } from './rules';
+import { RowSession, SlotLite, StudentCtx, TeacherLite, VehicleLite, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors, offHit } from './rules';
 import type { ProgressItem } from './progress';
 
 /** Hạng mục thực hành theo dõi trong danh sách chờ. */
@@ -84,7 +84,7 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
       for (const t of okTeachers) {
         if (availabilityErrors(i.slotsByTeacherDay[`${t.id}|${date}`] ?? [], date, start, end).length) continue;
         if (sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: null, date, start, end, studentIds: [i.student.id] }, rows, students).length) continue;
-        const v = okVehicles.find((x) => !sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: x.id, date, start, end, studentIds: [i.student.id] }, rows, students).length);
+        const v = okVehicles.find((x) => !offHit(x, date, start, end) && !sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: x.id, date, start, end, studentIds: [i.student.id] }, rows, students).length);
         if (!v && !i.vehicleOptional) continue;
         found = { date, start, end, teacherId: t.id, teacherName: t.name, vehicleId: v?.id ?? 0, plate: v?.plateNumber ?? '', night: isNight(start, end), auto: !!v?.auto };
         break;

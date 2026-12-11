@@ -13,9 +13,9 @@ interface Res { key: string; ok: boolean; message: string; members?: number; off
 export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean }
 
 const PARTS = [
-  { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', test: (t: string) => t < '12:00' },
-  { key: 'chieu', label: 'Buổi chiều', time: '13h–17h30', test: (t: string) => t >= '12:00' && t < '17:00' },
-  { key: 'toi', label: 'Buổi tối', time: '18h–21h', test: (t: string) => t >= '17:00' },
+  { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
+  { key: 'chieu', label: 'Buổi chiều', time: '13h–17h30', from: '13:00', to: '17:30', test: (t: string) => t >= '12:00' && t < '17:00' },
+  { key: 'toi', label: 'Buổi tối', time: '18h–21h', from: '18:00', to: '21:00', test: (t: string) => t >= '17:00' },
 ];
 const MAX_PICK = 10;
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -75,6 +75,11 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   /** Khung giờ còn trống của một ngày; giáo viên do hệ thống tự chọn (buổi ghép nhóm trước, rồi thầy ít buổi hơn). */
   /** Các buổi (sáng/chiều/tối) còn giờ trống của một ngày. */
   const partsOf = (d: string) => PARTS.filter((pt) => (free[d] ?? []).some((w) => pt.test(w.start)));
+  /** Vì sao một buổi không chọn được: đã đăng ký (kể cả đang chờ duyệt) / đã có lịch khác chồng giờ / hết thầy hoặc xe. */
+  const whyNo = (pt: { from: string; to: string }) => {
+    const busy = list(sel).filter((e) => e.start < pt.to && pt.from < (e.end || pt.to));
+    return busy.some((e) => e.pending || e.category === 'san_tho') ? 'đã đăng ký' : busy.length ? 'đã có lịch' : 'hết chỗ';
+  };
   const label = (key: string) => { const [d, k] = key.split('|'); return `${weekdayOf(d)} ${dmy(d).slice(0, 5)} · ${PARTS.find((x) => x.key === k)?.label ?? ''}`; };
   const pickedSorted = useMemo(() => [...picked].sort((x, y) => x.localeCompare(y)), [picked]);
   const pickedOn = (d: string) => picked.filter((p) => p.split('|')[0] === d).length;
@@ -161,7 +166,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
               <div className="grid grid-cols-3 gap-1.5">
                 {PARTS.map((pt) => { const key = `${sel}|${pt.key}`, ok = avail.some((x) => x.key === pt.key), on_ = picked.includes(key); return (
                   <button key={pt.key} type="button" disabled={!ok || (!on_ && picked.length >= cap)} onClick={() => toggle(key)} className={cn('rounded-lg border px-2 py-3 text-center text-[13px] leading-tight', on_ ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50', !ok && 'cursor-not-allowed opacity-40')}>
-                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}<span className="block text-[10px] opacity-80">{ok ? pt.time : 'hết chỗ'}</span>
+                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}<span className="block text-[10px] opacity-80">{ok ? pt.time : whyNo(pt)}</span>
                   </button>
                 ); })}
               </div>

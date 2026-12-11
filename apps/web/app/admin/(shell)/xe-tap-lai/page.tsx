@@ -16,10 +16,11 @@ import { adminUrl } from '@/lib/urls';
 import { deleteVehicleAction, saveVehicleAction, toggleVehicleAction } from './actions';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { HangFilter } from '@/components/ui/HangFilter';
+import { VehicleOffCard } from '@/components/schedule/VehicleOffCard';
 
 export const metadata: Metadata = { title: 'Xe tập lái' };
 
-interface Vehicle { id: number; plateNumber: string; branch?: string; branchId?: number; vehicleType?: string; licenseClass?: string; inspectionExpiry?: string; insuranceExpiry?: string; permitExpiry?: string; trainingOff?: boolean; note?: string }
+interface Vehicle { offCount?: number; id: number; plateNumber: string; branch?: string; branchId?: number; vehicleType?: string; licenseClass?: string; inspectionExpiry?: string; insuranceExpiry?: string; permitExpiry?: string; trainingOff?: boolean; note?: string }
 const expiring = (d?: string) => !!d && Date.parse(`${d}T00:00:00Z`) <= Date.now() + 7 * 3600e3 + 30 * 864e5;
 const select = 'block min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
@@ -49,6 +50,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Rec
           </ActionForm>
           <div className="mt-3"><LinkButton href={adminUrl('xe-tap-lai')}>Hủy</LinkButton></div>
         </Card>
+        {id && action === 'sua' ? <VehicleOffCard vehicleId={id} /> : null}
       </>
     );
   }
@@ -63,7 +65,7 @@ export default async function VehiclesPage({ searchParams }: { searchParams: Rec
       <div id="hang-xe">
       <DataTable hang={items.map((x) => x.licenseClass || '*')} empty="Chưa có xe tập lái." head={['Biển số', 'Chi nhánh', 'Loại / Hạng', 'Kiểm định', 'Bảo hiểm', 'Giấy phép tập lái', '']}
         rows={items.map((x) => [
-          <span key="p"><strong>{x.plateNumber}</strong>{x.trainingOff ? <Tag tone="warn" className="ml-1.5">Tắt khỏi lịch học</Tag> : null}</span>, x.branch || '—', `${x.vehicleType ?? ''} / ${x.licenseClass ?? ''}`,
+          <span key="p"><strong>{x.plateNumber}</strong>{x.trainingOff ? <Tag tone="warn" className="ml-1.5">Tắt khỏi lịch học</Tag> : null}{!x.trainingOff && x.offCount ? <Tag tone="warn" className="ml-1.5">Có {x.offCount} lịch tắt</Tag> : null}</span>, x.branch || '—', `${x.vehicleType ?? ''} / ${x.licenseClass ?? ''}`,
           exp(x.inspectionExpiry), exp(x.insuranceExpiry), exp(x.permitExpiry),
           <div key="a" className="flex flex-wrap gap-1.5">
                         <LinkButton href={adminUrl('xe-tap-lai', { action: 'sua', id: x.id })}>Sửa</LinkButton>

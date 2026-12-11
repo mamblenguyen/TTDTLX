@@ -21,6 +21,7 @@ import { BoardModule } from './board/board.module';
 import { MiscModule } from './misc/misc.module';
 import { JobsModule } from './jobs/jobs.service';
 import { SheetsModule } from './sheets/sheets.module';
+import { N8nModule } from './n8n/n8n.module';
 import { DocumentsHubController } from './documents/documents-hub.controller';
 import { DocumentsHubService } from './documents/documents-hub.service';
 import { DocSettingsController, DocSettingsService } from './documents/doc-settings';
@@ -41,7 +42,7 @@ import { RequestsController, RequestsService } from './students/requests.service
 import { PortalController, PortalService } from './students/portal.service';
 
 @Module({
-  imports: [PrismaModule, CommonModule, SheetsModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule, JobsModule],
+  imports: [PrismaModule, CommonModule, SheetsModule, N8nModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule, JobsModule],
   controllers: [DocScanController, StudentImportController, PublicRegisterController, PortalController, RequestsController, ReportsController, TeacherHubController, ContractController, AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentDeleteController, StudentsController, StudentExtraController, PrivateFilesController],
   providers: [DocScanService, StudentImportService, PublicRegisterService, StudentDeleteService, PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
