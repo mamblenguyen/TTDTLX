@@ -130,7 +130,7 @@ export class BookingService {
   }
 
   /** Bảng giờ theo giáo viên cho 1 ngày: mỗi ô còn trống hoặc lý do không chọn được. source > 0: đổi giờ buổi đó. */
-  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string }) {
+  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string; blocks?: { start: string; end: string }[] }) {
     const studentId = u.entityId; const source = Number(q.source ?? 0);
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     if (!isDate(q.date) || q.date < today || q.date > until) return { teachers: [], rows: [], slots: [], message: `Chỉ chọn được trong ${SETTINGS.horizonDays} ngày tới.` };
@@ -139,7 +139,7 @@ export class BookingService {
       cur = await this.prisma.session.findUnique({ where: { id: source } });
       if (!cur || cur.studentId !== studentId || cur.type !== 'Thực hành' || dbToDate(cur.date) + cur.startTime <= today + toClock(nowVN().minutes)) return { teachers: [], rows: [], slots: [], message: 'Buổi này không còn đổi được (đã diễn ra, đã điểm danh hoặc không phải buổi của bạn).' };
       duration = toMinutes(cur.endTime) - toMinutes(cur.startTime);
-    } else if (!SETTINGS.durations.includes(duration)) return { teachers: [], rows: [], slots: [], message: 'Thời lượng không hợp lệ.' };
+    } else if (!q.blocks && !SETTINGS.durations.includes(duration)) return { teachers: [], rows: [], slots: [], message: 'Thời lượng không hợp lệ.' };
     const st = await this.prisma.student.findUnique({ where: { id: studentId } });
     const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
     const hang = cls?.licenseClass ?? st?.licenseClass ?? null;
@@ -168,9 +168,9 @@ export class BookingService {
       return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy: giáo viên chỉ nhận dạy trong khung đã khai báo' : 'Nghỉ: giáo viên có lịch nghỉ/không nhận dạy giờ này');
     };
     // các khung giờ của bảng: lưới theo thời lượng đã chọn + khung của từng buổi sân thô chung còn chỗ (để học viên thấy và ghép được)
-    const windows: { start: string; end: string }[] = [];
-    for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) windows.push({ start: toClock(m), end: toClock(m + duration) });
-    for (const k of groups.keys()) { const [, gs, ge] = k.split('|'); if (!windows.some((w) => w.start === gs && w.end === ge)) windows.push({ start: gs, end: ge }); }
+    const windows: { start: string; end: string }[] = q.blocks ? q.blocks.map((b) => ({ start: b.start, end: b.end })) : [];   // blocks: chỉ các khối giờ cố định (sân thô qua link)
+    if (!q.blocks) for (let m = toMinutes(SETTINGS.dayStart); m + duration <= toMinutes(SETTINGS.dayEnd); m += SETTINGS.step) windows.push({ start: toClock(m), end: toClock(m + duration) });
+    if (!q.blocks) for (const k of groups.keys()) { const [, gs, ge] = k.split('|'); if (!windows.some((w) => w.start === gs && w.end === ge)) windows.push({ start: gs, end: ge }); }
     windows.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
     for (const { start, end } of windows) {
       if (ts(q.date, start) <= now) continue;
