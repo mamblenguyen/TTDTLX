@@ -8,9 +8,9 @@ const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white p
 const newSecret = () => { const a = new Uint8Array(24); crypto.getRandomValues(a); return Array.from(a, (x) => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 56]).join(''); };
 
 /** Ghi Google Sheet bằng Apps Script gắn trong sheet (chạy bằng tài khoản chủ sheet): không cần Google Cloud hay khóa tài khoản dịch vụ. */
-export function AppsScriptBox({ source, host, onChange }: { source: string; host: string; onChange: (st: any) => void }) {
+export function AppsScriptBox({ has, host, onChange }: { has: boolean; host: string; onChange: (st: any) => void }) {
   const [open, setOpen] = useState(false), [url, setUrl] = useState(''), [secret, setSecret] = useState(''), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null), [copied, setCopied] = useState('');
-  const on = source === 'script';
+  const on = has;
 
   async function call(path: string, method: string, body?: object) {
     setBusy(true); setMsg(null);
@@ -21,14 +21,14 @@ export function AppsScriptBox({ source, host, onChange }: { source: string; host
   }
   const copy = async (what: string, text: string) => { try { await navigator.clipboard.writeText(text); setCopied(what); setTimeout(() => setCopied(''), 2500); } catch { setMsg({ t: 'Trình duyệt không cho sao chép tự động. Hãy bôi đen và sao chép thủ công.', bad: true }); } };
   const save = async () => { const j = await call('/script', 'PUT', { url, secret }); if (j) { onChange(j); setUrl(''); setSecret(''); setOpen(false); setMsg({ t: 'Đã lưu (mã hóa trong hệ thống). Bấm "Kiểm tra kết nối" bên dưới để thử.' }); } };
-  const remove = async () => { if (!window.confirm('Xóa cấu hình Apps Script? Đồng bộ sẽ dừng cho tới khi cấu hình lại (hoặc dùng khóa tài khoản dịch vụ Google).')) return; const j = await call('/script/remove', 'POST'); if (j) { onChange(j); setMsg({ t: 'Đã xóa cấu hình Apps Script.' }); } };
+  const remove = async () => { if (!window.confirm('Xóa cấu hình Apps Script? Nếu đang dùng cách này, hệ thống quay về khóa tài khoản dịch vụ Google (nếu có), không thì đồng bộ dừng.')) return; const j = await call('/script/remove', 'POST'); if (j) { onChange(j); setMsg({ t: 'Đã xóa cấu hình Apps Script.' }); } };
 
   return (
     <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[13px]">
-      <p className="m-0 font-bold text-slate-700">Cách 2: ghi bằng Apps Script (không cần Google Cloud, chạy bằng chính tài khoản chủ sheet)</p>
+      <p className="m-0 font-bold text-slate-700">Apps Script (không cần Google Cloud, chạy bằng chính tài khoản chủ sheet)</p>
       {on && !open ? (
         <>
-          <p className="mb-1 mt-1">Đang dùng Apps Script{host ? ` (${host})` : ''}. Cấu hình lưu mã hóa, không hiện lại.</p>
+          <p className="mb-1 mt-1">Đã cấu hình Apps Script{host ? ` (${host})` : ''}. Cấu hình lưu mã hóa, không hiện lại.</p>
           <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setOpen(true)}>Thay cấu hình</Button><Button size="sm" variant="danger" onClick={remove} disabled={busy}>Xóa</Button></div>
         </>
       ) : !open ? (

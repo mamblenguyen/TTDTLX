@@ -43,4 +43,4 @@ Lưu ý:
 - Mã Apps Script kiểm tra ID sheet: dán nhầm vào sheet khác thì từ chối.
 - Mỗi lần **sửa** mã Apps Script phải **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**, nếu không bản cũ vẫn chạy.
 - Địa chỉ và mã bí mật được mã hóa trước khi lưu (như khóa Google) và không bao giờ hiện lại. Đổi mã: sửa trong Apps Script, triển khai bản mới, rồi lưu lại ở hệ thống.
-- Khi đã cấu hình Apps Script, nó được ưu tiên hơn khóa tài khoản dịch vụ; **Xóa** để quay lại khóa Google.
+- **Chọn cách ghi ngay trong CMS:** có thể cấu hình **cả hai** (khóa tài khoản dịch vụ Google và Apps Script), mỗi cách giữ riêng, rồi chọn một trong hai ở mục **Cách ghi Google Sheet** (nút **Dùng cách này**). Nhập xong cách nào thì hệ thống chuyển sang dùng cách đó; đổi qua lại không mất cấu hình. Chỉ chọn được cách đã cấu hình. Xóa cấu hình của cách đang dùng thì hệ thống quay về cách còn lại (nếu có).

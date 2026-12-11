@@ -47,11 +47,31 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
   /** Nạp khóa CMS vào client trước mỗi lần dùng (CMS ưu tiên, không có thì dùng biến môi trường). */
   private async useCreds() {
-    const sc = await this.scriptCfg();
-    if (sc) { this.script.set(sc); if (this.client === this.google) this.client = this.script; }   // Apps Script được ưu tiên khi đã cấu hình
+    const sc = await this.scriptCfg(), method = await this.methodFor(!!sc);
+    if (sc && method === 'script') { this.script.set(sc); if (this.client === this.google) this.client = this.script; }   // quản trị chọn cách ghi ở CMS (mặc định: có Apps Script thì dùng nó)
     else { this.script.set(null); if (this.client === this.script) this.client = this.google; }
     const c = await this.cmsCreds(); this.google.setCredentials(c);
     return c;
+  }
+
+  /** Cách ghi đang dùng: 'google' (khóa tài khoản dịch vụ) hoặc 'script' (Apps Script). Cả hai cấu hình được giữ riêng; chọn ở CMS. Chưa chọn thì: có Apps Script → script, không thì google. */
+  private async methodFor(hasScript: boolean): Promise<'google' | 'script'> {
+    const c = ((await this.settings.get<{ method?: string }>(CFG_KEY, null)) ?? {}) as { method?: string };
+    return c.method === 'google' ? 'google' : hasScript ? 'script' : 'google';
+  }
+  private async putMethod(u: AuthUser, method: 'google' | 'script') {
+    const prev = ((await this.settings.get<Record<string, unknown>>(CFG_KEY, null)) ?? {}) as Record<string, unknown>;
+    await this.settings.set(u, CFG_KEY, { ...prev, method });
+  }
+  /** Quản trị chọn cách ghi. Chỉ chọn được cách đã cấu hình. */
+  async setMethod(u: AuthUser, raw: unknown) {
+    const m = String(raw ?? '');
+    if (m !== 'google' && m !== 'script') throw new BadRequestException('Cách ghi không hợp lệ (google hoặc script).');
+    if (m === 'script' && !(await this.scriptCfg())) throw new BadRequestException('Chưa cấu hình Apps Script nên chưa chọn được cách này.');
+    if (m === 'google' && !((await this.cmsCreds()) || envCredentials())) throw new BadRequestException('Chưa có khóa tài khoản dịch vụ Google nên chưa chọn được cách này.');
+    await this.putMethod(u, m);
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Chọn cách ghi Google Sheet: ' + (m === 'script' ? 'Apps Script' : 'khóa tài khoản dịch vụ Google')).catch(() => undefined);
+    return this.status();
   }
 
   /** Cấu hình Apps Script (địa chỉ + mã bí mật) lưu mã hóa; null nếu chưa có hoặc không giải mã được. */
@@ -65,6 +85,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     const e = scriptUrlError(url) || scriptSecretError(secret); if (e) throw new BadRequestException(e);
     await this.settings.set(u, SCRIPT_KEY, sealSecret(JSON.stringify({ url, secret })));
     await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập địa chỉ Apps Script để ghi Google Sheet').catch(() => undefined);
+    await this.putMethod(u, 'script');   // vừa nhập xong thì chuyển sang dùng cách này (đổi lại được)
     return this.status();
   }
   async removeScript(u: AuthUser) {
@@ -82,6 +103,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     try { createSign('RSA-SHA256').update('kiem-tra').sign(key); } catch { throw new BadRequestException('private_key không dùng được (hỏng hoặc sai định dạng). Hãy tải lại file khóa từ Google Cloud.'); }
     await this.settings.set(u, CRED_KEY, sealSecret(JSON.stringify({ client_email: email, private_key: key })));
     await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập khóa tài khoản dịch vụ Google ' + email).catch(() => undefined);
+    await this.putMethod(u, 'google');   // vừa nhập xong thì chuyển sang dùng cách này (đổi lại được)
     await this.useCreds();
     return this.status();
   }
@@ -100,14 +122,15 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean });
+    const prev = ((await this.settings.get<{ method?: string }>(CFG_KEY, null)) ?? {}) as { method?: string };   // giữ nguyên cách ghi đã chọn
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, ...(prev.method ? { method: prev.method } : {}) });
     return this.status();
   }
   private async state(): Promise<SyncState> { const s = await this.settings.get<SyncState>(STATE_KEY, null); return s && typeof s === 'object' && s.entries ? s : { entries: {} }; }
 
   async status() {
-    const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg();
-    return { configured: this.client.configured(), source: sc ? 'script' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), method = await this.methodFor(!!sc);
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
@@ -175,6 +198,7 @@ export class SheetSyncController {
   @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b ?? {}); }
   @AdminOnly() @Put('credentials') saveCred(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveCredentials(u, b?.json); }
   @AdminOnly() @Post('credentials/remove') removeCred(@CurrentUser() u: AuthUser) { return this.s.removeCredentials(u); }
+  @AdminOnly() @Put('method') setMethod(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setMethod(u, b?.method); }
   @AdminOnly() @Put('script') saveScript(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveScript(u, b ?? {}); }
   @AdminOnly() @Post('script/remove') removeScript(@CurrentUser() u: AuthUser) { return this.s.removeScript(u); }
   @AdminOnly() @Post('test') test() { return this.s.check(); }

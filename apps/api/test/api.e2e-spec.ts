@@ -3865,10 +3865,23 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       // có cả khóa Google: Apps Script được ưu tiên; xóa Apps Script thì quay về khóa Google
       const pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
       await admin.put('/api/sheet-sync/credentials').send({ json: JSON.stringify({ type: 'service_account', client_email: 'dong-bo@du-an-123.iam.gserviceaccount.com', private_key: pem }) }).expect(200);
-      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: 'script', configured: true });
-      const back = (await admin.post('/api/sheet-sync/script/remove').expect(201)).body; expect(back).toMatchObject({ source: 'cms', serviceEmail: 'dong-bo@du-an-123.iam.gserviceaccount.com' }); expect(svc.client.serviceEmail()).toBe('dong-bo@du-an-123.iam.gserviceaccount.com');
+      // có cả hai cấu hình: vừa nhập cách nào thì đang dùng cách đó; cả hai được giữ riêng
+      const KEYMAIL = 'dong-bo@du-an-123.iam.gserviceaccount.com';
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ method: 'google', source: 'cms', hasKey: true, hasScript: true, configured: true, serviceEmail: KEYMAIL }); expect(svc.client.serviceEmail()).toBe(KEYMAIL);
+      // chọn cách ghi: chỉ quản trị; giá trị sai bị từ chối
+      await anon().put('/api/sheet-sync/method').send({ method: 'script' }).expect(401); await sched.put('/api/sheet-sync/method').send({ method: 'script' }).expect(403); await teacher.put('/api/sheet-sync/method').send({ method: 'script' }).expect(403);
+      await admin.put('/api/sheet-sync/method').send({ method: 'khac' }).expect(400); await admin.put('/api/sheet-sync/method').send({}).expect(400);
+      const sw = (await admin.put('/api/sheet-sync/method').send({ method: 'script' }).expect(200)).body; expect(sw).toMatchObject({ method: 'script', source: 'script', hasKey: true, hasScript: true, serviceEmail: KEYMAIL }); expect(svc.client.serviceEmail()).toBe('');   // đang ghi bằng Apps Script, khóa Google vẫn còn
+      expect((await admin.put('/api/sheet-sync/method').send({ method: 'google' }).expect(200)).body).toMatchObject({ method: 'google', source: 'cms', hasScript: true }); expect(svc.client.serviceEmail()).toBe(KEYMAIL);
+      // lưu cài đặt khác (ID sheet, bật/tắt) không làm mất cách đã chọn
+      await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).expect(200); expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ method: 'google' });
+      // đang chọn Apps Script mà xóa cấu hình Apps Script → tự dùng khóa Google; chọn cách chưa cấu hình bị từ chối
+      await admin.put('/api/sheet-sync/method').send({ method: 'script' }).expect(200);
+      const back = (await admin.post('/api/sheet-sync/script/remove').expect(201)).body; expect(back).toMatchObject({ method: 'google', source: 'cms', hasScript: false, serviceEmail: KEYMAIL }); expect(svc.client.serviceEmail()).toBe(KEYMAIL);
+      await admin.put('/api/sheet-sync/method').send({ method: 'script' }).expect(400);
       await admin.post('/api/sheet-sync/credentials/remove').expect(201);
-      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: '', configured: false }); expect(svc.client.configured()).toBe(false);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ source: '', configured: false, hasKey: false }); expect(svc.client.configured()).toBe(false);
+      await admin.put('/api/sheet-sync/method').send({ method: 'google' }).expect(400);
     } finally { await admin.post('/api/sheet-sync/script/remove').catch(() => undefined); await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
 
