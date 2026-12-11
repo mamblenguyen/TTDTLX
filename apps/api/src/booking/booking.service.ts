@@ -405,9 +405,13 @@ export class BookingService {
         if (out.result === 'done') return { ok: true, sessionId: out.sessionId };
         if (out.result === 'infeasible') return { ok: false, errors: out.errors };
       }
-    } catch (e: any) { return { ok: false, errors: [String(e?.message ?? 'Chưa duyệt được.')] }; }
+    } catch (e: any) { await this.dropPending(id); return { ok: false, errors: [String(e?.message ?? 'Chưa duyệt được.')] }; }
+    await this.dropPending(id);
     return { ok: false, errors: ['Chưa duyệt xong đề nghị.'] };
   }
+
+  /** Tự xếp không thành: rút đề nghị đang chờ để không giữ chỗ và không chiếm hạn mức của học viên. */
+  private async dropPending(id: number) { await this.prisma.request.updateMany({ where: { id, status: 'pending' }, data: { status: 'withdrawn' } }).catch(() => undefined); }
 
   private officeOnly(u: AuthUser) { if (!isAdmin(u) && !isScheduler(u)) throw new ForbiddenException('Chỉ người sắp lịch hoặc quản trị.'); }
 
@@ -440,7 +444,7 @@ export class BookingService {
   /** Giáo viên / xe có thể đổi sang cho một buổi tự xếp (ok = không trùng lịch, đủ điều kiện). */
   async autoOptions(u: AuthUser, id: number) {
     const { r, s, date } = await this.autoTarget(u, id);
-    const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, SAN_THO);
+    const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, '');
     const [ts_, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { plateNumber: 'asc' } })]);
     const teachers = await Promise.all(ts_.map(async (t) => { const e = await check(t.id, s.vehicleId ?? 0); return { id: t.id, name: t.fullName, ok: !e.length, why: e.join(' ') }; }));
     const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(s.teacherId ?? 0, v.id); return { id: v.id, name: v.plateNumber, ok: !e.length, why: e.join(' ') }; }));
@@ -454,7 +458,7 @@ export class BookingService {
     if (teacher === s.teacherId && vehicle === s.vehicleId) return { ok: true, changed: false };
     const old = { teacher: s.teacherId, vehicle: s.vehicleId };
     await this.sessions.withLock(async (tx) => {
-      const errs = await this.checkSlot(tx, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, SAN_THO);
+      const errs = await this.checkSlot(tx, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, '');
       if (errs.length) throw new BadRequestException('Không đổi được vì: ' + errs.join(' '));
       await tx.session.update({ where: { id: s.id }, data: { teacherId: teacher, vehicleId: vehicle } });
       const np: any = normalize(p) ?? p; np.to = { ...p.to, giao_vien_id: teacher, xe_id: vehicle }; np.teacher = teacher; np.history = [...(np.history ?? []), { at: new Date().toISOString(), event: 'Người sắp lịch đổi giáo viên / xe sau khi tự xếp' }];

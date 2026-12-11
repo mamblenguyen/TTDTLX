@@ -86,7 +86,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa gửi được đề nghị.', bad: true }); return; }
     setResults(j.results ?? []); setPicked([]);
-    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.maxReason ?? ''); }).catch(() => undefined)]);
+    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(x.state === 'closed' ? 0 : Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.state === 'closed' ? 'full' : x.maxReason ?? ''); }).catch(() => undefined)]);
   }
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);

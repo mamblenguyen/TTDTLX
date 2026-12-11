@@ -109,7 +109,7 @@ export class SanThoPublicService {
   /** Mọi khung giờ sân thô còn trống của một ngày, theo đúng quy tắc của học viên đăng nhập (chưa gộp theo giờ). */
   private async rawSlots(u: AuthUser, date: string) {
     const r: any = await this.booking.slots(u, { date, hang_muc: CAT, blocks: BLOCKS });
-    return { slots: (r.slots ?? []) as any[], message: String(r.message ?? '') };
+    return { slots: (r.slots ?? []) as any[], message: String(r.message ?? ''), rows: (r.rows ?? []) as any[] };
   }
 
   /** Các khung giờ của một ngày: mỗi khung liệt kê TẤT CẢ giáo viên còn rảnh (buổi nhóm có sẵn trước, rồi giáo viên ít buổi hơn). */
@@ -198,6 +198,15 @@ export class SanThoPublicService {
     return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
   }
 
+  /** Không còn khối nào để thử: nói đúng lý do (sát giờ / học viên đã có lịch / hết chỗ) thay vì chung chung. */
+  private async explainEmpty(u: AuthUser, date: string, part: string) {
+    const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date), row = raw.rows.find((x: any) => x.start === b?.start);
+    const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
+    if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
+    const cells = Object.values(row.cells ?? {}) as any[];
+    if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
+  }
+
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
   private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean) {
     const pending = await this.pendingList(u);
@@ -206,7 +215,7 @@ export class SanThoPublicService {
       const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
       const ordered = [...inPart].sort((x, y) => Number(!!y.options[0]?.group) - Number(!!x.options[0]?.group) || x.start.localeCompare(y.start));
       const cands = ordered.flatMap((w) => w.options.map((o) => ({ w, o }))).slice(0, MAX_TRIES);
-      if (!cands.length) break;
+      if (!cands.length) { if (round === 0) await this.explainEmpty(u, date, part); break; }
       let lost = false;
       for (const { w, o } of cands) {
         try {

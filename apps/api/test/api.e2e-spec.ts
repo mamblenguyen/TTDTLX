@@ -3415,7 +3415,8 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     expect(solo).toBeTruthy();
     const op = (await sched.get(`/api/booking/auto/${solo.id}/options`).expect(200)).body, alt = op.teachers.find((x: any) => x.ok && x.id !== solo.teacherId), bad2 = op.teachers.find((x: any) => !x.ok && x.id !== solo.teacherId);
     expect(op.current).toEqual({ teacher: solo.teacherId, vehicle: solo.vehicleId });
-    if (bad2) await sched.post(`/api/booking/auto/${solo.id}/change`).send({ teacherId: bad2.id }).expect(400);
+    expect(bad2).toBeTruthy();   // có thầy đang bận khối này (nhóm khác) → không được đổi sang, kể cả khi họ đang dạy một nhóm sân thô cùng giờ
+    await sched.post(`/api/booking/auto/${solo.id}/change`).send({ teacherId: bad2.id }).expect(400);
     await teacher.post(`/api/booking/auto/${solo.id}/change`).send({ teacherId: solo.teacherId }).expect(403);
     if (alt) {
       await sched.post(`/api/booking/auto/${solo.id}/change`).send({ teacherId: alt.id }).expect(201);
@@ -3448,6 +3449,23 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await sched.post(`/api/booking/auto/${dReq.id}/cancel`).expect(201);
       expect(await prisma.session.count({ where: { id: dReq.makeupSessionId! } })).toBe(0); expect((await prisma.request.findUniqueOrThrow({ where: { id: dReq.id } })).status).toBe('withdrawn');
       await sched.post(`/api/booking/auto/${dReq.id}/cancel`).expect(404);
+    }
+    // lý do báo đúng: đã có lịch trùng khối; ngoài 30 ngày; và tự xếp lỗi giữa chừng thì không để lại đề nghị treo
+    const again = (await anon().post(`/api/san-tho-public/${toks[0]}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201)).body.results[0];
+    expect(again.ok).toBe(false); expect(again.message).toContain('đã có lịch');   // A đã có buổi sáng này, không xếp thêm chồng lên
+    const far = (await anon().post(`/api/san-tho-public/${toks[0]}/book-parts`).send({ cat: 'san_tho', parts: [`${d(40)}|sang`] }).expect(201)).body.results[0];
+    expect(far.ok).toBe(false); expect(far.message).toContain('30 ngày');
+    const dayB = dd.find((x) => x.date !== day && x.items.some((w: any) => w.start === '13:00' && w.options.length >= 2));
+    if (dayB) {
+      const spy = jest.spyOn(BookingService.prototype, 'review').mockRejectedValueOnce(new Error('lỗi giả lập khi duyệt'));
+      try {
+        const out = (await anon().post(`/api/san-tho-public/${toks[1]}/book-parts`).send({ cat: 'san_tho', parts: [`${dayB.date}|chieu`] }).expect(201)).body.results[0];
+        expect(out.ok).toBe(true);   // phương án đầu lỗi → tự thử phương án kế
+        expect(await prisma.request.count({ where: { studentId: ids4[1], status: 'pending' } })).toBe(0);   // không còn đề nghị treo
+        expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2);   // lần đầu lỗi giả lập, lần sau duyệt thật
+        expect(await prisma.request.count({ where: { studentId: ids4[1], status: 'withdrawn' } })).toBe(1);   // đề nghị lỗi đã được rút
+        const rq2 = await prisma.request.findFirstOrThrow({ where: { studentId: ids4[1], status: 'approved' }, orderBy: { id: 'desc' } }); made.push(rq2.makeupSessionId!);
+      } finally { spy.mockRestore(); }
     }
     // chiều / tối: đúng khối của buổi đó (nếu còn thầy rảnh)
     for (const [k, a, b] of [['chieu', '13:00', '17:30'], ['toi', '18:00', '21:00']] as const) {
