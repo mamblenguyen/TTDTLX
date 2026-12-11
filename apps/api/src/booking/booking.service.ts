@@ -176,6 +176,8 @@ export class BookingService {
     for (const { start, end } of windows) {
       if (ts(q.date, start) <= now) continue;
       const row: any = { start, end, cells: {} };
+      // Khối giờ cố định (sân thô qua link): mỗi thầy được gợi ý một xe KHÁC nhau (và không lấy xe của nhóm đã có), để nhiều người đăng ký cùng lúc không đụng nhau ở cùng một xe
+      const taken = new Set<number>(); if (q.blocks) for (const [k, g] of groups) if (k.endsWith(`|${start}|${end}`)) taken.add(g.vehicle);
       for (const t of teachers) {
         const cell: any = { ok: false, reason: '' };
         const base = { classId: cls?.id ?? null, teacherId: t.id, date: q.date, start, end, studentIds: [studentId] };
@@ -194,10 +196,10 @@ export class BookingService {
         else if (teachIssues(t, start, end).length) cell.reason = teachIssues(t, start, end)[0];
         else {
           cell.reason = 'Hết xe';
-          for (const v of vehicles) if (!sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
+          for (const v of vehicles) if (!(q.blocks && taken.has(v.id)) && !sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
             const night = nightFraction(start, end) > 0;
             cell.ok = true; cell.reason = ''; cell.vehicle = v.id; cell.vehicle_name = v.plateNumber; cell.night = night;
-            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night }); break;
+            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night }); taken.add(v.id); break;
           }
         }
         row.cells[t.id] = cell;

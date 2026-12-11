@@ -3561,6 +3561,33 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const gone = (await admin.post('/api/sheet-sync/credentials/remove').expect(201)).body; expect(gone).toMatchObject({ configured: false, source: '', serviceEmail: '' }); expect(svc.client.configured()).toBe(false);
     } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
+
+  it('ĐỦ THẦY VÀ XE (đã mở hạng): 10 học viên đăng ký CÙNG LÚC một buổi → cả 10 đều xếp được, nhóm tối đa 3, không trùng thầy/xe', async () => {
+    const anon = () => request(app.getHttpServer()), N = 10, stu: number[] = [], newT: number[] = [], newV: number[] = [];
+    for (let i = 0; i < 4; i++) { newT.push((await prisma.staff.create({ data: { fullName: `GV Đủ ${i + 1}`, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } })).id); newV.push((await prisma.vehicle.create({ data: { plateNumber: `99Z-000.0${i + 1}`, licenseClass: 'B' } })).id); }
+    try {
+      for (let i = 0; i < N; i++) { const st = await prisma.student.create({ data: { fullName: `ST Đủ ${i + 1}`, licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); stu.push(st.id); people.push(st.id); }
+      const toks = stu.map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
+      const dd = (await anon().get(`/api/san-tho-public/${toks[0]}/days?cat=san_tho`).expect(200)).body.days as any[];
+      const day = [...dd].sort((x, y) => (y.items.find((w: any) => w.start === '07:30')?.options.length ?? 0) - (x.items.find((w: any) => w.start === '07:30')?.options.length ?? 0))[0].date;
+      const t0 = Date.now(), res = await Promise.all(toks.map((t) => anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201))), ms = Date.now() - t0;
+      const out = res.map((r) => r.body.results[0]);
+      console.log(`ĐỦ THẦY XE: ${N} học viên cùng lúc → xếp được ${out.filter((o) => o.ok).length}/${N} trong ${ms} ms; lỗi: ${[...new Set(out.filter((o) => !o.ok).map((o) => o.message))].join(' | ') || '(không)'}`);
+      const reqs = await prisma.request.findMany({ where: { studentId: { in: stu }, status: 'approved' } }), sids = [...new Set(reqs.map((r) => r.makeupSessionId).filter(Boolean) as number[])];
+      made.push(...sids);   // đăng ký dọn dữ liệu trước khi kiểm tra, để test lỗi cũng không làm bẩn các test sau
+      expect(out.every((o) => o.ok && o.official)).toBe(true);
+      const ss = await prisma.session.findMany({ where: { id: { in: sids } }, include: { participants: true } });
+      const members = (x: any) => new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)]).size;
+      console.log('PHÂN BỔ ĐỦ: ' + ss.map((x) => `thầy#${x.teacherId}/xe#${x.vehicleId}[${members(x)} HV]`).join(' | '));
+      expect(ss.every((x) => members(x) <= 3 && x.startTime === '07:30' && x.endTime === '11:00')).toBe(true); expect(ss.reduce((n, x) => n + members(x), 0)).toBe(N);
+      expect(new Set(ss.map((x) => x.teacherId)).size).toBe(ss.length); expect(new Set(ss.map((x) => x.vehicleId)).size).toBe(ss.length);   // mỗi nhóm một thầy, một xe riêng
+    } finally {
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined);
+      await prisma.request.deleteMany({ where: { studentId: { in: stu } } }); await prisma.session.deleteMany({ where: { OR: [{ teacherId: { in: newT } }, { vehicleId: { in: newV } }] } });
+      await prisma.staff.deleteMany({ where: { id: { in: newT } } }); await prisma.vehicle.deleteMany({ where: { id: { in: newV } } });
+    }
+  });
 });
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 

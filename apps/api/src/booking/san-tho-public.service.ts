@@ -211,7 +211,7 @@ export class SanThoPublicService {
   private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean) {
     const pending = await this.pendingList(u);
     let lastMsg = 'Buổi này đã hết giờ trống.';
-    for (let round = 0; round < 2; round++) {
+    for (let round = 0; round < 3; round++) {
       const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
       const ordered = [...inPart].sort((x, y) => Number(!!y.options[0]?.group) - Number(!!x.options[0]?.group) || x.start.localeCompare(y.start));
       const cands = ordered.flatMap((w) => w.options.map((o) => ({ w, o }))).slice(0, MAX_TRIES);
