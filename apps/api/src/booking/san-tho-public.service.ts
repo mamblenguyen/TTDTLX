@@ -185,6 +185,9 @@ export class SanThoPublicService {
     if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
     const u = await this.userOf(token), auto = (await this.sessions.practiceConfig()).sanThoLinkAuto, results: Record<string, any>[] = [];
+    // Kiểm tra điều kiện của học viên TRƯỚC khi tìm chỗ: chưa xong lý thuyết / không học sân thô / đã đủ buổi thì báo đúng lý do cho từng buổi, không báo nhầm là "hết chỗ".
+    const why = await this.ineligibleReason(u.entityId);
+    if (why) return { auto, results: list.sort().map((key) => ({ key, ok: false, message: why })), ok: 0, fail: list.length };
     for (const key of list.sort()) {
       const [date, part] = key.split('|');
       try {
@@ -205,6 +208,16 @@ export class SanThoPublicService {
     if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
     const cells = Object.values(row.cells ?? {}) as any[];
     if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
+  }
+
+  /** Lý do học viên chưa đăng ký được sân thô (null = đủ điều kiện). Dùng đúng các thông báo của luồng đặt giờ. */
+  private async ineligibleReason(studentId: number): Promise<string | null> {
+    const st = await this.booking.items(studentId);
+    if (st.error) return String(st.error);
+    const it = (st.items as Record<string, any>)[CAT];
+    if (!it) return 'Hạng mục không thuộc chương trình học của bạn.';
+    if (it.status === 'open') return null;
+    return it.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : it.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : String(it.note || 'Hiện chưa đăng ký được sân thô.');
   }
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */

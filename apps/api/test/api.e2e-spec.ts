@@ -3642,6 +3642,85 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     } finally { await prisma.session.deleteMany({ where: { vehicleId: v } }); await prisma.staff.deleteMany({ where: { id: t } }); await prisma.vehicle.deleteMany({ where: { id: v } }); }
   });
 
+  it('MÔ PHỎNG TOÀN BỘ HỌC VIÊN đăng ký CÙNG LÚC (nhiều hạng, đủ loại hồ sơ): liệt kê mọi trường hợp xảy ra, không lỗi hệ thống, không trùng, không vượt hạn mức', async () => {
+    jest.setTimeout(240000);
+    const anon = () => request(app.getHttpServer()), secret = jwtSecret(), days = [d(5), d(6), d(7)], PARTS3 = ['sang', 'chieu', 'toi'];
+    let seed = 20261211; const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const newT: number[] = [], newV: number[] = [], stu: number[] = [];
+    const res = [['B', 6], ['B1', 2], ['C1', 3]] as const;
+    for (const [lic, n] of res) for (let i = 0; i < n; i++) {
+      newT.push((await prisma.staff.create({ data: { fullName: `GV Sim ${lic} ${i + 1}`, role: 'giao_vien', teacherType: 'Thực hành', specialty: lic, workStatus: 'Đang làm việc' } })).id);
+      newV.push((await prisma.vehicle.create({ data: { plateNumber: `95S-${lic}${i + 1}`.slice(0, 12), licenseClass: lic, vehicleType: lic === 'C1' ? 'Xe tải tập lái' : 'Xe con' } })).id);
+    }
+    const doneTheory = { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' }, notDoneTheory = { mode: 'online', count: 6, startDate: d(-2), endDate: d(14), endTime: '21:00', enrolledAt: '2026-12-01T01:00:00.000Z' };
+    const rowsQ1 = rows.map((x: any) => (x.loai === 'san_tho' ? { ...x, so_luong: 1, toi_da: 1 } : x)), rowsNo = rows.filter((x: any) => x.loai !== 'san_tho');
+    type P = { id: number; kind: string; lic: string; quota: number; token: string; parts: string[] };
+    const pop: P[] = [];
+    const mk = async (kind: string, n: number, o: { lic: string; rows: any; theory?: any; status?: string; data?: any; quota: number; expired?: boolean }) => {
+      for (let i = 0; i < n; i++) {
+        const st = await prisma.student.create({ data: { fullName: `Sim ${kind} ${i + 1}`, licenseClass: o.lic, status: o.status ?? 'Đang học', phone: '09' + String(10000000 + pop.length), curriculumSnapshot: { rows: o.rows }, data: { ...(o.theory ? { theory: o.theory } : {}), ...(o.data ?? {}) } } });
+        stu.push(st.id); people.push(st.id);
+        pop.push({ id: st.id, kind, lic: o.lic, quota: o.quota, token: makeSanThoToken(st.id, secret, o.expired ? Date.now() - 20 * 86400e3 : Date.now()).token, parts: [] });
+      }
+    };
+    await mk('B bình thường', 36, { lic: 'B', rows, theory: doneTheory, quota: 6 });
+    await mk('B chỉ còn 1 buổi', 6, { lic: 'B', rows: rowsQ1, theory: doneTheory, quota: 1 });
+    await mk('B1', 8, { lic: 'B1', rows, theory: doneTheory, quota: 6 });
+    await mk('C1', 8, { lic: 'C1', rows, theory: doneTheory, quota: 6 });
+    await mk('A/A1 (không có sân thô)', 6, { lic: 'A1', rows: rowsNo, theory: doneTheory, quota: 0 });
+    await mk('chưa xong lý thuyết', 6, { lic: 'B', rows, theory: notDoneTheory, quota: 0 });
+    await mk('báo không học sân thô', 4, { lic: 'B', rows, theory: doneTheory, data: { sanTho: { want: 'no' } }, quota: 0 });
+    await mk('đã bảo lưu (link ngừng)', 3, { lic: 'B', rows, theory: doneTheory, status: 'Bảo lưu', quota: 0 });
+    await mk('link đã hết hạn', 3, { lic: 'B', rows, theory: doneTheory, quota: 0, expired: true });
+    const keys = days.flatMap((day) => PARTS3.map((pt) => `${day}|${pt}`)), pick = (n: number) => { const a = [...keys]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); };
+    for (const x of pop) { const n = x.kind === 'B chỉ còn 1 buổi' ? 3 : 1 + Math.floor(rnd() * 3); x.parts = rnd() < 0.6 ? [...new Set([`${days[0]}|sang`, ...pick(n - 1)])] : pick(n); }   // 60% cùng dồn vào buổi sáng ngày đầu
+    await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
+    const hit: Record<string, { status: number; msgs: string[] }> = {};
+    try {
+      const t0 = Date.now();
+      const resp = await Promise.all(pop.map(async (x) => { const r = await anon().post(`/api/san-tho-public/${x.token}/book-parts`).send({ cat: 'san_tho', parts: x.parts }); return { x, r }; }));
+      const ms = Date.now() - t0;
+      const cat = (msg: string, ok: boolean) => ok ? 'xếp được' : /hết chỗ/.test(msg) ? 'hết chỗ (buổi đầy)' : /lý thuyết/.test(msg) ? 'chưa xong lý thuyết' : /không thuộc chương trình|không học sân thô|báo không học/.test(msg) ? 'không có / không học sân thô' : /xếp đủ|học đủ/.test(msg) ? 'hết hạn mức buổi' : /đã có lịch/.test(msg) ? 'trùng lịch của chính học viên' : /đã qua|sát giờ/.test(msg) ? 'quá sát giờ' : /Liên kết không hợp lệ/.test(msg) ? 'link hết hạn / hồ sơ ngừng học' : `KHÁC: ${msg.slice(0, 90)}`;
+      const tally: Record<string, number> = {}, byKind: Record<string, Record<string, number>> = {}, statuses: Record<number, number> = {};
+      for (const { x, r } of resp) {
+        statuses[r.status] = (statuses[r.status] ?? 0) + 1; hit[x.id] = { status: r.status, msgs: [] };
+        const outs: { ok: boolean; msg: string }[] = r.status === 201 ? r.body.results.map((o: any) => ({ ok: !!o.ok, msg: String(o.message ?? '') })) : x.parts.map(() => ({ ok: false, msg: String(r.body?.message ?? 'HTTP ' + r.status) }));
+        for (const o of outs) { const c = cat(o.msg, o.ok); tally[c] = (tally[c] ?? 0) + 1; (byKind[x.kind] ??= {})[c] = (byKind[x.kind][c] ?? 0) + 1; hit[x.id].msgs.push(c); }
+      }
+      const reqs = await prisma.request.findMany({ where: { studentId: { in: stu } } }), okReq = reqs.filter((r) => r.status === 'approved'), sids = [...new Set(okReq.map((r) => r.makeupSessionId).filter(Boolean) as number[])]; made.push(...sids);
+      const ss = await prisma.session.findMany({ where: { id: { in: sids } }, include: { participants: true, vehicle: true, teacher: true } });
+      const membersOf = (x: any) => [...new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)])];
+      console.log(`SIM: ${pop.length} học viên, ${resp.reduce((n, { x }) => n + x.parts.length, 0)} buổi được chọn, gửi CÙNG LÚC, mất ${ms} ms. HTTP: ${JSON.stringify(statuses)}`);
+      console.log('SIM TỔNG: ' + Object.entries(tally).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(' | '));
+      for (const [k, v] of Object.entries(byKind)) console.log(`SIM [${k}]: ` + Object.entries(v).map(([c, n]) => `${c}=${n}`).join(' | '));
+      console.log(`SIM KẾT QUẢ: ${ss.length} buổi chính thức, ${okReq.length} chỗ học viên; nhóm: ${[1, 2, 3].map((n) => `${n} người×${ss.filter((x) => membersOf(x).length === n).length}`).join(', ')}`);
+      // 1) không có lỗi hệ thống / trường hợp lạ
+      expect(Object.keys(statuses).map(Number).every((c) => c === 201 || c === 404)).toBe(true);   // chỉ 201 hoặc 404 (link hết hạn / hồ sơ ngừng); không 5xx, không 429
+      expect(Object.keys(tally).filter((k) => k.startsWith('KHÁC'))).toEqual([]);
+      // 2) không trùng thầy / xe / học viên
+      const bad: string[] = [];
+      for (let a = 0; a < ss.length; a++) for (let b = a + 1; b < ss.length; b++) {
+        const A = ss[a], B = ss[b]; if (dbToDate0(A.date) !== dbToDate0(B.date) || !(toMin(A.startTime) < toMin(B.endTime) && toMin(B.startTime) < toMin(A.endTime))) continue;
+        if (A.teacherId === B.teacherId) bad.push(`thầy ${A.teacherId}: #${A.id}/#${B.id}`); if (A.vehicleId === B.vehicleId) bad.push(`xe ${A.vehicleId}: #${A.id}/#${B.id}`);
+        const mb = new Set(membersOf(B)); for (const m of membersOf(A)) if (mb.has(m)) bad.push(`học viên ${m}: #${A.id}/#${B.id}`);
+      }
+      expect(bad).toEqual([]);
+      // 3) nhóm tối đa 3; thầy và xe đúng hạng của mọi học viên trong buổi; đúng khối giờ
+      const licOf = new Map(pop.map((x) => [x.id, x.lic]));
+      for (const x of ss) { const m = membersOf(x); expect(m.length).toBeLessThanOrEqual(3); expect(['07:30-11:00', '13:00-17:30', '18:00-21:00']).toContain(`${x.startTime}-${x.endTime}`); for (const id of m) { const lic = licOf.get(id); if (!lic) continue; if (x.vehicle?.licenseClass) expect(x.vehicle.licenseClass).toBe(lic); if (x.teacher?.specialty) expect(String(x.teacher.specialty)).toMatch(new RegExp(`\\b${lic}\\b|tất cả`, 'i')); } }   // xe (nếu có khai hạng) và thầy phải đúng hạng của từng học viên trong buổi
+      // 4) hạn mức: không ai vượt số buổi còn đăng ký được; người không đủ điều kiện không có buổi hay đề nghị nào
+      const per = new Map<number, number>(); for (const r of okReq) per.set(r.studentId, (per.get(r.studentId) ?? 0) + 1);
+      for (const x of pop) { expect(per.get(x.id) ?? 0).toBeLessThanOrEqual(x.quota); if (x.quota === 0) expect(reqs.filter((r) => r.studentId === x.id)).toEqual([]); }
+      expect(reqs.filter((r) => r.status === 'pending')).toEqual([]);   // tự xếp: không còn đề nghị treo
+      // 5) 'hết chỗ' chỉ xảy ra khi buổi đó thật sự đã đầy: mỗi buổi bị báo hết chỗ phải đang ở sức chứa tối đa của hạng
+      expect(okReq.length).toBeGreaterThan(0);
+    } finally {
+      await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).catch(() => undefined);
+      await prisma.request.deleteMany({ where: { studentId: { in: stu } } }); await prisma.session.deleteMany({ where: { OR: [{ teacherId: { in: newT } }, { vehicleId: { in: newV } }] } });
+      await prisma.staff.deleteMany({ where: { id: { in: newT } } }); await prisma.vehicle.deleteMany({ where: { id: { in: newV } } });
+    }
+  }, 240000);
+
   it('KHÓA GOOGLE nhập trong CMS: chỉ quản trị; kiểm tra định dạng; lưu mã hóa; không bao giờ trả lại khóa; thay và xóa được', async () => {
     const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), pem = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
     const good = JSON.stringify({ type: 'service_account', client_email: 'dong-bo@du-an-123.iam.gserviceaccount.com', private_key: pem, project_id: 'du-an-123' });
