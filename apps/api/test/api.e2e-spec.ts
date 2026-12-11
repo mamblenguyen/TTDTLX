@@ -3509,7 +3509,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
       const mk = async (n: string) => { const x = await prisma.student.create({ data: { fullName: n, licenseClass: 'B', phone: '0912345678', dob: new Date('2004-05-06T00:00:00Z'), status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); people.push(x.id); return x.id; };
       const A = await mk('Sheet Học Viên Alpha'), B = await mk('Sheet Học Viên Beta'), tk = [A, B].map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
-      const dd = (await anon().get(`/api/san-tho-public/${tk[0]}/days?cat=san_tho`).expect(200)).body.days as any[], day = dd.find((x) => x.items.some((w: any) => w.start === '07:30' && w.options.length >= 1))!.date;
+      const dd = (await anon().get(`/api/san-tho-public/${tk[0]}/days?cat=san_tho`).expect(200)).body.days as any[], day = [...dd].reverse().find((x) => x.items.some((w: any) => w.start === '07:30' && w.options.length >= 1))!.date;   // ngày xa nhất còn chỗ: không đụng buổi của test trước, không phụ thuộc giờ chạy
       const r = [];
       for (const t of tk) r.push((await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201)).body.results[0]);
       expect(r.every((x) => x.ok)).toBe(true);
@@ -3777,7 +3777,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await admin.put('/api/n8n-hook').send({ enabled: false, url }).expect(200);
       // ngày có đủ khối sáng + chiều
       const A = await mk('N8n Học viên A'), B = await mk('N8n Học viên B'), C = await mk('N8n Học viên C'), D = await mk('N8n Học viên D'), NT = await mk('N8n Chưa xong lý thuyết', false);
-      const dd = (await anon().get(`/api/san-tho-public/${A.token}/days?cat=san_tho`).expect(200)).body.days as any[], day = dd.find((x) => ['07:30', '13:00'].every((h) => x.items.some((w: any) => w.start === h)))!.date;
+      const dd = (await anon().get(`/api/san-tho-public/${A.token}/days?cat=san_tho`).expect(200)).body.days as any[], day = [...dd].reverse().find((x) => ['07:30', '13:00'].every((h) => x.items.some((w: any) => w.start === h)))!.date;   // ngày xa nhất: không phụ thuộc giờ chạy
       const keep = async (st: { id: number }) => { const rq = await prisma.request.findMany({ where: { studentId: st.id, status: 'approved' } }); made.push(...(rq.map((x) => x.makeupSessionId).filter(Boolean) as number[])); };
       await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
       // 1) đang TẮT: đăng ký xong, n8n không nhận gì
