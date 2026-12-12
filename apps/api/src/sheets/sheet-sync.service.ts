@@ -1,7 +1,8 @@
-import { BadRequestException, Controller, Get, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown, Post, Put, Body } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown, Post, Put, Body, Query, Redirect } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings.service';
-import { AdminOnly } from '../auth/decorators';
+import { AdminOnly, Public } from '../auth/decorators';
+import { jwtSecret } from '../auth/auth.service';
 import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
@@ -10,9 +11,12 @@ import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
 import { GoogleSheetsClient, SheetsApi, envCredentials } from './google-sheets.client';
 import { openSecret, sealSecret } from '../common/secret-box';
+import { AppsScriptClient, ScriptCfg, scriptSecretError, scriptUrlError } from './apps-script.client';
 import { AuditService } from '../common/audit.service';
+import { OAuthApp, OAuthSheetsClient, OAuthToken, exchangeOAuthCode, oauthAuthUrl, oauthClientIdError, oauthClientSecretError, oauthRedirectUri, revokeOAuthToken, signOAuthState, verifyOAuthState } from './oauth-sheets.client';
 
-const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred';
+const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token';
+type Method = 'google' | 'script' | 'oauth';
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60;
 export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
@@ -24,7 +28,8 @@ const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN
 @Injectable()
 export class SheetSyncService implements OnApplicationBootstrap, OnApplicationShutdown {
   private log = new Logger('SheetSync');
-  client: SheetsApi = new GoogleSheetsClient();   // thay được khi kiểm thử
+  private google = new GoogleSheetsClient(); private script = new AppsScriptClient(); private oauth = new OAuthSheetsClient(); private oauthErr = '';
+  client: SheetsApi = this.google;   // thay được khi kiểm thử; có cấu hình Apps Script thì tự chuyển sang script (xem useCreds)
   private running = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
   last: SheetStatus | null = null;
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService) {}
@@ -44,7 +49,121 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     try { const j = JSON.parse(plain); return j.client_email && j.private_key ? { client_email: String(j.client_email), private_key: String(j.private_key) } : null; } catch { return null; }
   }
   /** Nạp khóa CMS vào client trước mỗi lần dùng (CMS ưu tiên, không có thì dùng biến môi trường). */
-  private async useCreds() { const c = await this.cmsCreds(); this.client.setCredentials?.(c); return c; }
+  private async useCreds() {
+    const sc = await this.scriptCfg(), oa = await this.oauthCfg(), method = await this.methodFor(!!sc, !!oa);
+    this.script.set(method === 'script' ? sc : null);
+    this.oauth.setOAuth(method === 'oauth' && oa ? oa.app : null, method === 'oauth' && oa ? oa.tok : null);
+    const want: SheetsApi = method === 'script' ? this.script : method === 'oauth' ? this.oauth : this.google;
+    if (this.client === this.google || this.client === this.script || this.client === this.oauth) this.client = want;   // (client có thể là bản giả khi kiểm thử)
+    const c = await this.cmsCreds(); this.google.setCredentials(c);
+    return c;
+  }
+
+  /** Cách ghi đang dùng: 'google' (khóa tài khoản dịch vụ) hoặc 'script' (Apps Script). Cả hai cấu hình được giữ riêng; chọn ở CMS. Chưa chọn thì: có Apps Script → script, không thì google. */
+  private async methodFor(hasScript: boolean, hasOauth: boolean): Promise<Method> {
+    const c = ((await this.settings.get<{ method?: string }>(CFG_KEY, null)) ?? {}) as { method?: string };
+    if (c.method === 'google') return 'google';
+    if (c.method === 'oauth') return hasOauth ? 'oauth' : 'google';
+    if (c.method === 'script') return hasScript ? 'script' : 'google';
+    return hasScript ? 'script' : hasOauth ? 'oauth' : 'google';   // chưa chọn: dùng cách đã cấu hình
+  }
+  private async putMethod(u: AuthUser | null, method: Method) {
+    const prev = ((await this.settings.get<Record<string, unknown>>(CFG_KEY, null)) ?? {}) as Record<string, unknown>;
+    await this.settings.set(u, CFG_KEY, { ...prev, method });
+  }
+  /** Quản trị chọn cách ghi. Chỉ chọn được cách đã cấu hình. */
+  async setMethod(u: AuthUser, raw: unknown) {
+    const m = String(raw ?? '');
+    if (m !== 'google' && m !== 'script' && m !== 'oauth') throw new BadRequestException('Cách ghi không hợp lệ (google, script hoặc oauth).');
+    if (m === 'oauth' && !(await this.oauthCfg())) throw new BadRequestException('Chưa kết nối tài khoản Google (OAuth2) nên chưa chọn được cách này.');
+    if (m === 'script' && !(await this.scriptCfg())) throw new BadRequestException('Chưa cấu hình Apps Script nên chưa chọn được cách này.');
+    if (m === 'google' && !((await this.cmsCreds()) || envCredentials())) throw new BadRequestException('Chưa có khóa tài khoản dịch vụ Google nên chưa chọn được cách này.');
+    await this.putMethod(u, m);
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Chọn cách ghi Google Sheet: ' + (m === 'script' ? 'Apps Script' : m === 'oauth' ? 'OAuth2' : 'khóa tài khoản dịch vụ Google')).catch(() => undefined);
+    return this.status();
+  }
+
+  // ---- OAuth2: ghi với tư cách một tài khoản Google (quản trị kết nối một lần) ----
+  private async oauthApp(): Promise<OAuthApp | null> {
+    const sealed = await this.settings.get<string>(OAUTH_APP_KEY, null); if (!sealed) return null;
+    const plain = openSecret(String(sealed)); if (!plain) return null;
+    try { const j = JSON.parse(plain); return j.clientId && j.clientSecret ? { clientId: String(j.clientId), clientSecret: String(j.clientSecret) } : null; } catch { return null; }
+  }
+  private async oauthTok(): Promise<OAuthToken | null> {
+    const sealed = await this.settings.get<string>(OAUTH_TOKEN_KEY, null); if (!sealed) return null;
+    const plain = openSecret(String(sealed)); if (!plain) return null;
+    try { const j = JSON.parse(plain); return j.refreshToken ? { refreshToken: String(j.refreshToken), email: String(j.email ?? '') } : null; } catch { return null; }
+  }
+  private async oauthCfg(): Promise<{ app: OAuthApp; tok: OAuthToken } | null> { const app = await this.oauthApp(), tok = await this.oauthTok(); return app && tok ? { app, tok } : null; }
+
+  async saveOauthApp(u: AuthUser, b: { clientId?: unknown; clientSecret?: unknown }) {
+    const clientId = String(b?.clientId ?? '').trim(), clientSecret = String(b?.clientSecret ?? '').trim();
+    const e = oauthClientIdError(clientId) || oauthClientSecretError(clientSecret); if (e) throw new BadRequestException(e);
+    const prev = await this.oauthApp();
+    await this.settings.set(u, OAUTH_APP_KEY, sealSecret(JSON.stringify({ clientId, clientSecret })));
+    if (prev && prev.clientId !== clientId) await this.settings.set(u, OAUTH_TOKEN_KEY, '');   // token thuộc ứng dụng OAuth cũ nên không dùng được nữa
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập Client ID/secret OAuth2 cho Google Sheet').catch(() => undefined);
+    this.oauthErr = '';
+    return this.status();
+  }
+  /** Bắt đầu kết nối: trả địa chỉ trang đồng ý của Google (state ký, hạn 10 phút). */
+  async oauthStart(u: AuthUser) {
+    const app = await this.oauthApp(); if (!app) throw new BadRequestException('Hãy lưu Client ID và Client secret trước.');
+    const redirectUri = oauthRedirectUri(); if (!redirectUri) throw new BadRequestException('Server chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được địa chỉ quay lại của OAuth2.');
+    this.oauthErr = '';
+    return { url: oauthAuthUrl(app, redirectUri, signOAuthState(jwtSecret(), u.accountId)), redirectUri };
+  }
+  /** Google gọi lại sau khi đồng ý (không có phiên đăng nhập, bảo vệ bằng state ký). Trả đường dẫn để chuyển trình duyệt về trang cài đặt. */
+  async oauthCallback(q: { code?: string; state?: string; error?: string }): Promise<string> {
+    const back = (r: 'ok' | 'loi') => `/admin/cai-dat-san-tho?oauth=${r}`;
+    const fail = (m: string) => { this.oauthErr = m; return back('loi'); };
+    try {
+      if (!verifyOAuthState(jwtSecret(), String(q.state ?? ''))) return fail('Liên kết kết nối đã hết hạn hoặc không hợp lệ. Hãy bấm "Kết nối tài khoản Google" lại.');
+      if (q.error) return fail(q.error === 'access_denied' ? 'Bạn đã không cho phép truy cập.' : 'Google báo lỗi: ' + String(q.error).slice(0, 80));
+      const code = String(q.code ?? ''), app = await this.oauthApp(), redirectUri = oauthRedirectUri();
+      if (!code || !app || !redirectUri) return fail('Thiếu thông tin để hoàn tất kết nối. Hãy thử lại từ đầu.');
+      const tok = await exchangeOAuthCode(app, code, redirectUri);
+      await this.settings.set(null, OAUTH_TOKEN_KEY, sealSecret(JSON.stringify(tok)));
+      await this.putMethod(null, 'oauth');   // vừa kết nối xong thì chuyển sang dùng cách này (đổi lại được)
+      await this.audit.log(null, 'config', 'dong-bo-google-sheet', 0, 'Kết nối tài khoản Google (OAuth2) ' + tok.email).catch(() => undefined);
+      this.oauthErr = '';
+      return back('ok');
+    } catch (e: any) { return fail(String(e?.message ?? e)); }
+  }
+  async oauthDisconnect(u: AuthUser) {
+    const t = await this.oauthTok(); if (t) await revokeOAuthToken(t.refreshToken);
+    await this.settings.set(u, OAUTH_TOKEN_KEY, '');
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Ngắt kết nối tài khoản Google (OAuth2)').catch(() => undefined);
+    this.oauthErr = '';
+    return this.status();
+  }
+  async oauthRemoveApp(u: AuthUser) {
+    const t = await this.oauthTok(); if (t) await revokeOAuthToken(t.refreshToken);
+    await this.settings.set(u, OAUTH_TOKEN_KEY, ''); await this.settings.set(u, OAUTH_APP_KEY, '');
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Xóa cấu hình OAuth2 Google Sheet').catch(() => undefined);
+    this.oauthErr = '';
+    return this.status();
+  }
+
+  /** Cấu hình Apps Script (địa chỉ + mã bí mật) lưu mã hóa; null nếu chưa có hoặc không giải mã được. */
+  private async scriptCfg(): Promise<ScriptCfg | null> {
+    const sealed = await this.settings.get<string>(SCRIPT_KEY, null); if (!sealed) return null;
+    const plain = openSecret(String(sealed)); if (!plain) return null;
+    try { const j = JSON.parse(plain); return j.url && j.secret ? { url: String(j.url), secret: String(j.secret) } : null; } catch { return null; }
+  }
+  async saveScript(u: AuthUser, b: { url?: unknown; secret?: unknown }) {
+    const url = String(b?.url ?? '').trim(), secret = String(b?.secret ?? '').trim();
+    const e = scriptUrlError(url) || scriptSecretError(secret); if (e) throw new BadRequestException(e);
+    await this.settings.set(u, SCRIPT_KEY, sealSecret(JSON.stringify({ url, secret })));
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập địa chỉ Apps Script để ghi Google Sheet').catch(() => undefined);
+    await this.putMethod(u, 'script');   // vừa nhập xong thì chuyển sang dùng cách này (đổi lại được)
+    return this.status();
+  }
+  async removeScript(u: AuthUser) {
+    await this.settings.set(u, SCRIPT_KEY, '');
+    await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Xóa cấu hình Apps Script').catch(() => undefined);
+    return this.status();
+  }
 
   /** Lưu khóa tài khoản dịch vụ do quản trị dán vào CMS: kiểm tra đúng định dạng, mã hóa rồi mới lưu; không bao giờ trả khóa về trình duyệt. */
   async saveCredentials(u: AuthUser, raw: unknown) {
@@ -55,6 +174,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     try { createSign('RSA-SHA256').update('kiem-tra').sign(key); } catch { throw new BadRequestException('private_key không dùng được (hỏng hoặc sai định dạng). Hãy tải lại file khóa từ Google Cloud.'); }
     await this.settings.set(u, CRED_KEY, sealSecret(JSON.stringify({ client_email: email, private_key: key })));
     await this.audit.log(u, 'config', 'dong-bo-google-sheet', 0, 'Nhập khóa tài khoản dịch vụ Google ' + email).catch(() => undefined);
+    await this.putMethod(u, 'google');   // vừa nhập xong thì chuyển sang dùng cách này (đổi lại được)
     await this.useCreds();
     return this.status();
   }
@@ -73,20 +193,21 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean });
+    const prev = ((await this.settings.get<{ method?: string }>(CFG_KEY, null)) ?? {}) as { method?: string };   // giữ nguyên cách ghi đã chọn
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, ...(prev.method ? { method: prev.method } : {}) });
     return this.status();
   }
   private async state(): Promise<SyncState> { const s = await this.settings.get<SyncState>(STATE_KEY, null); return s && typeof s === 'object' && s.entries ? s : { entries: {} }; }
 
   async status() {
-    const c = await this.config(), cms = await this.useCreds();
-    return { configured: this.client.configured(), source: cms ? 'cms' : envCredentials() ? 'env' : '', serviceEmail: this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), app = await this.oauthApp(), tok = await this.oauthTok(), method = await this.methodFor(!!sc, !!(app && tok));
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
   async check() {
     const c = await this.config(); await this.useCreds();
-    if (!this.client.configured()) throw new BadRequestException('Chưa cấu hình khóa tài khoản dịch vụ Google trên server.');
+    if (!this.client.configured()) throw new BadRequestException('Chưa cấu hình cách ghi Google Sheet (địa chỉ Apps Script hoặc khóa tài khoản dịch vụ Google).');
     if (!c.spreadsheetId) throw new BadRequestException('Chưa nhập ID Google Sheet.');
     try { const tabs = await this.client.tabs(c.spreadsheetId); const now = nowVN().date, need = [tabTitle(+now.slice(5, 7), +now.slice(0, 4))]; return { ok: true, tabs: tabs.map((t) => t.title), needTabs: need, hasCurrentTab: tabs.some((t) => t.title === need[0]) }; }
     catch (e: any) { throw new BadRequestException(String(e?.message ?? e)); }
@@ -148,6 +269,14 @@ export class SheetSyncController {
   @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b ?? {}); }
   @AdminOnly() @Put('credentials') saveCred(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveCredentials(u, b?.json); }
   @AdminOnly() @Post('credentials/remove') removeCred(@CurrentUser() u: AuthUser) { return this.s.removeCredentials(u); }
+  @AdminOnly() @Put('oauth/app') saveOauthApp(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveOauthApp(u, b ?? {}); }
+  @AdminOnly() @Post('oauth/start') oauthStart(@CurrentUser() u: AuthUser) { return this.s.oauthStart(u); }
+  @Public() @Get('oauth/callback') @Redirect() async oauthCallback(@Query() q: { code?: string; state?: string; error?: string }) { return { url: await this.s.oauthCallback(q ?? {}), statusCode: 302 }; }
+  @AdminOnly() @Post('oauth/disconnect') oauthDisconnect(@CurrentUser() u: AuthUser) { return this.s.oauthDisconnect(u); }
+  @AdminOnly() @Post('oauth/remove') oauthRemove(@CurrentUser() u: AuthUser) { return this.s.oauthRemoveApp(u); }
+  @AdminOnly() @Put('method') setMethod(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setMethod(u, b?.method); }
+  @AdminOnly() @Put('script') saveScript(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveScript(u, b ?? {}); }
+  @AdminOnly() @Post('script/remove') removeScript(@CurrentUser() u: AuthUser) { return this.s.removeScript(u); }
   @AdminOnly() @Post('test') test() { return this.s.check(); }
   @AdminOnly() @Post('preview') preview() { return this.s.run('xem trước', true); }
   @AdminOnly() @Post('run') run() { return this.s.run('bấm tay'); }

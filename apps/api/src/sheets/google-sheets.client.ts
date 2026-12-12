@@ -37,7 +37,7 @@ export class GoogleSheetsClient implements SheetsApi {
   configured() { return !!this.creds(); }
   serviceEmail() { return this.creds()?.client_email ?? ''; }
 
-  private async token(): Promise<string> {
+  protected async token(): Promise<string> {
     if (this.tok.v && Date.now() < this.tok.exp - 60_000) return this.tok.v;
     const c = this.creds(); if (!c) throw new Error('Chưa có khóa tài khoản dịch vụ Google (nhập ở Cài đặt → Cấu hình sân thô).');
     const now = Math.floor(Date.now() / 1000), head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })), claim = b64(JSON.stringify({ iss: c.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
@@ -50,7 +50,7 @@ export class GoogleSheetsClient implements SheetsApi {
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<any> {
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' } });
+    const r = await fetch(`${process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com/v4/spreadsheets'}/${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' } });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 403 ? 'Tài khoản dịch vụ chưa được chia sẻ quyền Chỉnh sửa trên sheet này.' : r.status === 404 ? 'Không tìm thấy sheet (kiểm tra lại ID).' : `Google Sheets lỗi ${r.status}: ${j?.error?.message ?? ''}`);
     return j;
