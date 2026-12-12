@@ -6,7 +6,7 @@ import { jwtSecret } from '../auth/auth.service';
 import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
-import { DesiredLine, SyncState, a1, lineText, periodOf, planTab } from '../common/sheet-plan';
+import { DesiredLine, SyncState, a1, lineText, periodOf, planTab, sameDesired } from '../common/sheet-plan';
 import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
 import { GoogleSheetsClient, SheetsApi, envCredentials } from './google-sheets.client';
@@ -17,7 +17,7 @@ import { OAuthApp, OAuthSheetsClient, OAuthToken, exchangeOAuthCode, oauthAuthUr
 
 const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token';
 type Method = 'google' | 'script' | 'oauth';
-const WINDOW_BACK = 7, WINDOW_AHEAD = 60;
+const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
 export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
@@ -30,17 +30,21 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   private log = new Logger('SheetSync');
   private google = new GoogleSheetsClient(); private script = new AppsScriptClient(); private oauth = new OAuthSheetsClient(); private oauthErr = '';
   client: SheetsApi = this.google;   // thay được khi kiểm thử; có cấu hình Apps Script thì tự chuyển sang script (xem useCreds)
-  private running = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
+  private running = false; private dirty = false; private delayMs = 0; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
   last: SheetStatus | null = null;
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService) {}
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
     onSheetKick(() => this.kick());
+    void this.config().then((c) => { this.delayMs = c.delayMin * 60_000; }).catch(() => undefined);
     this.timers.push(setTimeout(() => void this.run('khởi động'), 45_000), setInterval(() => void this.run('định kỳ'), 120_000));
   }
   onApplicationShutdown() { onSheetKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
-  kick() { if (this.kickT) return; this.kickT = setTimeout(() => { this.kickT = null; void this.run('có thay đổi'); }, 8_000); }
+  /** Có thay đổi lịch sân thô: đồng bộ sau `delayMin` phút (0 = ngay, chỉ chờ ~0,3 giây cho dữ liệu kịp lưu). Nhiều thay đổi liên tiếp được gom; đang chạy thì xếp hàng chạy lại ngay sau đó (không bỏ sót). */
+  kick() { if (this.running) { this.dirty = true; return; } this.schedule(); }
+  private schedule() { if (this.kickT) return; this.kickT = setTimeout(() => { this.kickT = null; void this.run('có thay đổi'); }, Math.max(this.delayMs, KICK_SETTLE_MS)); }
+  private afterRun() { if (this.dirty) { this.dirty = false; this.schedule(); } }
 
   /** Khóa đã nhập ở CMS (lưu mã hóa). Trả null nếu chưa có hoặc không giải mã được (vd đã đổi JWT_SECRET). */
   private async cmsCreds(): Promise<{ client_email: string; private_key: string } | null> {
@@ -186,22 +190,25 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async config() {
-    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string };
-    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim() };
+    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number };
+    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0 };
   }
-  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown }) {
+  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown }) {
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    const prev = ((await this.settings.get<{ method?: string }>(CFG_KEY, null)) ?? {}) as { method?: string };   // giữ nguyên cách ghi đã chọn
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, ...(prev.method ? { method: prev.method } : {}) });
+    const prev = ((await this.settings.get<{ method?: string; delayMin?: number }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number };   // giữ nguyên cách ghi đã chọn và độ trễ nếu không gửi lên
+    let delayMin = Number.isInteger(prev.delayMin) ? (prev.delayMin as number) : 0;
+    if (b.delayMin !== undefined && b.delayMin !== null && b.delayMin !== '') { const n = Number(b.delayMin); if (!Number.isInteger(n) || n < 0 || n > 60) throw new BadRequestException('Độ trễ đồng bộ phải là số phút nguyên từ 0 đến 60 (0 = đồng bộ ngay lập tức).'); delayMin = n; }
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, ...(prev.method ? { method: prev.method } : {}) });
+    this.delayMs = delayMin * 60_000;
     return this.status();
   }
   private async state(): Promise<SyncState> { const s = await this.settings.get<SyncState>(STATE_KEY, null); return s && typeof s === 'object' && s.entries ? s : { entries: {} }; }
 
   async status() {
     const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), app = await this.oauthApp(), tok = await this.oauthTok(), method = await this.methodFor(!!sc, !!(app && tok));
-    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
@@ -239,7 +246,9 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       if (!c.spreadsheetId || !this.client.configured()) return (this.last = { ...base, skipped: 'Chưa cấu hình đủ (khóa Google hoặc ID sheet).' });
       const today = nowVN().date, from = addDays(today, -WINDOW_BACK), to = addDays(today, WINDOW_AHEAD);
       let state = await this.state();
-      const before = JSON.stringify(state), desired = await this.desired(from, to), tabs = await this.client.tabs(c.spreadsheetId);
+      const before = JSON.stringify(state), desired = await this.desired(from, to);
+      if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô: không gọi Google, không đổi "lần chạy gần nhất"
+      const tabs = await this.client.tabs(c.spreadsheetId);
       const months: { y: number; m: number }[] = [];
       for (let d = from; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
       for (const { y, m } of months) {
@@ -258,7 +267,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     } catch (e: any) {
       this.log.warn(`Đồng bộ sheet lỗi: ${e?.message ?? e}`);
       return (this.last = { ...base, ok: false, error: String(e?.message ?? e) });
-    } finally { this.running = false; }
+    } finally { this.running = false; this.afterRun(); }
   }
 }
 

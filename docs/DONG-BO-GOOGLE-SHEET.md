@@ -26,7 +26,12 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 **Nên thử trên một bản sao của sheet LLV trước.** Tab phải tên đúng mẫu `LLV T{tháng}.{yy}` (đổi mẫu bằng biến `SHEETS_TAB_PATTERN`); cột thầy khớp tên thầy trong hệ thống (không phân biệt dấu, hoa thường, bỏ chữ "Thầy": `KHƯƠNG` = `Thầy Khương`).
 
 ## Khi nào ghi
-Ngay sau khi có buổi mới thành chính thức / đổi thầy-xe / hủy (chờ vài giây gom lại), và quét lại định kỳ mỗi 2 phút (cũng bắt các thay đổi ở trang Lịch học).
+- **Ngay khi lưu lịch:** mọi thay đổi buổi sân thô (đăng ký, duyệt, hủy, đổi thầy/xe/giờ, thêm hoặc bớt học viên khỏi buổi, ở trang Lịch học hay do học viên tự đăng ký) đều tự đẩy đồng bộ. Điều chỉnh ở **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → Độ trễ đồng bộ sau khi lưu lịch (phút)**:
+  - **0** (mặc định): ghi ngay khi lưu, thường mất khoảng 1–3 giây (chờ dữ liệu kịp lưu, rồi Google ghi).
+  - **1** (hoặc số phút khác, tối đa 60): ghi sau chừng đó phút kể từ thay đổi đầu tiên; các thay đổi liên tiếp trong lúc chờ được gom vào một lần ghi.
+- Thay đổi xảy ra lúc đang ghi dở sẽ được xếp hàng chạy lại ngay sau đó, không bị sót.
+- Thay đổi **không liên quan sân thô** (lý thuyết, học phí…) không gọi Google: hệ thống so với những gì đã ghi, thấy không đổi thì bỏ qua.
+- Ngoài ra hệ thống vẫn **quét lại mỗi 2 phút** làm lưới an toàn (bắt thay đổi bị sót, ví dụ máy chủ vừa khởi động lại, hoặc người sắp lịch sửa sheet). Có nút **Đồng bộ ngay** để chạy tay.
 
 ## Cách 2: ghi bằng Apps Script (khi tổ chức Google chặn tạo khóa tài khoản dịch vụ)
 Dùng khi chính sách của tổ chức Google Workspace chặn tạo khóa JSON (`iam.managed.disableServiceAccountKeyCreation`) và bạn không có quyền tắt. Cách này **không cần Google Cloud, không cần khóa JSON, không cần chia sẻ sheet cho ai**: một đoạn mã nhỏ gắn trong chính Google Sheet, chạy bằng tài khoản của chủ sheet. Phần xếp lịch và các nguyên tắc an toàn ở trên giữ nguyên.

@@ -12,6 +12,8 @@ import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
 import { BookingService } from '../src/booking/booking.service';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { onSheetKick } from '../src/common/sheet-kick';
 import { AppsScriptClient } from '../src/sheets/apps-script.client';
 import { FakeSheet, SECRET as SCRIPT_SECRET, startAppsScript } from './apps-script-sandbox';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
@@ -3846,6 +3848,28 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       // xóa
       const gone = (await admin.post('/api/sheet-sync/credentials/remove').expect(201)).body; expect(gone).toMatchObject({ configured: false, source: '', serviceEmail: '' }); expect(svc.client.configured()).toBe(false);
     } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
+  });
+
+  it('ĐỒNG BỘ NGAY: độ trễ cấu hình 0–60 phút (mặc định 0) và giữ khi lưu mục khác; mọi ghi vào buổi học (kể cả qua API) đều đẩy đồng bộ, ghi bảng khác thì không', async () => {
+    const appPrisma = app.get(PrismaService); let kicks = 0; const cfg = async () => (await admin.get('/api/sheet-sync').expect(200)).body;
+    await sched.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: 1 }).expect(403); await teacher.put('/api/sheet-sync').send({ delayMin: 1 }).expect(403);
+    try {
+      expect((await cfg()).delayMin).toBe(0);   // mặc định: đồng bộ ngay
+      for (const bad of [-1, 61, 2.5, 'abc', 1e9]) await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: bad }).expect(400);
+      expect((await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: 1 }).expect(200)).body.delayMin).toBe(1);
+      await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: '' }).expect(200); expect((await cfg()).delayMin).toBe(1);   // không gửi delayMin → giữ nguyên
+      expect((await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: '60' }).expect(200)).body.delayMin).toBe(60);
+      expect((await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: 0 }).expect(200)).body.delayMin).toBe(0);
+      // đẩy đồng bộ: buổi học đổi ở bất kỳ đâu
+      onSheetKick(() => { kicks++; });
+      const se = await appPrisma.session.create({ data: { teacherId: ids.teacher, date: dateToDbUtc(d(30)), startTime: '07:30', endTime: '11:00', type: 'Thực hành', category: 'san_tho' } });
+      expect(kicks).toBeGreaterThanOrEqual(1); kicks = 0;
+      await appPrisma.session.update({ where: { id: se.id }, data: { room: 'P1' } }); expect(kicks).toBe(1); kicks = 0;
+      await appPrisma.sessionParticipant.deleteMany({ where: { sessionId: -1 } }); expect(kicks).toBe(1); kicks = 0;
+      await admin.delete(`/api/sessions/${se.id}`).expect(200); expect(kicks).toBeGreaterThanOrEqual(1); kicks = 0;   // hủy ở trang Lịch học (đường API thật)
+      // không liên quan buổi học thì không đẩy
+      await appPrisma.student.count(); await appPrisma.session.findMany({ take: 1 }); await appPrisma.account.updateMany({ where: { id: -1 }, data: {} }); await appPrisma.vehicle.updateMany({ where: { id: -1 }, data: {} }); expect(kicks).toBe(0);
+    } finally { onSheetKick(null); await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', delayMin: 0 }).catch(() => undefined); }
   });
 
   it('OAUTH2 kết nối tài khoản Google: chỉ quản trị bắt đầu; state ký; callback công khai nhưng chỉ nhận state hợp lệ; token lưu mã hóa; ghi qua token; ngắt kết nối thu hồi token', async () => {

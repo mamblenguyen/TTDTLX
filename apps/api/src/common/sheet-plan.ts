@@ -63,6 +63,13 @@ function masterOf(r: number, c: number, merges: Merge[]): { r: number; c: number
   return m ? { r: m.r1, c: m.c1, span: m.r2 - m.r1 > 1 || m.c2 - m.c1 > 1 } : { r, c, span: false };
 }
 
+/** Các dòng cần có (desired) đã đúng bằng những gì hệ thống đã ghi (state) trong cửa sổ [from, to] → không cần đọc/ghi sheet. */
+export function sameDesired(desired: DesiredLine[], state: SyncState, from: string, to: string): boolean {
+  const a = desired.filter((d) => d.date >= from && d.date <= to).map((d) => `${keyOf(d.date, d.period, d.teacherId)}|${d.id}|${d.text}`).sort();
+  const b = Object.entries(state.entries).flatMap(([k, v]) => v.filter((e) => e.date >= from && e.date <= to).map((e) => `${k}|${e.id}|${e.text}`)).sort();
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
 export interface PlanResult { edits: { row: number; col: number; value: string }[]; state: SyncState; conflicts: string[]; written: number; removed: number }
 
 /**

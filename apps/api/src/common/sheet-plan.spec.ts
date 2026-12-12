@@ -1,4 +1,4 @@
-import { DesiredLine, Merge, SyncState, hLabel, keyOf, lineText, locate, normName, planTab } from './sheet-plan';
+import { DesiredLine, Merge, SyncState, hLabel, keyOf, lineText, locate, normName, planTab, sameDesired } from './sheet-plan';
 
 const mkGrid = (): string[][] => [
   ...Array.from({ length: 8 }, () => ['', '', '', '', '', '']),
@@ -81,6 +81,15 @@ describe('sheet-plan', () => {
     const a = khoa('2026-12-02', 'sang', '2:10', 'Học viên A'), b2 = khoa('2026-12-02', 'sang', '2:11', 'Học viên B'), r = run(g, [a, b2], empty());
     const lines = g[15][3].split('\n'); expect(lines).toHaveLength(2); expect(lines[0]).toContain('ghi chú riêng'); expect(lines[1]).toContain('Học viên B'); expect(r.written).toBe(1);
     const r2 = run(g, [], r.state); expect(g[15][3]).toContain('ghi chú riêng'); expect(g[15][3]).not.toContain('Học viên B'); expect(r2.removed).toBe(1);   // chỉ xóa dòng do hệ thống ghi
+  });
+
+  it('so khớp nhanh: dòng cần có đúng bằng dòng đã ghi (trong cửa sổ) thì khỏi đọc/ghi sheet; thêm, bớt hoặc đổi nội dung thì phải chạy', () => {
+    const a = khoa('2026-12-05', 'sang', '1:1', 'A'), b = khoa('2026-12-05', 'chieu', '1:2', 'B'), st = (...l: DesiredLine[]): SyncState => ({ entries: Object.fromEntries(l.map((d) => [`${d.date}|${d.period}|${d.teacherId}`, [{ id: d.id, text: d.text, teacher: d.teacher, date: d.date, period: d.period }]])) });
+    expect(sameDesired([a, b], st(b, a), W.from, W.to)).toBe(true); expect(sameDesired([], empty(), W.from, W.to)).toBe(true);
+    expect(sameDesired([a, b], st(a), W.from, W.to)).toBe(false);   // thêm buổi mới
+    expect(sameDesired([a], st(a, b), W.from, W.to)).toBe(false);   // hủy buổi
+    expect(sameDesired([{ ...a, text: a.text + ' (đổi xe)' }], st(a), W.from, W.to)).toBe(false);   // đổi nội dung (xe/giờ)
+    expect(sameDesired([{ ...a, date: '2027-06-01' }], empty(), W.from, W.to)).toBe(true);   // ngoài cửa sổ thì bỏ qua
   });
 
   it('ô gộp TRỐNG nằm gọn trong ngày: ghi vào ô chính, Sáng + Chiều cùng một ô; chạy lại không đổi; hủy chỉ gỡ đúng dòng của mình', () => {
