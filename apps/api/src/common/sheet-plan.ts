@@ -33,7 +33,7 @@ export interface StateEntry { id: string; text: string; teacher: string; date: s
 export interface SyncState { entries: Record<string, StateEntry[]> }
 export const keyOf = (date: string, period: string, teacherId: number) => `${date}|${period}|${teacherId}`;
 
-interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>> }
+interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>>; headerRow: number }
 
 /** Tìm hàng tiêu đề (cột B = "Buổi", các cột sau là tên thầy) và các dòng Sáng/Chiều/Tối của từng ngày ("T3 (1/12)"). */
 export function locate(grid: string[][], year: number, month: number): Located | null {
@@ -55,7 +55,7 @@ export function locate(grid: string[][], year: number, month: number): Located |
     const p = ({ sang: 'sang', chieu: 'chieu', toi: 'toi' } as Record<string, Period>)[normName(cell(r, 1))];
     if (p && seen[p] === undefined) seen[p] = r;   // lần "Tối" thứ hai là dòng ghi xe → bỏ qua
   }
-  return { cols, rows };
+  return { cols, rows, headerRow: h };
 }
 
 function masterOf(r: number, c: number, merges: Merge[]): { r: number; c: number; span: boolean } {
@@ -71,6 +71,29 @@ export function sameDesired(desired: DesiredLine[], state: SyncState, from: stri
 }
 
 /** Gộp/tách ô cần làm trên sheet (chỉ số 0, cuối loại trừ): tách trước → ghi chữ → gộp sau. */
+/** Giờ của từng buổi khi tính lịch nghỉ (cùng cách chia buổi với xe tắt theo lịch: Sáng < 12:00, Chiều 12:00–17:30, Tối ≥ 17:30). */
+export const LEAVE_RANGE: Record<Period, [string, string]> = { sang: ['00:00', '12:00'], chieu: ['12:00', '17:30'], toi: ['17:30', '23:59'] };
+/** Ô ghi "NGHỈ" (có thể kèm "PHÉP", "CẢ NGÀY"…): một dòng ngắn bắt đầu bằng chữ nghỉ. Dòng dài hay ghi chú khác (DAT, KDC…) không tính. */
+export const isLeaveText = (cell: string): boolean => String(cell ?? '').split('\n').some((l) => l.trim().length > 0 && l.trim().length <= 40 && /^nghi(\s|$|[.,:;!-])/.test(normName(l)));
+export interface LeaveFound { teacher: string; date: string; from: string; to: string; periods: Period[] }
+/** Các khung NGHỈ của từng thầy trên MỘT tab tháng: ô "NGHỈ" (kể cả ô gộp nhiều dòng) → các buổi bị phủ; các buổi liên tục gộp thành một khung giờ. */
+export function findLeaves(grid: string[][], merges: Merge[], year: number, month: number): LeaveFound[] {
+  const loc = locate(grid, year, month); if (!loc) return [];
+  const PER: Period[] = ['sang', 'chieu', 'toi'], out: LeaveFound[] = [];
+  for (const [, col] of loc.cols) {
+    const teacher = String(grid[loc.headerRow]?.[col] ?? '').trim();
+    for (const [date, rows] of loc.rows) {
+      const off = PER.map((p) => { const r = rows[p]; if (r === undefined) return false; const m = masterOf(r, col, merges); return isLeaveText(String(grid[m.r]?.[m.c] ?? '')); });
+      for (let i = 0; i < PER.length; i++) {
+        if (!off[i]) continue;
+        let j = i; while (j + 1 < PER.length && off[j + 1]) j++;
+        out.push({ teacher, date, from: LEAVE_RANGE[PER[i]][0], to: LEAVE_RANGE[PER[j]][1], periods: PER.slice(i, j + 1) }); i = j;
+      }
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.teacher.localeCompare(b.teacher) || a.from.localeCompare(b.from));
+}
+
 export interface LayoutOps { unmerge: Merge[]; merge: Merge[] }
 export interface PlanResult { edits: { row: number; col: number; value: string }[]; state: SyncState; conflicts: string[]; written: number; removed: number; layout: LayoutOps }
 

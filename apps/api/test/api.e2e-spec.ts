@@ -14,6 +14,7 @@ import { BookingService } from '../src/booking/booking.service';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { onSheetKick } from '../src/common/sheet-kick';
+import { availabilityErrors } from '../src/common/rules';
 import { AppsScriptClient } from '../src/sheets/apps-script.client';
 import { FakeSheet, OLD_SCRIPT_CODE, SECRET as SCRIPT_SECRET, startAppsScript } from './apps-script-sandbox';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
@@ -3849,6 +3850,53 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const gone = (await admin.post('/api/sheet-sync/credentials/remove').expect(201)).body; expect(gone).toMatchObject({ configured: false, source: '', serviceEmail: '' }); expect(svc.client.configured()).toBe(false);
     } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
+
+  it('NHẬP LỊCH NGHỈ TỪ SHEET: nhận ô NGHỈ (gộp/lẻ), bỏ qua DAT và thầy không khớp; tạo khung nghỉ đã duyệt, KHÔNG thông báo, KHÔNG đổi buổi đã xếp (chỉ liệt kê); chạy lại không tạo trùng; hệ thống xếp lịch loại thầy nghỉ', async () => {
+    const svc = app.get(SheetSyncService), prevClient = svc.client, SID = 'NghiSheetId1234567890abcdefghij', today = nowVN().date, d1 = addDays(today, 10), d2 = addDays(today, 11), vn = (d: string) => d.slice(0, 10);
+    const mkT = (n: string) => prisma.staff.create({ data: { fullName: n, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } });
+    const t1 = await mkT('Thầy Nghỉ Một'), t2 = await mkT('Thầy Nghỉ Hai'), t3 = await mkT('Thầy Nghỉ Ba'), names = ['Thầy Nghỉ Một', 'Thầy Nghỉ Hai', 'Thầy Nghỉ Ba', 'Thầy Không Có Trong Hệ Thống'];
+    const months = new Set<string>(); for (let i = 0; i <= 60; i++) months.add(addDays(today, i).slice(0, 7));
+    const grids: Record<string, string[][]> = {}, mergesOf: Record<string, { r1: number; c1: number; r2: number; c2: number }[]> = {};
+    for (const ym of months) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7), rows: string[][] = Array.from({ length: 8 }, () => []); rows.push(['', 'Buổi', ...names], ['', 'Buổi', ...names.map(() => '0900')], []); for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) rows.push([`T2 (${day}/${m})`, 'Sáng'], ['', 'Chiều'], ['', 'Tối'], ['', 'Tối']); grids[`LLV T${m}.${String(y % 100).padStart(2, '0')}`] = rows; mergesOf[`LLV T${m}.${String(y % 100).padStart(2, '0')}`] = []; }
+    const at = (date: string, p: 0 | 1 | 2, col: number, text: string, mergeRows = 1) => { const y = +date.slice(0, 4), m = +date.slice(5, 7), dd = +date.slice(8, 10), key = `LLV T${m}.${String(y % 100).padStart(2, '0')}`, g = grids[key], r0 = g.findIndex((r) => String(r[0]).includes(`(${dd}/${m})`)) + p; (g[r0] ??= [])[col] = text; if (mergeRows > 1) mergesOf[key].push({ r1: r0, c1: col, r2: r0 + mergeRows, c2: col + 1 }); };
+    at(d1, 0, 2, 'NGHỈ', 3);   // Thầy Nghỉ Một: cả ngày d1 (ô gộp Sáng+Chiều+Tối)
+    at(d1, 1, 3, 'NGHỈ PHÉP');   // Thầy Nghỉ Hai: chỉ buổi Chiều d1 (ô lẻ)
+    at(d2, 0, 4, 'NGHỈ'); at(d2, 0, 2, '7h30-17h30 | DAT | Anh Hiếu | - | BK1 | - | - | -');   // Thầy Nghỉ Ba: d2 Sáng (đã có khung nghỉ trong hệ thống); DAT của Thầy Một: không phải nghỉ
+    at(d1, 0, 5, 'NGHỈ');   // thầy không có trong hệ thống
+    const fake: SheetsApi = { configured: () => true, serviceEmail: () => 'bot@x.iam.gserviceaccount.com', tabs: async () => Object.keys(grids).map((title) => ({ title, merges: mergesOf[title] })), values: async (_i, tab) => grids[tab].map((r) => [...r]), write: async () => { throw new Error('KHÔNG được ghi sheet khi nhập lịch nghỉ'); } };
+    const manual = await prisma.teacherSlot.create({ data: { teacherId: t3.id, slotType: 'unavailable', dateFrom: dateToDbUtc(d2), dateTo: dateToDbUtc(d2), timeFrom: '00:00', timeTo: '23:59', status: 'approved', reason: 'nghỉ đã nhập trong hệ thống' } });
+    const sess1 = await prisma.session.create({ data: { teacherId: t1.id, date: dateToDbUtc(d1), startTime: '07:30', endTime: '11:00', type: 'Thực hành', category: 'san_tho', studentId: ids.studentA } }), sess2 = await prisma.session.create({ data: { teacherId: t2.id, date: dateToDbUtc(d1), startTime: '07:30', endTime: '11:00', type: 'Thực hành', category: 'san_tho', studentId: ids.studentA } });
+    const notes = () => prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: { in: [t1.id, t2.id, t3.id] } } });
+    try {
+      for (const [m, p] of [['post', '/api/sheet-sync/leaves/preview'], ['post', '/api/sheet-sync/leaves/import']] as const) { await (request(app.getHttpServer()) as any)[m](p).expect(401); await (sched as any)[m](p).expect(403); await (teacher as any)[m](p).expect(403); }
+      await admin.post('/api/sheet-sync/leaves/preview').expect(400);   // chưa cấu hình cách ghi / ID sheet
+      svc.client = fake; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: SID }).expect(200);
+      const pv = (await admin.post('/api/sheet-sync/leaves/preview').expect(201)).body, mine = (id: number | null, d: string) => pv.items.filter((i: any) => i.teacherId === id && i.date === d);
+      expect(mine(t1.id, d1)).toMatchObject([{ from: '00:00', to: '23:59', state: 'moi' }]); expect(mine(t2.id, d1)).toMatchObject([{ from: '12:00', to: '17:30', state: 'moi' }]); expect(mine(t3.id, d2)).toMatchObject([{ state: 'da_co' }]);
+      expect(pv.items.some((i: any) => i.teacherId === t1.id && i.date === d2)).toBe(false);   // DAT không phải nghỉ
+      expect(pv.unmatched).toEqual(['Thầy Không Có Trong Hệ Thống']); expect(pv.items.find((i: any) => i.state === 'khong_khop')).toMatchObject({ teacherId: null, date: d1 });
+      expect(mine(t1.id, d1)[0].conflicts).toEqual([expect.objectContaining({ id: sess1.id, time: '07:30–11:00' })]); expect(mine(t2.id, d1)[0].conflicts).toEqual([]);   // buổi Sáng của Thầy Hai không trùng khung Chiều
+      expect(pv.summary).toMatchObject({ moi: 2, da_co: 1, khong_khop: 1, trung_buoi: 1 });
+      expect(await prisma.teacherSlot.count({ where: { reason: { startsWith: 'NGHỈ (nhập từ Google Sheet' } } })).toBe(0);   // xem trước không tạo gì
+      // nhập: chỉ tạo 2 khung mới, đã duyệt; không thông báo; không đổi buổi đã xếp
+      const n0 = await notes(), imp = (await admin.post('/api/sheet-sync/leaves/import').expect(201)).body;
+      expect(imp.created).toBe(2); expect(imp.summary).toMatchObject({ tao_moi: 2, trung_buoi: 1 }); expect(imp.createdItems).toHaveLength(2);
+      const made = await prisma.teacherSlot.findMany({ where: { reason: 'NGHỈ (nhập từ Google Sheet LLV)' }, orderBy: { teacherId: 'asc' } }); expect(made).toHaveLength(2);
+      expect(made.map((x) => [x.teacherId, x.slotType, x.status, x.timeFrom, x.timeTo, x.dateFrom.toISOString().slice(0, 10), x.dateTo.toISOString().slice(0, 10)])).toEqual([[t1.id, 'unavailable', 'approved', '00:00', '23:59', vn(d1), vn(d1)], [t2.id, 'unavailable', 'approved', '12:00', '17:30', vn(d1), vn(d1)]]);
+      expect(await notes()).toBe(n0);   // không gửi thông báo cho thầy
+      expect(await prisma.session.count({ where: { id: { in: [sess1.id, sess2.id] } } })).toBe(2);   // buổi đã xếp giữ nguyên (người sắp lịch tự chỉnh)
+      expect((await prisma.session.findUniqueOrThrow({ where: { id: sess1.id } })).teacherId).toBe(t1.id);
+      // chạy lại: không tạo trùng
+      const again = (await admin.post('/api/sheet-sync/leaves/import').expect(201)).body; expect(again.created).toBe(0); expect(again.summary).toMatchObject({ da_co: 3, moi: 0 }); expect(await prisma.teacherSlot.count({ where: { reason: 'NGHỈ (nhập từ Google Sheet LLV)' } })).toBe(2);
+      // hệ thống xếp lịch coi thầy đã nghỉ: sáng d1 của Thầy Một bị loại, Thầy Hai buổi sáng vẫn nhận được (chỉ nghỉ Chiều)
+      const lite = async (tid: number) => (await prisma.teacherSlot.findMany({ where: { teacherId: tid } })).map((x) => ({ slotType: x.slotType, timeFrom: x.timeFrom, timeTo: x.timeTo, dateFrom: x.dateFrom.toISOString().slice(0, 10), dateTo: x.dateTo.toISOString().slice(0, 10), weekdays: x.weekdays, status: x.status }));
+      expect(availabilityErrors(await lite(t1.id), d1, '07:30', '09:00')).toContain('Giáo viên đã có lịch nghỉ/không nhận dạy.'); expect(availabilityErrors(await lite(t2.id), d1, '07:30', '09:00')).toEqual([]); expect(availabilityErrors(await lite(t2.id), d1, '13:00', '15:00')).not.toEqual([]);
+    } finally {
+      svc.client = prevClient; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined);
+      await prisma.session.deleteMany({ where: { id: { in: [sess1.id, sess2.id] } } }).catch(() => undefined); await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: [t1.id, t2.id, t3.id] } } }).catch(() => undefined);
+      await prisma.notification.deleteMany({ where: { recipientRole: 'giao_vien', recipientId: { in: [t1.id, t2.id, t3.id] } } }).catch(() => undefined); await prisma.staff.deleteMany({ where: { id: { in: [t1.id, t2.id, t3.id] } } }).catch(() => undefined);
+    }
+  }, 90000);
 
   it('TỰ GỘP Ô (qua mã Apps Script thật): 2 buổi sân thô liên tục của cùng một thầy gộp thành một ô; chạy lại không đổi; hủy một buổi thì tách lại; tắt công tắc thì không gộp', async () => {
     const svc = app.get(SheetSyncService), prevClient = svc.client, SID = 'GopOSheetId1234567890abcdefghi', day = addDays(nowVN().date, 25), [y, mo, dd] = day.split('-').map(Number), title = `LLV T${mo}.${String(y % 100).padStart(2, '0')}`;
