@@ -3848,6 +3848,71 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     } finally { await admin.post('/api/sheet-sync/credentials/remove').catch(() => undefined); }
   });
 
+  it('OAUTH2 kết nối tài khoản Google: chỉ quản trị bắt đầu; state ký; callback công khai nhưng chỉ nhận state hợp lệ; token lưu mã hóa; ghi qua token; ngắt kết nối thu hồi token', async () => {
+    const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), CID = '123456-abc.apps.googleusercontent.com', CSEC = 'GOCSPX-bi-mat-thu-nghiem-1', RT = 'rt-bi-mat-1', AT = 'at-truy-cap-1', SID = 'OauthSheetId1234567890abcdefgh';
+    const seen: { path: string; form?: Record<string, string>; auth?: string }[] = []; let reply = (_f: Record<string, string>): { status: number; body: any } => ({ status: 200, body: { access_token: AT, expires_in: 3600, refresh_token: RT, id_token: 'x.' + Buffer.from(JSON.stringify({ email: 'info@truyenthong365.vn' })).toString('base64url') + '.y' } });
+    const now = nowVN().date, title = `LLV T${+now.slice(5, 7)}.${now.slice(2, 4)}`;
+    const google = nodeHttp.createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+      const rec: any = { path: String(req.url), auth: req.headers.authorization }; if (req.method === 'POST') rec.form = Object.fromEntries(new URLSearchParams(b)); seen.push(rec);
+      const send = (st: number, j: unknown) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
+      if (req.url === '/token') { const r = reply(rec.form); return send(r.status, r.body); }
+      if (req.url === '/revoke') return send(200, {});
+      if (String(req.url).startsWith('/sheets/')) return send(200, { sheets: [{ properties: { title }, merges: [] }] });
+      send(404, {});
+    }); });
+    await new Promise<void>((ok) => google.listen(0, '127.0.0.1', () => ok())); const base = `http://127.0.0.1:${(google.address() as any).port}`;
+    const env0 = { w: process.env.WEB_ORIGIN, t: process.env.GOOGLE_OAUTH_TOKEN_URL, r: process.env.GOOGLE_OAUTH_REVOKE_URL, s: process.env.SHEETS_API_BASE };
+    process.env.WEB_ORIGIN = 'https://lich.example.com'; process.env.GOOGLE_OAUTH_TOKEN_URL = `${base}/token`; process.env.GOOGLE_OAUTH_REVOKE_URL = `${base}/revoke`; process.env.SHEETS_API_BASE = `${base}/sheets`;
+    const stateOf = (url: string) => new URL(url).searchParams.get('state')!, back = (r: any) => String(r.headers.location);
+    try {
+      // quyền: chỉ quản trị; callback là đường công khai (không cần đăng nhập) nhưng không có state hợp lệ thì không làm được gì
+      for (const [m, p] of [['put', '/api/sheet-sync/oauth/app'], ['post', '/api/sheet-sync/oauth/start'], ['post', '/api/sheet-sync/oauth/disconnect'], ['post', '/api/sheet-sync/oauth/remove']] as const) { await (anon() as any)[m](p).send({ clientId: CID, clientSecret: CSEC }).expect(401); await (sched as any)[m](p).send({ clientId: CID, clientSecret: CSEC }).expect(403); await (teacher as any)[m](p).expect(403); }
+      await admin.post('/api/sheet-sync/oauth/start').expect(400);   // chưa lưu Client ID/secret
+      for (const b of [{}, { clientId: 'abc', clientSecret: CSEC }, { clientId: CID, clientSecret: 'ngan' }, { clientId: 'x.apps.googleusercontent.com', clientSecret: CSEC }]) await admin.put('/api/sheet-sync/oauth/app').send(b).expect(400);
+      const s1 = (await admin.put('/api/sheet-sync/oauth/app').send({ clientId: CID, clientSecret: CSEC }).expect(200)).body;
+      expect(s1.oauth).toMatchObject({ hasApp: true, clientId: CID, connected: false, redirectUri: 'https://lich.example.com/api/sheet-sync/oauth/callback' }); expect(JSON.stringify(s1)).not.toContain(CSEC); expect(s1.method).not.toBe('oauth');
+      // bắt đầu: địa chỉ đồng ý của Google đủ tham số
+      const st1 = (await admin.post('/api/sheet-sync/oauth/start').expect(201)).body; const q = new URL(st1.url).searchParams;
+      expect(q.get('client_id')).toBe(CID); expect(q.get('redirect_uri')).toBe('https://lich.example.com/api/sheet-sync/oauth/callback'); expect(q.get('access_type')).toBe('offline'); expect(q.get('scope')).toContain('auth/spreadsheets'); expect(st1.url).not.toContain(CSEC);
+      // callback sai: không state / state giả / Google báo từ chối → chuyển về trang cài đặt kèm lỗi, không lưu token
+      let r = await anon().get('/api/sheet-sync/oauth/callback').query({ code: 'ma-1' }).expect(302); expect(back(r)).toBe('/admin/cai-dat-san-tho?oauth=loi'); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth.lastError).toContain('hết hạn hoặc không hợp lệ');
+      await anon().get('/api/sheet-sync/oauth/callback').query({ code: 'ma-1', state: stateOf(st1.url).replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) }).expect(302); expect(seen.filter((x) => x.path === '/token')).toHaveLength(0);   // chưa hề gọi Google
+      r = await anon().get('/api/sheet-sync/oauth/callback').query({ error: 'access_denied', state: stateOf(st1.url) }).expect(302); expect(back(r)).toBe('/admin/cai-dat-san-tho?oauth=loi'); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth).toMatchObject({ connected: false, lastError: 'Bạn đã không cho phép truy cập.' });
+      // Google từ chối đổi mã → báo lỗi, không lưu
+      reply = () => ({ status: 400, body: { error: 'redirect_uri_mismatch' } }); r = await anon().get('/api/sheet-sync/oauth/callback').query({ code: 'ma-2', state: stateOf(st1.url) }).expect(302); expect(back(r)).toContain('oauth=loi'); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth).toMatchObject({ connected: false }); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth.lastError).toContain('không khớp');
+      // callback đúng: lưu token (mã hóa), chuyển sang dùng OAuth2
+      reply = () => ({ status: 200, body: { access_token: AT, expires_in: 3600, refresh_token: RT, id_token: 'x.' + Buffer.from(JSON.stringify({ email: 'info@truyenthong365.vn' })).toString('base64url') + '.y' } }); seen.length = 0;
+      r = await anon().get('/api/sheet-sync/oauth/callback').query({ code: 'ma-3', state: stateOf(st1.url) }).expect(302); expect(back(r)).toBe('/admin/cai-dat-san-tho?oauth=ok');
+      expect(seen.find((x) => x.path === '/token')!.form).toMatchObject({ code: 'ma-3', client_id: CID, client_secret: CSEC, grant_type: 'authorization_code', redirect_uri: 'https://lich.example.com/api/sheet-sync/oauth/callback' });
+      const s2 = (await admin.get('/api/sheet-sync').expect(200)).body; expect(s2).toMatchObject({ method: 'oauth', source: 'oauth', configured: true, hasOauth: true, oauth: { connected: true, email: 'info@truyenthong365.vn', lastError: '' } });
+      const body2 = JSON.stringify(s2); for (const secret of [CSEC, RT, AT]) expect(body2).not.toContain(secret);
+      for (const key of ['option:sheet_sync_oauth_app', 'option:sheet_sync_oauth_token']) { const rows = await prisma.dataVersion.findMany({ where: { moduleName: key } }); expect(rows.length).toBeGreaterThan(0); for (const x of rows) { const t = JSON.stringify(x.snapshot); for (const secret of [CSEC, RT, CID]) expect(t).not.toContain(secret); expect(String(x.snapshot).startsWith('v1:') || x.snapshot === '').toBe(true); } }
+      const audit = JSON.stringify(await prisma.auditLog.findMany({ where: { moduleName: 'dong-bo-google-sheet' } })); for (const secret of [CSEC, RT, AT]) expect(audit).not.toContain(secret);
+      // ghi qua token: kiểm tra kết nối dùng token làm mới → token truy cập, gửi kèm Bearer
+      expect(svc.client.configured()).toBe(true); expect(svc.client.serviceEmail()).toBe('');
+      await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: SID }).expect(200); seen.length = 0;
+      expect((await admin.post('/api/sheet-sync/test').expect(201)).body).toMatchObject({ ok: true, hasCurrentTab: true });
+      expect(seen.find((x) => x.path === '/token')!.form).toEqual({ grant_type: 'refresh_token', refresh_token: RT, client_id: CID, client_secret: CSEC }); expect(seen.find((x) => x.path.startsWith('/sheets/'))!.auth).toBe('Bearer ' + AT);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body.method).toBe('oauth');   // lưu cài đặt khác không đổi cách đã chọn
+      // quyền bị thu hồi bên Google: báo rõ để kết nối lại
+      (svc as any).oauth.setOAuth(null, null); reply = () => ({ status: 400, body: { error: 'invalid_grant' } });
+      const bad = await admin.post('/api/sheet-sync/test').expect(400); expect(bad.body.message).toContain('Kết nối lại tài khoản Google');
+      // đổi sang ứng dụng OAuth khác thì token cũ bị bỏ (không dùng lẫn)
+      await admin.put('/api/sheet-sync/oauth/app').send({ clientId: '999999-xyz.apps.googleusercontent.com', clientSecret: CSEC }).expect(200); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth).toMatchObject({ hasApp: true, connected: false, clientId: '999999-xyz.apps.googleusercontent.com' });
+      // kết nối lại → ngắt kết nối: thu hồi token ở Google, bỏ token, giữ Client ID/secret; chọn cách này khi chưa kết nối bị từ chối
+      reply = () => ({ status: 200, body: { access_token: AT, expires_in: 3600, refresh_token: RT, id_token: '' } });
+      const st2 = (await admin.post('/api/sheet-sync/oauth/start').expect(201)).body; await anon().get('/api/sheet-sync/oauth/callback').query({ code: 'ma-4', state: stateOf(st2.url) }).expect(302); expect((await admin.get('/api/sheet-sync').expect(200)).body.oauth).toMatchObject({ connected: true, email: '' });
+      seen.length = 0; const off = (await admin.post('/api/sheet-sync/oauth/disconnect').expect(201)).body; expect(off.oauth).toMatchObject({ hasApp: true, connected: false }); expect(off).toMatchObject({ configured: false, source: '' });
+      expect(seen.find((x) => x.path === '/revoke')!.form).toEqual({ token: RT });
+      await admin.put('/api/sheet-sync/method').send({ method: 'oauth' }).expect(400);
+      const gone = (await admin.post('/api/sheet-sync/oauth/remove').expect(201)).body; expect(gone.oauth).toMatchObject({ hasApp: false, connected: false, clientId: '' });
+    } finally {
+      await admin.post('/api/sheet-sync/oauth/remove').catch(() => undefined); await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '' }).catch(() => undefined);
+      for (const [k, v] of Object.entries({ WEB_ORIGIN: env0.w, GOOGLE_OAUTH_TOKEN_URL: env0.t, GOOGLE_OAUTH_REVOKE_URL: env0.r, SHEETS_API_BASE: env0.s })) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+      await new Promise<void>((r2) => google.close(() => r2()));
+    }
+  }, 60000);
+
   it('APPS SCRIPT nhập trong CMS: chỉ quản trị; chỉ nhận địa chỉ script.google.com; mã bí mật hợp lệ; lưu mã hóa, không trả lại; được ưu tiên hơn khóa Google; xóa được', async () => {
     const anon = () => request(app.getHttpServer()), svc = app.get(SheetSyncService), URL = 'https://script.google.com/macros/s/AKfycbxThuNghiem123/exec', SECRET = 'MaBiMat1234567890abcd';
     await anon().put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(401); await sched.put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(403); await teacher.put('/api/sheet-sync/script').send({ url: URL, secret: SECRET }).expect(403); await teacher.post('/api/sheet-sync/script/remove').expect(403); await anon().post('/api/sheet-sync/script/remove').expect(401);

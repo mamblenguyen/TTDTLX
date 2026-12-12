@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { AppsScriptBox } from './AppsScriptBox';
+import { OAuthBox, type OAuthState } from './OAuthBox';
 
 interface Last { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
-interface Status { configured: boolean; method: 'google' | 'script'; hasScript: boolean; hasKey: boolean; keySource: string; source: string; scriptHost?: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
+type Method = 'google' | 'script' | 'oauth';
+const NAME: Record<Method, string> = { google: 'Khóa tài khoản dịch vụ Google', script: 'Apps Script', oauth: 'OAuth2 (tài khoản Google)' };
+interface Status { configured: boolean; method: Method; hasScript: boolean; hasOauth: boolean; oauth: OAuthState; hasKey: boolean; keySource: string; source: string; scriptHost?: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: ghi lịch sân thô ra Google Sheet LLV (chỉ quản trị). Khóa tài khoản dịch vụ nằm trong cấu hình server, không nhập ở đây. */
@@ -18,7 +21,8 @@ export function SheetSyncCard() {
     const j: Status = await r.json(); setSt(j); setId(j.spreadsheetId); setOn(j.enabled); setRes(j.last);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const [view, setView] = useState<'google' | 'script' | null>(null), cur = view ?? st?.method ?? 'google';
+  const [view, setView] = useState<Method | null>(null), cur: Method = view ?? st?.method ?? 'google';
+  useEffect(() => { const p = new URLSearchParams(window.location.search).get('oauth'); if (p) { setView('oauth'); window.history.replaceState(null, '', window.location.pathname); if (p === 'ok') setMsg({ t: 'Đã kết nối tài khoản Google. Hệ thống chuyển sang ghi bằng OAuth2.' }); } }, []);   // quay về từ trang đồng ý của Google
 
   async function call(key: string, path: string, method = 'POST', body?: object) {
     setBusy(key); setMsg(null);
@@ -30,7 +34,7 @@ export function SheetSyncCard() {
   const saveKey = async () => { const j = await call('key', '/credentials', 'PUT', { json: keyText }); if (j) { setSt(j); setKeyText(''); setEditKey(false); setMsg({ t: 'Đã lưu khóa (mã hóa trong hệ thống). Hãy chia sẻ Google Sheet cho email bên dưới rồi bấm Kiểm tra kết nối.' }); } };
   const removeKey = async () => { if (!window.confirm('Xóa khóa Google đã lưu? Đồng bộ sẽ dừng cho tới khi nhập khóa mới.')) return; const j = await call('key', '/credentials/remove'); if (j) { setSt(j); setOn(false); setMsg({ t: 'Đã xóa khóa.' }); } };
   const pickFile = async (f: File | undefined) => { if (f) setKeyText(await f.text()); };
-  const choose = async (m: 'google' | 'script') => { const j = await call('method', '/method', 'PUT', { method: m }); if (j) { setSt(j); setView(null); setMsg({ t: m === 'script' ? 'Đã chọn ghi bằng Apps Script.' : 'Đã chọn ghi bằng khóa tài khoản dịch vụ Google.' }); } };
+  const choose = async (m: Method) => { const j = await call('method', '/method', 'PUT', { method: m }); if (j) { setSt(j); setView(null); setMsg({ t: `Đã chọn ghi bằng ${NAME[m]}.` }); } };
   const save = async () => { const j = await call('save', '', 'PUT', { enabled: on, spreadsheetId: id }); if (j) { setSt(j); setId(j.spreadsheetId); setMsg({ t: 'Đã lưu.' }); } };
   const test = async () => { const j = await call('test', '/test'); if (j) { setTabs(j.tabs); setMsg(j.hasCurrentTab ? { t: `Kết nối được. Có ${j.tabs.length} tab, đã thấy tab của tháng này.` } : { t: `Kết nối được nhưng chưa thấy tab của tháng này (cần tab "${j.needTabs[0]}").`, bad: true }); } };
   const preview = async () => { const j = await call('preview', '/preview'); if (j) { setRes(j); setMsg(j.error ? { t: j.error, bad: true } : j.skipped ? { t: j.skipped, bad: true } : { t: `Xem trước: sẽ ghi ${j.written} dòng, xóa ${j.removed} dòng. Chưa ghi gì vào sheet.` }); } };
@@ -44,16 +48,17 @@ export function SheetSyncCard() {
       <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3 text-[13px]">
         <p className="m-0 font-bold text-slate-700">Cách ghi Google Sheet</p>
         <div className="mt-2 flex flex-wrap gap-2" role="tablist">
-          {(['google', 'script'] as const).map((m) => (
+          {(['google', 'script', 'oauth'] as const).map((m) => (
             <button key={m} type="button" role="tab" aria-selected={cur === m} onClick={() => setView(m)} className={`min-h-[40px] rounded-lg border px-3 text-left text-sm font-bold ${cur === m ? 'border-brand bg-slate-100 text-slate-900' : 'border-slate-300 bg-white text-slate-600'}`}>
-              {m === 'google' ? 'Khóa tài khoản dịch vụ Google' : 'Apps Script'}
-              <span className="ml-2 text-xs font-normal">{(m === 'google' ? st.hasKey : st.hasScript) ? 'đã cấu hình' : 'chưa cấu hình'}{st.method === m && st.configured ? ' · ĐANG DÙNG' : ''}</span>
+              {NAME[m]}
+              <span className="ml-2 text-xs font-normal">{(m === 'google' ? st.hasKey : m === 'script' ? st.hasScript : st.hasOauth) ? 'đã cấu hình' : 'chưa cấu hình'}{st.method === m && st.configured ? ' · ĐANG DÙNG' : ''}</span>
             </button>
           ))}
         </div>
-        <p className="mb-0 mt-2 text-slate-600">{!st.configured ? 'Chưa có cách ghi nào được cấu hình.' : st.method === 'script' ? 'Đang ghi bằng Apps Script.' : 'Đang ghi bằng khóa tài khoản dịch vụ Google.'} Có thể cấu hình cả hai (giữ riêng) và chọn một trong hai để dùng; nhập xong cách nào thì hệ thống chuyển sang dùng cách đó.</p>
-        {cur !== st.method && (cur === 'google' ? st.hasKey : st.hasScript) ? <div className="mt-2"><Button size="sm" onClick={() => void choose(cur)} disabled={!!busy}>{busy === 'method' ? 'Đang chuyển…' : 'Dùng cách này'}</Button></div> : null}
+        <p className="mb-0 mt-2 text-slate-600">{!st.configured ? 'Chưa có cách ghi nào được cấu hình.' : `Đang ghi bằng ${NAME[st.method]}.`} Có thể cấu hình cả ba (giữ riêng) và chọn một để dùng; nhập xong cách nào thì hệ thống chuyển sang dùng cách đó.</p>
+        {cur !== st.method && (cur === 'google' ? st.hasKey : cur === 'script' ? st.hasScript : st.hasOauth) ? <div className="mt-2"><Button size="sm" onClick={() => void choose(cur)} disabled={!!busy}>{busy === 'method' ? 'Đang chuyển…' : 'Dùng cách này'}</Button></div> : null}
       </div>
+      {cur === 'oauth' ? <OAuthBox oauth={st.oauth} onChange={(j) => { setSt(j); setView(null); setMsg(null); }} /> : null}
       {cur === 'script' ? <AppsScriptBox has={st.hasScript} host={st.scriptHost ?? ''} onChange={(j) => { setSt(j); setView(null); setMsg(null); }} /> : null}
       <div className={`mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[13px] ${cur === 'google' ? '' : 'hidden'}`}>
         <p className="m-0 font-bold text-slate-700">Khóa tài khoản dịch vụ Google</p>

@@ -44,3 +44,20 @@ Lưu ý:
 - Mỗi lần **sửa** mã Apps Script phải **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**, nếu không bản cũ vẫn chạy.
 - Địa chỉ và mã bí mật được mã hóa trước khi lưu (như khóa Google) và không bao giờ hiện lại. Đổi mã: sửa trong Apps Script, triển khai bản mới, rồi lưu lại ở hệ thống.
 - **Chọn cách ghi ngay trong CMS:** có thể cấu hình **cả hai** (khóa tài khoản dịch vụ Google và Apps Script), mỗi cách giữ riêng, rồi chọn một trong hai ở mục **Cách ghi Google Sheet** (nút **Dùng cách này**). Nhập xong cách nào thì hệ thống chuyển sang dùng cách đó; đổi qua lại không mất cấu hình. Chỉ chọn được cách đã cấu hình. Xóa cấu hình của cách đang dùng thì hệ thống quay về cách còn lại (nếu có).
+
+## Cách 3: OAuth2 (ghi bằng chính tài khoản Google của chủ sheet)
+Dùng khi không tạo được khóa tài khoản dịch vụ (cách 1) và không muốn dùng Apps Script (cách 2). Hệ thống ghi vào sheet **với tư cách một tài khoản Google** sau khi quản trị bấm "Kết nối tài khoản Google" một lần. Hệ thống giữ token làm mới (mã hóa) và tự lấy token truy cập khi cần. Chỉ xin quyền Google Sheets (và email để hiển thị tài khoản đã kết nối).
+
+Điều kiện: server phải có biến `WEB_ORIGIN` đúng địa chỉ website (đã có sẵn vì dùng cho link đăng ký sân thô). Địa chỉ chuyển hướng cần khai ở Google là `<WEB_ORIGIN>/api/sheet-sync/oauth/callback` (CMS hiện sẵn địa chỉ này kèm nút sao chép).
+
+1. **Google Cloud Console** (đăng nhập bằng tài khoản chủ sheet) → chọn dự án → **APIs & Services → Library → Google Sheets API → Enable**.
+2. **OAuth consent screen** (hoặc *Google Auth platform*): đặt tên ứng dụng và email hỗ trợ. Loại người dùng chọn **Internal** (chỉ trong tổ chức) nếu có: không cần Google xét duyệt, quyền không bị hết hạn. Nếu chỉ chọn được **External**: để chế độ *Testing*, thêm email tài khoản chủ sheet vào **Test users**; chế độ này Google tự hết hạn quyền sau **7 ngày** nên phải kết nối lại.
+3. **Credentials / Clients → Create client → Web application**. Ở **Authorized redirect URIs** dán đúng địa chỉ chuyển hướng ở trên → **Create** → sao chép **Client ID** và **Client secret**. (Việc tạo OAuth client không bị chính sách chặn *khóa tài khoản dịch vụ* của tổ chức, nhưng quản trị Workspace vẫn có thể giới hạn ứng dụng bên thứ ba bằng cài đặt riêng.)
+4. Vào **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → Cách ghi → OAuth2**: dán Client ID và Client secret → **Lưu** → **Kết nối tài khoản Google** → chọn **tài khoản chủ sheet** → **Cho phép** (nếu Google cảnh báo "ứng dụng chưa được xác minh": Nâng cao → Tiếp tục, vì đây là ứng dụng của chính bạn). Xong sẽ quay về trang cài đặt, hiện "Đã kết nối tài khoản …" và hệ thống chuyển sang dùng cách này.
+5. Dán đường dẫn/ID sheet → **Lưu** → **Kiểm tra kết nối** → **Xem trước** → bật đồng bộ như các cách trên.
+
+Lưu ý:
+- Tài khoản đã kết nối phải là **chủ hoặc người chỉnh sửa** của sheet (không cần chia sẻ cho ai khác).
+- Mất quyền (tài khoản đổi mật khẩu thu hồi, quản trị gỡ ứng dụng, token hết hạn 7 ngày ở chế độ Testing…): "Kiểm tra kết nối" báo *"Kết nối lại tài khoản Google"*; bấm **Kết nối lại** là xong.
+- **Ngắt kết nối** thu hồi quyền ở Google và xóa token; Client ID/secret được giữ lại. **Xóa cấu hình** xóa cả hai. Đổi sang Client ID khác thì token cũ bị bỏ.
+- Quyền chọn cách ghi (khóa Google / Apps Script / OAuth2) ở mục **Cách ghi Google Sheet**: cấu hình được cả ba, giữ riêng, chuyển qua lại không mất; nhập hoặc kết nối xong cách nào thì chuyển sang dùng cách đó.
