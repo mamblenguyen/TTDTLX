@@ -63,14 +63,23 @@ function masterOf(r: number, c: number, merges: Merge[]): { r: number; c: number
   return m ? { r: m.r1, c: m.c1, span: m.r2 - m.r1 > 1 || m.c2 - m.c1 > 1 } : { r, c, span: false };
 }
 
-export interface PlanResult { edits: { row: number; col: number; value: string }[]; state: SyncState; conflicts: string[]; written: number; removed: number }
+/** Các dòng cần có (desired) đã đúng bằng những gì hệ thống đã ghi (state) trong cửa sổ [from, to] → không cần đọc/ghi sheet. */
+export function sameDesired(desired: DesiredLine[], state: SyncState, from: string, to: string): boolean {
+  const a = desired.filter((d) => d.date >= from && d.date <= to).map((d) => `${keyOf(d.date, d.period, d.teacherId)}|${d.id}|${d.text}`).sort();
+  const b = Object.entries(state.entries).flatMap(([k, v]) => v.filter((e) => e.date >= from && e.date <= to).map((e) => `${k}|${e.id}|${e.text}`)).sort();
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/** Gộp/tách ô cần làm trên sheet (chỉ số 0, cuối loại trừ): tách trước → ghi chữ → gộp sau. */
+export interface LayoutOps { unmerge: Merge[]; merge: Merge[] }
+export interface PlanResult { edits: { row: number; col: number; value: string }[]; state: SyncState; conflicts: string[]; written: number; removed: number; layout: LayoutOps }
 
 /**
  * Tính các thay đổi cho MỘT tab (tháng month/năm year). Chỉ xử lý các dòng thuộc tháng của tab và nằm trong cửa sổ [from, to].
  * `grid` được cập nhật tại chỗ theo các thay đổi (để chạy lại ngay sau đó không ra thay đổi: idempotent).
  */
-export function planTab(o: { year: number; month: number; grid: string[][]; merges: Merge[]; desired: DesiredLine[]; state: SyncState; from: string; to: string }): PlanResult {
-  const res: PlanResult = { edits: [], state: { entries: { ...o.state.entries } }, conflicts: [], written: 0, removed: 0 };
+export function planTab(o: { year: number; month: number; grid: string[][]; merges: Merge[]; desired: DesiredLine[]; state: SyncState; from: string; to: string; /** cho phép tự gộp/tách ô theo buổi liên tục (cần client hỗ trợ) */ layout?: boolean }): PlanResult {
+  const res: PlanResult = { edits: [], state: { entries: { ...o.state.entries } }, conflicts: [], written: 0, removed: 0, layout: { unmerge: [], merge: [] } };
   const loc = locate(o.grid, o.year, o.month), prefix = `${o.year}-${String(o.month).padStart(2, '0')}-`;
   const inTab = (date: string) => date.startsWith(prefix) && date >= o.from && date <= o.to;
   const want = new Map<string, DesiredLine[]>();
@@ -78,6 +87,51 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
   const keys = new Set<string>([...want.keys(), ...Object.entries(o.state.entries).filter(([, v]) => v[0] && inTab(v[0].date)).map(([k]) => k)]);
   if (!loc) { if (keys.size) res.conflicts.push('Không nhận ra cấu trúc tab (cần dòng tiêu đề có "Buổi" và tên các thầy).'); return res; }
 
+  // dòng do chính hệ thống đã ghi (chưa bị sửa tay) + dòng vừa ghi trong lượt này: ô gộp chỉ chứa những dòng này vẫn dùng được
+  const mine = new Set<string>(Object.values(o.state.entries).flatMap((v) => v.filter((e) => !e.manual).map((e) => e.text)));
+  // ---- tự gộp/tách ô: các buổi sân thô LIÊN TỤC của cùng một thầy trong ngày (Sáng+Chiều, Chiều+Tối, cả ba) thì gộp thành một ô; buổi đơn lẻ nằm riêng ở dòng của nó ----
+  const PERIODS: Period[] = ['sang', 'chieu', 'toi'];
+  const cellAt = (r: number, c: number) => String(o.grid[r]?.[c] ?? '');
+  const setCell = (r: number, c: number, v: string) => { if (cellAt(r, c) !== v) { res.edits.push({ row: r, col: c, value: v }); (o.grid[r] ??= [])[c] = v; } };
+  const linesOf = (r: number, c: number) => cellAt(r, c).split('\n').filter((l) => l.trim() !== '');
+  const periodOfLine = new Map<string, Period>(); for (const v of Object.values(o.state.entries)) for (const e of v) if (!e.manual) periodOfLine.set(e.text, e.period);
+  const sameMerge = (a: Merge, b: Merge) => a.r1 === b.r1 && a.r2 === b.r2 && a.c1 === b.c1 && a.c2 === b.c2;
+  const layoutPass = () => {
+    const groups = new Map<string, { date: string; col: number; wanted: Set<Period> }>();
+    for (const key of keys) {
+      const [date, period] = key.split('|') as [string, Period], teacher = want.get(key)?.[0]?.teacher ?? o.state.entries[key]?.[0]?.teacher ?? '', col = loc.cols.get(normName(teacher));
+      if (col === undefined) continue;
+      const g = groups.get(`${date}|${col}`) ?? { date, col, wanted: new Set<Period>() }; if ((want.get(key)?.length ?? 0) > 0) g.wanted.add(period); groups.set(`${date}|${col}`, g);
+    }
+    for (const { date, col, wanted } of groups.values()) {
+      const dr = loc.rows.get(date) ?? {}, rows = PERIODS.map((p) => dr[p]);
+      if (rows.some((r) => r === undefined)) continue;
+      const [rS, rC, rT] = rows as number[]; if (rC !== rS + 1 || rT !== rC + 1) continue;   // cần đủ 3 dòng Sáng/Chiều/Tối liền nhau
+      const lo = rS, hi = rT + 1, rowOfP = (p: Period) => rows[PERIODS.indexOf(p)] as number;
+      const touching = o.merges.filter((m) => m.c1 <= col && col < m.c2 && m.r1 < hi && m.r2 > lo);
+      if (touching.some((m) => !(m.c1 === col && m.c2 === col + 1 && m.r1 >= lo && m.r2 <= hi))) continue;   // gộp ngang nhiều thầy hoặc lấn ra ngoài 3 dòng: không đụng
+      const blocks: Merge[] = []; let run: number[] = [];
+      const flush = () => { if (run.length >= 2) blocks.push({ r1: rows[run[0]] as number, c1: col, r2: (rows[run[run.length - 1]] as number) + 1, c2: col + 1 }); run = []; };
+      PERIODS.forEach((p, i) => { if (wanted.has(p)) run.push(i); else flush(); }); flush();
+      const toDrop = touching.filter((m) => !blocks.some((b) => sameMerge(b, m))), toMake = blocks.filter((b) => !touching.some((m) => sameMerge(b, m)));
+      if (!toDrop.length && !toMake.length) continue;
+      const touched = new Set<number>(); for (const m of [...toDrop, ...toMake]) for (let r = m.r1; r < m.r2; r++) touched.add(r);
+      if (![...touched].every((r) => linesOf(r, col).every((l) => mine.has(l)))) continue;   // có chữ của người khác (NGHỈ, DAT…) trong các ô liên quan: không đổi cấu trúc
+      for (const m of toDrop) {   // tách: trả từng dòng về đúng buổi của nó
+        const place = new Map<number, string[]>(); for (let r = m.r1; r < m.r2; r++) place.set(r, []);
+        for (const l of linesOf(m.r1, col)) { const p = periodOfLine.get(l), r = p ? rowOfP(p) : m.r1; place.get(r >= m.r1 && r < m.r2 ? r : m.r1)!.push(l); }
+        o.merges.splice(o.merges.findIndex((x) => sameMerge(x, m)), 1); res.layout.unmerge.push(m);
+        for (const [r, ls] of place) setCell(r, col, ls.join('\n'));
+      }
+      for (const b of toMake) {   // gộp: gom dòng về ô chính, xóa các ô còn lại
+        const ls: string[] = []; for (let r = b.r1; r < b.r2; r++) ls.push(...linesOf(r, col));
+        setCell(b.r1, col, ls.join('\n')); for (let r = b.r1 + 1; r < b.r2; r++) setCell(r, col, '');
+        o.merges.push(b); res.layout.merge.push(b);
+      }
+    }
+  };
+  if (o.layout) layoutPass();
+  const dayStarts = [...loc.rows.values()].map((v) => Math.min(...(Object.values(v) as number[]))).filter((n) => Number.isFinite(n));
   for (const key of keys) {
     const prev = o.state.entries[key] ?? [], wants = want.get(key) ?? [], [date, period] = key.split('|') as [string, Period];
     const teacher = wants[0]?.teacher ?? prev[0]?.teacher ?? '', label = `${PERIOD_LABEL[period]} ${date.split('-').reverse().join('/')} · ${teacher}`;
@@ -85,7 +139,12 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
     if (col === undefined) { res.conflicts.push(`Không thấy cột "${teacher}" trên sheet (${label}).`); continue; }
     if (row === undefined) { res.conflicts.push(`Không thấy dòng ${PERIOD_LABEL[period]} ngày ${date.split('-').reverse().join('/')} trên sheet.`); continue; }
     const m = masterOf(row, col, o.merges);
-    if (m.span) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng (thầy nghỉ hoặc DAT cả ngày): chưa ghi sân thô.`); continue; }
+    if (m.span) {   // ô gộp nhiều dòng: chỉ ghi khi TRỐNG (hoặc chỉ có dòng do hệ thống ghi) và nằm gọn trong ngày này; có chữ khác (NGHỈ, DAT…) thì không đụng
+      const own = Math.min(...(Object.values(loc.rows.get(date) ?? {}) as number[])), next = Math.min(Infinity, ...dayStarts.filter((n) => n > own)), mg = o.merges.find((x) => m.r >= x.r1 && m.r < x.r2 && m.c >= x.c1 && m.c < x.c2);
+      if (!mg || m.r < own || mg.r2 > next || mg.c2 - mg.c1 > 1) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng hoặc nhiều ngày: chưa ghi sân thô.`); continue; }
+      const foreign = String(o.grid[m.r]?.[m.c] ?? '').split('\n').filter((l) => l.trim() !== '' && !mine.has(l));
+      if (foreign.length) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng và đã có nội dung khác (thầy nghỉ hoặc DAT cả ngày): chưa ghi sân thô.`); continue; }
+    }
     const cur = String(o.grid[m.r]?.[m.c] ?? ''), lines = cur === '' ? [] : cur.split('\n'), next: StateEntry[] = [];
     for (const p of prev) {
       const w = wants.find((x) => x.id === p.id);
@@ -104,6 +163,7 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
       const who = normName(w.text.split(' | ')[2] ?? ''), typed = lines.some((l) => /sân thô/i.test(l) && normName(l.split('|')[2] ?? '') === who);
       if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
       if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
+      mine.add(w.text);
       next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period });
     }
     const value = lines.join('\n');

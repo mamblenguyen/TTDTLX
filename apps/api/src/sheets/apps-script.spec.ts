@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { FakeSheet, SCRIPT_CODE, SECRET, SSID, startAppsScript } from '../../test/apps-script-sandbox';
+import { FakeSheet, OLD_SCRIPT_CODE, SCRIPT_CODE, SECRET, SSID, startAppsScript } from '../../test/apps-script-sandbox';
 import { AppsScriptClient, scriptSecretError, scriptUrlError } from './apps-script.client';
 
 const CODE = SCRIPT_CODE;
@@ -31,6 +31,27 @@ describe('Apps Script ghi Google Sheet', () => {
     expect(srv.lock()).toBe(0);
     await expect(cli.write(SSID, 'Lớn', [{ row: 999, col: 0, value: 'x' }])).rejects.toThrow('ngoài vùng');
     expect(srv.lock()).toBe(0);
+  });
+
+  it('gộp / tách ô qua Apps Script: gộp giữ chữ ô trên-trái, tách trả lại các ô; vùng ngoài sheet bị từ chối; sheet báo đúng vùng gộp', async () => {
+    const tabs0 = await cli.tabs(SSID); expect(tabs0[0].merges).toEqual([{ r1: 1, c1: 2, r2: 3, c2: 4 }]);   // ô gộp có sẵn của mẫu
+    sheets[0].grid[3][1] = 'Tối'; const t = tabs0[0];
+    await cli.layout(SSID, t, 'merge', [{ r1: 2, c1: 4, r2: 4, c2: 5 }]);   // gộp E3:E4
+    expect(sheets[0].merged).toHaveLength(2); expect((await cli.tabs(SSID))[0].merges).toContainEqual({ r1: 2, c1: 4, r2: 4, c2: 5 });
+    sheets[0].grid[2][4] = 'giữ'; sheets[0].grid[3][4] = 'mất'; await cli.layout(SSID, t, 'merge', [{ r1: 2, c1: 4, r2: 4, c2: 5 }]); expect([sheets[0].grid[2][4], sheets[0].grid[3][4]]).toEqual(['giữ', '']);
+    await cli.layout(SSID, t, 'unmerge', [{ r1: 1, c1: 2, r2: 3, c2: 4 }]); const after = (await cli.tabs(SSID))[0].merges; expect(after).toContainEqual({ r1: 2, c1: 4, r2: 4, c2: 5 }); expect(after).not.toContainEqual({ r1: 1, c1: 2, r2: 3, c2: 4 });   // ô gộp của mẫu đã được tách, ô vừa gộp còn
+    await cli.layout(SSID, t, 'merge', []);   // không có vùng nào: không gọi
+    await expect(cli.layout(SSID, t, 'merge', [{ r1: 0, c1: 0, r2: 999, c2: 1 }])).rejects.toThrow('ngoài sheet'); await expect(cli.layout(SSID, t, 'merge', [{ r1: 2, c1: 2, r2: 2, c2: 3 }])).rejects.toThrow('ngoài sheet');
+    const bad = new AppsScriptClient(); bad.set({ url: srv.url, secret: 'sai-ma-bi-mat-123456' }); await expect(bad.layout(SSID, t, 'unmerge', [{ r1: 1, c1: 2, r2: 3, c2: 4 }])).rejects.toThrow('Sai mã bí mật');
+    expect(srv.lock()).toBe(0);
+  });
+
+  it('nhận ra Apps Script BẢN CŨ (chưa có lệnh gộp/tách ô): probeLayout = false; bản mới = true', async () => {
+    expect(OLD_SCRIPT_CODE).not.toBe(SCRIPT_CODE); expect(OLD_SCRIPT_CODE).not.toContain("b.action === 'layout'"); expect(OLD_SCRIPT_CODE).toContain("b.action === 'write'");
+    const t = (await cli.tabs(SSID))[0]; expect(await cli.probeLayout(SSID, t)).toBe(true);
+    const old = await startAppsScript(sheets, { code: OLD_SCRIPT_CODE }), oc = new AppsScriptClient(); oc.set({ url: old.url, secret: SECRET });
+    try { expect(await oc.probeLayout(SSID, t)).toBe(false); expect(await oc.tabs(SSID)).toHaveLength(2); } finally { await old.close(); }   // bản cũ vẫn đọc/ghi được như thường
+    const bad = new AppsScriptClient(); bad.set({ url: srv.url, secret: 'sai-ma-bi-mat-123456' }); await expect(bad.probeLayout(SSID, t)).rejects.toThrow('Sai mã bí mật');   // lỗi khác không bị nuốt
   });
 
   it('từ chối sai mã bí mật, mã chưa đổi, và sheet khác; không ghi gì', async () => {

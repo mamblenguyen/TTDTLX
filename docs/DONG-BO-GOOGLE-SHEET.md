@@ -11,9 +11,18 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 - Dòng bạn đã **sửa tay** thì hệ thống **không đụng**, chỉ báo ở mục "Cần kiểm tra".
 - Dòng người khác nhập trong cùng ô (DAT, KDC, ghi chú…) **được giữ nguyên**.
 - Học viên đã có sẵn một dòng "Sân thô" trong ô (nhập tay trước đó) thì **không thêm dòng trùng**.
-- Ô **gộp nhiều dòng** (thầy nghỉ cả ngày, DAT cả ngày) thì không ghi, chỉ báo.
+- Ô **gộp nhiều dòng** khi công tắc "Tự gộp ô" **tắt** (hoặc cách ghi không hỗ trợ gộp/tách): nếu ô gộp **trống** (hoặc chỉ có dòng do hệ thống đã ghi) và nằm gọn trong một ngày thì hệ thống ghi vào ô chính của vùng gộp (dòng ghi sẵn giờ `7h30-11h…` nên vẫn nhận ra buổi). Khi công tắc **bật**, xem mục "Gộp ô theo buổi liên tục" ở trên. Nếu ô gộp **đã có chữ khác** (NGHỈ, DAT cả ngày…), hoặc gộp lấn qua nhiều ngày / nhiều thầy thì không ghi, chỉ báo ở mục "Cần kiểm tra".
 - Thầy hoặc ngày không có trên sheet: không ghi, chỉ báo.
 - Chỉ xử lý từ 7 ngày trước đến 60 ngày sau.
+
+## Gộp ô theo buổi liên tục (công tắc "Tự gộp ô")
+- **Buổi đơn lẻ** của một thầy nằm riêng ở dòng Sáng, Chiều hoặc Tối của nó, không gộp.
+- **Hai buổi liên tục của cùng một thầy trong ngày** (Sáng+Chiều, Chiều+Tối, hoặc cả ba) thì hệ thống **gộp các dòng đó thành một ô**; các dòng của các học viên nằm trong ô chính.
+- **Hủy bớt một buổi** thì ô được **tách lại**, dòng còn lại trả về đúng dòng của buổi đó. Ô gộp trống có sẵn trong mẫu mà chỉ có một buổi thì cũng được tách ra.
+- **Không bao giờ đổi cấu trúc** khi các ô liên quan có **chữ của người khác** (NGHỈ, DAT…), khi ô gộp ngang qua nhiều thầy, hoặc lấn ra ngoài ba dòng Sáng/Chiều/Tối (kể cả dòng xe). Khi đó hệ thống chỉ báo ở mục "Cần kiểm tra".
+- Thứ tự thao tác: tách ô → ghi chữ → gộp ô (gộp sau cùng để không mất chữ).
+- Tắt công tắc (Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Tự gộp ô…") thì hệ thống chỉ ghi chữ, không gộp/tách ô. Cần cách ghi Apps Script, OAuth2 hoặc khóa Google; thiếu thì tự bỏ qua.
+- **Apps Script:** mã có thêm lệnh gộp/tách ô. Nếu bạn đã triển khai bản cũ, hệ thống vẫn ghi bình thường nhưng báo "bản cũ": hãy dán lại mã mới (nút "Sao chép đoạn mã Apps Script"), rồi **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**.
 
 ## Cách thiết lập (một lần)
 1. **Tạo tài khoản dịch vụ**: Google Cloud Console → tạo dự án (miễn phí) → bật **Google Sheets API** → IAM & Admin → Service Accounts → tạo tài khoản → tab Keys → Add key → JSON → tải file về.
@@ -26,7 +35,12 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 **Nên thử trên một bản sao của sheet LLV trước.** Tab phải tên đúng mẫu `LLV T{tháng}.{yy}` (đổi mẫu bằng biến `SHEETS_TAB_PATTERN`); cột thầy khớp tên thầy trong hệ thống (không phân biệt dấu, hoa thường, bỏ chữ "Thầy": `KHƯƠNG` = `Thầy Khương`).
 
 ## Khi nào ghi
-Ngay sau khi có buổi mới thành chính thức / đổi thầy-xe / hủy (chờ vài giây gom lại), và quét lại định kỳ mỗi 2 phút (cũng bắt các thay đổi ở trang Lịch học).
+- **Ngay khi lưu lịch:** mọi thay đổi buổi sân thô (đăng ký, duyệt, hủy, đổi thầy/xe/giờ, thêm hoặc bớt học viên khỏi buổi, ở trang Lịch học hay do học viên tự đăng ký) đều tự đẩy đồng bộ. Điều chỉnh ở **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → Độ trễ đồng bộ sau khi lưu lịch (phút)**:
+  - **0** (mặc định): ghi ngay khi lưu, thường mất khoảng 1–3 giây (chờ dữ liệu kịp lưu, rồi Google ghi).
+  - **1** (hoặc số phút khác, tối đa 60): ghi sau chừng đó phút kể từ thay đổi đầu tiên; các thay đổi liên tiếp trong lúc chờ được gom vào một lần ghi.
+- Thay đổi xảy ra lúc đang ghi dở sẽ được xếp hàng chạy lại ngay sau đó, không bị sót.
+- Thay đổi **không liên quan sân thô** (lý thuyết, học phí…) không gọi Google: hệ thống so với những gì đã ghi, thấy không đổi thì bỏ qua.
+- Ngoài ra hệ thống vẫn **quét lại mỗi 2 phút** làm lưới an toàn (bắt thay đổi bị sót, ví dụ máy chủ vừa khởi động lại, hoặc người sắp lịch sửa sheet). Có nút **Đồng bộ ngay** để chạy tay.
 
 ## Cách 2: ghi bằng Apps Script (khi tổ chức Google chặn tạo khóa tài khoản dịch vụ)
 Dùng khi chính sách của tổ chức Google Workspace chặn tạo khóa JSON (`iam.managed.disableServiceAccountKeyCreation`) và bạn không có quyền tắt. Cách này **không cần Google Cloud, không cần khóa JSON, không cần chia sẻ sheet cho ai**: một đoạn mã nhỏ gắn trong chính Google Sheet, chạy bằng tài khoản của chủ sheet. Phần xếp lịch và các nguyên tắc an toàn ở trên giữ nguyên.

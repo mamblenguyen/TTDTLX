@@ -9,7 +9,7 @@ import { OAuthBox, type OAuthState } from './OAuthBox';
 interface Last { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
 type Method = 'google' | 'script' | 'oauth';
 const NAME: Record<Method, string> = { google: 'Khóa tài khoản dịch vụ Google', script: 'Apps Script', oauth: 'OAuth2 (tài khoản Google)' };
-interface Status { configured: boolean; method: Method; hasScript: boolean; hasOauth: boolean; oauth: OAuthState; hasKey: boolean; keySource: string; source: string; scriptHost?: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
+interface Status { configured: boolean; method: Method; hasScript: boolean; hasOauth: boolean; oauth: OAuthState; hasKey: boolean; keySource: string; delayMin: number; autoMerge: boolean; source: string; scriptHost?: string; serviceEmail: string; enabled: boolean; spreadsheetId: string; last: Last | null }
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: ghi lịch sân thô ra Google Sheet LLV (chỉ quản trị). Khóa tài khoản dịch vụ nằm trong cấu hình server, không nhập ở đây. */
@@ -18,10 +18,10 @@ export function SheetSyncCard() {
 
   const load = useCallback(async () => {
     const r = await fetch('/api/sheet-sync', { cache: 'no-store' }); if (!r.ok) return;
-    const j: Status = await r.json(); setSt(j); setId(j.spreadsheetId); setOn(j.enabled); setRes(j.last);
+    const j: Status = await r.json(); setSt(j); setId(j.spreadsheetId); setOn(j.enabled); setDelay(String(j.delayMin ?? 0)); setAutoMerge(j.autoMerge !== false); setRes(j.last);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  const [view, setView] = useState<Method | null>(null), cur: Method = view ?? st?.method ?? 'google';
+  const [delay, setDelay] = useState('0'), [autoMerge, setAutoMerge] = useState(true), [view, setView] = useState<Method | null>(null), cur: Method = view ?? st?.method ?? 'google';
   useEffect(() => { const p = new URLSearchParams(window.location.search).get('oauth'); if (p) { setView('oauth'); window.history.replaceState(null, '', window.location.pathname); if (p === 'ok') setMsg({ t: 'Đã kết nối tài khoản Google. Hệ thống chuyển sang ghi bằng OAuth2.' }); } }, []);   // quay về từ trang đồng ý của Google
 
   async function call(key: string, path: string, method = 'POST', body?: object) {
@@ -35,7 +35,7 @@ export function SheetSyncCard() {
   const removeKey = async () => { if (!window.confirm('Xóa khóa Google đã lưu? Đồng bộ sẽ dừng cho tới khi nhập khóa mới.')) return; const j = await call('key', '/credentials/remove'); if (j) { setSt(j); setOn(false); setMsg({ t: 'Đã xóa khóa.' }); } };
   const pickFile = async (f: File | undefined) => { if (f) setKeyText(await f.text()); };
   const choose = async (m: Method) => { const j = await call('method', '/method', 'PUT', { method: m }); if (j) { setSt(j); setView(null); setMsg({ t: `Đã chọn ghi bằng ${NAME[m]}.` }); } };
-  const save = async () => { const j = await call('save', '', 'PUT', { enabled: on, spreadsheetId: id }); if (j) { setSt(j); setId(j.spreadsheetId); setMsg({ t: 'Đã lưu.' }); } };
+  const save = async () => { const j = await call('save', '', 'PUT', { enabled: on, spreadsheetId: id, delayMin: delay === '' ? 0 : Number(delay), autoMerge }); if (j) { setSt(j); setId(j.spreadsheetId); setMsg({ t: 'Đã lưu.' }); } };
   const test = async () => { const j = await call('test', '/test'); if (j) { setTabs(j.tabs); setMsg(j.hasCurrentTab ? { t: `Kết nối được. Có ${j.tabs.length} tab, đã thấy tab của tháng này.` } : { t: `Kết nối được nhưng chưa thấy tab của tháng này (cần tab "${j.needTabs[0]}").`, bad: true }); } };
   const preview = async () => { const j = await call('preview', '/preview'); if (j) { setRes(j); setMsg(j.error ? { t: j.error, bad: true } : j.skipped ? { t: j.skipped, bad: true } : { t: `Xem trước: sẽ ghi ${j.written} dòng, xóa ${j.removed} dòng. Chưa ghi gì vào sheet.` }); } };
   const run = async () => { const j = await call('run', '/run'); if (j) { setRes(j); setMsg(j.error ? { t: j.error, bad: true } : j.skipped ? { t: j.skipped, bad: true } : { t: `Đã đồng bộ: ghi ${j.written} dòng, xóa ${j.removed} dòng.` }); await load(); } };
@@ -77,6 +77,8 @@ export function SheetSyncCard() {
         )}
       </div>
       <label className="mb-2 block text-[13px] font-bold text-slate-700">Đường dẫn hoặc ID Google Sheet<input value={id} onChange={(e) => setId(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className={`${input} mt-1 font-normal`} /></label>
+      <label className="mb-3 block text-[13px] font-bold text-slate-700">Độ trễ đồng bộ sau khi lưu lịch (phút)<input type="number" min={0} max={60} step={1} inputMode="numeric" value={delay} onChange={(e) => setDelay(e.target.value)} className={`${input} mt-1 max-w-[160px]`} /><span className="mt-1 block font-normal text-slate-500">0 = ghi sang Sheet ngay khi lưu (khoảng 1–3 giây); 1 = sau 1 phút (gom các thay đổi liên tiếp vào một lần ghi). Hệ thống vẫn quét lại mỗi 2 phút để bắt các thay đổi bị sót.</span></label>
+      <label className="mb-3 flex items-start gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={autoMerge} onChange={(e) => setAutoMerge(e.target.checked)} className="mt-0.5 size-4 accent-brand" /><span>Tự gộp ô khi một thầy có 2 buổi liên tục trong ngày, tách lại khi chỉ còn 1 buổi<span className="mt-0.5 block font-normal text-slate-500">Buổi đơn lẻ nằm riêng ở dòng Sáng/Chiều/Tối của nó. Chỉ đổi cấu trúc ô khi các ô đó trống hoặc chỉ có dòng do hệ thống ghi; ô có chữ khác (NGHỈ, DAT…) không bao giờ bị đụng. Cần cách ghi Apps Script, OAuth2 hoặc khóa Google (không có thì tự bỏ qua).</span></span></label>
       <label className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} className="size-4 accent-brand" />Bật đồng bộ tự động (khi có buổi mới / đổi / hủy và định kỳ 2 phút)</label>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={save} disabled={!!busy}>{busy === 'save' ? 'Đang lưu…' : 'Lưu'}</Button>
