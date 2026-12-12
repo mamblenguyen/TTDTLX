@@ -37,6 +37,20 @@ function doPost(e) {
       return out_({ values: s.getRange(1, 1, rows, cols).getDisplayValues() });
     }
 
+    if (b.action === 'layout') {   // gộp / tách ô (chỉ số 0, cuối loại trừ)
+      var lock2 = LockService.getScriptLock();
+      lock2.waitLock(30000);
+      try {
+        (b.ranges || []).forEach(function (m) {
+          if (m.r1 < 0 || m.c1 < 0 || m.r2 <= m.r1 || m.c2 <= m.c1 || m.r2 > s.getMaxRows() || m.c2 > s.getMaxColumns()) throw new Error('Vùng gộp/tách ngoài sheet.');
+          var rg = s.getRange(m.r1 + 1, m.c1 + 1, m.r2 - m.r1, m.c2 - m.c1);
+          if (b.kind === 'merge') rg.merge(); else rg.breakApart();
+        });
+        SpreadsheetApp.flush();
+      } finally { lock2.releaseLock(); }
+      return out_({ ok: true });
+    }
+
     if (b.action === 'write') {
       var lock = LockService.getScriptLock();
       lock.waitLock(30000);

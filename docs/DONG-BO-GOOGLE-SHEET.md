@@ -11,9 +11,18 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 - Dòng bạn đã **sửa tay** thì hệ thống **không đụng**, chỉ báo ở mục "Cần kiểm tra".
 - Dòng người khác nhập trong cùng ô (DAT, KDC, ghi chú…) **được giữ nguyên**.
 - Học viên đã có sẵn một dòng "Sân thô" trong ô (nhập tay trước đó) thì **không thêm dòng trùng**.
-- Ô **gộp nhiều dòng**: nếu ô gộp **trống** (hoặc chỉ có dòng do hệ thống đã ghi) và nằm gọn trong một ngày thì hệ thống ghi vào ô chính của vùng gộp (dòng ghi sẵn giờ `7h30-11h…` nên vẫn nhận ra buổi). Nếu ô gộp **đã có chữ khác** (NGHỈ, DAT cả ngày…), hoặc gộp lấn qua nhiều ngày / nhiều thầy thì không ghi, chỉ báo ở mục "Cần kiểm tra".
+- Ô **gộp nhiều dòng** khi công tắc "Tự gộp ô" **tắt** (hoặc cách ghi không hỗ trợ gộp/tách): nếu ô gộp **trống** (hoặc chỉ có dòng do hệ thống đã ghi) và nằm gọn trong một ngày thì hệ thống ghi vào ô chính của vùng gộp (dòng ghi sẵn giờ `7h30-11h…` nên vẫn nhận ra buổi). Khi công tắc **bật**, xem mục "Gộp ô theo buổi liên tục" ở trên. Nếu ô gộp **đã có chữ khác** (NGHỈ, DAT cả ngày…), hoặc gộp lấn qua nhiều ngày / nhiều thầy thì không ghi, chỉ báo ở mục "Cần kiểm tra".
 - Thầy hoặc ngày không có trên sheet: không ghi, chỉ báo.
 - Chỉ xử lý từ 7 ngày trước đến 60 ngày sau.
+
+## Gộp ô theo buổi liên tục (công tắc "Tự gộp ô")
+- **Buổi đơn lẻ** của một thầy nằm riêng ở dòng Sáng, Chiều hoặc Tối của nó, không gộp.
+- **Hai buổi liên tục của cùng một thầy trong ngày** (Sáng+Chiều, Chiều+Tối, hoặc cả ba) thì hệ thống **gộp các dòng đó thành một ô**; các dòng của các học viên nằm trong ô chính.
+- **Hủy bớt một buổi** thì ô được **tách lại**, dòng còn lại trả về đúng dòng của buổi đó. Ô gộp trống có sẵn trong mẫu mà chỉ có một buổi thì cũng được tách ra.
+- **Không bao giờ đổi cấu trúc** khi các ô liên quan có **chữ của người khác** (NGHỈ, DAT…), khi ô gộp ngang qua nhiều thầy, hoặc lấn ra ngoài ba dòng Sáng/Chiều/Tối (kể cả dòng xe). Khi đó hệ thống chỉ báo ở mục "Cần kiểm tra".
+- Thứ tự thao tác: tách ô → ghi chữ → gộp ô (gộp sau cùng để không mất chữ).
+- Tắt công tắc (Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Tự gộp ô…") thì hệ thống chỉ ghi chữ, không gộp/tách ô. Cần cách ghi Apps Script, OAuth2 hoặc khóa Google; thiếu thì tự bỏ qua.
+- **Apps Script:** mã có thêm lệnh gộp/tách ô. Nếu bạn đã triển khai bản cũ, hệ thống vẫn ghi bình thường nhưng báo "bản cũ": hãy dán lại mã mới (nút "Sao chép đoạn mã Apps Script"), rồi **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**.
 
 ## Cách thiết lập (một lần)
 1. **Tạo tài khoản dịch vụ**: Google Cloud Console → tạo dự án (miễn phí) → bật **Google Sheets API** → IAM & Admin → Service Accounts → tạo tài khoản → tab Keys → Add key → JSON → tải file về.

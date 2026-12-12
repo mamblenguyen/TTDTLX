@@ -6,22 +6,23 @@ const APP = { clientId: '123456-abc.apps.googleusercontent.com', clientSecret: '
 const idToken = (email: string) => `x.${Buffer.from(JSON.stringify({ email })).toString('base64url')}.y`;
 
 describe('OAuth2 ghi Google Sheet', () => {
-  let srv: Server, base = '', seen: { path: string; form?: Record<string, string>; auth?: string }[] = [], tokenReply: (form: Record<string, string>) => { status: number; body: any }, sheetsStatus = 200;
+  let srv: Server, base = '', seen: { path: string; form?: Record<string, string>; auth?: string; json?: any }[] = [], tokenReply: (form: Record<string, string>) => { status: number; body: any }, sheetsStatus = 200;
   const saveEnv = { ...process.env };
   beforeAll(async () => {
     srv = createServer((req, res) => {
       let b = ''; req.on('data', (c) => (b += c));
       req.on('end', () => {
-        const rec: { path: string; form?: Record<string, string>; auth?: string } = { path: String(req.url), auth: req.headers.authorization };
-        if (req.method === 'POST') rec.form = Object.fromEntries(new URLSearchParams(b));
+        const rec: { path: string; form?: Record<string, string>; auth?: string; json?: any } = { path: String(req.url), auth: req.headers.authorization };
+        if (req.method === 'POST') { if (String(req.headers['content-type']).includes('json')) { try { rec.json = JSON.parse(b); } catch { /* bỏ qua */ } } else rec.form = Object.fromEntries(new URLSearchParams(b)); }
         seen.push(rec);
         const send = (st: number, j: unknown) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(j)); };
         if (req.url === '/token') { const r = tokenReply(rec.form!); return send(r.status, r.body); }
         if (req.url === '/revoke') return send(200, {});
+        if (String(req.url).includes(':batchUpdate')) return send(200, {});
         if (String(req.url).startsWith('/sheets/')) {
           if (sheetsStatus !== 200) return send(sheetsStatus, { error: { message: 'x' } });
           if (String(req.url).includes('/values/')) return send(200, { values: [['', 'Buổi', 'Thầy A', '', ''], ['', 'Sáng', 'x'], [], []] });
-          return send(200, { sheets: [{ properties: { title: 'LLV T12.26' }, merges: [{ startRowIndex: 1, startColumnIndex: 2, endRowIndex: 3, endColumnIndex: 4 }] }] });
+          return send(200, { sheets: [{ properties: { sheetId: 777, title: 'LLV T12.26' }, merges: [{ startRowIndex: 1, startColumnIndex: 2, endRowIndex: 3, endColumnIndex: 4 }] }] });
         }
         send(404, {});
       });
@@ -70,7 +71,7 @@ describe('OAuth2 ghi Google Sheet', () => {
   it('client: lấy token truy cập từ token làm mới, dùng cho Sheets API, nhớ lại (không gọi Google mỗi lần), gọi lại khi đổi thông tin', async () => {
     const c = new OAuthSheetsClient(); expect(c.configured()).toBe(false); await expect(c.tabs('SID')).rejects.toThrow('Chưa kết nối');
     c.setOAuth(APP, { refreshToken: 'rt-1', email: 'info@truyenthong365.vn' }); expect(c.configured()).toBe(true); expect(c.userEmail()).toBe('info@truyenthong365.vn'); expect(c.serviceEmail()).toBe('');
-    expect(await c.tabs('SID')).toEqual([{ title: 'LLV T12.26', merges: [{ r1: 1, c1: 2, r2: 3, c2: 4 }] }]);
+    expect(await c.tabs('SID')).toEqual([{ sheetId: 777, title: 'LLV T12.26', merges: [{ r1: 1, c1: 2, r2: 3, c2: 4 }] }]);
     const refresh = () => seen.filter((x) => x.path === '/token');
     expect(refresh()).toHaveLength(1); expect(refresh()[0].form).toEqual({ grant_type: 'refresh_token', refresh_token: 'rt-1', client_id: APP.clientId, client_secret: APP.clientSecret });
     expect(seen.find((x) => x.path.startsWith('/sheets/'))!.auth).toBe('Bearer at-1');
@@ -78,6 +79,17 @@ describe('OAuth2 ghi Google Sheet', () => {
     expect(refresh()).toHaveLength(1);   // dùng lại token cũ
     c.setOAuth(APP, { refreshToken: 'rt-2', email: 'x@y.z' }); await c.tabs('SID'); expect(refresh()).toHaveLength(2); expect(refresh()[1].form!.refresh_token).toBe('rt-2');
     c.setOAuth(null, null); expect(c.configured()).toBe(false);
+  });
+
+  it('gộp / tách ô qua Sheets API (dùng chung cho OAuth2 và khóa Google): đúng yêu cầu mergeCells/unmergeCells theo sheetId, không có vùng thì không gọi, thiếu sheetId thì báo', async () => {
+    const c = new OAuthSheetsClient(); c.setOAuth(APP, { refreshToken: 'rt-1', email: '' }); const tab = (await c.tabs('SID'))[0]; seen = [];
+    await c.layout('SID', tab, 'merge', [{ r1: 104, c1: 2, r2: 106, c2: 3 }]);
+    const post = seen.find((x) => x.path.includes(':batchUpdate'))!; expect(post.path).toBe('/sheets/SID:batchUpdate'); expect(post.auth).toBe('Bearer at-1');
+    expect(post.json).toEqual({ requests: [{ mergeCells: { range: { sheetId: 777, startRowIndex: 104, endRowIndex: 106, startColumnIndex: 2, endColumnIndex: 3 }, mergeType: 'MERGE_ALL' } }] });
+    seen = []; await c.layout('SID', tab, 'unmerge', [{ r1: 104, c1: 2, r2: 107, c2: 3 }, { r1: 1, c1: 0, r2: 2, c2: 1 }]);
+    expect(seen.find((x) => x.path.includes(':batchUpdate'))!.json.requests).toEqual([{ unmergeCells: { range: { sheetId: 777, startRowIndex: 104, endRowIndex: 107, startColumnIndex: 2, endColumnIndex: 3 } } }, { unmergeCells: { range: { sheetId: 777, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 0, endColumnIndex: 1 } } }]);
+    seen = []; await c.layout('SID', tab, 'merge', []); expect(seen.filter((x) => x.path.includes(':batchUpdate'))).toEqual([]);
+    await expect(c.layout('SID', { title: 'X', merges: [] }, 'merge', [{ r1: 0, c1: 0, r2: 2, c2: 1 }])).rejects.toThrow('sheetId');
   });
 
   it('client: quyền bị thu hồi / sai client / sheet không có quyền → báo lỗi dễ hiểu', async () => {

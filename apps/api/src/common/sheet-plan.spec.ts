@@ -115,6 +115,62 @@ describe('sheet-plan', () => {
     const g5 = mkGrid(), rows = mkGrid().findIndex((x) => x[0] === 'T4 (2/12)'), cols2: Merge[] = [{ r1: rows, c1: 2, r2: rows + 1, c2: 4 }]; expect(run(g5, [dung('2026-12-02', 'sang', '6:5')], empty(), cols2).edits).toEqual([]);   // gộp ngang qua nhiều cột (nhiều thầy): không ghi
   });
 
+  describe('tự gộp/tách ô theo buổi liên tục', () => {
+    const lay = (g: string[][], desired: DesiredLine[], state: SyncState, m: Merge[]) => planTab({ year: 2026, month: 12, grid: g, merges: m, desired, state, ...W, layout: true });
+    const dung = (period: 'sang' | 'chieu' | 'toi', id: string, name = 'HV ' + id.replace(':', '_')): DesiredLine => ({ ...khoa('2026-12-02', period, id, name), teacherId: 1, teacher: 'Thầy Dũng' });   // mỗi dòng một học viên khác nhau (dòng giống hệt nhau bị coi là một)
+    const setup = () => { const g = mkGrid(), r0 = g.findIndex((x) => x[0] === 'T4 (2/12)'); return { g, r0, m: [] as Merge[] }; };
+    const eq = (x: Merge, r1: number, r2: number) => expect(x).toEqual({ r1, c1: 2, r2, c2: 3 });
+
+    it('một buổi đơn lẻ: nằm riêng ở dòng của nó, KHÔNG gộp', () => {
+      const { g, r0, m } = setup(), a = dung('sang', '1:1'), r = lay(g, [a], empty(), m);
+      expect(r.layout).toEqual({ unmerge: [], merge: [] }); expect(g[r0][2]).toBe(a.text); expect(g[r0 + 1][2]).toBe('');
+    });
+
+    it('hai buổi liên tục (Sáng+Chiều) của cùng thầy: gộp thành một ô, cả hai dòng nằm trong ô chính; chạy lại không đổi', () => {
+      const { g, r0, m } = setup(), a = dung('sang', '1:1'), b = dung('chieu', '1:2'), r = lay(g, [a, b], empty(), m);
+      expect(r.layout.merge).toHaveLength(1); eq(r.layout.merge[0], r0, r0 + 2); expect(r.layout.unmerge).toEqual([]); expect(g[r0][2].split('\n')).toEqual([a.text, b.text]); expect(r.conflicts).toEqual([]); expect(m).toHaveLength(1);
+      const r2 = lay(g, [a, b], r.state, m); expect(r2.layout).toEqual({ unmerge: [], merge: [] }); expect(r2.edits).toEqual([]); expect(r2.written).toBe(0);
+    });
+
+    it('ba buổi liên tục gộp một ô; Sáng + Tối (không liền nhau) thì KHÔNG gộp; Chiều+Tối gộp hai dòng cuối', () => {
+      const t = setup(), r3 = lay(t.g, [dung('sang', '2:1'), dung('chieu', '2:2'), dung('toi', '2:3')], empty(), t.m); eq(r3.layout.merge[0], t.r0, t.r0 + 3);
+      const u = setup(), ru = lay(u.g, [dung('sang', '3:1'), dung('toi', '3:2')], empty(), u.m); expect(ru.layout).toEqual({ unmerge: [], merge: [] }); expect(u.g[u.r0][2]).not.toBe(''); expect(u.g[u.r0 + 2][2]).not.toBe('');
+      const v = setup(), rv = lay(v.g, [dung('chieu', '4:1'), dung('toi', '4:2')], empty(), v.m); eq(rv.layout.merge[0], v.r0 + 1, v.r0 + 3);
+    });
+
+    it('hủy bớt một buổi: tách ô, dòng còn lại về đúng dòng của buổi đó, dòng đã hủy bị gỡ', () => {
+      const { g, r0, m } = setup(), a = dung('sang', '5:1'), b = dung('chieu', '5:2'), r1 = lay(g, [a, b], empty(), m);
+      const r2 = lay(g, [b], r1.state, m);   // hủy buổi Sáng
+      expect(r2.layout.unmerge).toHaveLength(1); eq(r2.layout.unmerge[0], r0, r0 + 2); expect(r2.layout.merge).toEqual([]); expect(r2.removed).toBe(1); expect(m).toEqual([]);
+      expect(g[r0][2]).toBe(''); expect(g[r0 + 1][2]).toBe(b.text);   // buổi Chiều nằm ở dòng Chiều
+      const r3 = lay(g, [b], r2.state, m); expect(r3.edits).toEqual([]); expect(r3.layout).toEqual({ unmerge: [], merge: [] });
+      const r4 = lay(g, [], r3.state, m); expect(r4.removed).toBe(1); expect(g[r0 + 1][2]).toBe('');
+    });
+
+    it('ô gộp trống có sẵn trong mẫu (Sáng+Chiều+Tối) mà chỉ có một buổi: tách ra, buổi nằm đúng dòng Sáng', () => {
+      const { g, r0 } = setup(), m: Merge[] = [{ r1: r0, c1: 2, r2: r0 + 3, c2: 3 }], a = dung('sang', '6:1'), r = lay(g, [a], empty(), m);
+      expect(r.layout.unmerge).toHaveLength(1); expect(r.layout.merge).toEqual([]); expect(m).toEqual([]); expect(g[r0][2]).toBe(a.text); expect(r.conflicts).toEqual([]);
+    });
+
+    it('mẫu có ô gộp Sáng+Chiều+Tối trống mà có hai buổi liên tục: đổi thành đúng khối cần có (tách rồi gộp lại cho vừa)', () => {
+      const { g, r0 } = setup(), m: Merge[] = [{ r1: r0, c1: 2, r2: r0 + 3, c2: 3 }], r = lay(g, [dung('sang', '7:1'), dung('chieu', '7:2')], empty(), m);
+      expect(r.layout.unmerge).toHaveLength(1); expect(r.layout.merge).toHaveLength(1); eq(r.layout.merge[0], r0, r0 + 2); expect(m).toEqual([{ r1: r0, c1: 2, r2: r0 + 2, c2: 3 }]);
+    });
+
+    it('AN TOÀN: ô có chữ của người khác (NGHỈ, DAT) hoặc gộp ngang/lấn ngoài 3 dòng thì không đổi cấu trúc', () => {
+      const t = setup(); t.g[t.r0][2] = 'NGHỈ'; const m1: Merge[] = [{ r1: t.r0, c1: 2, r2: t.r0 + 3, c2: 3 }], r1 = lay(t.g, [dung('sang', '8:1')], empty(), m1);
+      expect(r1.layout).toEqual({ unmerge: [], merge: [] }); expect(m1).toHaveLength(1); expect(t.g[t.r0][2]).toBe('NGHỈ'); expect(r1.conflicts.join(' ')).toContain('đã có nội dung khác');
+      const u = setup(); u.g[u.r0 + 1][2] = '13h-17h30 | DAT | Người khác'; const ru = lay(u.g, [dung('sang', '8:2'), dung('chieu', '8:3')], empty(), u.m);   // Chiều đã có DAT của người khác: không gộp
+      expect(ru.layout.merge).toEqual([]); expect(u.g[u.r0 + 1][2]).toContain('DAT');
+      const w = setup(), m2: Merge[] = [{ r1: w.r0, c1: 2, r2: w.r0 + 1, c2: 4 }], rw = lay(w.g, [dung('sang', '8:4')], empty(), m2); expect(rw.layout).toEqual({ unmerge: [], merge: [] }); expect(m2).toHaveLength(1);   // gộp ngang qua 2 thầy
+      const x = setup(), m3: Merge[] = [{ r1: x.r0, c1: 2, r2: x.r0 + 4, c2: 3 }], rx = lay(x.g, [dung('sang', '8:5')], empty(), m3); expect(rx.layout).toEqual({ unmerge: [], merge: [] }); expect(m3).toHaveLength(1);   // lấn sang dòng xe
+    });
+
+    it('không bật layout (client không hỗ trợ): không gộp/tách gì, hành vi như trước', () => {
+      const { g, m } = setup(), r = run(g, [dung('sang', '9:1'), dung('chieu', '9:2')], empty(), m); expect(r.layout).toEqual({ unmerge: [], merge: [] }); expect(m).toEqual([]);
+    });
+  });
+
   it('ô gộp nhiều dòng (thầy nghỉ cả ngày) và thầy/ngày không có trên sheet: báo, không ghi', () => {
     const g = mkGrid(), nghi: DesiredLine = { ...khoa('2026-12-01', 'sang', '9:1', 'A'), teacherId: 1, teacher: 'Thầy Dũng' };
     const r = run(g, [nghi], empty()); expect(r.edits).toEqual([]); expect(r.conflicts.join(' ')).toContain('đang gộp');

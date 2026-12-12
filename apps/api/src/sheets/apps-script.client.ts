@@ -46,6 +46,15 @@ export class AppsScriptClient implements SheetsApi {
     return rows;
   }
 
+  async probeLayout(id: string, tab: TabInfo): Promise<boolean> {
+    try { await this.call('layout', { id, tab: tab.title, kind: 'unmerge', ranges: [] }); return true; }
+    catch (e: any) { if (String(e?.message ?? '').includes('Lệnh không hợp lệ')) return false; throw e; }
+  }
+
+  async layout(id: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void> {
+    if (ranges.length) await this.call('layout', { id, tab: tab.title, kind, ranges });
+  }
+
   async write(id: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void> {
     for (let i = 0; i < edits.length; i += 100) await this.call('write', { id, tab, edits: edits.slice(i, i + 100) });
   }

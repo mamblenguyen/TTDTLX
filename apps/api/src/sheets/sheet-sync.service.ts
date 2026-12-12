@@ -6,7 +6,7 @@ import { jwtSecret } from '../auth/auth.service';
 import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
-import { DesiredLine, SyncState, a1, lineText, periodOf, planTab, sameDesired } from '../common/sheet-plan';
+import { DesiredLine, Merge, SyncState, a1, colLetters, lineText, periodOf, planTab, sameDesired } from '../common/sheet-plan';
 import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
 import { GoogleSheetsClient, SheetsApi, envCredentials } from './google-sheets.client';
@@ -18,7 +18,7 @@ import { OAuthApp, OAuthSheetsClient, OAuthToken, exchangeOAuthCode, oauthAuthUr
 const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token';
 type Method = 'google' | 'script' | 'oauth';
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
-export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
+export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
 /**
@@ -190,17 +190,18 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async config() {
-    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number };
-    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0 };
+    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean };
+    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0, autoMerge: c.autoMerge !== false };
   }
-  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown }) {
+  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown; autoMerge?: unknown }) {
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    const prev = ((await this.settings.get<{ method?: string; delayMin?: number }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number };   // giữ nguyên cách ghi đã chọn và độ trễ nếu không gửi lên
+    const prev = ((await this.settings.get<{ method?: string; delayMin?: number; autoMerge?: boolean }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number; autoMerge?: boolean };
+    const autoMerge = b.autoMerge === undefined || b.autoMerge === null ? prev.autoMerge !== false : (b.autoMerge === true || b.autoMerge === 'true');   // giữ nguyên cách ghi đã chọn và độ trễ nếu không gửi lên
     let delayMin = Number.isInteger(prev.delayMin) ? (prev.delayMin as number) : 0;
     if (b.delayMin !== undefined && b.delayMin !== null && b.delayMin !== '') { const n = Number(b.delayMin); if (!Number.isInteger(n) || n < 0 || n > 60) throw new BadRequestException('Độ trễ đồng bộ phải là số phút nguyên từ 0 đến 60 (0 = đồng bộ ngay lập tức).'); delayMin = n; }
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, ...(prev.method ? { method: prev.method } : {}) });
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, autoMerge, ...(prev.method ? { method: prev.method } : {}) });
     this.delayMs = delayMin * 60_000;
     return this.status();
   }
@@ -208,7 +209,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
 
   async status() {
     const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), app = await this.oauthApp(), tok = await this.oauthTok(), method = await this.methodFor(!!sc, !!(app && tok));
-    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
@@ -237,7 +238,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async run(trigger = 'thủ công', dryRun = false): Promise<SheetStatus> {
-    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
+    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
     if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
     this.running = true;
     try {
@@ -248,15 +249,26 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       let state = await this.state();
       const before = JSON.stringify(state), desired = await this.desired(from, to);
       if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô: không gọi Google, không đổi "lần chạy gần nhất"
-      const tabs = await this.client.tabs(c.spreadsheetId);
+      const tabs = await this.client.tabs(c.spreadsheetId), layoutOk = c.autoMerge && typeof this.client.layout === 'function';   // client giả/không hỗ trợ thì không tự gộp/tách ô
       const months: { y: number; m: number }[] = [];
       for (let d = from; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
       for (const { y, m } of months) {
         const title = tabTitle(m, y), tab = tabs.find((t) => t.title === title), prefix = `${y}-${String(m).padStart(2, '0')}-`;
         if (!tab) { if (desired.some((d) => d.date.startsWith(prefix))) base.conflicts.push(`Chưa có tab "${title}" trên sheet: các buổi sân thô tháng ${m}/${y} chưa được ghi.`); continue; }
-        const grid = await this.client.values(c.spreadsheetId, title), plan = planTab({ year: y, month: m, grid, merges: tab.merges, desired, state, from, to });
-        if (dryRun) { for (const e of plan.edits.slice(0, 40)) base.preview!.push(`${title} · ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.value.split('\n').filter((l) => /sân thô/i.test(l)).slice(-3).join(' ⏎ ')}`); }
-        else if (plan.edits.length) await this.client.write(c.spreadsheetId, title, plan.edits);
+        const grid = await this.client.values(c.spreadsheetId, title), g0 = layoutOk ? grid.map((r) => [...r]) : grid, m0 = layoutOk ? tab.merges.map((x) => ({ ...x })) : tab.merges;
+        let plan = planTab({ year: y, month: m, grid, merges: tab.merges, desired, state, from, to, layout: layoutOk });
+        if (layoutOk && (plan.layout.merge.length || plan.layout.unmerge.length) && this.client.probeLayout && !(await this.client.probeLayout(c.spreadsheetId, tab))) {   // Apps Script bản cũ: ghi bình thường, không gộp/tách, báo để dán mã mới
+          base.conflicts.push('Apps Script đang dùng là bản cũ, chưa hỗ trợ gộp/tách ô: hãy dán lại mã mới (Cài đặt → Cách ghi → Apps Script) và triển khai phiên bản mới. Tạm thời ghi mà không gộp/tách ô.');
+          plan = planTab({ year: y, month: m, grid: g0, merges: m0, desired, state, from, to, layout: false });
+        }
+        const rng = (r: Merge) => `${colLetters(r.c1)}${r.r1 + 1}:${colLetters(r.c2 - 1)}${r.r2}`;
+        if (dryRun) { for (const r of plan.layout.unmerge) base.preview!.push(`${title} · tách ô ${rng(r)}`); for (const r of plan.layout.merge) base.preview!.push(`${title} · gộp ô ${rng(r)} (các buổi liên tục của một thầy)`); for (const e of plan.edits.slice(0, 40)) base.preview!.push(`${title} · ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.value.split('\n').filter((l) => /sân thô/i.test(l)).slice(-3).join(' ⏎ ')}`); }
+        else {   // tách trước → ghi chữ → gộp sau (gộp sau cùng để không mất chữ ở ô chính)
+          if (plan.layout.unmerge.length) await this.client.layout!(c.spreadsheetId, tab, 'unmerge', plan.layout.unmerge);
+          if (plan.edits.length) await this.client.write(c.spreadsheetId, title, plan.edits);
+          if (plan.layout.merge.length) await this.client.layout!(c.spreadsheetId, tab, 'merge', plan.layout.merge);
+        }
+        base.merged! += plan.layout.merge.length; base.unmerged! += plan.layout.unmerge.length;
         state = plan.state; base.written += plan.written; base.removed += plan.removed; base.conflicts.push(...plan.conflicts);
       }
       if (!dryRun && JSON.stringify(state) !== before) await this.settings.set(null, STATE_KEY, state);

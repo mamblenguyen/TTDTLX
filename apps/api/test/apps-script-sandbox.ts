@@ -17,18 +17,23 @@ export class FakeSheet {
     return {
       getDisplayValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => this.grid[r - 1 + i]?.[c - 1 + j] ?? '')),
       setValue: (v: string) => { this.grid[r - 1][c - 1] = v; },
+      merge: () => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (i || j) this.grid[r - 1 + i][c - 1 + j] = ''; this.merged.push({ r, c, nr, nc }); },   // như Google: chỉ giữ ô trên-trái
+      breakApart: () => { this.merged = this.merged.filter((m) => !(m.r >= r && m.r < r + nr && m.c >= c && m.c < c + nc)); },
     };
   }
 }
 
-export function startAppsScript(sheets: FakeSheet[], opts: { ssId?: string; onWrite?: (edits: number) => void } = {}) {
+/** Mã Apps Script BẢN CŨ (trước khi có lệnh gộp/tách ô): để thử việc hệ thống tự nhận ra và hạ cấp an toàn. */
+export const OLD_SCRIPT_CODE = SCRIPT_CODE.replace(/    if \(b\.action === 'layout'\) \{[\s\S]*?\n    \}\n\n/, '');
+
+export function startAppsScript(sheets: FakeSheet[], opts: { ssId?: string; onWrite?: (edits: number) => void; code?: string } = {}) {
   let lockHeld = 0;
   const sandbox: any = {
     ContentService: { createTextOutput: (t: string) => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     SpreadsheetApp: { getActiveSpreadsheet: () => ({ getId: () => opts.ssId ?? SSID, getSheets: () => sheets, getSheetByName: (n: string) => sheets.find((s) => s.name === n) ?? null }), flush() {} },
     LockService: { getScriptLock: () => ({ waitLock() { lockHeld++; }, releaseLock() { lockHeld--; } }) },
   };
-  const ctx = createContext(sandbox); runInContext(SCRIPT_CODE, ctx);
+  const ctx = createContext(sandbox); runInContext(opts.code ?? SCRIPT_CODE, ctx);
   const results = new Map<string, string>(); let n = 0, mode: 'json' | 'html' = 'json';
   const server: Server = createServer((req, res) => {
     let body = ''; req.on('data', (c) => (body += c));
