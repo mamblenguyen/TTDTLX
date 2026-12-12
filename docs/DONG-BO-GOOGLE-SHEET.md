@@ -24,6 +24,15 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 - Tắt công tắc (Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Tự gộp ô…") thì hệ thống chỉ ghi chữ, không gộp/tách ô. Cần cách ghi Apps Script, OAuth2 hoặc khóa Google; thiếu thì tự bỏ qua.
 - **Apps Script:** mã có thêm lệnh gộp/tách ô. Nếu bạn đã triển khai bản cũ, hệ thống vẫn ghi bình thường nhưng báo "bản cũ": hãy dán lại mã mới (nút "Sao chép đoạn mã Apps Script"), rồi **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**.
 
+## Nhập lịch nghỉ của thầy từ chữ "NGHỈ" trên Sheet
+Người sắp lịch đánh dấu thầy nghỉ bằng chữ **NGHỈ** trên Sheet (thường là ô gộp cả ngày), nhưng hệ thống chỉ biết lịch nghỉ nhập trong chính nó, nên có thể xếp học viên vào buổi của thầy đang nghỉ. Nút này nối hai bên:
+- **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Nhập lịch nghỉ của thầy từ chữ NGHỈ trên Sheet"**: **Xem trước các ô NGHỈ** (chỉ đọc) → xem danh sách → **Tạo … lịch nghỉ mới**.
+- Đọc các ô NGHỈ trên Sheet từ hôm nay tới 60 ngày sau. Ô gộp Sáng+Chiều+Tối = nghỉ cả ngày; ô lẻ = nghỉ đúng buổi đó; các buổi liên tục gộp thành một khung. Chỉ tính chữ **NGHỈ** (kể cả "NGHỈ PHÉP", "NGHỈ CẢ NGÀY"); ô **DAT**, KDC hay ghi chú khác không tính.
+- Tạo **khung nghỉ đã duyệt** (cùng loại lịch nghỉ thầy xin trong hệ thống) nên từ đó hệ thống **không xếp thầy vào buổi đó** nữa. Khung giờ: Sáng 00:00–12:00, Chiều 12:00–17:30, Tối 17:30–23:59.
+- **Không gửi thông báo** cho thầy hay học viên. **Không tự đổi hay hủy** buổi đã xếp: các buổi đã xếp trùng lịch nghỉ chỉ được **liệt kê** (thầy, ngày, giờ, học viên/lớp, mã buổi) để bạn tự liên hệ và chỉnh.
+- Chạy lại không tạo trùng: khung nghỉ đã có trong hệ thống (do bạn nhập hoặc lần nhập trước) được nhận ra và bỏ qua. Tên thầy trên Sheet không khớp thầy nào trong hệ thống sẽ được báo riêng.
+- Nút này **không ghi gì lên Sheet**.
+
 ## Cách thiết lập (một lần)
 1. **Tạo tài khoản dịch vụ**: Google Cloud Console → tạo dự án (miễn phí) → bật **Google Sheets API** → IAM & Admin → Service Accounts → tạo tài khoản → tab Keys → Add key → JSON → tải file về.
 2. **Dán khóa vào CMS** (không cần sửa file `.env`, không đưa vào git, không dán vào chat): Cài đặt → Cấu hình sân thô → thẻ "Đồng bộ sang Google Sheet" → ô **Khóa tài khoản dịch vụ Google** → dán nội dung file `.json` (hoặc chọn file) → **Lưu khóa**. Hệ thống kiểm tra định dạng, **mã hóa** khóa rồi mới lưu, và **không bao giờ hiện lại** khóa (chỉ hiện email). Có thể **Thay khóa** hoặc **Xóa khóa** bất cứ lúc nào.

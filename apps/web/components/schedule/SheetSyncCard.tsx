@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { AppsScriptBox } from './AppsScriptBox';
 import { OAuthBox, type OAuthState } from './OAuthBox';
+import { SheetLeaveBox } from './SheetLeaveBox';
 
 interface Last { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; dryRun?: boolean; preview?: string[] }
 type Method = 'google' | 'script' | 'oauth';
@@ -87,6 +88,7 @@ export function SheetSyncCard() {
         <Button size="sm" variant="secondary" onClick={run} disabled={!!busy || !st.configured || !on}>{busy === 'run' ? 'Đang đồng bộ…' : 'Đồng bộ ngay'}</Button>
       </div>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
+      <SheetLeaveBox disabled={!st.configured || !st.spreadsheetId} />
       {tabs ? <p className="mb-0 mt-2 text-xs text-slate-500">Các tab trên sheet: {tabs.join(' · ')}</p> : null}
       {res ? (
         <div className="mt-3 text-[13px]">

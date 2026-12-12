@@ -1,4 +1,4 @@
-import { DesiredLine, Merge, SyncState, hLabel, keyOf, lineText, locate, normName, planTab, sameDesired } from './sheet-plan';
+import { DesiredLine, LEAVE_RANGE, Merge, SyncState, findLeaves, hLabel, isLeaveText, keyOf, lineText, locate, normName, planTab, sameDesired } from './sheet-plan';
 
 const mkGrid = (): string[][] => [
   ...Array.from({ length: 8 }, () => ['', '', '', '', '', '']),
@@ -168,6 +168,37 @@ describe('sheet-plan', () => {
 
     it('không bật layout (client không hỗ trợ): không gộp/tách gì, hành vi như trước', () => {
       const { g, m } = setup(), r = run(g, [dung('sang', '9:1'), dung('chieu', '9:2')], empty(), m); expect(r.layout).toEqual({ unmerge: [], merge: [] }); expect(m).toEqual([]);
+    });
+  });
+
+  describe('nhận dạng NGHỈ trên sheet', () => {
+    it('chữ NGHỈ: nhận NGHỈ, NGHỈ PHÉP, nghỉ cả ngày (không phân biệt dấu/hoa thường); không nhận ghi chú dài, DAT, KDC, tên người', () => {
+      for (const t of ['NGHỈ', 'nghỉ', 'Nghỉ phép', 'NGHI', ' NGHỈ ', 'NGHỈ: ốm', 'NGHỈ CẢ NGÀY', '7h30-11h | Sân thô | A | - | B | 0912 | - | Xe 1\nNGHỈ']) expect(isLeaveText(t)).toBe(true);
+      for (const t of ['', 'DAT', '7h30-17h30 | DAT | Anh Hiếu | 11/03/2000 | BK1 | - | Hẹn 85 | -', 'KDC', 'Nghỉ trưa nay anh Hiếu có hẹn đi khám bệnh viện và sẽ quay lại làm sau', 'Nguyễn Nghị', 'nghiệp vụ', 'TẬP XE HẠNG A']) expect(isLeaveText(t)).toBe(false);
+    });
+
+    it('ô NGHỈ gộp Sáng+Chiều = một khung 00:00–17:30; NGHỈ riêng một dòng = khung của buổi đó; hai buổi không liền = hai khung', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'), merges: Merge[] = [{ r1: r2, c1: 3, r2: r2 + 2, c2: 4 }];   // Thầy Khoa ngày 2/12: ô gộp Sáng+Chiều
+      g[r2][3] = 'NGHỈ'; g[r2 + 2][4] = 'nghỉ phép'; g[r2][4] = 'NGHỈ';   // KHƯƠNG: Sáng và Tối nghỉ riêng (không liền)
+      const f = findLeaves(g, merges, 2026, 12).filter((x) => x.date === '2026-12-02');
+      expect(f).toEqual([
+        { teacher: 'KHƯƠNG', date: '2026-12-02', from: '00:00', to: '12:00', periods: ['sang'] },
+        { teacher: 'KHƯƠNG', date: '2026-12-02', from: '17:30', to: '23:59', periods: ['toi'] },
+        { teacher: 'Thầy Khoa', date: '2026-12-02', from: LEAVE_RANGE.sang[0], to: LEAVE_RANGE.chieu[1], periods: ['sang', 'chieu'] },
+      ]);
+    });
+
+    it('ô gộp phủ cả ngày (Sáng+Chiều+Tối) = 00:00–23:59; chỉ lấy NGHỈ, bỏ qua ô DAT/ghi chú; ô NGHỈ chung với dòng sân thô của hệ thống vẫn nhận', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'), merges: Merge[] = [{ r1: r2, c1: 2, r2: r2 + 3, c2: 3 }];
+      g[r2][2] = 'NGHỈ'; g[r2][3] = '7h30-17h30 | DAT | Anh Hiếu | - | BK1 | - | - | -'; g[r2 + 1][4] = 'KDC';
+      const f = findLeaves(g, merges, 2026, 12).filter((x) => x.date === '2026-12-02');
+      expect(f).toEqual([{ teacher: 'Thầy Dũng', date: '2026-12-02', from: '00:00', to: '23:59', periods: ['sang', 'chieu', 'toi'] }]);
+      const h = mkGrid(); h[r2 + 1][3] = '13h-17h30 | Sân thô | A | - | B | 0912 | - | Xe 1\nNGHỈ'; expect(findLeaves(h, [], 2026, 12).filter((x) => x.date === '2026-12-02')).toEqual([{ teacher: 'Thầy Khoa', date: '2026-12-02', from: '12:00', to: '17:30', periods: ['chieu'] }]);
+    });
+
+    it('tab không nhận ra cấu trúc thì không có khung nghỉ; ngày 1/1 của tab tháng 12 thuộc năm sau', () => {
+      expect(findLeaves([['a', 'b'], ['c']], [], 2026, 12)).toEqual([]);
+      const g = mkGrid(); const rj = g.findIndex((x) => x[0] === 'T6 (1/1)'); g[rj][2] = 'NGHỈ'; expect(findLeaves(g, [], 2026, 12).filter((x) => x.date === '2027-01-01')).toEqual([{ teacher: 'Thầy Dũng', date: '2027-01-01', from: '00:00', to: '12:00', periods: ['sang'] }]);
     });
   });
 
