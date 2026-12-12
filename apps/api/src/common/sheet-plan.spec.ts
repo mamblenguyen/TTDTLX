@@ -83,6 +83,29 @@ describe('sheet-plan', () => {
     const r2 = run(g, [], r.state); expect(g[15][3]).toContain('ghi chú riêng'); expect(g[15][3]).not.toContain('Học viên B'); expect(r2.removed).toBe(1);   // chỉ xóa dòng do hệ thống ghi
   });
 
+  it('ô gộp TRỐNG nằm gọn trong ngày: ghi vào ô chính, Sáng + Chiều cùng một ô; chạy lại không đổi; hủy chỉ gỡ đúng dòng của mình', () => {
+    const g = mkGrid(), r0 = g.findIndex((x) => x[0] === 'T4 (2/12)'), mg: Merge[] = [{ r1: r0, c1: 2, r2: r0 + 3, c2: 3 }];   // C(Sáng..Tối) của Thầy Dũng ngày 2/12: gộp và trống
+    const dung = (period: 'sang' | 'chieu', id: string, name: string): DesiredLine => ({ ...khoa('2026-12-02', period, id, name), teacherId: 1, teacher: 'Thầy Dũng' });
+    const a = dung('sang', '5:1', 'A'), b = dung('chieu', '5:2', 'B');
+    const r1 = run(g, [a, b], empty(), mg); expect(r1.conflicts).toEqual([]); expect(r1.written).toBe(2); expect(r1.edits).toHaveLength(2);
+    expect(r1.edits.every((e) => e.row === r0 && e.col === 2)).toBe(true); expect(g[r0][2].split('\n')).toEqual([a.text, b.text]);   // cả hai dòng nằm trong ô chính của vùng gộp
+    const r2 = run(g, [a, b], r1.state, mg); expect(r2.edits).toEqual([]); expect(r2.written).toBe(0); expect(r2.conflicts).toEqual([]);   // idempotent dù ô đã có chữ (chữ của chính mình)
+    const r3 = run(g, [b], r2.state, mg); expect(r3.removed).toBe(1); expect(g[r0][2]).toBe(b.text); expect(r3.conflicts).toEqual([]);   // hủy buổi Sáng: chỉ gỡ dòng của buổi đó
+    const r4 = run(g, [], r3.state, mg); expect(r4.removed).toBe(1); expect(g[r0][2]).toBe('');
+  });
+
+  it('ô gộp có chữ khác (NGHỈ/DAT) hoặc kéo qua nhiều ngày: không ghi, báo; ô gộp mình đã ghi mà người khác thêm chữ vào thì không đụng nữa', () => {
+    const dung = (date: string, period: 'sang' | 'chieu', id: string): DesiredLine => ({ ...khoa(date, period, id, 'A'), teacherId: 1, teacher: 'Thầy Dũng' });
+    const g1 = mkGrid(), r0 = g1.findIndex((x) => x[0] === 'T4 (2/12)'), mg: Merge[] = [{ r1: r0, c1: 2, r2: r0 + 3, c2: 3 }];
+    g1[r0][2] = 'NGHỈ'; const nghi = run(g1, [dung('2026-12-02', 'sang', '6:1')], empty(), mg); expect(nghi.edits).toEqual([]); expect(nghi.conflicts.join(' ')).toContain('đã có nội dung khác'); expect(g1[r0][2]).toBe('NGHỈ');
+    const g2 = mkGrid(), qua = run(g2, [dung('2026-12-02', 'sang', '6:2')], empty(), [{ r1: r0, c1: 2, r2: r0 + 5, c2: 3 }]); expect(qua.edits).toEqual([]); expect(qua.conflicts.join(' ')).toContain('nhiều ngày');   // gộp lấn sang ngày sau (T6 1/1)
+    const g3 = mkGrid(), t3 = g3.findIndex((x) => x[0] === 'T3 (1/12)'), tu = run(g3, [dung('2026-12-02', 'sang', '6:3')], empty(), [{ r1: t3 + 2, c1: 2, r2: r0 + 2, c2: 3 }]); expect(tu.edits).toEqual([]); expect(tu.conflicts.join(' ')).toContain('nhiều ngày');   // vùng gộp bắt đầu từ ngày trước
+    const g4 = mkGrid(), ok = run(g4, [dung('2026-12-02', 'sang', '6:4')], empty(), mg); expect(ok.written).toBe(1);
+    g4[r0][2] += '\n7h30-17h30 | DAT | Người khác';   // người sắp lịch thêm dòng DAT vào ô đã gộp
+    const again = run(g4, [dung('2026-12-02', 'sang', '6:4')], ok.state, mg); expect(again.edits).toEqual([]); expect(again.conflicts.join(' ')).toContain('đã có nội dung khác'); expect(g4[r0][2]).toContain('DAT');
+    const g5 = mkGrid(), rows = mkGrid().findIndex((x) => x[0] === 'T4 (2/12)'), cols2: Merge[] = [{ r1: rows, c1: 2, r2: rows + 1, c2: 4 }]; expect(run(g5, [dung('2026-12-02', 'sang', '6:5')], empty(), cols2).edits).toEqual([]);   // gộp ngang qua nhiều cột (nhiều thầy): không ghi
+  });
+
   it('ô gộp nhiều dòng (thầy nghỉ cả ngày) và thầy/ngày không có trên sheet: báo, không ghi', () => {
     const g = mkGrid(), nghi: DesiredLine = { ...khoa('2026-12-01', 'sang', '9:1', 'A'), teacherId: 1, teacher: 'Thầy Dũng' };
     const r = run(g, [nghi], empty()); expect(r.edits).toEqual([]); expect(r.conflicts.join(' ')).toContain('đang gộp');

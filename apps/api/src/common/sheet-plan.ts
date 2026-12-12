@@ -78,6 +78,9 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
   const keys = new Set<string>([...want.keys(), ...Object.entries(o.state.entries).filter(([, v]) => v[0] && inTab(v[0].date)).map(([k]) => k)]);
   if (!loc) { if (keys.size) res.conflicts.push('Không nhận ra cấu trúc tab (cần dòng tiêu đề có "Buổi" và tên các thầy).'); return res; }
 
+  // dòng do chính hệ thống đã ghi (chưa bị sửa tay) + dòng vừa ghi trong lượt này: ô gộp chỉ chứa những dòng này vẫn dùng được
+  const mine = new Set<string>(Object.values(o.state.entries).flatMap((v) => v.filter((e) => !e.manual).map((e) => e.text)));
+  const dayStarts = [...loc.rows.values()].map((v) => Math.min(...(Object.values(v) as number[]))).filter((n) => Number.isFinite(n));
   for (const key of keys) {
     const prev = o.state.entries[key] ?? [], wants = want.get(key) ?? [], [date, period] = key.split('|') as [string, Period];
     const teacher = wants[0]?.teacher ?? prev[0]?.teacher ?? '', label = `${PERIOD_LABEL[period]} ${date.split('-').reverse().join('/')} · ${teacher}`;
@@ -85,7 +88,12 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
     if (col === undefined) { res.conflicts.push(`Không thấy cột "${teacher}" trên sheet (${label}).`); continue; }
     if (row === undefined) { res.conflicts.push(`Không thấy dòng ${PERIOD_LABEL[period]} ngày ${date.split('-').reverse().join('/')} trên sheet.`); continue; }
     const m = masterOf(row, col, o.merges);
-    if (m.span) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng (thầy nghỉ hoặc DAT cả ngày): chưa ghi sân thô.`); continue; }
+    if (m.span) {   // ô gộp nhiều dòng: chỉ ghi khi TRỐNG (hoặc chỉ có dòng do hệ thống ghi) và nằm gọn trong ngày này; có chữ khác (NGHỈ, DAT…) thì không đụng
+      const own = Math.min(...(Object.values(loc.rows.get(date) ?? {}) as number[])), next = Math.min(Infinity, ...dayStarts.filter((n) => n > own)), mg = o.merges.find((x) => m.r >= x.r1 && m.r < x.r2 && m.c >= x.c1 && m.c < x.c2);
+      if (!mg || m.r < own || mg.r2 > next || mg.c2 - mg.c1 > 1) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng hoặc nhiều ngày: chưa ghi sân thô.`); continue; }
+      const foreign = String(o.grid[m.r]?.[m.c] ?? '').split('\n').filter((l) => l.trim() !== '' && !mine.has(l));
+      if (foreign.length) { res.conflicts.push(`Ô ${label} đang gộp nhiều dòng và đã có nội dung khác (thầy nghỉ hoặc DAT cả ngày): chưa ghi sân thô.`); continue; }
+    }
     const cur = String(o.grid[m.r]?.[m.c] ?? ''), lines = cur === '' ? [] : cur.split('\n'), next: StateEntry[] = [];
     for (const p of prev) {
       const w = wants.find((x) => x.id === p.id);
@@ -104,6 +112,7 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
       const who = normName(w.text.split(' | ')[2] ?? ''), typed = lines.some((l) => /sân thô/i.test(l) && normName(l.split('|')[2] ?? '') === who);
       if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
       if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
+      mine.add(w.text);
       next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period });
     }
     const value = lines.join('\n');

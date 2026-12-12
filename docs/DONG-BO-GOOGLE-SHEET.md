@@ -11,7 +11,7 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 - Dòng bạn đã **sửa tay** thì hệ thống **không đụng**, chỉ báo ở mục "Cần kiểm tra".
 - Dòng người khác nhập trong cùng ô (DAT, KDC, ghi chú…) **được giữ nguyên**.
 - Học viên đã có sẵn một dòng "Sân thô" trong ô (nhập tay trước đó) thì **không thêm dòng trùng**.
-- Ô **gộp nhiều dòng** (thầy nghỉ cả ngày, DAT cả ngày) thì không ghi, chỉ báo.
+- Ô **gộp nhiều dòng**: nếu ô gộp **trống** (hoặc chỉ có dòng do hệ thống đã ghi) và nằm gọn trong một ngày thì hệ thống ghi vào ô chính của vùng gộp (dòng ghi sẵn giờ `7h30-11h…` nên vẫn nhận ra buổi). Nếu ô gộp **đã có chữ khác** (NGHỈ, DAT cả ngày…), hoặc gộp lấn qua nhiều ngày / nhiều thầy thì không ghi, chỉ báo ở mục "Cần kiểm tra".
 - Thầy hoặc ngày không có trên sheet: không ghi, chỉ báo.
 - Chỉ xử lý từ 7 ngày trước đến 60 ngày sau.
 
