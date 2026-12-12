@@ -2,10 +2,12 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { getRequestContext, recordChange } from '../common/request-context';
 import { TRACKED_MODELS, diffRecord, snapshotChanges } from '../common/change-diff';
+import { kickSheetSync } from '../common/sheet-kick';
 
 /** Bảng có cột branch_id trực tiếp. */
 export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction', 'ZaloTask'] as const;
 const DIRECT = new Set<string>(BRANCH_MODELS);
+const SESSION_WRITES = new Set(['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany', 'upsert']);
 /** Bảng không có branch_id: lọc theo khóa ngoại tới bảng cha (nạp danh sách id của cha một lần cho mỗi request). `orZero`: id = 0 nghĩa là "không gắn với cha" → vẫn cho xem. */
 type Parent = 'student' | 'session' | 'vehicle' | 'rentalVehicle' | 'rentalOrder';
 const VIA: Record<string, { field: string; parent: Parent; orZero?: boolean; ownerType?: string }> = {
@@ -43,6 +45,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         const changes = params.action === 'update' ? diffRecord(before, params.args?.data ?? {}) : params.action === 'create' ? snapshotChanges(res as any, 'to') : snapshotChanges(before, 'from');
         if (changes.length || params.action !== 'update') recordChange({ model, id, action: params.action as 'create' | 'update' | 'delete', changes });
       } catch { /* nhật ký chi tiết không được làm hỏng thao tác chính */ }
+      return res;
+    });
+    // Buổi học (hoặc danh sách học viên của buổi) vừa đổi ở BẤT KỲ đâu → báo đồng bộ Google Sheet (không làm gì nếu chưa bật; tự gom nhiều thay đổi liên tiếp).
+    this.$use(async (params, next) => {
+      const res = await next(params);
+      if ((params.model === 'Session' || params.model === 'SessionParticipant') && SESSION_WRITES.has(params.action)) kickSheetSync();
       return res;
     });
     this.$use(async (params, next) => {

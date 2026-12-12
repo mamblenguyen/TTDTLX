@@ -31,12 +31,13 @@ RUN npm run build -w apps/web
 # ---------- Runtime: API ----------
 FROM base AS api
 ENV NODE_ENV=production PORT=4000 UPLOAD_DIR=/data/uploads
-COPY --from=build-api /app/node_modules ./node_modules
-COPY --from=build-api /app/package.json ./package.json
+COPY --chown=node:node --from=build-api /app/node_modules ./node_modules
+COPY --chown=node:node --from=build-api /app/package.json ./package.json
 # Chép cả thư mục apps/api (gồm apps/api/node_modules: npm có thể không "hoist" một số gói, vd. web-push)
-COPY --from=build-api /app/apps/api ./apps/api
-COPY docs/legal-rules.json ./docs/legal-rules.json
-RUN mkdir -p /data/uploads && chown -R node:node /data /app
+COPY --chown=node:node --from=build-api /app/apps/api ./apps/api
+COPY --chown=node:node docs/legal-rules.json ./docs/legal-rules.json
+# Không còn `chown -R /app` (lệnh đó chép lại TOÀN BỘ thư mục ứng dụng thành một lớp ảnh mới ~160 MB mỗi lần build): quyền sở hữu đặt ngay lúc COPY, chỉ chỉnh riêng các thư mục cha.
+RUN mkdir -p /data/uploads && chown -R node:node /data && chown node:node /app /app/apps /app/docs
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
@@ -46,10 +47,10 @@ CMD ["node", "apps/api/dist/main.js"]
 # ---------- Runtime: Web ----------
 FROM base AS web
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 API_URL=http://api:4000
-COPY --from=build-web /app/node_modules ./node_modules
-COPY --from=build-web /app/package.json ./package.json
-COPY --from=build-web /app/apps/web ./apps/web
-RUN chown -R node:node /app
+COPY --chown=node:node --from=build-web /app/node_modules ./node_modules
+COPY --chown=node:node --from=build-web /app/package.json ./package.json
+COPY --chown=node:node --from=build-web /app/apps/web ./apps/web
+RUN chown node:node /app /app/apps
 USER node
 WORKDIR /app/apps/web
 EXPOSE 3000

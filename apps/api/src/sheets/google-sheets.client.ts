@@ -2,7 +2,7 @@ import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
 import { Merge, a1 } from '../common/sheet-plan';
 
-export interface TabInfo { title: string; merges: Merge[] }
+export interface TabInfo { title: string; merges: Merge[]; sheetId?: number }
 export interface Creds { client_email: string; private_key: string }
 export interface SheetsApi {
   /** Khóa lấy từ CMS (đã giải mã); null = dùng biến môi trường (nếu có). */
@@ -12,6 +12,10 @@ export interface SheetsApi {
   tabs(spreadsheetId: string): Promise<TabInfo[]>;
   values(spreadsheetId: string, tab: string): Promise<string[][]>;
   write(spreadsheetId: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void>;
+  /** Gộp hoặc tách ô (chỉ số 0, cuối loại trừ). Không có thì hệ thống không tự gộp/tách ô. */
+  layout?(spreadsheetId: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void>;
+  /** Kiểm tra bên kia có hiểu lệnh gộp/tách ô không (Apps Script bản cũ thì không). Không có thì coi là có. */
+  probeLayout?(spreadsheetId: string, tab: TabInfo): Promise<boolean>;
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
@@ -37,7 +41,7 @@ export class GoogleSheetsClient implements SheetsApi {
   configured() { return !!this.creds(); }
   serviceEmail() { return this.creds()?.client_email ?? ''; }
 
-  private async token(): Promise<string> {
+  protected async token(): Promise<string> {
     if (this.tok.v && Date.now() < this.tok.exp - 60_000) return this.tok.v;
     const c = this.creds(); if (!c) throw new Error('Chưa có khóa tài khoản dịch vụ Google (nhập ở Cài đặt → Cấu hình sân thô).');
     const now = Math.floor(Date.now() / 1000), head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })), claim = b64(JSON.stringify({ iss: c.client_email, scope: SCOPE, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
@@ -50,20 +54,27 @@ export class GoogleSheetsClient implements SheetsApi {
   }
 
   private async call(path: string, init: RequestInit = {}): Promise<any> {
-    const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' } });
+    const r = await fetch(`${process.env.SHEETS_API_BASE || 'https://sheets.googleapis.com/v4/spreadsheets'}/${path}`, { ...init, headers: { ...(init.headers ?? {}), authorization: `Bearer ${await this.token()}`, 'content-type': 'application/json' } });
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 403 ? 'Tài khoản dịch vụ chưa được chia sẻ quyền Chỉnh sửa trên sheet này.' : r.status === 404 ? 'Không tìm thấy sheet (kiểm tra lại ID).' : `Google Sheets lỗi ${r.status}: ${j?.error?.message ?? ''}`);
     return j;
   }
 
   async tabs(id: string): Promise<TabInfo[]> {
-    const j = await this.call(`${encodeURIComponent(id)}?fields=sheets(properties(title),merges)`);
-    return (j.sheets ?? []).map((s: any) => ({ title: String(s.properties?.title ?? ''), merges: (s.merges ?? []).map((m: any) => ({ r1: m.startRowIndex ?? 0, c1: m.startColumnIndex ?? 0, r2: m.endRowIndex ?? 0, c2: m.endColumnIndex ?? 0 })) }));
+    const j = await this.call(`${encodeURIComponent(id)}?fields=sheets(properties(sheetId,title),merges)`);
+    return (j.sheets ?? []).map((s: any) => ({ sheetId: typeof s.properties?.sheetId === 'number' ? s.properties.sheetId : undefined, title: String(s.properties?.title ?? ''), merges: (s.merges ?? []).map((m: any) => ({ r1: m.startRowIndex ?? 0, c1: m.startColumnIndex ?? 0, r2: m.endRowIndex ?? 0, c2: m.endColumnIndex ?? 0 })) }));
   }
 
   async values(id: string, tab: string): Promise<string[][]> {
     const j = await this.call(`${encodeURIComponent(id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:Z1200`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`);
     return ((j.values ?? []) as any[][]).map((r) => r.map((x) => String(x ?? '')));
+  }
+
+  async layout(id: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void> {
+    if (!ranges.length) return;
+    if (tab.sheetId === undefined) throw new Error('Không biết mã tab (sheetId) nên chưa gộp/tách ô được.');
+    const requests = ranges.map((m) => { const range = { sheetId: tab.sheetId, startRowIndex: m.r1, endRowIndex: m.r2, startColumnIndex: m.c1, endColumnIndex: m.c2 }; return kind === 'merge' ? { mergeCells: { range, mergeType: 'MERGE_ALL' } } : { unmergeCells: { range } }; });
+    await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
   }
 
   async write(id: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void> {
