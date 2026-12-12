@@ -5,8 +5,9 @@ import { AdminOnly, Public } from '../auth/decorators';
 import { jwtSecret } from '../auth/auth.service';
 import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
-import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
-import { DesiredLine, Merge, SyncState, a1, colLetters, lineText, periodOf, planTab, sameDesired } from '../common/sheet-plan';
+import { addDays, dateToDb, dbToDate, nowVN, overlaps, toMinutes, weekdayOf } from '../common/time';
+import { DesiredLine, LeaveFound, Merge, SyncState, a1, colLetters, findLeaves, lineText, normName, periodOf, planTab, sameDesired } from '../common/sheet-plan';
+import { TEACHER_STAFF } from '../common/teacher-staff';
 import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
 import { GoogleSheetsClient, SheetsApi, envCredentials } from './google-sheets.client';
@@ -17,6 +18,8 @@ import { OAuthApp, OAuthSheetsClient, OAuthToken, exchangeOAuthCode, oauthAuthUr
 
 const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token';
 type Method = 'google' | 'script' | 'oauth';
+export const LEAVE_REASON = 'NGHỈ (nhập từ Google Sheet LLV)';
+export interface LeaveItem { teacher: string; teacherId: number | null; date: string; from: string; to: string; state: 'moi' | 'da_co' | 'khong_khop'; conflicts: { id: number; time: string; what: string }[] }
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
 export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
@@ -237,6 +240,49 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     return out;
   }
 
+  // ---- Nhập lịch nghỉ từ chữ "NGHỈ" trên sheet ----
+  private leaveBusy = false;
+  /** Đọc các ô NGHỈ trên sheet (từ hôm nay tới +60 ngày) → khung nghỉ của từng thầy, kèm trạng thái và các buổi ĐÃ XẾP trùng (chỉ báo để người sắp lịch tự liên hệ và chỉnh, hệ thống KHÔNG tự đổi hay hủy). */
+  private async collectLeaves(): Promise<{ items: LeaveItem[]; unmatched: string[] }> {
+    const c = await this.config(); await this.useCreds();
+    if (!this.client.configured()) throw new BadRequestException('Chưa cấu hình cách ghi Google Sheet (khóa Google, Apps Script hoặc OAuth2).');
+    if (!c.spreadsheetId) throw new BadRequestException('Chưa nhập ID Google Sheet.');
+    const today = nowVN().date, to = addDays(today, WINDOW_AHEAD), found: LeaveFound[] = [], months: { y: number; m: number }[] = [];
+    for (let d = today; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
+    try {
+      const tabs = await this.client.tabs(c.spreadsheetId);
+      for (const { y, m } of months) { const title = tabTitle(m, y), tab = tabs.find((t) => t.title === title); if (!tab) continue; found.push(...findLeaves(await this.client.values(c.spreadsheetId, title), tab.merges, y, m).filter((x) => x.date >= today && x.date <= to)); }
+    } catch (e: any) { throw new BadRequestException(String(e?.message ?? e)); }
+    const staff = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, select: { id: true, fullName: true } }), byName = new Map<string, number>();
+    for (const s of staff) { const k = normName(s.fullName); if (!byName.has(k)) byName.set(k, s.id); }
+    const ids = [...new Set(found.map((f) => byName.get(normName(f.teacher))).filter((x): x is number => x !== undefined))];
+    const slots = ids.length ? await this.prisma.teacherSlot.findMany({ where: { teacherId: { in: ids }, slotType: 'unavailable', status: { in: ['approved', 'pending'] }, dateTo: { gte: dateToDb(today) } } }) : [];
+    const sess = ids.length ? await this.prisma.session.findMany({ where: { teacherId: { in: ids }, date: { gte: dateToDb(today), lte: dateToDb(to) }, attendance: { none: {} } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { class: { select: { name: true } }, student: { select: { fullName: true } } } }) : [];
+    const covered = (tid: number, f: LeaveFound) => slots.some((s) => s.teacherId === tid && dbToDate(s.dateFrom) <= f.date && dbToDate(s.dateTo) >= f.date && (!s.weekdays || s.weekdays.split(',').map(Number).includes(weekdayOf(f.date))) && toMinutes(s.timeFrom) <= toMinutes(f.from) && toMinutes(s.timeTo) >= toMinutes(f.to));
+    const unmatched = new Set<string>(), seen = new Set<string>(), items: LeaveItem[] = [];
+    for (const f of found) {
+      const tid = byName.get(normName(f.teacher)) ?? null, key = `${tid ?? f.teacher}|${f.date}|${f.from}|${f.to}`; if (seen.has(key)) continue; seen.add(key);
+      if (tid === null) { unmatched.add(f.teacher); items.push({ teacher: f.teacher, teacherId: null, date: f.date, from: f.from, to: f.to, state: 'khong_khop', conflicts: [] }); continue; }
+      items.push({ teacher: f.teacher, teacherId: tid, date: f.date, from: f.from, to: f.to, state: covered(tid, f) ? 'da_co' : 'moi',
+        conflicts: sess.filter((s) => s.teacherId === tid && dbToDate(s.date) === f.date && overlaps(toMinutes(f.from), toMinutes(f.to), toMinutes(s.startTime), toMinutes(s.endTime))).map((s) => ({ id: s.id, time: `${s.startTime}–${s.endTime}`, what: s.class?.name || s.student?.fullName || s.type })) });
+    }
+    return { items, unmatched: [...unmatched] };
+  }
+  private leaveSummary(items: LeaveItem[]) { return { moi: items.filter((i) => i.state === 'moi').length, da_co: items.filter((i) => i.state === 'da_co').length, khong_khop: items.filter((i) => i.state === 'khong_khop').length, trung_buoi: items.filter((i) => i.state === 'moi').reduce((n, i) => n + i.conflicts.length, 0) }; }
+  async leavePreview() { const { items, unmatched } = await this.collectLeaves(); return { items, unmatched, summary: this.leaveSummary(items) }; }
+  /** Tạo khung nghỉ ĐÃ DUYỆT cho các ô NGHỈ mới (không trùng khung nghỉ đã có). Không gửi thông báo cho ai; buổi đã xếp trùng chỉ được liệt kê để tự liên hệ và chỉnh. */
+  async leaveImport(u: AuthUser) {
+    if (this.leaveBusy) throw new BadRequestException('Đang có một lượt nhập lịch nghỉ khác, thử lại sau ít giây.');
+    this.leaveBusy = true;
+    try {
+      const { items, unmatched } = await this.collectLeaves(), todo = items.filter((i) => i.state === 'moi' && i.teacherId !== null);
+      if (todo.length) await this.prisma.teacherSlot.createMany({ data: todo.map((i) => ({ teacherId: i.teacherId as number, slotType: 'unavailable', dateFrom: dateToDb(i.date), dateTo: dateToDb(i.date), timeFrom: i.from, timeTo: i.to, weekdays: null, status: 'approved', reason: LEAVE_REASON, createdBy: u.entityId, reviewedBy: u.entityId })) });
+      await this.audit.log(u, 'create', 'xin-nghi', 0, `Nhập ${todo.length} lịch nghỉ từ Google Sheet`).catch(() => undefined);
+      const after = items.map((i) => (todo.includes(i) ? { ...i, state: 'da_co' as const } : i));
+      return { created: todo.length, items: after, createdItems: todo, unmatched, summary: { ...this.leaveSummary(after), tao_moi: todo.length, trung_buoi: todo.reduce((n, i) => n + i.conflicts.length, 0) } };
+    } finally { this.leaveBusy = false; }
+  }
+
   async run(trigger = 'thủ công', dryRun = false): Promise<SheetStatus> {
     const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
     if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
@@ -300,5 +346,7 @@ export class SheetSyncController {
   @AdminOnly() @Post('script/remove') removeScript(@CurrentUser() u: AuthUser) { return this.s.removeScript(u); }
   @AdminOnly() @Post('test') test() { return this.s.check(); }
   @AdminOnly() @Post('preview') preview() { return this.s.run('xem trước', true); }
+  @AdminOnly() @Post('leaves/preview') leavePreview() { return this.s.leavePreview(); }
+  @AdminOnly() @Post('leaves/import') leaveImport(@CurrentUser() u: AuthUser) { return this.s.leaveImport(u); }
   @AdminOnly() @Post('run') run() { return this.s.run('bấm tay'); }
 }
