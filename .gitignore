@@ -14,3 +14,5 @@ docs/screenshots/_fail.png
 
 # graphify knowledge graph + Obsidian vault (npm run graph)
 graphify-out/
+.next-demo
+*.whl
