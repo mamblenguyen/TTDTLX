@@ -153,6 +153,21 @@ describe('Ghi lên Google Sheet: buổi sa hình và DAT đăng ký bằng link'
       expect(mine).toHaveLength(2);   // buổi DAT xếp tay không được ghi
       expect((await prisma.session.findUniqueOrThrow({ where: { id: manual } })).requestId).toBeNull();
       const again = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(again.written).toBe(0); expect(again.removed).toBe(0);
+      // chiều Sheet → hệ thống: bật phát hiện thay đổi; dòng do HỆ THỐNG vừa ghi (Sa hình, DAT) KHÔNG bị coi là thay đổi mới cần duyệt
+      await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: 'TestSheetId1234567890abcdefghij', delayMin: 0, detectChanges: true }).expect(200);
+      const run3 = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(run3.ok).toBe(true);
+      const chg = (await admin.get('/api/sheet-sync/changes').expect(200)).body; expect(chg.items.filter((i: any) => i.studentId === C)).toEqual([]);
+      // người sắp lịch gõ tay một dòng Sa hình cho học viên khác → được phát hiện (loại sa_hinh), chưa tự tạo buổi
+      const G2 = (await prisma.student.create({ data: { fullName: 'Sheet Gõ Tay Delta', status: 'Đang học', licenseClass: 'B', phone: '0933999888', dob: new Date('2002-03-04T00:00:00Z'), curriculumSnapshot: { rows: [row('sa_hinh', 3, 'buoi')] } as any } })).id;
+      const dayT = d(24), tabT = grids[Object.keys(grids).find((k) => k === `LLV T${+dayT.slice(5, 7)}.${dayT.slice(2, 4)}`)!], rT = tabT.findIndex((r) => String(r[0]).includes(`(${+dayT.slice(8, 10)}/${+dayT.slice(5, 7)})`));
+      (tabT[rT] ??= [])[2] = '7h30-11h | Sa hình | Sheet Gõ Tay Delta | 04/03/2002 | B | 0933999888 | - | -';
+      const before = await prisma.session.count({ where: { OR: [{ studentId: G2 }, { participants: { some: { studentId: G2 } } }] } });
+      await admin.post('/api/sheet-sync/run').expect(201);
+      const chg2 = (await admin.get('/api/sheet-sync/changes').expect(200)).body.items.filter((i: any) => i.studentId === G2);
+      expect(chg2).toHaveLength(1); expect(chg2[0]).toMatchObject({ kind: 'them' }); expect(JSON.stringify(chg2[0])).toMatch(/sa_hinh|Sa hình/);
+      expect(await prisma.session.count({ where: { OR: [{ studentId: G2 }, { participants: { some: { studentId: G2 } } }] } })).toBe(before);   // chưa tự tạo buổi: chờ người duyệt bấm
+      const ap = await admin.post(`/api/sheet-sync/changes/${encodeURIComponent(chg2[0].id)}/apply`).send({}); expect(ap.status).toBeLessThan(300);
+      const made = await prisma.session.findFirstOrThrow({ where: { OR: [{ studentId: G2 }, { participants: { some: { studentId: G2 } } }] } }); expect(made.category).toBe('sa_hinh'); expect(made.startTime).toBe('07:30'); expect(dbToDate(made.date)).toBe(dayT);   // bấm duyệt → tạo đúng buổi sa hình
     } finally { svc.client = prev; }
   });
 });
