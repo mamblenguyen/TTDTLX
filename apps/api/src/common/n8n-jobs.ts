@@ -23,7 +23,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
   };
 }
 
-export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio'] as const;
+export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat'] as const;
 export const JOB_KINDS = [...STUDENT_JOB_KINDS, 'het_han_giay_to'] as const;
 export type StudentJobKind = (typeof STUDENT_JOB_KINDS)[number];
 
@@ -41,6 +41,8 @@ export interface StudentFacts {
   sanThoDoneDate: string | null;
   /** null = chương trình không có mục lý thuyết online (treo giờ). */
   treoGioDone: boolean | null;
+  /** Đường trường (DAT): chỉ có khi đã tra cứu; open = còn thiếu và đang đăng ký được. */
+  dat?: { open: boolean } | null;
 }
 export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk: string }>>;
 
@@ -63,6 +65,9 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
   }
   if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
     const lan = due(h, 'hoi_treo_gio', today, rules); if (lan) return { loai: 'hoi_treo_gio', lan };
+  }
+  if (f.treoGioDone === true && f.dat?.open) {
+    const lan = due(h, 'moi_dat', today, rules); if (lan) return { loai: 'moi_dat', lan };
   }
   return null;
 }

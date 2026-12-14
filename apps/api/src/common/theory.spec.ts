@@ -1,4 +1,4 @@
-import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, lmsLines, DEFAULT_LMS, practiceAccess, categoryAllowed } from './theory';
+import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, lmsLines, DEFAULT_LMS, practiceAccess, earlyByDays, categoryAllowed } from './theory';
 
 const on = { ...DEFAULT_THEORY.online, weekday: 7, start: '07:00', end: '10:00' }, off = { ...DEFAULT_THEORY.offline, weekday: 4, start: '07:00', end: '10:00' };
 // 2026-11-28 là thứ Bảy; 2026-11-29 là Chủ nhật; 2026-12-03 là thứ Năm
@@ -139,16 +139,17 @@ describe('categoryAllowed: học sớm và DAT', () => {
   });
 });
 
-describe('tự mở học thực hành sớm sau N ngày kể từ buổi lý thuyết đầu', () => {
+describe('tự mở học thực hành sớm sau N ngày kể từ buổi lý thuyết đầu (chỉ cho học viên tự đăng ký)', () => {
   const cfg = normalizeTheoryConfig(null), now = { date: '2026-12-10', minutes: 600 };
-  const th = (startDate: string) => ({ startDate, endDate: '2027-01-31', endTime: '21:00' });
-  it('mặc định 7 ngày: đủ 7 ngày thì mở (early), chưa đủ thì vẫn chặn', () => {
+  it('mặc định 7 ngày: đủ 7 ngày thì mở, chưa đủ thì không; không đổi quyền của người sắp lịch', () => {
     expect(cfg.earlyAfterDays).toBe(7);
-    expect(practiceAccess(cfg, 'B', th('2026-12-03'), false, now).access).toBe('early');
-    expect(practiceAccess(cfg, 'B', th('2026-12-04'), false, now).access).toBe('blocked');
+    expect(earlyByDays(cfg, { startDate: '2026-12-03' }, now)).toBe(true);
+    expect(earlyByDays(cfg, { startDate: '2026-12-04' }, now)).toBe(false);
+    expect(earlyByDays(cfg, null, now)).toBe(false);
+    expect(practiceAccess(cfg, 'B', { endDate: '2027-01-31', endTime: '21:00' }, false, now).access).toBe('blocked');   // người sắp lịch: vẫn phải bật tay
   });
   it('đặt 0 thì tắt; giá trị sai quay về mặc định; trần 60 ngày', () => {
-    expect(practiceAccess({ ...cfg, earlyAfterDays: 0 }, 'B', th('2026-11-01'), false, now).access).toBe('blocked');
+    expect(earlyByDays({ ...cfg, earlyAfterDays: 0 }, { startDate: '2026-11-01' }, now)).toBe(false);
     expect(normalizeTheoryConfig({ earlyAfterDays: 0 }).earlyAfterDays).toBe(0);
     expect(normalizeTheoryConfig({ earlyAfterDays: '' }).earlyAfterDays).toBe(7);
     expect(normalizeTheoryConfig({ earlyAfterDays: 999 }).earlyAfterDays).toBe(60);

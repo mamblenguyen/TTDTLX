@@ -153,19 +153,20 @@ export function verifyConfirmToken(parsed: { studentId: number; sig: string } | 
 /**
  * Quyền học thực hành của học viên:
  * - 'full': đã xong lý thuyết, hoặc hạng không học lý thuyết theo lịch cố định → xếp mọi hạng mục;
- * - 'early': đang học lý thuyết và người sắp lịch đã bật "học thực hành sớm" (hoặc đã đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu) → chỉ sân thô và sa hình;
+ * - 'early': đang học lý thuyết và người sắp lịch đã bật "học thực hành sớm" → chỉ sân thô và sa hình. Cài đặt `earlyAfterDays` (xem earlyByDays) chỉ mở cho học viên TỰ đăng ký bằng link/ứng dụng, không đổi danh sách xếp lịch của người sắp lịch;
  * - 'blocked': đang học lý thuyết, chưa được bật → chưa xếp thực hành.
  * `unscheduled`: học viên chưa có lịch lý thuyết nào trong hệ thống (ví dụ học viên cũ học lý thuyết ngoài hệ thống): không chặn gì
  * (giữ như trước đây), nhưng cũng không tự vào danh sách chờ xếp thực hành.
  */
 export type PracticeAccess = 'full' | 'early' | 'blocked';
 export const EARLY_CATEGORIES: readonly string[] = ['san_tho', 'sa_hinh'];
-export function practiceAccess(cfg: TheoryConfig, license: string | null | undefined, th: { startDate?: string; endDate?: string; endTime?: string } | null | undefined, early: boolean, now: { date: string; minutes: number }): { access: PracticeAccess; noTheory: boolean; unscheduled: boolean } {
+export function practiceAccess(cfg: TheoryConfig, license: string | null | undefined, th: { endDate?: string; endTime?: string } | null | undefined, early: boolean, now: { date: string; minutes: number }): { access: PracticeAccess; noTheory: boolean; unscheduled: boolean } {
   if (!cfg.enabled || !theoryLicenseOk(cfg, license)) return { access: 'full', noTheory: true, unscheduled: false };
   if (!th) return { access: 'full', noTheory: false, unscheduled: true };
   if (theoryFinished(th, now)) return { access: 'full', noTheory: false, unscheduled: false };
-  const auto = cfg.earlyAfterDays > 0 && !!th.startDate && daysBetween(th.startDate, now.date) >= cfg.earlyAfterDays;   // đủ N ngày kể từ buổi lý thuyết đầu → tự mở
-  return { access: early || auto ? 'early' : 'blocked', noTheory: false, unscheduled: false };
+  return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
 }
+/** Học viên tự đăng ký (link, ứng dụng): đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu thì được học sớm sân thô, sa hình như khi người sắp lịch bật "học sớm". */
+export const earlyByDays = (cfg: TheoryConfig, th: { startDate?: string } | null | undefined, now: { date: string }): boolean => cfg.earlyAfterDays > 0 && !!th?.startDate && isDate(th.startDate) && daysBetween(th.startDate, now.date) >= cfg.earlyAfterDays;
 /** `earlyDat` (cài đặt): cho học viên học sớm cũng được xếp đường trường (DAT). */
 export const categoryAllowed = (access: PracticeAccess, category: string, earlyDat = false): boolean => access === 'full' || (access === 'early' && (EARLY_CATEGORIES.includes(category) || (earlyDat && category === 'duong_truong')));

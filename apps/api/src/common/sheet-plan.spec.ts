@@ -287,3 +287,18 @@ describe('sheet-plan', () => {
     const r = run(g, [], old); expect(r.state.entries).toEqual(old.entries); expect(r.edits).toEqual([]);
   });
 });
+
+import { kindOfText } from './sheet-plan';
+describe('loại buổi ghi lên Sheet', () => {
+  it('nhận cả cách gõ tay', () => {
+    expect(kindOfText('Sân thô')).toBe('san_tho'); expect(kindOfText('Sân thô tại KDC')).toBe('san_tho'); expect(kindOfText('KDC')).toBe('san_tho');
+    expect(kindOfText('Sa hình')).toBe('sa_hinh'); expect(kindOfText('SH')).toBe('sa_hinh'); expect(kindOfText('Cảm ứng sa hình')).toBe('sa_hinh');
+    expect(kindOfText('DAT')).toBe('duong_truong'); expect(kindOfText('Đường trường')).toBe('duong_truong'); expect(kindOfText('Thi')).toBe('');
+  });
+  it('dòng hệ thống ghi mang đúng chữ loại', () => {
+    const base = { start: '07:30', end: '11:00', name: 'Nguyễn Văn A', dob: '2000-01-02', klass: 'B', phone: '0909', vehicle: '65A-1' };
+    expect(lineText({ ...base, category: 'sa_hinh' })).toContain(' | Sa hình | Nguyễn Văn A | 02/01/2000 | B | 0909 | - | Xe 65A-1');
+    expect(lineText({ ...base, category: 'duong_truong' })).toContain(' | DAT | ');
+    expect(lineText(base)).toContain(' | Sân thô | ');
+  });
+});

@@ -26,3 +26,11 @@ describe('n8n-payload', () => {
     expect(hookUrlError('http://127.0.0.1:3000/x', false)).toBeNull(); expect(hookUrlError('http://127.0.0.1:3000/x', true)).not.toBeNull();
   });
 });
+
+describe('loại đăng ký trong webhook', () => {
+  it('có cat thì gửi kèm loai; không có thì như trước', () => {
+    const r = [{ key: '2027-01-05|sang', ok: true, official: true, teacher: 'Thầy Dũng', vehicle: '65A-1' }];
+    expect(buildN8nBody({ token: 't', phone: '0909', results: r, cat: 'duong_truong' })?.loai).toBe('duong_truong');
+    expect(buildN8nBody({ token: 't', phone: '0909', results: r })).not.toHaveProperty('loai');
+  });
+});

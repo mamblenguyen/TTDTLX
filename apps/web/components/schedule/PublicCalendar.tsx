@@ -23,13 +23,17 @@ const btn = 'rounded-lg border px-3 py-1.5 text-sm';
 const on = 'border-brand bg-brand text-white', off = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
 
 /** Lịch (tháng / tuần / ngày) của học viên trên trang công khai: xem buổi đã xếp và chỉ đăng ký thêm SÂN THÔ. Giờ và giáo viên do hệ thống chọn. */
-export function PublicCalendar({ token, info, initialDate }: { token: string; info: PublicInfo; initialDate?: string }) {
+export type LinkCat = 'san_tho' | 'sa_hinh' | 'duong_truong';
+const CAT_TEXT: Record<LinkCat, { name: string; Name: string }> = { san_tho: { name: 'sân thô', Name: 'Sân thô' }, sa_hinh: { name: 'sa hình (cảm ứng)', Name: 'Sa hình (cảm ứng)' }, duong_truong: { name: 'DAT', Name: 'DAT' } };
+
+export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { token: string; info: PublicInfo; initialDate?: string; cat?: LinkCat }) {
+  const T = CAT_TEXT[cat];
   const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') ? initialDate! : info.today;
   const [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start);
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const [free, setFree] = useState<Record<string, Slot[]>>({}), [dayErr, setDayErr] = useState(''), [loadingFree, setLoadingFree] = useState(false);
   const [cap, setCap] = useState(Math.min(MAX_PICK, info.maxPick ?? MAX_PICK)), [capWhy, setCapWhy] = useState(info.maxReason ?? ''), [picked, setPicked] = useState<string[]>([]), [busy, setBusy] = useState(false), [results, setResults] = useState<Res[] | null>(null);
-  const api = `/api/san-tho-public/${encodeURIComponent(token)}`;
+  const api = `/api/san-tho-public/${encodeURIComponent(token)}`, q = `cat=${cat}`;
 
   const range = useMemo((): [string, string] => {
     const [a, b] = monthRange(anchor); return [weekStart(a), addDays(weekStart(b), 6)];
@@ -64,7 +68,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
     if (from > to) return;
     setLoadingFree(true); setDayErr('');
     try {
-      const r = await fetch(`${api}/days?cat=san_tho&from=${from}&to=${to}`, { cache: 'no-store' }), j = await r.json().catch(() => ({}));
+      const r = await fetch(`${api}/days?${q}&from=${from}&to=${to}`, { cache: 'no-store' }), j = await r.json().catch(() => ({}));
       if (r.ok) setFree((old) => { const m = { ...old }; for (let d = from; d <= to; d = addDays(d, 1)) m[d] = []; for (const x of j.days ?? []) m[x.date] = x.items; return m; });
       else setDayErr(j.message || 'Không tải được giờ trống.');
     } catch { setDayErr('Không kết nối được. Vui lòng thử lại.'); }
@@ -87,11 +91,11 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
 
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch(`${api}/book-parts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat: 'san_tho', parts: pickedSorted }) }), j = await r.json().catch(() => ({}));
+    const r = await fetch(`${api}/book-parts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cat, parts: pickedSorted }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa gửi được đề nghị.', bad: true }); return; }
     setResults(j.results ?? []); setPicked([]);
-    await Promise.all([load(), loadFree(), fetch(api, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(x.state === 'closed' ? 0 : Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.state === 'closed' ? 'full' : x.maxReason ?? ''); }).catch(() => undefined)]);
+    await Promise.all([load(), loadFree(), fetch(`${api}?${q}`, { cache: 'no-store' }).then((x) => x.json()).then((x) => { setCap(x.state === 'closed' ? 0 : Math.min(MAX_PICK, x.maxPick ?? MAX_PICK)); setCapWhy(x.state === 'closed' ? 'full' : x.maxReason ?? ''); }).catch(() => undefined)]);
   }
 
   const days = useMemo(() => { const out: string[] = []; for (let d = range[0]; d <= range[1]; d = addDays(d, 1)) out.push(d); return out; }, [range]);
@@ -99,7 +103,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
   const chip = (e: Ev) => <div key={e.id} className={cn('truncate rounded border px-1 text-[11px] leading-5', kindOf(e).cls, e.pending && 'border-dashed')}>{e.start} {e.pending ? 'Chờ duyệt' : kindOf(e).label}</div>;
   const row = (e: Ev) => (
     <li key={e.id} className={cn('rounded-lg border p-2 text-sm', kindOf(e).cls, e.pending && 'border-dashed')}>
-      <strong>{e.start}–{e.end}</strong> · {e.pending ? 'Đề nghị sân thô đang chờ duyệt' : kindOf(e).label}
+      <strong>{e.start}–{e.end}</strong> · {e.pending ? `Đề nghị ${T.name} đang chờ duyệt` : kindOf(e).label}
       {!e.pending && (e.teacher_name || e.vehicle_name) ? <div className="text-xs opacity-80">{[e.teacher_name && `GV ${e.teacher_name}`, e.vehicle_name && `Xe ${e.vehicle_name}`].filter(Boolean).join(' · ')}</div> : null}
       {!e.pending && e.location ? <div className="text-xs opacity-80">{e.location}</div> : null}
     </li>
@@ -107,12 +111,12 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
 
   return (
     <div className="text-sm">
-      <p className="mt-0">Xin chào <strong>{info.name}</strong>. Bạn chỉ đăng ký được <strong>sân thô</strong> ở trang này.</p>
+      <p className="mt-0">Xin chào <strong>{info.name}</strong>. Bạn chỉ đăng ký được <strong>{T.name}</strong> ở trang này.</p>
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
-      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : 'Bạn đã xếp đủ số buổi sân thô nên chưa đăng ký thêm được.'}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
-      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h30, Tối 18h–21h; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
+      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
+      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h30, Tối 18h–21h{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
         <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
@@ -162,7 +166,7 @@ export function PublicCalendar({ token, info, initialDate }: { token: string; in
           if (!avail.length) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Ngày này không còn giờ trống, bạn chọn ngày khác (ô viền xanh) nhé.</p>;
           return (
             <>
-              <p className="mb-2 mt-0 font-semibold">Chọn buổi sân thô <span className="font-normal text-slate-500">(hệ thống tự xếp giáo viên và xe)</span></p>
+              <p className="mb-2 mt-0 font-semibold">Chọn buổi {T.name} <span className="font-normal text-slate-500">(hệ thống tự xếp giáo viên và xe)</span></p>
               <div className="grid grid-cols-3 gap-1.5">
                 {PARTS.map((pt) => { const key = `${sel}|${pt.key}`, ok = avail.some((x) => x.key === pt.key), on_ = picked.includes(key); return (
                   <button key={pt.key} type="button" disabled={!ok || (!on_ && picked.length >= cap)} onClick={() => toggle(key)} className={cn('rounded-lg border px-2 py-3 text-center text-[13px] leading-tight', on_ ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50', !ok && 'cursor-not-allowed opacity-40')}>
