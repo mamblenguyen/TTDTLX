@@ -15,6 +15,7 @@ import { BookingService, SETTINGS } from './booking.service';
 
 /** Link công khai CHỈ cho phép đăng ký sân thô. */
 const CAT = 'san_tho';
+const num = (v: unknown) => Number(String(v ?? '').replace(',', '.')) || 0;   // số hiển thị dùng dấu phẩy
 const SLOT_RE = /^\d+\|\d+\|\d{4}-\d{2}-\d{2}\|\d{2}:\d{2}\|\d{2}:\d{2}$/;
 const MAX_RANGE_DAYS = 70;
 const DAYS_PER_PAGE = 14;
@@ -289,7 +290,7 @@ export class SanThoPublicService {
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return { ...base, state: 'closed' as const, message: 'Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô.', da_hoc: 0, da_xep: 0, can: 0 };
     const s = it.stats ?? {};
-    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500), da_hoc: Number(s.done) || 0, da_xep: Number(s.queued) || 0, can: Number(s.need) || 0 };
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need) };
   }
 
   async linkFor(studentId: number) {

@@ -113,3 +113,97 @@ describe('API cho n8n gọi vào (/api/n8n/*)', () => {
     expect(addDays(r.body.cac_buoi[0].ngay, 0)).toBe(r.body.cac_buoi[0].ngay);
   });
 });
+
+describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
+  const today = () => nowVN().date;
+  const jobs = async (ngay?: string) => (await get(`/api/n8n/viec-can-nhan${ngay ? `?ngay=${ngay}` : ''}`).expect(200)).body as { ngay: string; viec: any[] };
+  const mine = (b: { viec: any[] }, id: number) => b.viec.filter((v) => v.hv_id === id.toString(36));
+
+  it('xác thực và kiểm tra tham số', async () => {
+    await get('/api/n8n/viec-can-nhan', null).expect(401);
+    expect((await get('/api/n8n/viec-can-nhan?ngay=15-12-2026').expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await jobs()).ngay).toBe(today());
+  });
+
+  it('mời lý thuyết → báo đã gửi (lưu Zalo ID) → không trả lại trong 3 ngày → nhắc lần 2 → báo lỗi không tính', async () => {
+    const e = (await prisma.student.create({ data: { fullName: 'HV Mời Lý Thuyết', status: 'Đang học', licenseClass: 'B', phone: '0933000111', tuitionTotal: 10_000_000, feeSchedule: [{ date: '2026-01-01', amount: 3_000_000 }] } })).id;
+    expect(mine(await jobs(), e)).toHaveLength(0);   // chưa đóng lần 1
+    await prisma.payment.create({ data: { receiptCode: 'PT-N8N-E1', studentId: e, amount: 3_000_000, paidDate: new Date() } });
+    const hv = e.toString(36), b1 = await jobs();
+    expect(mine(b1, e)).toEqual([{ ma_viec: `moi_ly_thuyet:${hv}:1`, loai: 'moi_ly_thuyet', doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: 'HV Mời Lý Thuyết', sdt: '0933000111', zalo_id: '', hang: 'B', lan: 1, du_lieu: {} }]);
+    expect(mine(b1, ids.a)).toHaveLength(0); expect(mine(b1, ids.c)).toHaveLength(0);   // đã/không đủ điều kiện
+
+    // báo lỗi trước: không tính là đã gửi
+    const rq = () => ({ request_id: newRid(), ma_viec: `moi_ly_thuyet:${hv}:1`, hv_id: hv, kenh: 'oa', ok: false, loi: 'Hết hạn tương tác', zalo_id: '4203173465690424506', luc: new Date().toISOString() });
+    expect((await post('/api/n8n/da-gui', rq()).expect(200)).body).toEqual({ ok: true });
+    expect(mine(await jobs(), e)).toHaveLength(1);
+    expect(await prisma.zaloContact.count({ where: { userId: '4203173465690424506' } })).toBe(0);   // lỗi thì chưa lưu Zalo ID
+
+    const okBody = { ...rq(), ok: true, loi: '' };
+    expect((await post('/api/n8n/da-gui', okBody).expect(200)).body).toEqual({ ok: true });
+    expect((await post('/api/n8n/da-gui', okBody).expect(200)).body).toEqual({ ok: true });   // gọi lại cùng request_id
+    expect(await prisma.n8nJob.count({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).toBe(1);
+    const z = await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } }); expect(z.studentId).toBe(e);
+    // báo lỗi muộn không làm mất trạng thái đã gửi
+    await post('/api/n8n/da-gui', rq()).expect(200); expect((await prisma.n8nJob.findUniqueOrThrow({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).ok).toBe(true);
+
+    expect(mine(await jobs(), e)).toHaveLength(0);                                  // vừa nhắn xong
+    expect(mine(await jobs(addDays(today(), 2)), e)).toHaveLength(0);               // chưa đủ 3 ngày
+    const later = mine(await jobs(addDays(today(), 3)), e);
+    expect(later).toHaveLength(1); expect(later[0]).toMatchObject({ ma_viec: `moi_ly_thuyet:${hv}:2`, lan: 2, zalo_id: '4203173465690424506' });
+    // đã chọn hình thức thì ngừng mời
+    await post('/api/n8n/ly-thuyet/dang-ky', { hv_id: hv, hinh_thuc: 'truc_tiep', request_id: newRid() }).expect(201);
+    expect(mine(await jobs(addDays(today(), 3)), e)).toHaveLength(0);
+  });
+
+  it('API 2: kiểm tra dữ liệu và không cướp Zalo ID của học viên khác', async () => {
+    const hv = ids.a.toString(36), ok = { ma_viec: `moi_san_tho:${hv}:1`, hv_id: hv, kenh: 'zbs', ok: true };
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: 'tuy_tien' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: `loai_la:${hv}:1` }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), kenh: 'sms' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ok: 'true' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), hv_id: 'zz' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), zalo_id: 'abc' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: 'moi_san_tho:zzzzzz:1', hv_id: 'zzzzzz' }).expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await post('/api/n8n/da-gui', { ...ok }).expect(400)).body.code).toBe('thieu_request_id');
+    const owner = (await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } })).studentId;
+    await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), zalo_id: '4203173465690424506' }).expect(200);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } })).studentId).toBe(owner);   // giữ nguyên chủ cũ
+  });
+
+  it('mời sân thô (sau 7 ngày kể từ buổi lý thuyết đầu, còn đăng ký được) và hỏi treo giờ', async () => {
+    const hv = ids.a.toString(36);
+    const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
+    const st0 = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
+    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio')] }, data: { ...(st0.data as any), practiceEarly: true } } });
+    const start = (st0.data as any).theory.startDate as string;
+    expect(mine(await jobs(addDays(start, 6)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
+    const j = mine(await jobs(addDays(start, 7)), ids.a);
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ ma_viec: `moi_san_tho:${hv}:2`, loai: 'moi_san_tho', doi_tuong: 'hoc_vien', lan: 2 });   // lần 1 đã báo gửi ở test trước
+    expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 });
+    expect(j[0].du_lieu.link).toMatch(/^http:\/\/localhost:3000\/admin\/dang-ky-san-tho\?t=/); expect(j[0].du_lieu.han_link).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await n8n().get(`/api/san-tho-public/${j[0].du_lieu.link.split('t=')[1]}`).expect(200);
+    // đã xong sân thô (2 buổi đã kết thúc) mà chưa treo giờ → sau 15 ngày hỏi treo giờ
+    const base = addDays(today(), -30);
+    for (let i = 0; i < 2; i++) {
+      const s = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(base, i) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } });
+      await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: ids.a, kind: 'participant' } });
+    }
+    const t1 = mine(await jobs(), ids.a);
+    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1) } });
+    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120 } });   // đã treo giờ xong
+    expect(mine(await jobs(), ids.a)).toHaveLength(0);
+  });
+
+  it('giấy tờ sắp hết hạn: báo nhóm một lần cho mỗi (học viên, ngày hết hạn)', async () => {
+    const han = addDays(today(), 10), hv = ids.d1.toString(36);
+    await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d1, documentType: 'Khám sức khỏe', status: 'valid', expiryDate: new Date(han + 'T00:00:00Z') } as any });
+    await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d2, documentType: 'CCCD', status: 'valid', expiryDate: new Date(addDays(today(), 90) + 'T00:00:00Z') } as any });
+    const j = mine(await jobs(), ids.d1);
+    expect(j).toEqual([{ ma_viec: `het_han_giay_to:${hv}:${han}`, loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hv, ho_ten: 'HV Trùng Một', sdt: '0988777666', du_lieu: { giay_to: 'Khám sức khỏe', han } }]);
+    expect(mine(await jobs(), ids.d2)).toHaveLength(0);   // còn xa
+    await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: j[0].ma_viec, hv_id: hv, kenh: 'nhom', ok: true }).expect(200);
+    expect(mine(await jobs(), ids.d1)).toHaveLength(0);
+  });
+});
