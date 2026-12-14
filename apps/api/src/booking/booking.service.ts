@@ -113,7 +113,7 @@ export class BookingService {
     const issues = teacherIssues(t && { id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, s.date);
     const v = await db.vehicle.findUnique({ where: { id: s.vehicle } });
     const ve = vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true, offRanges: offRangesOf((v.data as any)?.off_ranges) }, hang, s.date, s.start, s.end);
-    const av = availabilityErrors(await this.sessions.slotsOf(db, s.teacher, s.date), s.date, s.start, s.end);
+    const av = availabilityErrors(await this.sessions.slotsOfAuto(db, s.teacher, s.date), s.date, s.start, s.end);
     if (issues.length || ve.length || av.length) return [...new Set([...issues, ...ve, ...av])];
     if (category === SAN_THO) {
       // Buổi nhóm: cùng khung với buổi sân thô đã có / đề nghị sân thô đang chờ thì ghép chung, chỉ cần còn chỗ và học viên rảnh.
@@ -153,7 +153,7 @@ export class BookingService {
     if (!teachers.length || !vehicles.length) return { teachers: [], rows: [], slots: [], message: 'Hiện chưa có giáo viên hoặc xe phù hợp để đặt giờ.' };
     const rows = [...(await this.sessions.dayRows(this.prisma, q.date, source)), ...(await this.holdRows(this.prisma, q.date))];
     const ctx = await this.sessions.studentsCtx(this.prisma, [studentId]);
-    const slotsBy = new Map<number, any[]>(); for (const t of teachers) slotsBy.set(t.id, await this.sessions.slotsOf(this.prisma, t.id, q.date));
+    const slotsBy = new Map<number, any[]>(); for (const t of teachers) slotsBy.set(t.id, await this.sessions.slotsOfAuto(this.prisma, t.id, q.date));
     const out = { teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), rows: [] as any[], slots: [] as any[], message: '' };
     const now = Date.now() + SETTINGS.leadMinutes * 60_000;
     // Sân thô: buổi nhóm đã có cùng khung giờ còn chỗ → cho chọn để ghép (giáo viên/xe theo buổi đó).
@@ -168,7 +168,7 @@ export class BookingService {
     const teachIssues = (t: any, start: string, end: string): string[] => {
       const base = teacherIssues({ id: t.id, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }, 'Thực hành', hang, q.date);
       if (base.length) return base.map((x) => x.startsWith('Chuyên môn giáo viên') ? 'Không dạy thực hành: giáo viên chỉ phụ trách lý thuyết' : x.startsWith('Chuyên môn phải') ? `Không dạy hạng ${hang}: hồ sơ giáo viên chưa khai báo hạng này` : x.includes('tạm ngưng') ? 'Tạm ngưng: giáo viên đang tạm ngưng/ngừng công tác' : x.includes('hết hạn') ? 'Hết hạn giấy phép dạy thực hành tại ngày học' : x.includes('ngoài thời gian') ? 'Ngoài thời gian công tác của giáo viên' : 'Không dạy: giáo viên không khả dụng');
-      return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy: giáo viên chỉ nhận dạy trong khung đã khai báo' : 'Nghỉ: giáo viên có lịch nghỉ/không nhận dạy giờ này');
+      return availabilityErrors(slotsBy.get(t.id)!, q.date, start, end).map((x) => x.includes('ngoài khung') ? 'Ngoài giờ nhận dạy: giáo viên chỉ nhận dạy trong khung đã khai báo' : x.includes('bận') ? 'Bận: giáo viên đang có lịch khác trên Google Sheet' : 'Nghỉ: giáo viên có lịch nghỉ/không nhận dạy giờ này');
     };
     // các khung giờ của bảng: lưới theo thời lượng đã chọn + khung của từng buổi sân thô chung còn chỗ (để học viên thấy và ghép được)
     const windows: { start: string; end: string }[] = q.blocks ? q.blocks.map((b) => ({ start: b.start, end: b.end })) : [];   // blocks: chỉ các khối giờ cố định (sân thô qua link)

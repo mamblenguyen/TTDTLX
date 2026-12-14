@@ -6,7 +6,10 @@ import { jwtSecret } from '../auth/auth.service';
 import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN, overlaps, toMinutes, weekdayOf } from '../common/time';
-import { DesiredLine, LeaveFound, Merge, SyncState, a1, colLetters, findLeaves, lineText, normName, periodOf, planTab, sameDesired } from '../common/sheet-plan';
+import { DesiredLine, LeaveFound, MarkPlan, Merge, SyncState, SysLeave, TabAnalysis, a1, analyzeTab, colLetters, coversBlock, findLeaves, lineText, normName, periodOf, planLeaveMarks, planTab, sameDesired } from '../common/sheet-plan';
+import { BusyItem, setSheetBusy } from '../common/sheet-busy';
+import { NotifyService } from '../common/notify.service';
+import { createHash } from 'crypto';
 import { TEACHER_STAFF } from '../common/teacher-staff';
 import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
@@ -16,12 +19,12 @@ import { AppsScriptClient, ScriptCfg, scriptSecretError, scriptUrlError } from '
 import { AuditService } from '../common/audit.service';
 import { OAuthApp, OAuthSheetsClient, OAuthToken, exchangeOAuthCode, oauthAuthUrl, oauthClientIdError, oauthClientSecretError, oauthRedirectUri, revokeOAuthToken, signOAuthState, verifyOAuthState } from './oauth-sheets.client';
 
-const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token';
+const CFG_KEY = 'sheet_sync', STATE_KEY = 'sheet_sync_state', CRED_KEY = 'sheet_sync_cred', SCRIPT_KEY = 'sheet_sync_script', OAUTH_APP_KEY = 'sheet_sync_oauth_app', OAUTH_TOKEN_KEY = 'sheet_sync_oauth_token', BUSY_KEY = 'sheet_busy';
 type Method = 'google' | 'script' | 'oauth';
 export const LEAVE_REASON = 'NGHỈ (nhập từ Google Sheet LLV)';
 export interface LeaveItem { teacher: string; teacherId: number | null; date: string; from: string; to: string; state: 'moi' | 'da_co' | 'khong_khop'; conflicts: { id: number; time: string; what: string }[] }
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
-export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; dryRun?: boolean; preview?: string[] }
+export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
 /**
@@ -35,12 +38,13 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   client: SheetsApi = this.google;   // thay được khi kiểm thử; có cấu hình Apps Script thì tự chuyển sang script (xem useCreds)
   private running = false; private dirty = false; private delayMs = 0; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
   last: SheetStatus | null = null;
-  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService) {}
+  private busyJson = ''; private pendingRemoval = '';
+  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService) {}
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
     onSheetKick(() => this.kick());
-    void this.config().then((c) => { this.delayMs = c.delayMin * 60_000; }).catch(() => undefined);
+    void this.config().then(async (c) => { this.delayMs = c.delayMin * 60_000; if (c.enabled && c.readBusy) await this.loadBusy(); }).catch(() => undefined);
     this.timers.push(setTimeout(() => void this.run('khởi động'), 45_000), setInterval(() => void this.run('định kỳ'), 120_000));
   }
   onApplicationShutdown() { onSheetKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
@@ -193,18 +197,20 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async config() {
-    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean };
-    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0, autoMerge: c.autoMerge !== false };
+    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean };
+    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0, autoMerge: c.autoMerge !== false, autoLeave: c.autoLeave !== false, readBusy: c.readBusy !== false };
   }
-  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown; autoMerge?: unknown }) {
+  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown; autoMerge?: unknown; autoLeave?: unknown; readBusy?: unknown }) {
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    const prev = ((await this.settings.get<{ method?: string; delayMin?: number; autoMerge?: boolean }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number; autoMerge?: boolean };
+    const prev = ((await this.settings.get<{ method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean };
+    const flag = (v: unknown, old: boolean | undefined) => (v === undefined || v === null ? old !== false : v === true || v === 'true');
+    const autoLeave = flag(b.autoLeave, prev.autoLeave), readBusy = flag(b.readBusy, prev.readBusy);
     const autoMerge = b.autoMerge === undefined || b.autoMerge === null ? prev.autoMerge !== false : (b.autoMerge === true || b.autoMerge === 'true');   // giữ nguyên cách ghi đã chọn và độ trễ nếu không gửi lên
     let delayMin = Number.isInteger(prev.delayMin) ? (prev.delayMin as number) : 0;
     if (b.delayMin !== undefined && b.delayMin !== null && b.delayMin !== '') { const n = Number(b.delayMin); if (!Number.isInteger(n) || n < 0 || n > 60) throw new BadRequestException('Độ trễ đồng bộ phải là số phút nguyên từ 0 đến 60 (0 = đồng bộ ngay lập tức).'); delayMin = n; }
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, autoMerge, ...(prev.method ? { method: prev.method } : {}) });
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, autoMerge, autoLeave, readBusy, ...(prev.method ? { method: prev.method } : {}) });
     this.delayMs = delayMin * 60_000;
     return this.status();
   }
@@ -212,7 +218,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
 
   async status() {
     const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), app = await this.oauthApp(), tok = await this.oauthTok(), method = await this.methodFor(!!sc, !!(app && tok));
-    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, autoLeave: c.autoLeave, readBusy: c.readBusy, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
@@ -256,9 +262,9 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     const staff = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, select: { id: true, fullName: true } }), byName = new Map<string, number>();
     for (const s of staff) { const k = normName(s.fullName); if (!byName.has(k)) byName.set(k, s.id); }
     const ids = [...new Set(found.map((f) => byName.get(normName(f.teacher))).filter((x): x is number => x !== undefined))];
-    const slots = ids.length ? await this.prisma.teacherSlot.findMany({ where: { teacherId: { in: ids }, slotType: 'unavailable', status: { in: ['approved', 'pending'] }, dateTo: { gte: dateToDb(today) } } }) : [];
+    const slots = ids.length ? await this.prisma.teacherSlot.findMany({ where: { teacherId: { in: ids }, slotType: 'unavailable', status: 'approved', dateTo: { gte: dateToDb(today) } } }) : [];
     const sess = ids.length ? await this.prisma.session.findMany({ where: { teacherId: { in: ids }, date: { gte: dateToDb(today), lte: dateToDb(to) }, attendance: { none: {} } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { class: { select: { name: true } }, student: { select: { fullName: true } } } }) : [];
-    const covered = (tid: number, f: LeaveFound) => slots.some((s) => s.teacherId === tid && dbToDate(s.dateFrom) <= f.date && dbToDate(s.dateTo) >= f.date && (!s.weekdays || s.weekdays.split(',').map(Number).includes(weekdayOf(f.date))) && toMinutes(s.timeFrom) <= toMinutes(f.from) && toMinutes(s.timeTo) >= toMinutes(f.to));
+    const covered = (tid: number, f: LeaveFound) => slots.some((s) => s.teacherId === tid && dbToDate(s.dateFrom) <= f.date && dbToDate(s.dateTo) >= f.date && (!s.weekdays || s.weekdays.split(',').map(Number).includes(weekdayOf(f.date))) && f.periods.every((p) => coversBlock(s.timeFrom, s.timeTo, p)));
     const unmatched = new Set<string>(), seen = new Set<string>(), items: LeaveItem[] = [];
     for (const f of found) {
       const tid = byName.get(normName(f.teacher)) ?? null, key = `${tid ?? f.teacher}|${f.date}|${f.from}|${f.to}`; if (seen.has(key)) continue; seen.add(key);
@@ -283,44 +289,130 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     } finally { this.leaveBusy = false; }
   }
 
+  // ---- Hai chiều NGHỈ + "bận" theo Sheet ----
+  private async loadBusy() { try { const v = await this.settings.get<BusyItem[]>(BUSY_KEY, null); if (Array.isArray(v)) { setSheetBusy(v); this.busyJson = JSON.stringify(v); } } catch { /* không có thì thôi */ } }
+  /** Lưu danh sách thầy bận (chỉ ghi vào cơ sở dữ liệu khi có thay đổi) và nạp vào bộ nhớ cho việc tự xếp. */
+  private async saveBusy(items: BusyItem[]) {
+    const json = JSON.stringify(items); setSheetBusy(items);
+    if (json !== this.busyJson) { await this.settings.set(null, BUSY_KEY, items); this.busyJson = json; }
+  }
+  /** Danh sách thầy đang bận theo Sheet (lần quét gần nhất) để quản trị xem. */
+  async busyList() { return { items: (await this.settings.get<BusyItem[]>(BUSY_KEY, null)) ?? [] }; }
+
+  /** Khung nghỉ nhập TRONG HỆ THỐNG (đã duyệt, không phải loại nhập từ Sheet), tách theo ngày trong cửa sổ [today, to]: để ghi NGHỈ lên Sheet. */
+  private async systemLeaves(today: string, to: string): Promise<SysLeave[]> {
+    const rows = await this.prisma.teacherSlot.findMany({ where: { slotType: 'unavailable', status: 'approved', OR: [{ reason: null }, { reason: { not: LEAVE_REASON } }], dateTo: { gte: dateToDb(today) }, dateFrom: { lte: dateToDb(to) } }, include: { teacher: { select: { fullName: true } } } });
+    const out: SysLeave[] = [];
+    for (const s of rows) {
+      const days = s.weekdays ? s.weekdays.split(',').map(Number) : [], lo = dbToDate(s.dateFrom) > today ? dbToDate(s.dateFrom) : today, hi = dbToDate(s.dateTo) < to ? dbToDate(s.dateTo) : to;
+      for (let d = lo; d <= hi; d = addDays(d, 1)) if (!days.length || days.includes(weekdayOf(d))) out.push({ teacherId: s.teacherId, teacher: s.teacher.fullName, date: d, from: s.timeFrom, to: s.timeTo });
+    }
+    return out;
+  }
+  private leaveSig(l: SysLeave[]) { return createHash('md5').update(l.map((x) => `${x.teacherId}|${x.date}|${x.from}|${x.to}`).sort().join(';')).digest('hex'); }
+
+  /**
+   * Chữ NGHỈ trên Sheet → khung nghỉ trong hệ thống, tự động mỗi lần quét: tạo khung đã duyệt (gắn nhãn LEAVE_REASON) cho ô NGHỈ mới; gỡ khung do chính hệ thống tạo khi ô NGHỈ đã mất.
+   * Không bao giờ đụng khung nghỉ do người khác nhập; không gửi thông báo cho thầy/học viên; buổi đã xếp trùng chỉ được báo cho người sắp lịch và quản trị (không tự đổi, không tự hủy).
+   * An toàn: chỉ xét tab nhận ra được cấu trúc và thầy có cột trên tab; gỡ hàng loạt (nhiều và quá nửa) chỉ làm khi lần quét kế tiếp vẫn thấy y như vậy.
+   */
+  private async reconcileLeaves(an: { y: number; m: number; res: TabAnalysis }[], staff: { id: number; fullName: string }[], today: string, to: string) {
+    const out = { added: 0, removed: 0, warnings: [] as string[] }, rec = an.filter((x) => x.res.recognized);
+    if (!rec.length) return out;
+    const byName = new Map<string, number>(), nameOf = new Map<number, string>(); for (const t of staff) { const k = normName(t.fullName); if (!byName.has(k)) byName.set(k, t.id); nameOf.set(t.id, k); }
+    const pre = (x: { y: number; m: number }) => `${x.y}-${String(x.m).padStart(2, '0')}-`, recPrefix = new Set(rec.map(pre)), headers = new Set(rec.flatMap((x) => x.res.teachers.map((n) => pre(x) + n)));
+    const want = new Map<string, { tid: number; teacher: string; date: string; from: string; to: string; periods: LeaveFound['periods'] }>(), unmatched = new Set<string>();
+    for (const x of rec) for (const l of x.res.leaves) {
+      if (l.date < today || l.date > to) continue;
+      const tid = byName.get(normName(l.teacher)); if (tid === undefined) { unmatched.add(l.teacher); continue; }
+      want.set(`${tid}|${l.date}|${l.from}|${l.to}`, { tid, teacher: l.teacher, date: l.date, from: l.from, to: l.to, periods: l.periods });
+    }
+    if (unmatched.size) out.warnings.push(`Tên cột trên Sheet không khớp thầy nào trong hệ thống (không nhập lịch nghỉ): ${[...unmatched].join(', ')}.`);
+    const tagged = await this.prisma.teacherSlot.findMany({ where: { reason: LEAVE_REASON, slotType: 'unavailable', dateTo: { gte: dateToDb(today) } } });
+    const slotKey = (x: { teacherId: number; dateFrom: Date; timeFrom: string; timeTo: string }) => `${x.teacherId}|${dbToDate(x.dateFrom)}|${x.timeFrom}|${x.timeTo}`;
+    const inWin = tagged.filter((x) => dbToDate(x.dateFrom) === dbToDate(x.dateTo) && dbToDate(x.dateFrom) >= today && dbToDate(x.dateFrom) <= to);
+    let gone = inWin.filter((x) => { const d = dbToDate(x.dateFrom); return recPrefix.has(d.slice(0, 8)) && headers.has(d.slice(0, 8) + (nameOf.get(x.teacherId) ?? '\u0000')) && !want.has(slotKey(x)); });
+    if (gone.length > 10 && gone.length > inWin.length / 2) {   // gỡ hàng loạt bất thường: có thể do lỗi đọc Sheet → chờ lần quét sau xác nhận
+      const sig = gone.map((x) => x.id).sort((p, q) => p - q).join(',');
+      if (this.pendingRemoval !== sig) { this.pendingRemoval = sig; out.warnings.push(`Có ${gone.length}/${inWin.length} lịch nghỉ nhập từ Sheet sắp bị gỡ cùng lúc. Để an toàn, chỉ gỡ nếu lần quét kế tiếp vẫn thấy như vậy.`); gone = []; } else this.pendingRemoval = '';
+    } else this.pendingRemoval = '';
+    if (gone.length) { await this.prisma.teacherSlot.deleteMany({ where: { id: { in: gone.map((x) => x.id) } } }); out.removed = gone.length; }
+    const goneIds = new Set(gone.map((x) => x.id)), tids = [...new Set([...want.values()].map((w) => w.tid))];
+    const have = tids.length ? (await this.prisma.teacherSlot.findMany({ where: { teacherId: { in: tids }, slotType: 'unavailable', status: 'approved', dateTo: { gte: dateToDb(today) } } })).filter((x) => !goneIds.has(x.id)) : [];
+    const covered = (w: { tid: number; date: string; periods: LeaveFound['periods'] }) => have.some((x) => x.teacherId === w.tid && dbToDate(x.dateFrom) <= w.date && dbToDate(x.dateTo) >= w.date && (!x.weekdays || x.weekdays.split(',').map(Number).includes(weekdayOf(w.date))) && w.periods.every((p) => coversBlock(x.timeFrom, x.timeTo, p)));
+    const todo = [...want.values()].filter((w) => !covered(w));
+    if (todo.length) {
+      const sess = await this.prisma.session.findMany({ where: { teacherId: { in: [...new Set(todo.map((w) => w.tid))] }, date: { gte: dateToDb(today), lte: dateToDb(to) }, attendance: { none: {} } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { class: { select: { name: true } }, student: { select: { fullName: true } } } });
+      for (const w of todo) {
+        const slot = await this.prisma.teacherSlot.create({ data: { teacherId: w.tid, slotType: 'unavailable', dateFrom: dateToDb(w.date), dateTo: dateToDb(w.date), timeFrom: w.from, timeTo: w.to, weekdays: null, status: 'approved', reason: LEAVE_REASON } });
+        out.added++;
+        const clash = sess.filter((x) => x.teacherId === w.tid && dbToDate(x.date) === w.date && overlaps(toMinutes(w.from), toMinutes(w.to), toMinutes(x.startTime), toMinutes(x.endTime)));
+        if (clash.length) await this.tellClash(slot.id, w.teacher, w.date, clash.map((x) => `${x.startTime}–${x.endTime} ${x.class?.name || x.student?.fullName || x.type} (buổi #${x.id})`));
+      }
+    }
+    if (out.added || out.removed) await this.audit.log(null, 'update', 'xin-nghi', 0, `Tự động từ Google Sheet: thêm ${out.added}, gỡ ${out.removed} lịch nghỉ`).catch(() => undefined);
+    return out;
+  }
+  /** Báo người sắp lịch và quản trị (trong hệ thống) khi lịch nghỉ nhập từ Sheet trùng buổi ĐÃ xếp. Không báo thầy hay học viên. */
+  private async tellClash(slotId: number, teacher: string, date: string, items: string[]) {
+    try {
+      const title = 'Thầy nghỉ theo Google Sheet, có buổi đã xếp trùng', msg = `${teacher} nghỉ ngày ${date.split('-').reverse().join('/')} (ghi trên Google Sheet) trùng ${items.length} buổi đã xếp: ${items.join('; ')}. Cần liên hệ và chỉnh lịch.`;
+      const sl = await this.prisma.staff.findMany({ where: { role: 'sap_lich', workStatus: { not: 'Ngừng công tác' } }, select: { id: true } });
+      for (const x of sl) await this.notify.send('sap_lich', x.id, 'leave', title, msg, `sheet-leave-${slotId}-sl${x.id}`);
+      await this.notify.send('admin', 0, 'leave', title, msg, `sheet-leave-${slotId}-admin`);
+    } catch { /* thông báo lỗi không làm hỏng đồng bộ */ }
+  }
+
   async run(trigger = 'thủ công', dryRun = false): Promise<SheetStatus> {
-    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
+    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, marked: 0, leaveAdded: 0, leaveRemoved: 0, busy: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
     if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
     this.running = true;
     try {
       const c = await this.config(); await this.useCreds();
-      if (!dryRun && !c.enabled) return (this.last = { ...base, skipped: 'Đồng bộ đang tắt.' });
-      if (!c.spreadsheetId || !this.client.configured()) return (this.last = { ...base, skipped: 'Chưa cấu hình đủ (khóa Google hoặc ID sheet).' });
+      if (!dryRun && !c.enabled) { setSheetBusy([]); return (this.last = { ...base, skipped: 'Đồng bộ đang tắt.' }); }
+      if (!c.spreadsheetId || !this.client.configured()) { if (!dryRun) setSheetBusy([]); return (this.last = { ...base, skipped: 'Chưa cấu hình đủ (khóa Google hoặc ID sheet).' }); }
       const today = nowVN().date, from = addDays(today, -WINDOW_BACK), to = addDays(today, WINDOW_AHEAD);
       let state = await this.state();
       const before = JSON.stringify(state), desired = await this.desired(from, to);
-      if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô: không gọi Google, không đổi "lần chạy gần nhất"
+      const sysLeaves = c.autoLeave ? await this.systemLeaves(today, to) : [], markSig = this.leaveSig(sysLeaves);
+      if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to) && (!c.autoLeave || state.markSig === markSig)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô/lịch nghỉ: không gọi Google, không đổi "lần chạy gần nhất"
+      const staff = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, select: { id: true, fullName: true } }), byName = new Map<string, number>(); for (const t of staff) { const k = normName(t.fullName); if (!byName.has(k)) byName.set(k, t.id); }
+      const mine = new Set<string>([...desired.map((d) => d.text), ...Object.values(state.entries).flatMap((v) => v.map((e) => e.text))]);
       const tabs = await this.client.tabs(c.spreadsheetId), layoutOk = c.autoMerge && typeof this.client.layout === 'function';   // client giả/không hỗ trợ thì không tự gộp/tách ô
       const months: { y: number; m: number }[] = [];
       for (let d = from; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
+      const analyses: { y: number; m: number; res: TabAnalysis }[] = [], busyItems: BusyItem[] = [];
+      let marks = state.marks ?? {};
       for (const { y, m } of months) {
         const title = tabTitle(m, y), tab = tabs.find((t) => t.title === title), prefix = `${y}-${String(m).padStart(2, '0')}-`;
         if (!tab) { if (desired.some((d) => d.date.startsWith(prefix))) base.conflicts.push(`Chưa có tab "${title}" trên sheet: các buổi sân thô tháng ${m}/${y} chưa được ghi.`); continue; }
         const grid = await this.client.values(c.spreadsheetId, title), g0 = layoutOk ? grid.map((r) => [...r]) : grid, m0 = layoutOk ? tab.merges.map((x) => ({ ...x })) : tab.merges;
-        let plan = planTab({ year: y, month: m, grid, merges: tab.merges, desired, state, from, to, layout: layoutOk });
+        let plan = planTab({ year: y, month: m, grid, merges: tab.merges, desired, state, from, to, layout: layoutOk }), usedGrid = grid, usedMerges = tab.merges;
         if (layoutOk && (plan.layout.merge.length || plan.layout.unmerge.length) && this.client.probeLayout && !(await this.client.probeLayout(c.spreadsheetId, tab))) {   // Apps Script bản cũ: ghi bình thường, không gộp/tách, báo để dán mã mới
           base.conflicts.push('Apps Script đang dùng là bản cũ, chưa hỗ trợ gộp/tách ô: hãy dán lại mã mới (Cài đặt → Cách ghi → Apps Script) và triển khai phiên bản mới. Tạm thời ghi mà không gộp/tách ô.');
-          plan = planTab({ year: y, month: m, grid: g0, merges: m0, desired, state, from, to, layout: false });
+          plan = planTab({ year: y, month: m, grid: g0, merges: m0, desired, state, from, to, layout: false }); usedGrid = g0; usedMerges = m0;
         }
-        const rng = (r: Merge) => `${colLetters(r.c1)}${r.r1 + 1}:${colLetters(r.c2 - 1)}${r.r2}`;
-        if (dryRun) { for (const r of plan.layout.unmerge) base.preview!.push(`${title} · tách ô ${rng(r)}`); for (const r of plan.layout.merge) base.preview!.push(`${title} · gộp ô ${rng(r)} (các buổi liên tục của một thầy)`); for (const e of plan.edits.slice(0, 40)) base.preview!.push(`${title} · ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.value.split('\n').filter((l) => /sân thô/i.test(l)).slice(-3).join(' ⏎ ')}`); }
+        const mp: MarkPlan | null = c.autoLeave ? planLeaveMarks({ year: y, month: m, grid: usedGrid, merges: usedMerges, leaves: sysLeaves, prev: marks, from: today, to }) : null;   // khung nghỉ trong hệ thống → chữ NGHỈ trên Sheet (chỉ vào ô trống)
+        const edits = [...plan.edits, ...(mp?.edits ?? [])], rng = (r: Merge) => `${colLetters(r.c1)}${r.r1 + 1}:${colLetters(r.c2 - 1)}${r.r2}`;
+        if (dryRun) { for (const r of plan.layout.unmerge) base.preview!.push(`${title} · tách ô ${rng(r)}`); for (const r of plan.layout.merge) base.preview!.push(`${title} · gộp ô ${rng(r)} (các buổi liên tục của một thầy)`); for (const e of edits.slice(0, 40)) base.preview!.push(`${title} · ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.value === 'NGHỈ' ? 'ghi NGHỈ (khung nghỉ trong hệ thống)' : e.value === '' ? 'gỡ NGHỈ' : e.value.split('\n').filter((l) => /sân thô/i.test(l)).slice(-3).join(' ⏎ ')}`); }
         else {   // tách trước → ghi chữ → gộp sau (gộp sau cùng để không mất chữ ở ô chính)
           if (plan.layout.unmerge.length) await this.client.layout!(c.spreadsheetId, tab, 'unmerge', plan.layout.unmerge);
-          if (plan.edits.length) await this.client.write(c.spreadsheetId, title, plan.edits);
+          if (edits.length) await this.client.write(c.spreadsheetId, title, edits);
           if (plan.layout.merge.length) await this.client.layout!(c.spreadsheetId, tab, 'merge', plan.layout.merge);
         }
-        base.merged! += plan.layout.merge.length; base.unmerged! += plan.layout.unmerge.length;
-        state = plan.state; base.written += plan.written; base.removed += plan.removed; base.conflicts.push(...plan.conflicts);
+        base.merged! += plan.layout.merge.length; base.unmerged! += plan.layout.unmerge.length; base.marked! += (mp?.written ?? 0) + (mp?.cleared ?? 0);
+        marks = mp?.marks ?? marks; state = { ...plan.state, marks, ...(c.autoLeave ? { markSig } : state.markSig ? { markSig: state.markSig } : {}) };
+        base.written += plan.written; base.removed += plan.removed; base.conflicts.push(...plan.conflicts, ...(mp?.conflicts ?? []));
+        const res = analyzeTab(usedGrid, usedMerges, y, m, mine); analyses.push({ y, m, res });
+        if (res.recognized && c.readBusy) for (const b of res.busy) { const tid = byName.get(normName(b.teacher)); if (tid !== undefined && b.date >= today && b.date <= to) busyItems.push({ teacherId: tid, teacher: b.teacher, date: b.date, from: b.from, to: b.to, text: b.text }); }
       }
       if (!dryRun && JSON.stringify(state) !== before) await this.settings.set(null, STATE_KEY, state);
+      if (!dryRun && c.autoLeave) { const r = await this.reconcileLeaves(analyses, staff, today, to); base.leaveAdded = r.added; base.leaveRemoved = r.removed; base.conflicts.push(...r.warnings); }
+      base.busy = c.readBusy ? busyItems.length : 0;
+      if (!dryRun) await this.saveBusy(c.readBusy ? busyItems : []);
       base.conflicts = [...new Set(base.conflicts)];
       if (dryRun) return base;   // xem trước: không ghi sheet, không lưu trạng thái, không đổi "lần chạy gần nhất"
-      if (base.written || base.removed) this.log.log(`Đồng bộ sheet (${trigger}): ghi ${base.written}, xóa ${base.removed}, cảnh báo ${base.conflicts.length}`);
+      if (base.written || base.removed || base.leaveAdded || base.leaveRemoved || base.marked) this.log.log(`Đồng bộ sheet (${trigger}): ghi ${base.written}, xóa ${base.removed}, NGHỈ lên sheet ${base.marked}, nghỉ từ sheet +${base.leaveAdded}/-${base.leaveRemoved}, bận ${base.busy}, cảnh báo ${base.conflicts.length}`);
       return (this.last = base);
     } catch (e: any) {
       this.log.warn(`Đồng bộ sheet lỗi: ${e?.message ?? e}`);
@@ -346,6 +438,7 @@ export class SheetSyncController {
   @AdminOnly() @Post('script/remove') removeScript(@CurrentUser() u: AuthUser) { return this.s.removeScript(u); }
   @AdminOnly() @Post('test') test() { return this.s.check(); }
   @AdminOnly() @Post('preview') preview() { return this.s.run('xem trước', true); }
+  @AdminOnly() @Get('busy') busy() { return this.s.busyList(); }
   @AdminOnly() @Post('leaves/preview') leavePreview() { return this.s.leavePreview(); }
   @AdminOnly() @Post('leaves/import') leaveImport(@CurrentUser() u: AuthUser) { return this.s.leaveImport(u); }
   @AdminOnly() @Post('run') run() { return this.s.run('bấm tay'); }
