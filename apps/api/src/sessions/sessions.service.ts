@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { sheetBusySlots } from '../common/sheet-busy';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
@@ -64,6 +65,9 @@ export class SessionsService {
   async withLock<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
     return withNamedLock(this.prisma, SESSION_LOCK.replace(/^dtlx-/, ''), fn);
   }
+
+  /** Như slotsOf, kèm các khung thầy BẬN theo Google Sheet: chỉ dùng cho việc TỰ XẾP (đặt giờ, link đăng ký, xếp trọn gói), không dùng khi người sắp lịch xếp tay. */
+  async slotsOfAuto(db: Db, teacherId: number, date: string): Promise<SlotLite[]> { return [...(await this.slotsOf(db, teacherId, date)), ...sheetBusySlots(teacherId, date)]; }
 
   slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
     return db.teacherSlot.findMany({ where: { teacherId, status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) } } })

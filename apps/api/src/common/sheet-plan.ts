@@ -30,7 +30,9 @@ export function lineText(i: LineInfo): string {
 
 export interface DesiredLine { id: string; date: string; period: Period; teacherId: number; teacher: string; text: string }
 export interface StateEntry { id: string; text: string; teacher: string; date: string; period: Period; manual?: boolean }
-export interface SyncState { entries: Record<string, StateEntry[]> }
+/** Ô "NGHỈ" do HỆ THỐNG đã ghi lên sheet (từ khung nghỉ nhập trong hệ thống): khóa `ngày|buổi đầu|mã thầy`. */
+export interface MarkState { date: string; period: Period; teacher: string }
+export interface SyncState { entries: Record<string, StateEntry[]>; marks?: Record<string, MarkState>; /** chữ ký các khung nghỉ trong hệ thống ở lần đồng bộ đầy đủ gần nhất */ markSig?: string }
 export const keyOf = (date: string, period: string, teacherId: number) => `${date}|${period}|${teacherId}`;
 
 interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>>; headerRow: number }
@@ -76,22 +78,120 @@ export const LEAVE_RANGE: Record<Period, [string, string]> = { sang: ['00:00', '
 /** Ô ghi "NGHỈ" (có thể kèm "PHÉP", "CẢ NGÀY"…): một dòng ngắn bắt đầu bằng chữ nghỉ. Dòng dài hay ghi chú khác (DAT, KDC…) không tính. */
 export const isLeaveText = (cell: string): boolean => String(cell ?? '').split('\n').some((l) => l.trim().length > 0 && l.trim().length <= 40 && /^nghi(\s|$|[.,:;!-])/.test(normName(l)));
 export interface LeaveFound { teacher: string; date: string; from: string; to: string; periods: Period[] }
-/** Các khung NGHỈ của từng thầy trên MỘT tab tháng: ô "NGHỈ" (kể cả ô gộp nhiều dòng) → các buổi bị phủ; các buổi liên tục gộp thành một khung giờ. */
-export function findLeaves(grid: string[][], merges: Merge[], year: number, month: number): LeaveFound[] {
-  const loc = locate(grid, year, month); if (!loc) return [];
-  const PER: Period[] = ['sang', 'chieu', 'toi'], out: LeaveFound[] = [];
+/** Giờ làm việc của từng buổi (khối sân thô): khung nghỉ "phủ" buổi khi bao trọn khối này. */
+export const PERIOD_BLOCK: Record<Period, [string, string]> = { sang: ['07:30', '11:00'], chieu: ['13:00', '17:30'], toi: ['18:00', '21:00'] };
+const PERIODS: Period[] = ['sang', 'chieu', 'toi'];
+const hmMin = (t: string): number => (+String(t).slice(0, 2)) * 60 + (+String(t).slice(3, 5));
+/** Khung giờ [from, to] có bao trọn khối làm việc của buổi p không. */
+export const coversBlock = (from: string, to: string, p: Period): boolean => hmMin(from) <= hmMin(PERIOD_BLOCK[p][0]) && hmMin(to) >= hmMin(PERIOD_BLOCK[p][1]);
+
+function mergeAt(r: number, c: number, merges: Merge[]): Merge | undefined { return merges.find((x) => r >= x.r1 && r < x.r2 && c >= x.c1 && c < x.c2); }
+
+function leavesOf(loc: Located, grid: string[][], merges: Merge[]): LeaveFound[] {
+  const out: LeaveFound[] = [];
   for (const [, col] of loc.cols) {
     const teacher = String(grid[loc.headerRow]?.[col] ?? '').trim();
     for (const [date, rows] of loc.rows) {
-      const off = PER.map((p) => { const r = rows[p]; if (r === undefined) return false; const m = masterOf(r, col, merges); return isLeaveText(String(grid[m.r]?.[m.c] ?? '')); });
-      for (let i = 0; i < PER.length; i++) {
+      const off = PERIODS.map((p) => { const r = rows[p]; if (r === undefined) return false; const m = masterOf(r, col, merges); return isLeaveText(String(grid[m.r]?.[m.c] ?? '')); });
+      for (let i = 0; i < PERIODS.length; i++) {
         if (!off[i]) continue;
-        let j = i; while (j + 1 < PER.length && off[j + 1]) j++;
-        out.push({ teacher, date, from: LEAVE_RANGE[PER[i]][0], to: LEAVE_RANGE[PER[j]][1], periods: PER.slice(i, j + 1) }); i = j;
+        let j = i; while (j + 1 < PERIODS.length && off[j + 1]) j++;
+        out.push({ teacher, date, from: LEAVE_RANGE[PERIODS[i]][0], to: LEAVE_RANGE[PERIODS[j]][1], periods: PERIODS.slice(i, j + 1) }); i = j;
       }
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.teacher.localeCompare(b.teacher) || a.from.localeCompare(b.from));
+}
+/** Các khung NGHỈ của từng thầy trên MỘT tab tháng: ô "NGHỈ" (kể cả ô gộp nhiều dòng) → các buổi bị phủ; các buổi liên tục gộp thành một khung giờ. */
+export function findLeaves(grid: string[][], merges: Merge[], year: number, month: number): LeaveFound[] {
+  const loc = locate(grid, year, month); return loc ? leavesOf(loc, grid, merges) : [];
+}
+
+export interface BusyFound { teacher: string; date: string; from: string; to: string; text: string }
+export interface TabAnalysis { recognized: boolean; teachers: string[]; leaves: LeaveFound[]; busy: BusyFound[] }
+const alnum = (t: string): number => (t.match(/[\p{L}\p{N}]/gu) ?? []).length;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Giờ ghi ở đầu dòng: "7h30-11h | KDC…", "8h-18h CẢM ỨNG…", "13:00-17:30 …". Không có thì null. */
+export function parseLineRange(line: string): [string, string] | null {
+  const m = /^\s*(?:[-–•*]\s*)?(\d{1,2})(?:h(\d{2})?|:(\d{2}))\s*[-–—]\s*(\d{1,2})(?:h(\d{2})?|:(\d{2}))/i.exec(line); if (!m) return null;
+  const h1 = +m[1], n1 = +(m[2] ?? m[3] ?? 0), h2 = +m[4], n2 = +(m[5] ?? m[6] ?? 0);
+  if (h1 > 23 || h2 > 23 || n1 > 59 || n2 > 59) return null;
+  const a = `${pad2(h1)}:${pad2(n1)}`, z = `${pad2(h2)}:${pad2(n2)}`; return a < z ? [a, z] : null;
+}
+/** Dòng do HỆ THỐNG ghi (hoặc dòng sân thô nhập tay): không tính là "thầy bận" vì còn ghép thêm học viên được. */
+const isSanThoLine = (line: string, mine: Set<string>): boolean => mine.has(line) || /\|\s*san tho\s*\|/.test(normName(line));
+
+/** Phân tích MỘT tab tháng: có nhận ra cấu trúc không, các thầy có cột, các khung NGHỈ, và các khung thầy BẬN (ô có buổi/ghi chú khác, không phải NGHỈ, không phải dòng sân thô). */
+export function analyzeTab(grid: string[][], merges: Merge[], year: number, month: number, mine: Set<string> = new Set()): TabAnalysis {
+  const loc = locate(grid, year, month); if (!loc) return { recognized: false, teachers: [], leaves: [], busy: [] };
+  const busy: BusyFound[] = [], seen = new Set<string>();
+  for (const [, col] of loc.cols) {
+    const teacher = String(grid[loc.headerRow]?.[col] ?? '').trim();
+    for (const [date, rows] of loc.rows) {
+      const done = new Set<number>();
+      for (const p of PERIODS) {
+        const r = rows[p]; if (r === undefined) continue;
+        const m = masterOf(r, col, merges); if (done.has(m.r)) continue; done.add(m.r);
+        const mg = mergeAt(r, col, merges), covered = mg ? PERIODS.filter((q) => rows[q] !== undefined && rows[q]! >= mg.r1 && rows[q]! < mg.r2) : [p];   // ô lẻ: đúng buổi của ô; ô gộp: các buổi nằm trong ô gộp
+        const range: [string, string] = [LEAVE_RANGE[covered[0] ?? p][0], LEAVE_RANGE[covered[covered.length - 1] ?? p][1]];
+        for (const raw of String(grid[m.r]?.[m.c] ?? '').split('\n')) {
+          const line = raw.trim(); if (alnum(line) < 2 || isLeaveText(line) || isSanThoLine(line, mine)) continue;
+          const [from, to] = parseLineRange(line) ?? range, k = `${teacher}|${date}|${from}|${to}|${line}`; if (seen.has(k)) continue; seen.add(k);
+          busy.push({ teacher, date, from, to, text: line.slice(0, 80) });
+        }
+      }
+    }
+  }
+  return { recognized: true, teachers: [...loc.cols.keys()], leaves: leavesOf(loc, grid, merges), busy };
+}
+
+/** Một khung nghỉ đã nhập TRONG HỆ THỐNG, tách theo ngày (đã xét thứ trong tuần), cần ghi NGHỈ lên sheet. */
+export interface SysLeave { teacherId: number; teacher: string; date: string; from: string; to: string }
+export interface MarkPlan { edits: { row: number; col: number; value: string }[]; marks: Record<string, MarkState>; conflicts: string[]; written: number; cleared: number }
+/** Ghi chữ NGHỈ lên sheet cho khung nghỉ nhập trong hệ thống (chỉ vào ô TRỐNG; ô đã có chữ khác thì báo, không ghi); gỡ NGHỈ do hệ thống ghi khi khung nghỉ không còn. Khung nghỉ chỉ phủ một phần buổi thì chưa ghi. */
+export function planLeaveMarks(o: { year: number; month: number; grid: string[][]; merges: Merge[]; leaves: SysLeave[]; prev: Record<string, MarkState>; from: string; to: string }): MarkPlan {
+  const res: MarkPlan = { edits: [], marks: { ...o.prev }, conflicts: [], written: 0, cleared: 0 };
+  const loc = locate(o.grid, o.year, o.month), prefix = `${o.year}-${String(o.month).padStart(2, '0')}-`, inTab = (d: string) => d.startsWith(prefix) && d >= o.from && d <= o.to;
+  if (!loc) return res;   // không nhận ra tab: giữ nguyên, không ghi gì
+  const cell = (r: number, c: number) => String(o.grid[r]?.[c] ?? '');
+  const lbl = (teacher: string, date: string, p: Period) => `${PERIOD_LABEL[p]} ${date.split('-').reverse().join('/')} · ${teacher}`;
+  type Want = { r: number; c: number; first: Period; date: string; teacher: string; teacherId: number };
+  const wants = new Map<string, Want>(), skipped = new Set<string>(), byDay = new Map<string, SysLeave[]>();
+  for (const l of o.leaves) if (inTab(l.date)) (byDay.get(`${l.teacherId}|${l.date}`) ?? byDay.set(`${l.teacherId}|${l.date}`, []).get(`${l.teacherId}|${l.date}`)!).push(l);
+  for (const ls of byDay.values()) {
+    const { teacher, teacherId, date } = ls[0], col = loc.cols.get(normName(teacher)), rows = loc.rows.get(date);
+    const cov = (p: Period) => ls.some((l) => coversBlock(l.from, l.to, p));
+    if (col === undefined) { skipped.add(`Không thấy cột "${teacher}" trên sheet: chưa ghi NGHỈ ngày ${date.split('-').reverse().join('/')}.`); continue; }
+    if (!rows) continue;
+    const covered = PERIODS.filter((p) => rows[p] !== undefined && cov(p));
+    if (ls.some((l) => PERIODS.some((p) => rows[p] !== undefined && !cov(p) && hmMin(l.from) < hmMin(PERIOD_BLOCK[p][1]) && hmMin(l.to) > hmMin(PERIOD_BLOCK[p][0])))) skipped.add(`Khung nghỉ của ${teacher} ngày ${date.split('-').reverse().join('/')} chỉ phủ một phần buổi: chưa ghi NGHỈ cho phần đó (đặt nghỉ trọn buổi để ghi lên sheet).`);
+    for (const p of covered) {
+      const r = rows[p]!, m = masterOf(r, col, o.merges), mg = mergeAt(r, col, o.merges);
+      if (mg) {   // ô gộp: chỉ dùng khi gọn trong một cột và các dòng buổi của ngày này, và nghỉ phủ hết các buổi nằm trong ô gộp
+        const inMerge = PERIODS.filter((q) => rows[q] !== undefined && rows[q]! >= mg.r1 && rows[q]! < mg.r2), dayLo = Math.min(...(Object.values(rows) as number[])), dayHi = Math.max(...(Object.values(rows) as number[]));
+        if (mg.c2 - mg.c1 > 1 || mg.r1 < dayLo || mg.r2 > dayHi + 1 || !inMerge.every(cov)) { skipped.add(`Ô ${lbl(teacher, date, p)} đang gộp lẫn buổi khác: chưa ghi NGHỈ.`); continue; }
+        const first = inMerge[0]; wants.set(`${date}|${first}|${teacherId}`, { r: m.r, c: m.c, first, date, teacher, teacherId });
+      } else wants.set(`${date}|${p}|${teacherId}`, { r, c: col, first: p, date, teacher, teacherId });
+    }
+  }
+  const want = new Set<string>();
+  for (const [k, w] of wants) {
+    const txt = cell(w.r, w.c).trim();
+    if (txt === '') { res.edits.push({ row: w.r, col: w.c, value: 'NGHỈ' }); (o.grid[w.r] ??= [])[w.c] = 'NGHỈ'; res.marks[k] = { date: w.date, period: w.first, teacher: w.teacher }; res.written++; want.add(`${w.r},${w.c}`); }
+    else if (txt === 'NGHỈ' && o.prev[k]) { res.marks[k] = o.prev[k]; want.add(`${w.r},${w.c}`); }   // của mình, còn nguyên
+    else if (isLeaveText(txt)) { /* sheet đã có chữ nghỉ do người sắp lịch ghi: khỏi ghi, và không nhận là của mình */ want.add(`${w.r},${w.c}`); delete res.marks[k]; }
+    else { skipped.add(`Ô ${lbl(w.teacher, w.date, w.first)} đã có nội dung khác: chưa ghi NGHỈ.`); delete res.marks[k]; }
+  }
+  for (const [k, mk] of Object.entries(o.prev)) {   // gỡ NGHỈ do hệ thống ghi khi khung nghỉ không còn
+    if (wants.has(k) || !inTab(mk.date)) continue;
+    const col = loc.cols.get(normName(mk.teacher)), r = loc.rows.get(mk.date)?.[mk.period];
+    if (col === undefined || r === undefined) continue;   // không định vị được: giữ dấu vết, không đụng
+    const m = masterOf(r, col, o.merges);
+    if (cell(m.r, m.c).trim() === 'NGHỈ' && !want.has(`${m.r},${m.c}`)) { res.edits.push({ row: m.r, col: m.c, value: '' }); (o.grid[m.r] ??= [])[m.c] = ''; res.cleared++; }
+    delete res.marks[k];   // đã gỡ, hoặc người khác đã sửa ô (không còn là của mình)
+  }
+  res.conflicts.push(...skipped);
+  return res;
 }
 
 export interface LayoutOps { unmerge: Merge[]; merge: Merge[] }

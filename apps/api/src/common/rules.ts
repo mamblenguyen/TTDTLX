@@ -53,7 +53,7 @@ export function sessionConflicts(c: Candidate, rows: RowSession[], students: Map
   return [...new Set(errors)];
 }
 
-export interface SlotLite { slotType: string; timeFrom: string; timeTo: string; dateFrom: string; dateTo: string; weekdays?: string | null; status?: string }
+export interface SlotLite { slotType: string; timeFrom: string; timeTo: string; dateFrom: string; dateTo: string; weekdays?: string | null; status?: string; /** khung "bận" suy ra từ Google Sheet (không phải đơn nghỉ) */ busy?: boolean }
 /** Các khung đã duyệt áp dụng cho ngày $date (có xét thứ trong tuần). */
 export function slotsFor(slots: SlotLite[], date: string): SlotLite[] {
   const dow = weekdayOf(date);
@@ -64,7 +64,7 @@ export function slotsFor(slots: SlotLite[], date: string): SlotLite[] {
 export function availabilityErrors(slots: SlotLite[], date: string, start: string, end: string): string[] {
   const errors: string[] = []; let declared = false, fits = false;
   for (const s of slotsFor(slots, date)) {
-    if (s.slotType === 'unavailable' && start < s.timeTo && end > s.timeFrom) errors.push('Giáo viên đã có lịch nghỉ/không nhận dạy.');
+    if (s.slotType === 'unavailable' && start < s.timeTo && end > s.timeFrom) errors.push(s.busy ? 'Giáo viên đang bận buổi khác (theo lịch Google Sheet).' : 'Giáo viên đã có lịch nghỉ/không nhận dạy.');
     if (s.slotType === 'available') { declared = true; if (start >= s.timeFrom && end <= s.timeTo) fits = true; }
   }
   if (declared && !fits) errors.push('Buổi học ngoài khung giờ nhận dạy đã khai báo.');

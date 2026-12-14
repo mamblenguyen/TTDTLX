@@ -1,5 +1,6 @@
 /** Xếp thực hành sau lý thuyết: danh sách "chờ xếp thực hành", gợi ý giờ rảnh (thầy + xe), xếp buổi, nhắc học viên phần còn thiếu. */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { sheetBusySlots } from '../common/sheet-busy';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProgressService } from '../common/progress.service';
 import { NotifyService } from '../common/notify.service';
@@ -361,7 +362,7 @@ export class PracticeService {
     for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
     const slots = teachers.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: teachers.map((t) => t.id) }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
     const slotsByTeacherDay: Record<string, any[]> = {};
-    for (const t of teachers) { const mine = slots.filter((s) => s.teacherId === t.id).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t.id}|${d}`] = mine; }
+    for (const t of teachers) { const mine = slots.filter((s) => s.teacherId === t.id).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t.id}|${d}`] = [...mine, ...sheetBusySlots(t.id, d)]; }   // + thầy bận theo Google Sheet (chỉ khi tự xếp)
     const needNight = category === 'duong_truong' && needs.some((n) => n.loai === 'ban_dem');
     // Sân thô: các buổi nhóm đã có còn chỗ, thầy dạy được hạng của học viên, học viên rảnh giờ đó → gợi ý ghép trước.
     if (isGroupCategory(category)) {
@@ -663,7 +664,7 @@ export class PracticeService {
     const tIds = [...new Set(students.flatMap((s) => s.teachers.map((t) => t.id)))];
     const slots = tIds.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: tIds }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
     const slotsByTeacherDay: Record<string, any[]> = {};
-    for (const t of tIds) { const mine = slots.filter((s) => s.teacherId === t).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t}|${d}`] = mine; }
+    for (const t of tIds) { const mine = slots.filter((s) => s.teacherId === t).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t}|${d}`] = [...mine, ...sheetBusySlots(t, d)]; }
     const range = { from: days[0], to: days[days.length - 1] }, groupRows = [
       ...(students.some((s) => s.sanThoRemaining > 0) ? await this.sessions.sanThoGroups(this.prisma, range) : []),
       ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),

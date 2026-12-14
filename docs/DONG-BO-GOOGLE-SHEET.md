@@ -24,6 +24,21 @@ Hệ thống là nơi xếp lịch. Mỗi buổi **sân thô** đã thành lịc
 - Tắt công tắc (Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Tự gộp ô…") thì hệ thống chỉ ghi chữ, không gộp/tách ô. Cần cách ghi Apps Script, OAuth2 hoặc khóa Google; thiếu thì tự bỏ qua.
 - **Apps Script:** mã có thêm lệnh gộp/tách ô. Nếu bạn đã triển khai bản cũ, hệ thống vẫn ghi bình thường nhưng báo "bản cũ": hãy dán lại mã mới (nút "Sao chép đoạn mã Apps Script"), rồi **Triển khai → Quản lý bản triển khai → Chỉnh sửa → Phiên bản mới**.
 
+## Đồng bộ hai chiều tự động: NGHỈ và thầy bận
+Mỗi lần quét (ngay khi có thay đổi trong hệ thống, và định kỳ 2 phút để bắt thay đổi trên Sheet), nếu **Bật đồng bộ tự động** đang tick:
+
+**1. Lịch nghỉ hai chiều** (công tắc "Tự đồng bộ lịch nghỉ hai chiều", mặc định bật)
+- **Sheet → hệ thống:** ô ghi **NGHỈ** (ô lẻ hoặc ô gộp) tự thành khung nghỉ đã duyệt trong hệ thống; **xóa chữ NGHỈ** thì khung nghỉ do chính hệ thống tạo ra tự được gỡ. Khung nghỉ do người khác nhập (thầy xin nghỉ, người sắp lịch nhập) **không bao giờ bị tự gỡ**.
+- **Hệ thống → Sheet:** khung nghỉ nhập trong hệ thống tự ghi chữ **NGHỈ** vào ô **trống** của thầy (đúng buổi); gỡ khung nghỉ thì gỡ đúng chữ NGHỈ do hệ thống ghi. Ô đã có chữ khác thì không ghi và báo ở "Cần kiểm tra". Nghỉ chỉ một phần buổi (vd. 8h–10h) chưa ghi lên Sheet (đặt nghỉ trọn buổi để ghi).
+- **Im lặng:** không gửi gì cho thầy hay học viên. Nếu có buổi **đã xếp trùng** lịch nghỉ mới nhập từ Sheet, hệ thống chỉ **báo trong hệ thống cho người sắp lịch và quản trị** (thầy, ngày, giờ, học viên/lớp, mã buổi), **không tự đổi hay hủy** buổi nào.
+- **An toàn:** chỉ xét tab nhận ra được cấu trúc và thầy có cột trên tab; gỡ hàng loạt (nhiều và quá nửa) chỉ thực hiện khi lần quét kế tiếp vẫn thấy y như vậy (tránh gỡ nhầm do Sheet đọc lỗi); chỉ từ hôm nay đến 60 ngày sau.
+
+**2. Thầy bận theo Sheet** (công tắc "Coi thầy đang có buổi khác trên Sheet là bận khi hệ thống tự xếp", mặc định bật)
+- Ô của thầy có nội dung khác (DAT, KDC, cảm ứng, trực thi, ghép… ; không phải NGHỈ, không phải dòng sân thô) thì thầy được coi là **bận** đúng giờ ghi ở đầu dòng (vd. `7h30-11h`, `8h-18h`); không ghi giờ thì bận cả buổi của ô (ô gộp: cả các buổi trong ô).
+- Chỉ dùng khi **hệ thống tự xếp** (link đăng ký sân thô, đặt giờ, xếp trọn gói): hệ thống sẽ không xếp sân thô cho thầy vào giờ bận. **Không tạo buổi nào từ các dòng đó và không chặn người sắp lịch xếp tay.**
+- Nút **Xem thầy đang bận theo Sheet** (khung "Nhập lịch nghỉ…") liệt kê những gì đang được coi là bận.
+- Lịch học trên Sheet **không bao giờ tạo học viên mới** trong hệ thống.
+
 ## Nhập lịch nghỉ của thầy từ chữ "NGHỈ" trên Sheet
 Người sắp lịch đánh dấu thầy nghỉ bằng chữ **NGHỈ** trên Sheet (thường là ô gộp cả ngày), nhưng hệ thống chỉ biết lịch nghỉ nhập trong chính nó, nên có thể xếp học viên vào buổi của thầy đang nghỉ. Nút này nối hai bên:
 - **Cài đặt → Cấu hình sân thô → Đồng bộ sang Google Sheet → "Nhập lịch nghỉ của thầy từ chữ NGHỈ trên Sheet"**: **Xem trước các ô NGHỈ** (chỉ đọc) → xem danh sách → **Tạo … lịch nghỉ mới**.
