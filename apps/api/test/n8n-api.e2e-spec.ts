@@ -66,7 +66,13 @@ describe('API cho n8n gọi vào (/api/n8n/*)', () => {
     expect(again.body.t).toBe(r.body.t);
     expect((await get('/api/n8n/link-thuc-hanh?hv_id=zzzzz').expect(404)).body.code).toBe('khong_thay_hoc_vien');
     expect((await get('/api/n8n/link-thuc-hanh').expect(400)).body.code).toBe('du_lieu_sai');
-    expect((await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=dat`).expect(400)).body.code).toBe('cat_chua_ho_tro');
+    expect((await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=thi_thu`).expect(400)).body.code).toBe('cat_chua_ho_tro');
+    // các loại link khác: đúng trang, cùng mã t; cảm ứng dùng chung trang sa hình
+    for (const [cat, page] of [['sa_hinh', 'dang-ky-sa-hinh'], ['cam_ung', 'dang-ky-sa-hinh'], ['dat', 'dang-ky-dat'], ['ghep_ruoc', 'dang-ky-ghep-ruoc']] as const) {
+      const x = (await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=${cat}`).expect(200)).body;
+      expect(x.url).toBe(`http://localhost:3000/admin/${page}?t=${x.t}`); expect(x.t).toBe(r.body.t); expect(x.state).toMatch(/^(open|closed)$/);
+    }
+    expect((await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=ghep_ruoc`).expect(200)).body).toMatchObject({ state: 'closed' });   // học viên không ở tỉnh
     expect((await get('/api/n8n/link-thuc-hanh?sdt=0988777666').expect(409)).body.code).toBe('nhieu_hoc_vien');
     expect((await get('/api/n8n/link-thuc-hanh?sdt=0123456780').expect(404)).body.code).toBe('khong_thay_hoc_vien');
   });
@@ -175,7 +181,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     const hv = ids.a.toString(36);
     const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
     const st0 = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
-    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
+    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('duong_truong', 10, 'gio'), row('ban_dem', 3, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
     // trang sân thô tính "mở/đóng" theo ngày thật nên đặt buổi lý thuyết đầu lùi về quá khứ
     const setStart = async (n: number) => { const cur = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }); const d: any = cur.data; await prisma.student.update({ where: { id: ids.a }, data: { data: { ...d, theory: { ...d.theory, startDate: addDays(today(), -n), endDate: addDays(today(), 40) } } } }); };
     await setStart(6); expect(mine(await jobs(addDays(today(), 3)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
@@ -194,8 +200,15 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     }
     const t1 = mine(await jobs(), ids.a);
     expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1) } });
-    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120 } });   // đã treo giờ xong
-    expect(mine(await jobs(), ids.a)).toHaveLength(0);
+    // DAT chỉ mở khi đã xong lý thuyết: đặt chuỗi lý thuyết đã kết thúc
+    const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
+    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120, data: { ...cur, theory: { ...cur.theory, startDate: addDays(today(), -50), endDate: addDays(today(), -8) } } } });   // đã treo giờ xong → mời DAT
+    const t2 = mine(await jobs(), ids.a);
+    expect(t2).toHaveLength(1); expect(t2[0]).toMatchObject({ loai: 'moi_dat', ma_viec: `moi_dat:${hv}:1`, lan: 1 });
+    expect(t2[0].du_lieu).toMatchObject({ km: 0, gio: 0, gio_dem: 0, km_can: 0, gio_can: 10, gio_dem_can: 3 });
+    expect(t2[0].du_lieu.link).toMatch(/^http:\/\/localhost:3000\/admin\/dang-ky-dat\?t=/); expect(t2[0].du_lieu.han_link).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: t2[0].ma_viec, hv_id: hv, kenh: 'oa', ok: true }).expect(200);
+    expect(mine(await jobs(), ids.a)).toHaveLength(0);   // vừa nhắn xong
   });
 
   it('giấy tờ sắp hết hạn: báo nhóm một lần cho mỗi (học viên, ngày hết hạn)', async () => {

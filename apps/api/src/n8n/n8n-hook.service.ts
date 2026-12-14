@@ -68,7 +68,7 @@ export class N8nHookService implements OnApplicationBootstrap, OnApplicationShut
     const key = await this.key(); if (!key) { this.log.warn('Đã bật báo n8n nhưng chưa có khóa: bỏ qua.'); return; }
     if (this.pending >= MAX_QUEUE) { this.log.warn('Hàng chờ gửi n8n đầy: bỏ qua một lượt.'); return; }
     const st = await this.prisma.student.findUnique({ where: { id: e.studentId }, select: { phone: true } });
-    const body = buildN8nBody({ token: e.token, phone: st?.phone, results: e.results, includeStatus: c.includeStatus }); if (!body) return;
+    const body = buildN8nBody({ token: e.token, phone: st?.phone, results: e.results, includeStatus: c.includeStatus, cat: e.cat }); if (!body) return;
     this.pending++; try { await this.send(c.url, key, body, false); } finally { this.pending--; }
   }
 

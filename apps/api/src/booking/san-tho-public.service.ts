@@ -6,6 +6,7 @@ import { jwtSecret } from '../auth/auth.service';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { SessionsService } from '../sessions/sessions.service';
 import { AuditService } from '../common/audit.service';
+import { SettingsService } from '../common/settings.service';
 import { checkSanThoToken, expDate, makeSanThoToken, sanThoLinkUrl } from '../common/san-tho-link';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
@@ -13,8 +14,14 @@ import { SAN_THO_BLOCKS } from '../common/practice';
 import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
 
-/** Link công khai CHỈ cho phép đăng ký sân thô. */
+/** Link công khai: đăng ký sân thô, sa hình (cảm ứng), DAT; ghép rước xe ở ghep-ruoc-public.service.ts. */
 const CAT = 'san_tho';
+/** Các hạng mục đăng ký được bằng link riêng; mỗi hạng mục một trang (san_tho: nhóm tối đa 3; sa_hinh: một kèm một; duong_truong: DAT). Cả ba dùng 3 khối giờ cố định. */
+export const LINK_CATS: Record<string, { label: string; page: string; title: string }> = {
+  san_tho: { label: 'sân thô', page: 'dang-ky-san-tho', title: 'Đăng ký giờ học sân thô' },
+  sa_hinh: { label: 'sa hình (cảm ứng)', page: 'dang-ky-sa-hinh', title: 'Đăng ký giờ học sa hình' },
+  duong_truong: { label: 'DAT', page: 'dang-ky-dat', title: 'Đăng ký giờ học DAT' },
+};
 const num = (v: unknown) => Number(String(v ?? '').replace(',', '.')) || 0;   // số hiển thị dùng dấu phẩy
 const SLOT_RE = /^\d+\|\d+\|\d{4}-\d{2}-\d{2}\|\d{2}:\d{2}\|\d{2}:\d{2}$/;
 const MAX_RANGE_DAYS = 70;
@@ -36,7 +43,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 @Injectable()
 export class SanThoPublicService {
   private hits = new Map<string, number[]>();
-  constructor(private prisma: PrismaService, private booking: BookingService, private sessions: SessionsService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private booking: BookingService, private sessions: SessionsService, private audit: AuditService, private settings: SettingsService) {}
 
   /** Chặn gọi dồn dập theo từng link: tối đa 240 lần trong 10 phút (xem lịch tháng/tuần gọi nhiều lần). */
   private throttle(token: string) {
@@ -56,25 +63,34 @@ export class SanThoPublicService {
     return { accountId: 0, role: 'hoc_vien', entityId: st.id, name: st.fullName, username: 'san-tho-link', superAdmin: false, modulePermissions: null, classId: st.classId };
   }
 
-  /** Link này chỉ làm việc với sân thô: nếu client gửi hạng mục khác thì từ chối. */
-  private onlySanTho(c: unknown) {
-    if (c !== undefined && c !== null && c !== '' && String(c) !== CAT) throw new BadRequestException('Liên kết này chỉ đăng ký được sân thô. Các hạng mục khác vui lòng liên hệ trung tâm.');
+  /** Hạng mục của lần gọi (mặc định sân thô); hạng mục chưa có trang đăng ký bằng link thì từ chối. */
+  private catOf(c: unknown): string {
+    const v = c === undefined || c === null || c === '' ? CAT : String(c);
+    if (!LINK_CATS[v]) throw new BadRequestException('Hạng mục này chưa đăng ký được bằng liên kết. Vui lòng liên hệ trung tâm.');
+    return v;
+  }
+  /** Tự xếp luôn (true) hay chờ duyệt (false) của từng loại link. Sân thô theo cài đặt sân thô; loại khác theo cài đặt `dang_ky_link` (mặc định tự xếp luôn). */
+  private async autoOf(cat: string): Promise<boolean> {
+    if (cat === CAT) return (await this.sessions.practiceConfig()).sanThoLinkAuto;
+    const c: any = await this.settings.get('dang_ky_link', null);
+    return c?.[cat]?.auto === undefined ? true : c[cat].auto === true;
   }
   private async duration(): Promise<number> {
     const d = Number((await this.sessions.practiceConfig()).sanThoDuration);
     return SETTINGS.durations.includes(d) ? d : 120;
   }
 
-  async info(token: string) {
+  async info(token: string, catIn?: unknown) {
+    const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
     const it = (r.items as Record<string, any>)[CAT];
-    if (!it) return closed('Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô. Cần thay đổi xin liên hệ trung tâm.');
-    if (it.status !== 'open') return closed(String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500));
-    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: await this.duration(), pending: await this.pendingList(u), auto: (await this.sessions.practiceConfig()).sanThoLinkAuto, ...(await this.maxPick(u, it)) };
+    if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
+    if (it.status !== 'open') return closed(String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500));
+    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), ...(await this.maxPick(u, it)) };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
@@ -86,8 +102,8 @@ export class SanThoPublicService {
     return { maxPick: n, maxReason: n > 0 ? '' : byQuota <= byPending ? 'full' : 'pending' };
   }
 
-  private async pendingList(u: AuthUser) {
-    return (await this.booking.mine(u)).filter((x: any) => x.category === CAT && x.status === 'pending').map((x: any) => ({ id: x.id, date: x.to?.ngay, start: x.to?.gio_bat_dau, end: x.to?.gio_ket_thuc }));
+  private async pendingList(u: AuthUser, cat?: string) {
+    return (await this.booking.mine(u)).filter((x: any) => (cat ? x.category === cat : !!LINK_CATS[x.category]) && x.status === 'pending').map((x: any) => ({ id: x.id, category: String(x.category), date: x.to?.ngay, start: x.to?.gio_bat_dau, end: x.to?.gio_ket_thuc }));
   }
 
   /** Lịch của chính học viên trong khoảng ngày (như trang lịch của học viên): buổi đã xếp + đề nghị sân thô đang chờ duyệt. */
@@ -104,19 +120,19 @@ export class SanThoPublicService {
       const theory = r.type === 'Lý thuyết', online = theory && String(dataOf(r).mode ?? '') === 'online';
       return { id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, category: r.category ?? '', theory, content: `${online ? 'online ' : ''}${r.content ?? ''}`.trim(), teacher_name: r.teacher?.fullName ?? '', vehicle_name: r.vehicle?.plateNumber ?? '', class_name: r.class?.name ?? '', location: r.location ?? '', pending: false };
     });
-    const pending = (await this.pendingList(u)).filter((p) => p.date && p.date >= from && p.date <= to).map((p) => ({ id: -p.id, date: p.date, start: p.start, end: p.end, type: 'Thực hành', category: CAT, theory: false, content: 'Đề nghị đang chờ duyệt', teacher_name: '', vehicle_name: '', class_name: '', location: '', pending: true }));
+    const pending = (await this.pendingList(u)).filter((p) => p.date && p.date >= from && p.date <= to).map((p) => ({ id: -p.id, date: p.date, start: p.start, end: p.end, type: 'Thực hành', category: p.category, theory: false, content: 'Đề nghị đang chờ duyệt', teacher_name: '', vehicle_name: '', class_name: '', location: '', pending: true }));
     return { from, to, events: [...events, ...pending] };
   }
 
   /** Mọi khung giờ sân thô còn trống của một ngày, theo đúng quy tắc của học viên đăng nhập (chưa gộp theo giờ). */
-  private async rawSlots(u: AuthUser, date: string) {
+  private async rawSlots(u: AuthUser, date: string, CAT: string) {
     const r: any = await this.booking.slots(u, { date, hang_muc: CAT, blocks: BLOCKS });
     return { slots: (r.slots ?? []) as any[], message: String(r.message ?? ''), rows: (r.rows ?? []) as any[] };
   }
 
   /** Các khung giờ của một ngày: mỗi khung liệt kê TẤT CẢ giáo viên còn rảnh (buổi nhóm có sẵn trước, rồi giáo viên ít buổi hơn). */
-  private async slotItems(u: AuthUser, date: string) {
-    const r = await this.rawSlots(u, date);
+  private async slotItems(u: AuthUser, date: string, cat: string) {
+    const r = await this.rawSlots(u, date, cat);
     const ids = [...new Set(r.slots.map((s) => Number(s.teacher)))], load = new Map<number, number>();
     if (ids.length) {
       const rows = await this.prisma.session.groupBy({ by: ['teacherId'], where: { teacherId: { in: ids }, type: 'Thực hành', date: { gte: dateToDb(addDays(date, -3)), lte: dateToDb(addDays(date, 3)) } }, _count: { _all: true } });
@@ -132,47 +148,47 @@ export class SanThoPublicService {
   }
 
   /** Giờ còn trống của một ngày; học viên tự chọn giáo viên. */
-  async slots(token: string, cat: unknown, date: string) {
-    this.onlySanTho(cat);
+  async slots(token: string, catIn: unknown, date: string) {
+    const CAT = this.catOf(catIn);
     const u = await this.userOf(token);
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
-    const r = await this.slotItems(u, date);
-    return { cat: CAT, date, duration: await this.duration(), message: r.items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items: r.items };
+    const r = await this.slotItems(u, date, CAT);
+    return { cat: CAT, date, duration: CAT === 'san_tho' ? await this.duration() : 0, message: r.items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items: r.items };
   }
 
   /** Các ngày CÒN giờ trống từ `from` đến `to` (không có `to`: 14 ngày; tối đa 42 ngày, trong hạn đăng ký); chỉ trả ngày có giờ. `next` = ngày bắt đầu của lần "Xem thêm". */
-  async days(token: string, cat: unknown, from: string, to?: string) {
-    this.onlySanTho(cat);
+  async days(token: string, catIn: unknown, from: string, to?: string) {
+    const CAT = this.catOf(catIn);
     const u = await this.userOf(token), today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const start = isDate(from) && from >= today ? from : today;
     const dates: string[] = [];
     const cap = isDate(to ?? '') && to! >= start ? MAX_DAYS_RANGE : DAYS_PER_PAGE, last = isDate(to ?? '') && to! >= start ? (to! < until ? to! : until) : until;
     for (let d = start; d <= last && dates.length < cap; d = addDays(d, 1)) dates.push(d);
-    const pend = await this.pendingList(u), out: { date: string; items: any[] }[] = [];
+    const pend = await this.pendingList(u, CAT), out: { date: string; items: any[] }[] = [];
     for (let i = 0; i < dates.length; i += 4) {
       const part = await Promise.all(dates.slice(i, i + 4).map(async (date) => {
-        const { items } = await this.slotItems(u, date);
+        const { items } = await this.slotItems(u, date, CAT);
         return { date, items: items.filter((w) => !pend.some((p) => p.date === date && p.start === w.start)) };
       }));
       for (const x of part) if (x.items.length) out.push(x);
     }
     const nextDate = dates.length ? addDays(dates[dates.length - 1], 1) : null;
-    return { cat: CAT, duration: await this.duration(), today, until, days: out, next: nextDate && nextDate <= until ? nextDate : null };
+    return { cat: CAT, duration: CAT === 'san_tho' ? await this.duration() : 0, today, until, days: out, next: nextDate && nextDate <= until ? nextDate : null };
   }
 
-  async book(token: string, cat: unknown, slotIn: unknown) {
-    this.onlySanTho(cat);
+  async book(token: string, catIn: unknown, slotIn: unknown) {
+    const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     const u = await this.userOf(token), slot = String(slotIn ?? '');
     if (!SLOT_RE.test(slot)) throw new BadRequestException('Khung giờ không hợp lệ.');
     const [, , date, start] = slot.split('|');
     // Chỉ nhận khung giờ nằm đúng trong danh sách vừa tính lại (không tin dữ liệu người dùng gửi lên).
-    const raw = await this.rawSlots(u, date);
+    const raw = await this.rawSlots(u, date, CAT);
     if (!raw.slots.some((x) => `${x.teacher}|${x.vehicle}|${x.date}|${x.start}|${x.end}` === slot)) throw new BadRequestException('Khung giờ này không còn trống. Vui lòng chọn giờ khác.');
-    if ((await this.pendingList(u)).some((x) => x.date === date && x.start === start)) throw new BadRequestException('Bạn đã gửi đề nghị cho khung giờ này, đang chờ duyệt.');
-    try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: 'Đăng ký sân thô qua liên kết riêng' }, { maxPending: MAX_BATCH }); }
+    if ((await this.pendingList(u, CAT)).some((x) => x.date === date && x.start === start)) throw new BadRequestException('Bạn đã gửi đề nghị cho khung giờ này, đang chờ duyệt.');
+    try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: `Đăng ký ${L} qua liên kết riêng` }, { maxPending: MAX_BATCH }); }
     catch (e: any) { if (e instanceof ForbiddenException) throw new BadRequestException(e.message); throw e; }
-    await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký sân thô qua liên kết: ${dmy(date)} ${start}`).catch(() => undefined);
-    return { message: `Đã gửi đề nghị sân thô ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };
+    await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký ${L} qua liên kết: ${dmy(date)} ${start}`).catch(() => undefined);
+    return { message: `Đã gửi đề nghị ${L} ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };
   }
 
   /**
@@ -181,34 +197,34 @@ export class SanThoPublicService {
    * nên một phương án bị người khác chiếm không làm hỏng cả buổi. Công tắc "tự xếp luôn" bật: xếp được là buổi chính thức ngay; tắt: thành đề nghị chờ duyệt.
    * Mục nào hết chỗ thì báo riêng để học viên chọn lại, các mục khác vẫn được ghi nhận.
    */
-  async bookParts(token: string, cat: unknown, partsIn: unknown) {
-    this.onlySanTho(cat);
+  async bookParts(token: string, catIn: unknown, partsIn: unknown) {
+    const CAT = this.catOf(catIn);
     const list = Array.isArray(partsIn) ? [...new Set(partsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
-    const u = await this.userOf(token), auto = (await this.sessions.practiceConfig()).sanThoLinkAuto, results: Record<string, any>[] = [];
+    const u = await this.userOf(token), auto = await this.autoOf(CAT), results: Record<string, any>[] = [];
     // Kiểm tra điều kiện của học viên TRƯỚC khi tìm chỗ: chưa xong lý thuyết / không học sân thô / đã đủ buổi thì báo đúng lý do cho từng buổi, không báo nhầm là "hết chỗ".
-    const why = await this.ineligibleReason(u.entityId);
+    const why = await this.ineligibleReason(u.entityId, CAT);
     if (why) return { auto, results: list.sort().map((key) => ({ key, ok: false, message: why })), ok: 0, fail: list.length };
     for (const key of list.sort()) {
       const [date, part] = key.split('|');
       try {
         if (!isDate(date ?? '') || !PARTS[part ?? '']) throw new BadRequestException('Buổi đăng ký không hợp lệ.');
-        results.push(await this.placePart(u, key, date, part, auto));
+        results.push(await this.placePart(u, key, date, part, auto, CAT));
       } catch (e: any) {
         if (e instanceof NotFoundException || (e instanceof HttpException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS)) throw e;
         results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa xếp được buổi này.' });
       }
     }
-    if (results.some((r) => r.ok)) emitRegistration({ token: String(token), studentId: u.entityId, results: results as any });   // báo n8n (chạy nền, không chờ)
+    if (results.some((r) => r.ok)) emitRegistration({ token: String(token), studentId: u.entityId, ...(CAT !== 'san_tho' ? { cat: CAT } : {}), results: results as any });   // sân thô giữ nguyên nội dung cũ (không có trường loai)   // báo n8n (chạy nền, không chờ)
     return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
   }
 
   /** Không còn khối nào để thử: nói đúng lý do (sát giờ / học viên đã có lịch / hết chỗ) thay vì chung chung. */
-  private async explainEmpty(u: AuthUser, date: string, part: string) {
-    const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date), row = raw.rows.find((x: any) => x.start === b?.start);
+  private async explainEmpty(u: AuthUser, date: string, part: string, CAT: string) {
+    const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date, CAT), row = raw.rows.find((x: any) => x.start === b?.start);
     const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
-    if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException('Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp sân thô. Vui lòng liên hệ trung tâm.');
+    if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException(`Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp ${LINK_CATS[CAT].label}. Vui lòng liên hệ trung tâm.`);
     if (/ngày tới|30 ngày/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.horizonDays} ngày tới).`);
     if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
     const cells = Object.values(row.cells ?? {}) as any[];
@@ -216,28 +232,28 @@ export class SanThoPublicService {
   }
 
   /** Lý do học viên chưa đăng ký được sân thô (null = đủ điều kiện). Dùng đúng các thông báo của luồng đặt giờ. */
-  private async ineligibleReason(studentId: number): Promise<string | null> {
+  private async ineligibleReason(studentId: number, CAT: string): Promise<string | null> {
     const st = await this.booking.items(studentId);
     if (st.error) return String(st.error);
     const it = (st.items as Record<string, any>)[CAT];
     if (!it) return 'Hạng mục không thuộc chương trình học của bạn.';
     if (it.status === 'open') return null;
-    return it.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : it.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : String(it.note || 'Hiện chưa đăng ký được sân thô.');
+    return it.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : it.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : String(it.note || `Hiện chưa đăng ký được ${LINK_CATS[CAT].label}.`);
   }
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
-  private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean) {
-    const pending = await this.pendingList(u);
+  private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean, CAT: string) {
+    const L = LINK_CATS[CAT].label, pending = await this.pendingList(u, CAT);
     let lastMsg = 'Buổi này đã hết giờ trống.';
     for (let round = 0; round < 3; round++) {
-      const { items } = await this.slotItems(u, date), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
+      const { items } = await this.slotItems(u, date, CAT), inPart = items.filter((w) => PARTS[part](w.start) && !pending.some((x) => x.date === date && x.start === w.start));
       const ordered = [...inPart].sort((x, y) => Number(!!y.options[0]?.group) - Number(!!x.options[0]?.group) || x.start.localeCompare(y.start));
       const cands = ordered.flatMap((w) => w.options.map((o) => ({ w, o }))).slice(0, MAX_TRIES);
-      if (!cands.length) { if (round === 0) await this.explainEmpty(u, date, part); break; }
+      if (!cands.length) { if (round === 0) await this.explainEmpty(u, date, part, CAT); break; }
       let lost = false;
       for (const { w, o } of cands) {
         try {
-          const r = await this.booking.createBooking(u, { hangMuc: CAT, slot: o.slot, reason: 'Đăng ký sân thô qua liên kết riêng' }, { maxPending: MAX_BATCH, auto });
+          const r = await this.booking.createBooking(u, { hangMuc: CAT, slot: o.slot, reason: `Đăng ký ${L} qua liên kết riêng` }, { maxPending: MAX_BATCH, auto });
           let members = 0;
           if (auto) {
             const ap = await this.booking.autoApprove(r.id);
@@ -246,7 +262,7 @@ export class SanThoPublicService {
             members = x ? new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q) => q.kind === 'participant').map((q) => q.studentId)]).size : 0;
           }
           const [teacherId, vehicleId] = o.slot.split('|').map(Number), v = await this.prisma.vehicle.findUnique({ where: { id: vehicleId } });
-          await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký sân thô qua liên kết (${auto ? 'tự xếp' : 'chờ duyệt'}): ${dmy(date)} ${w.start}`).catch(() => undefined);
+          await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký ${L} qua liên kết (${auto ? 'tự xếp' : 'chờ duyệt'}): ${dmy(date)} ${w.start}`).catch(() => undefined);
           const label = `${w.start}–${w.end} · ${o.teacher}${v ? ` · Xe ${v.plateNumber}` : ''}`;
           return { key, ok: true, official: auto, start: w.start, end: w.end, teacher: o.teacher, vehicle: v?.plateNumber ?? '', teacherId, members, message: auto ? `Đã xếp: ${label}${members > 1 ? ` · học cùng ${members - 1} bạn` : ''}` : `Đã gửi, chờ duyệt: ${w.start}–${w.end}` };
         } catch (e: any) {
@@ -263,7 +279,7 @@ export class SanThoPublicService {
 
   /** Đăng ký nhiều khung giờ một lượt: xử lý lần lượt từng khung, buổi nào lỗi thì báo riêng, các buổi khác vẫn được ghi nhận. */
   async bookMany(token: string, cat: unknown, slotsIn: unknown) {
-    this.onlySanTho(cat);
+    this.catOf(cat);
     const list = Array.isArray(slotsIn) ? [...new Set(slotsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn khung giờ nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
@@ -280,32 +296,34 @@ export class SanThoPublicService {
 
   /** Cho nhân viên: link của một học viên. */
   /** Cho n8n (API 4): link + tình trạng đăng ký sân thô của học viên, cùng điều kiện với trang công khai. */
-  async linkForN8n(studentId: number) {
+  async linkForN8n(studentId: number, catIn: unknown = CAT) {
+    const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     const { token, exp } = makeSanThoToken(studentId, jwtSecret());
     const origin = String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '');
     if (!origin) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
     const r = await this.booking.items(studentId);
-    const base = { url: `${origin}/admin/dang-ky-san-tho?t=${token}`, t: token, han: expDate(exp) };
+    const base = { url: `${origin}/admin/${LINK_CATS[CAT].page}?t=${token}`, t: token, han: expDate(exp) };
     if (r.error) return { ...base, state: 'closed' as const, message: r.error, da_hoc: 0, da_xep: 0, can: 0 };
     const it = (r.items as Record<string, any>)[CAT];
-    if (!it) return { ...base, state: 'closed' as const, message: 'Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô.', da_hoc: 0, da_xep: 0, can: 0 };
+    if (!it) return { ...base, state: 'closed' as const, message: `Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}.`, da_hoc: 0, da_xep: 0, can: 0 };
     const s = it.stats ?? {};
-    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need) };
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need) };
   }
 
-  async linkFor(studentId: number) {
+  async linkFor(studentId: number, catIn?: unknown) {
+    const cat = catIn === 'ghep_ruoc' ? 'ghep_ruoc' : this.catOf(catIn), meta = cat === 'ghep_ruoc' ? { label: 'ghép rước xe', page: 'dang-ky-ghep-ruoc' } : LINK_CATS[cat], L = meta.label;
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
-    const { url, exp } = sanThoLinkUrl(studentId, jwtSecret());
+    const { url, exp } = sanThoLinkUrl(studentId, jwtSecret(), undefined, meta.page);
     if (!url) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
-    return { url, expires: expDate(exp), text: `Chào ${st.fullName}, bạn bấm vào liên kết này để đăng ký giờ học sân thô (không cần đăng nhập, hạn đến ${dmy(expDate(exp))}): ${url}` };
+    return { url, expires: expDate(exp), text: `Chào ${st.fullName}, bạn bấm vào liên kết này để đăng ký giờ học ${L} (không cần đăng nhập, hạn đến ${dmy(expDate(exp))}): ${url}` };
   }
 }
 
 @Controller('san-tho-public')
 export class SanThoPublicController {
   constructor(private s: SanThoPublicService) {}
-  @Public() @Get(':token') info(@Param('token') t: string) { return this.s.info(t); }
+  @Public() @Get(':token') info(@Param('token') t: string, @Query('cat') c: string) { return this.s.info(t, c); }
   @Public() @Get(':token/calendar') calendar(@Param('token') t: string, @Query('from') from: string, @Query('to') to: string) { return this.s.calendar(t, from, to); }
   @Public() @Get(':token/slots') slots(@Param('token') t: string, @Query('cat') c: string, @Query('date') d: string) { return this.s.slots(t, c, d); }
   @Public() @Get(':token/days') days(@Param('token') t: string, @Query('cat') c: string, @Query('from') f: string, @Query('to') to: string) { return this.s.days(t, c, f, to); }
@@ -317,5 +335,5 @@ export class SanThoPublicController {
 @Controller('san-tho-link')
 export class SanThoLinkController {
   constructor(private s: SanThoPublicService) {}
-  @OfficeOnly() @Get(':studentId') link(@Param('studentId', ParseIntPipe) id: number) { return this.s.linkFor(id); }
+  @OfficeOnly() @Get(':studentId') link(@Param('studentId', ParseIntPipe) id: number, @Query('cat') c: string) { return this.s.linkFor(id, c); }
 }

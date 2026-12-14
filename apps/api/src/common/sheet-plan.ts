@@ -21,11 +21,13 @@ export const normName = (s: string): string => String(s ?? '').normalize('NFD').
 export const colLetters = (c: number): string => { let n = c + 1, s = ''; while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); } return s; };
 export const a1 = (tab: string, row: number, col: number): string => `'${tab.replace(/'/g, "''")}'!${colLetters(col)}${row + 1}`;
 
-export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string }
+/** Chữ ở cột loại của dòng do hệ thống ghi. */
+export const KIND_LABEL: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình', duong_truong: 'DAT' };
+export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string; /** san_tho (mặc định) | sa_hinh | duong_truong */ category?: string }
 /** "7h30-11h | Sân thô | Họ tên | dd/mm/yyyy | lớp | SĐT | - | Xe 65A-xxx" (đúng thứ tự cột như các ô đang nhập tay). */
 export function lineText(i: LineInfo): string {
   const dob = i.dob && /^\d{4}-\d{2}-\d{2}$/.test(i.dob) ? i.dob.split('-').reverse().join('/') : '-';
-  return [`${hLabel(i.start)}-${hLabel(i.end)}`, 'Sân thô', i.name.trim().replace(/\s+/g, ' '), dob, i.klass || '-', i.phone || '-', '-', i.vehicle ? `Xe ${i.vehicle}` : '-'].join(' | ');
+  return [`${hLabel(i.start)}-${hLabel(i.end)}`, KIND_LABEL[i.category ?? 'san_tho'] ?? 'Sân thô', i.name.trim().replace(/\s+/g, ' '), dob, i.klass || '-', i.phone || '-', '-', i.vehicle ? `Xe ${i.vehicle}` : '-'].join(' | ');
 }
 
 export interface DesiredLine { id: string; date: string; period: Period; teacherId: number; teacher: string; text: string }
@@ -286,7 +288,7 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
     for (const w of wants) {
       if (next.some((e) => e.id === w.id)) continue;
       // học viên đã có dòng sân thô trong ô (người sắp lịch tự nhập từ trước): coi như đã có, không thêm dòng trùng và không đụng tới
-      const who = normName(w.text.split(' | ')[2] ?? ''), typed = lines.some((l) => /sân thô/i.test(l) && normName(l.split('|')[2] ?? '') === who);
+      const who = normName(w.text.split(' | ')[2] ?? ''), kind = normName(w.text.split(' | ')[1] ?? ''), typed = lines.some((l) => normName(l.split('|')[1] ?? '') === kind && normName(l.split('|')[2] ?? '') === who);
       if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
       if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
       mine.add(w.text);
