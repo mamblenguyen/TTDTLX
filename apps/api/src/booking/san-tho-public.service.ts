@@ -6,7 +6,7 @@ import { jwtSecret } from '../auth/auth.service';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { SessionsService } from '../sessions/sessions.service';
 import { AuditService } from '../common/audit.service';
-import { checkSanThoToken, expDate, sanThoLinkUrl } from '../common/san-tho-link';
+import { checkSanThoToken, expDate, makeSanThoToken, sanThoLinkUrl } from '../common/san-tho-link';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
 import { SAN_THO_BLOCKS } from '../common/practice';
@@ -278,6 +278,20 @@ export class SanThoPublicService {
   }
 
   /** Cho nhân viên: link của một học viên. */
+  /** Cho n8n (API 4): link + tình trạng đăng ký sân thô của học viên, cùng điều kiện với trang công khai. */
+  async linkForN8n(studentId: number) {
+    const { token, exp } = makeSanThoToken(studentId, jwtSecret());
+    const origin = String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '');
+    if (!origin) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
+    const r = await this.booking.items(studentId);
+    const base = { url: `${origin}/admin/dang-ky-san-tho?t=${token}`, t: token, han: expDate(exp) };
+    if (r.error) return { ...base, state: 'closed' as const, message: r.error, da_hoc: 0, da_xep: 0, can: 0 };
+    const it = (r.items as Record<string, any>)[CAT];
+    if (!it) return { ...base, state: 'closed' as const, message: 'Chương trình của bạn không có sân thô, hoặc bạn đã báo không học sân thô.', da_hoc: 0, da_xep: 0, can: 0 };
+    const s = it.stats ?? {};
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || 'Hiện chưa đăng ký được sân thô.').slice(0, 500), da_hoc: Number(s.done) || 0, da_xep: Number(s.queued) || 0, can: Number(s.need) || 0 };
+  }
+
   async linkFor(studentId: number) {
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
