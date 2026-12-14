@@ -10,6 +10,7 @@ import { DesiredLine, LeaveFound, MarkPlan, Merge, SyncState, SysLeave, TabAnaly
 import { BusyItem, setSheetBusy } from '../common/sheet-busy';
 import { NotifyService } from '../common/notify.service';
 import { createHash } from 'crypto';
+import { SheetChangesService } from './sheet-changes.service';
 import { TEACHER_STAFF } from '../common/teacher-staff';
 import { onSheetKick } from '../common/sheet-kick';
 import { createSign } from 'crypto';
@@ -24,7 +25,7 @@ type Method = 'google' | 'script' | 'oauth';
 export const LEAVE_REASON = 'NGHỈ (nhập từ Google Sheet LLV)';
 export interface LeaveItem { teacher: string; teacherId: number | null; date: string; from: string; to: string; state: 'moi' | 'da_co' | 'khong_khop'; conflicts: { id: number; time: string; what: string }[] }
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
-export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; dryRun?: boolean; preview?: string[] }
+export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; pending?: number; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
 /**
@@ -39,7 +40,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   private running = false; private dirty = false; private delayMs = 0; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null;
   last: SheetStatus | null = null;
   private busyJson = ''; private pendingRemoval = '';
-  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService) {}
+  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private changes: SheetChangesService) {}
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
@@ -197,20 +198,20 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async config() {
-    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean };
-    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0, autoMerge: c.autoMerge !== false, autoLeave: c.autoLeave !== false, readBusy: c.readBusy !== false };
+    const c = ((await this.settings.get<{ enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean; detectChanges?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; spreadsheetId?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean; detectChanges?: boolean };
+    return { enabled: c.enabled === true, spreadsheetId: String(c.spreadsheetId ?? process.env.SHEETS_SPREADSHEET_ID ?? '').trim(), delayMin: Number.isInteger(c.delayMin) ? (c.delayMin as number) : 0, autoMerge: c.autoMerge !== false, autoLeave: c.autoLeave !== false, readBusy: c.readBusy !== false, detectChanges: c.detectChanges !== false };
   }
-  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown; autoMerge?: unknown; autoLeave?: unknown; readBusy?: unknown }) {
+  async setConfig(u: AuthUser, b: { enabled?: unknown; spreadsheetId?: unknown; delayMin?: unknown; autoMerge?: unknown; autoLeave?: unknown; readBusy?: unknown; detectChanges?: unknown }) {
     const id = String(b.spreadsheetId ?? '').trim();
     const m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(id), clean = m ? m[1] : id;
     if (clean && !/^[A-Za-z0-9_-]{20,}$/.test(clean)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
-    const prev = ((await this.settings.get<{ method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean };
+    const prev = ((await this.settings.get<{ method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean; detectChanges?: boolean }>(CFG_KEY, null)) ?? {}) as { method?: string; delayMin?: number; autoMerge?: boolean; autoLeave?: boolean; readBusy?: boolean; detectChanges?: boolean };
     const flag = (v: unknown, old: boolean | undefined) => (v === undefined || v === null ? old !== false : v === true || v === 'true');
-    const autoLeave = flag(b.autoLeave, prev.autoLeave), readBusy = flag(b.readBusy, prev.readBusy);
+    const autoLeave = flag(b.autoLeave, prev.autoLeave), readBusy = flag(b.readBusy, prev.readBusy), detectChanges = flag(b.detectChanges, prev.detectChanges);
     const autoMerge = b.autoMerge === undefined || b.autoMerge === null ? prev.autoMerge !== false : (b.autoMerge === true || b.autoMerge === 'true');   // giữ nguyên cách ghi đã chọn và độ trễ nếu không gửi lên
     let delayMin = Number.isInteger(prev.delayMin) ? (prev.delayMin as number) : 0;
     if (b.delayMin !== undefined && b.delayMin !== null && b.delayMin !== '') { const n = Number(b.delayMin); if (!Number.isInteger(n) || n < 0 || n > 60) throw new BadRequestException('Độ trễ đồng bộ phải là số phút nguyên từ 0 đến 60 (0 = đồng bộ ngay lập tức).'); delayMin = n; }
-    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, autoMerge, autoLeave, readBusy, ...(prev.method ? { method: prev.method } : {}) });
+    await this.settings.set(u, CFG_KEY, { enabled: b.enabled === true || b.enabled === 'true', spreadsheetId: clean, delayMin, autoMerge, autoLeave, readBusy, detectChanges, ...(prev.method ? { method: prev.method } : {}) });
     this.delayMs = delayMin * 60_000;
     return this.status();
   }
@@ -218,7 +219,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
 
   async status() {
     const c = await this.config(), cms = await this.useCreds(), sc = await this.scriptCfg(), app = await this.oauthApp(), tok = await this.oauthTok(), method = await this.methodFor(!!sc, !!(app && tok));
-    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, autoLeave: c.autoLeave, readBusy: c.readBusy, hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
+    return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, autoLeave: c.autoLeave, readBusy: c.readBusy, detectChanges: c.detectChanges, pendingChanges: await this.changes.pendingCount(), hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
@@ -408,6 +409,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       }
       if (!dryRun && JSON.stringify(state) !== before) await this.settings.set(null, STATE_KEY, state);
       if (!dryRun && c.autoLeave) { const r = await this.reconcileLeaves(analyses, staff, today, to); base.leaveAdded = r.added; base.leaveRemoved = r.removed; base.conflicts.push(...r.warnings); }
+      if (!dryRun && c.detectChanges) { base.pending = (await this.changes.detect({ analyses, entries: state.entries, today, to, staff })).pending; }   // chỉ đọc + ghi danh sách chờ duyệt, không đổi buổi nào
       base.busy = c.readBusy ? busyItems.length : 0;
       if (!dryRun) await this.saveBusy(c.readBusy ? busyItems : []);
       base.conflicts = [...new Set(base.conflicts)];

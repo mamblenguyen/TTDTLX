@@ -3900,6 +3900,84 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     }
   }, 90000);
 
+  it('THAY ĐỔI TỪ SHEET (duyệt tay): dòng học viên gõ tay khớp học viên CÓ SẴN → đề nghị tạo buổi (không xe cũng được, không tạo học viên, im lặng); dòng không khớp/loại chưa nhận/thầy nghỉ → báo lý do; dòng sân thô bị kéo sang thầy khác → đề nghị đổi buổi; buổi nhóm và dòng bị xóa chỉ báo; bỏ qua không hiện lại', async () => {
+    const svc = app.get(SheetSyncService), prevClient = svc.client, settings = app.get(SettingsService), SID = 'DuyetSheetId1234567890abcdefghij', today = nowVN().date, d1 = addDays(today, 16), d2 = addDays(today, 17), d3 = addDays(today, 18);
+    const mkT = (n: string) => prisma.staff.create({ data: { fullName: n, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } });
+    const t1 = await mkT('Thầy Duyệt Một'), t2 = await mkT('Thầy Duyệt Hai'), names = ['Thầy Duyệt Một', 'Thầy Duyệt Hai', 'Thầy Duyệt Phụ'];
+    const mkS = (n: string, dob: string, phone: string) => prisma.student.create({ data: { fullName: n, licenseClass: 'B', status: 'Đang học', phone, dob: new Date(dob + 'T00:00:00Z'), curriculumSnapshot: { rows: [] }, data: {} } });
+    const s1 = await mkS('Duyệt Học Viên Một', '2001-03-04', '0911000001'), s2 = await mkS('Duyệt Học Viên Hai', '2002-04-05', '0911000002'), s3 = await mkS('Duyệt Học Viên Ba', '2003-05-06', '0911000003'), s4 = await mkS('Duyệt Học Viên Bốn', '2004-06-07', '0911000004'), s5 = await mkS('Duyệt Học Viên Năm', '2005-07-08', '0911000005');
+    const sIds = [s1.id, s2.id, s3.id, s4.id, s5.id], dmy = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/');
+    const ln = (time: string, kind: string, st: { fullName: string; dob: Date | null; phone: string | null }) => `${time} | ${kind} | ${st.fullName} | ${dmy(st.dob!)} | B | ${st.phone} | Hẹn 85 | -`;
+    const months = new Set<string>(); for (let i = 0; i <= 61; i++) months.add(addDays(today, i).slice(0, 7));
+    const grids: Record<string, string[][]> = {}, key = (date: string) => `LLV T${+date.slice(5, 7)}.${date.slice(2, 4)}`;
+    for (const ym of months) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7), rows: string[][] = Array.from({ length: 8 }, () => []); rows.push(['', 'Buổi', ...names], ['', 'Buổi', ...names.map(() => '0900')], []); for (let day = 1; day <= new Date(y, m, 0).getDate(); day++) rows.push([`T2 (${day}/${m})`, 'Sáng'], ['', 'Chiều'], ['', 'Tối'], ['', 'Tối']); grids[`LLV T${m}.${String(y % 100).padStart(2, '0')}`] = rows; }
+    const rowOf = (date: string, p: 0 | 1 | 2) => grids[key(date)].findIndex((r) => String(r[0]).includes(`(${+date.slice(8, 10)}/${+date.slice(5, 7)})`)) + p, put = (date: string, p: 0 | 1 | 2, col: number, text: string) => { const g = grids[key(date)], r = rowOf(date, p); (g[r] ??= [])[col] = text; }, cell = (date: string, p: 0 | 1 | 2, col: number) => String(grids[key(date)][rowOf(date, p)]?.[col] ?? '');
+    const fake: SheetsApi = { configured: () => true, serviceEmail: () => 'bot@x.iam.gserviceaccount.com', tabs: async () => Object.keys(grids).map((title) => ({ title, merges: [] })), values: async (_i, tab) => grids[tab].map((r) => [...r]), write: async (_i, tab, edits) => { for (const e of edits) (grids[tab][e.row] ??= [])[e.col] = e.value; } };
+    const run = async () => (await admin.post('/api/sheet-sync/run').expect(201)).body, list = async () => (await admin.get('/api/sheet-sync/changes').expect(200)).body, mine = async (kind?: string) => (await list()).items.filter((i: any) => sIds.includes(i.studentId) && (!kind || i.kind === kind));
+    const apply = (id: string, body: object = {}) => admin.post(`/api/sheet-sync/changes/${encodeURIComponent(id)}/apply`).send(body), reject = (id: string) => admin.post(`/api/sheet-sync/changes/${encodeURIComponent(id)}/reject`);
+    const stud0 = await prisma.student.count(), noteHv = () => prisma.notification.count({ where: { recipientRole: { in: ['hoc_vien', 'giao_vien'] } } });
+    const reset = async () => { await settings.set(null, 'sheet_changes', { items: [], unmatched: 0, samples: [] }); await settings.set(null, 'sheet_sync_state', { entries: {} }); };
+    const madeS: number[] = [], san = async (teacherId: number, date: string, start: string, end: string, studentIds: number[]) => { const x = await prisma.session.create({ data: { teacherId, date: dateToDbUtc(date), startTime: start, endTime: end, type: 'Thực hành', category: 'san_tho', studentId: studentIds.length === 1 ? studentIds[0] : null, ...(studentIds.length > 1 ? { participants: { create: studentIds.map((id) => ({ studentId: id, kind: 'participant' })) } } : {}) } }); madeS.push(x.id); return x; };
+    await reset();
+    try {
+      for (const [m, p] of [['get', '/api/sheet-sync/changes'], ['post', '/api/sheet-sync/changes/x/apply'], ['post', '/api/sheet-sync/changes/x/reject']] as const) { await (request(app.getHttpServer()) as any)[m](p).expect(401); await (sched as any)[m](p).expect(403); await (teacher as any)[m](p).expect(403); }
+      svc.client = fake; await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: SID, delayMin: 0, autoMerge: false, detectChanges: true, autoLeave: true, readBusy: true }).expect(200);
+      expect((await admin.get('/api/sheet-sync').expect(200)).body).toMatchObject({ detectChanges: true });
+      // --- Dòng gõ tay trên Sheet
+      put(d1, 0, 2, ln('7h30-11h', 'DAT', s1));                                       // khớp S1, loại DAT, hợp lệ, KHÔNG có xe
+      put(d1, 1, 2, ln('13h-17h30', 'KDC', s2));                                      // loại chưa biết → người duyệt chọn
+      put(d1, 2, 3, '18h-21h | DAT | Người Lạ Hoàn Toàn | 01/01/1990 | B | 0900000000 | - | -');   // không có trong hệ thống → KHÔNG tạo học viên
+      put(d2, 0, 2, ln('7h30-11h', 'Cảm ứng', s1));                                   // loại chưa nhận
+      put(d2, 1, 2, '8h-18h CẢM ỨNG SA HÌNH C1 TÂY ĐÔ');                              // chữ tự do: không phải dòng học viên
+      put(d3, 0, 3, ln('7h30-11h', 'DAT', s3));                                       // thầy Hai nghỉ ngày d3 → không hợp lệ
+      await prisma.teacherSlot.create({ data: { teacherId: t2.id, slotType: 'unavailable', dateFrom: dateToDbUtc(d3), dateTo: dateToDbUtc(d3), timeFrom: '00:00', timeTo: '23:59', status: 'approved', reason: 'nghỉ thử nghiệm' } });
+      const n0 = await noteHv(); let r = await run(); expect(r.ok).toBe(true); expect(r.pending).toBeGreaterThanOrEqual(4);
+      let L = await list(), them = await mine('them'); expect(them).toHaveLength(4);
+      const A = them.find((i: any) => i.studentId === s1.id && i.date === d1), B = them.find((i: any) => i.studentId === s2.id), C = them.find((i: any) => i.studentId === s1.id && i.date === d2), D = them.find((i: any) => i.studentId === s3.id);
+      expect(A).toMatchObject({ status: 'cho', category: 'duong_truong', needCategory: false, valid: true, teacherId: t1.id, from: '07:30', to: '11:00' });
+      expect(B).toMatchObject({ category: null, needCategory: true, valid: null, from: '13:00', to: '17:30' }); expect(C).toMatchObject({ valid: false }); expect(C.reason).toContain('chưa nhận'); expect(D.valid).toBe(false); expect(D.reason).toMatch(/nghỉ/i);
+      expect(L.unmatched).toBeGreaterThanOrEqual(1); expect(L.samples.some((x: any) => x.text.includes('Người Lạ Hoàn Toàn'))).toBe(true); expect(await prisma.student.count()).toBe(stud0); expect((await list()).items.some((i: any) => i.text.includes('CẢM ỨNG SA HÌNH C1'))).toBe(false);
+      expect(await prisma.session.count({ where: { studentId: { in: sIds }, teacherId: { in: [t1.id, t2.id] } } })).toBe(0);   // mới phát hiện: chưa tạo gì
+      // --- Áp dụng: A tạo buổi không xe, im lặng, không tạo học viên; chạy lại không đề nghị lại
+      let ap = await apply(A.id).expect(201); expect(ap.body.items.find((i: any) => i.id === A.id)).toMatchObject({ status: 'da' });
+      const sa = await prisma.session.findFirstOrThrow({ where: { studentId: s1.id, teacherId: t1.id }, include: { participants: true } }); expect(sa).toMatchObject({ category: 'duong_truong', type: 'Thực hành', vehicleId: null, startTime: '07:30', endTime: '11:00' }); expect(sa.date.toISOString().slice(0, 10)).toBe(d1); madeS.push(sa.id);
+      expect(await prisma.student.count()).toBe(stud0); expect(await noteHv()).toBe(n0);
+      await apply(A.id).expect(400);   // đã xử lý
+      r = await run(); expect(await mine('them')).toHaveLength(4); expect((await mine('them')).filter((i: any) => i.status === 'cho')).toHaveLength(3); expect((await mine('them')).find((i: any) => i.id === A.id)).toMatchObject({ status: 'da' });   // A đã xử lý, không đề nghị lại
+      // B: chưa chọn loại → 400; chọn loại không hợp lệ → 400; chọn sa hình → tạo
+      expect((await apply(B.id).expect(400)).body.message).toContain('chọn loại'); await apply(B.id, { category: 'ly_thuyet' }).expect(400);
+      await apply(B.id, { category: 'sa_hinh' }).expect(201); const sb = await prisma.session.findFirstOrThrow({ where: { studentId: s2.id, teacherId: t1.id } }); expect(sb).toMatchObject({ category: 'sa_hinh', startTime: '13:00', endTime: '17:30', vehicleId: null }); madeS.push(sb.id);
+      // C (loại chưa nhận) và D (thầy nghỉ): không áp dụng được, báo lý do, mục vẫn chờ
+      expect((await apply(C.id).expect(400)).body.message).toContain('chưa nhận'); expect((await apply(D.id).expect(400)).body.message).toMatch(/nghỉ/i); expect((await mine('them')).find((i: any) => i.id === D.id)).toMatchObject({ status: 'cho', valid: false });
+      // Bỏ qua D: không hiện lại sau khi quét
+      await reject(D.id).expect(201); r = await run(); expect((await mine('them')).find((i: any) => i.id === D.id)).toMatchObject({ status: 'bo' }); expect((await mine('them')).filter((i: any) => i.status === 'cho').map((i: any) => i.id)).toEqual([C.id]);
+      await reject(D.id).expect(400);
+      // --- Dòng sân thô hệ thống đã ghi bị người sắp lịch kéo sang thầy khác
+      const g3 = await san(t1.id, d2, '07:30', '11:00', [s4.id]); await run(); const sysLine = cell(d2, 0, 2); expect(sysLine).toContain('Duyệt Học Viên Bốn');
+      put(d2, 0, 2, ''); put(d2, 0, 3, sysLine);   // kéo từ cột Thầy Một sang cột Thầy Hai
+      r = await run(); let doi = (await mine('doi')).filter((i: any) => i.studentId === s4.id); expect(doi).toHaveLength(1);
+      expect(doi[0]).toMatchObject({ status: 'cho', teacherId: t2.id, sessionId: g3.id, valid: null }); expect(doi[0].summary).toContain('Thầy Duyệt Một → Thầy Duyệt Hai');
+      await apply(doi[0].id).expect(201); expect(await prisma.session.findUniqueOrThrow({ where: { id: g3.id } })).toMatchObject({ teacherId: t2.id, startTime: '07:30', endTime: '11:00' });
+      r = await run(); expect((await mine('doi')).filter((i: any) => i.studentId === s4.id && i.status === 'cho')).toEqual([]); expect(grids[key(d2)].flat().filter((c) => String(c).includes('Duyệt Học Viên Bốn') && !String(c).includes('| DAT |'))).toHaveLength(1);   // không nhân đôi dòng trên Sheet
+      // --- Buổi nhóm: chỉ báo, không áp dụng
+      const grp = await san(t1.id, d3, '13:00', '17:30', [s4.id, s5.id]); await run(); const gl = cell(d3, 1, 2).split('\n').find((x) => x.includes('Duyệt Học Viên Năm'))!; expect(gl).toBeTruthy();
+      put(d3, 1, 2, cell(d3, 1, 2).split('\n').filter((x) => x !== gl).join('\n')); put(d3, 1, 3, gl); r = await run();
+      const gi = (await mine('doi')).filter((i: any) => i.studentId === s5.id && i.status === 'cho'); expect(gi).toHaveLength(1); expect(gi[0]).toMatchObject({ valid: false }); expect(gi[0].reason).toContain('Buổi nhóm');
+      expect((await apply(gi[0].id).expect(400)).body.message).toContain('Buổi nhóm'); expect((await prisma.session.findUniqueOrThrow({ where: { id: grp.id } })).teacherId).toBe(t1.id);
+      // --- Dòng sân thô bị xóa trên Sheet: chỉ báo, không hủy buổi; "đã xem" thì không hiện lại
+      const solo = await san(t1.id, addDays(today, 20), '07:30', '11:00', [s5.id]); await run(); const dd = addDays(today, 20), del = cell(dd, 0, 2); expect(del).toContain('Duyệt Học Viên Năm'); put(dd, 0, 2, ''); r = await run();
+      const xo = (await mine('xoa')).filter((i: any) => i.sessionId === solo.id); expect(xo).toHaveLength(1); expect(xo[0].summary).toContain('không tự hủy'); await apply(xo[0].id).expect(201); expect(await prisma.session.count({ where: { id: solo.id } })).toBe(1);
+      r = await run(); expect((await mine('xoa')).filter((i: any) => i.sessionId === solo.id && i.status === 'cho')).toEqual([]);
+      // --- tắt phát hiện: không quét thêm
+      await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: SID, detectChanges: false }).expect(200); put(addDays(today, 22), 0, 2, ln('7h30-11h', 'DAT', s3)); const before = (await list()).items.length; await run(); expect((await list()).items.length).toBe(before);
+      expect(await noteHv()).toBe(n0);   // suốt luồng không gửi gì cho học viên/thầy
+    } finally {
+      svc.client = prevClient; await admin.put('/api/sheet-sync').send({ enabled: false, spreadsheetId: '', detectChanges: true, autoLeave: true, readBusy: true, autoMerge: true }).catch(() => undefined);
+      await prisma.session.deleteMany({ where: { OR: [{ id: { in: madeS } }, { studentId: { in: sIds } }] } }).catch(() => undefined); await prisma.teacherSlot.deleteMany({ where: { teacherId: { in: [t1.id, t2.id] } } }).catch(() => undefined);
+      await prisma.student.deleteMany({ where: { id: { in: sIds } } }).catch(() => undefined); await prisma.staff.deleteMany({ where: { id: { in: [t1.id, t2.id] } } }).catch(() => undefined); await reset().catch(() => undefined); setSheetBusy([]);
+    }
+  }, 180000);
+
   it('TỰ ĐỘNG HAI CHIỀU: NGHỈ trên Sheet → tạo/gỡ khung nghỉ (im lặng, báo người sắp lịch khi trùng buổi); khung nghỉ trong hệ thống → ghi/gỡ NGHỈ trên Sheet (chỉ ô trống); ô có buổi khác → thầy BẬN (chỉ khi tự xếp); công tắc; an toàn khi Sheet đọc sai', async () => {
     const svc = app.get(SheetSyncService), prevClient = svc.client, SID = 'HaiChieuSheetId1234567890abcdef', today = nowVN().date, d1 = addDays(today, 12), d2 = addDays(today, 13), d3 = addDays(today, 14), TAG = 'NGHỈ (nhập từ Google Sheet LLV)';
     const mkT = (n: string) => prisma.staff.create({ data: { fullName: n, role: 'giao_vien', teacherType: 'Thực hành', specialty: 'B', workStatus: 'Đang làm việc' } });
