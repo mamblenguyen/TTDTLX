@@ -941,3 +941,32 @@ model PickupRequest {
   @@index([datSessionId])
   @@map("pickup_requests")
 }
+
+/// Chống xử lý trùng cho các API n8n gọi vào: n8n gửi kèm request_id, gọi lại cùng request_id thì trả đúng kết quả lần đầu.
+model N8nRequest {
+  id        Int      @id @default(autoincrement())
+  requestId String   @unique @map("request_id") @db.VarChar(100)
+  endpoint  String   @db.VarChar(40)
+  status    Int      @default(0) // 0 = đang xử lý
+  response  Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("n8n_requests")
+}
+
+/// Việc nhắn n8n đã báo "đã gửi" (API 2): mã việc là duy nhất; đếm số lần nhắc theo (học viên, loại).
+model N8nJob {
+  id        Int      @id @default(autoincrement())
+  jobCode   String   @unique @map("job_code") @db.VarChar(120)
+  studentId Int      @default(0) @map("student_id")
+  kind      String   @db.VarChar(40)
+  channel   String   @db.VarChar(12)
+  ok        Boolean  @default(false)
+  error     String   @default("") @db.VarChar(300)
+  sentAt    DateTime @map("sent_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([studentId, kind])
+  @@map("n8n_jobs")
+}

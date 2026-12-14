@@ -138,3 +138,20 @@ describe('categoryAllowed: học sớm và DAT', () => {
     expect(categoryAllowed('full', 'duong_truong')).toBe(true);
   });
 });
+
+describe('tự mở học thực hành sớm sau N ngày kể từ buổi lý thuyết đầu', () => {
+  const cfg = normalizeTheoryConfig(null), now = { date: '2026-12-10', minutes: 600 };
+  const th = (startDate: string) => ({ startDate, endDate: '2027-01-31', endTime: '21:00' });
+  it('mặc định 7 ngày: đủ 7 ngày thì mở (early), chưa đủ thì vẫn chặn', () => {
+    expect(cfg.earlyAfterDays).toBe(7);
+    expect(practiceAccess(cfg, 'B', th('2026-12-03'), false, now).access).toBe('early');
+    expect(practiceAccess(cfg, 'B', th('2026-12-04'), false, now).access).toBe('blocked');
+  });
+  it('đặt 0 thì tắt; giá trị sai quay về mặc định; trần 60 ngày', () => {
+    expect(practiceAccess({ ...cfg, earlyAfterDays: 0 }, 'B', th('2026-11-01'), false, now).access).toBe('blocked');
+    expect(normalizeTheoryConfig({ earlyAfterDays: 0 }).earlyAfterDays).toBe(0);
+    expect(normalizeTheoryConfig({ earlyAfterDays: '' }).earlyAfterDays).toBe(7);
+    expect(normalizeTheoryConfig({ earlyAfterDays: 999 }).earlyAfterDays).toBe(60);
+    expect(normalizeTheoryConfig({ earlyAfterDays: -3 }).earlyAfterDays).toBe(0);
+  });
+});

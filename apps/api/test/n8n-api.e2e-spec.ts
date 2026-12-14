@@ -1,0 +1,248 @@
+import { TEST_DB } from './test-db'; // phải import đầu tiên: đổi DATABASE_URL sang database _test
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.config';
+import { hashPassword } from '../src/auth/auth.service';
+import { addDays, nowVN } from '../src/common/time';
+
+const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
+const prisma = new PrismaClient();
+let app: INestApplication;
+const ids: Record<string, number> = {};
+async function truncateAll() {
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
+  if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
+  const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const { t } of tables) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); } finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
+}
+const n8n = () => request(app.getHttpServer());
+const post = (path: string, body: any, key: string | null = KEY) => { const r = n8n().post(path); if (key) r.set('x-schedule-key', key); return r.send(body); };
+const get = (path: string, key: string | null = KEY) => { const r = n8n().get(path); if (key) r.set('x-schedule-key', key); return r; };
+let rid = 0; const newRid = () => `req-e2e-${Date.now()}-${++rid}`;
+
+beforeAll(async () => {
+  process.env.WEB_ORIGIN = 'http://localhost:3000';
+  await truncateAll();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = configureApp(mod.createNestApplication());
+  await app.init(); await app.listen(0);
+  const st = await prisma.staff.create({ data: { fullName: 'Quản trị', role: 'admin', superAdmin: true } });
+  await prisma.account.create({ data: { username: 'admin', passwordHash: hashPassword(PW), role: 'admin', entityId: st.id } });
+  const mk = async (fullName: string, licenseClass: string, extra: Record<string, any> = {}) => (await prisma.student.create({ data: { fullName, status: 'Đang học', licenseClass, ...extra } })).id;
+  ids.a = await mk('HV N8n A', 'B', { phone: '0352423133', tuitionTotal: 10_000_000, feeSchedule: [{ date: '2026-01-01', amount: 3_000_000 }] });
+  ids.c = await mk('HV N8n C', 'C', { phone: '0911000222' });
+  ids.d1 = await mk('HV Trùng Một', 'B', { phone: '0988777666' });
+  ids.d2 = await mk('HV Trùng Hai', 'B', { phone: '+84 988 777 666' });
+  ids.paused = await mk('HV Bảo lưu', 'B', { status: 'Bảo lưu' });
+});
+afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
+
+describe('API cho n8n gọi vào (/api/n8n/*)', () => {
+  it('xác thực bằng x-schedule-key: chưa có khóa / thiếu / sai đều 401 {message, code}', async () => {
+    let r = await post('/api/n8n/ly-thuyet/dang-ky', {}, KEY).expect(401); expect(r.body.code).toBe('sai_khoa');   // chưa nhập khóa trong CMS
+    const admin = request.agent(app.getHttpServer());
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200);
+    r = await post('/api/n8n/ly-thuyet/dang-ky', {}, null).expect(401); expect(r.body.code).toBe('sai_khoa');
+    await post('/api/n8n/ly-thuyet/dang-ky', {}, 'khoa-sai-khoa-sai-1234').expect(401);
+    await get('/api/n8n/link-thuc-hanh?hv_id=1', null).expect(401);
+    expect(JSON.stringify(r.body)).not.toContain(KEY);
+  });
+
+  it('API 4: link thực hành — theo hv_id hoặc sdt (84…), mã t dùng được ở trang công khai; sai dữ liệu → mã lỗi đúng', async () => {
+    const hv = ids.a.toString(36);
+    const r = await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=san_tho`).expect(200);
+    expect(r.body).toMatchObject({ hv_id: hv, state: expect.stringMatching(/^(open|closed)$/) });
+    expect(r.body.url).toBe(`http://localhost:3000/admin/dang-ky-san-tho?t=${r.body.t}`);
+    expect(r.body.han).toMatch(/^\d{4}-\d{2}-\d{2}$/); expect(typeof r.body.da_hoc + typeof r.body.da_xep + typeof r.body.can).toBe('numbernumbernumber');
+    await n8n().get(`/api/san-tho-public/${r.body.t}`).expect(200);
+    const again = await get(`/api/n8n/link-thuc-hanh?sdt=84352423133`).expect(200);   // cùng ngày → cùng mã
+    expect(again.body.t).toBe(r.body.t);
+    expect((await get('/api/n8n/link-thuc-hanh?hv_id=zzzzz').expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await get('/api/n8n/link-thuc-hanh').expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await get(`/api/n8n/link-thuc-hanh?hv_id=${hv}&cat=dat`).expect(400)).body.code).toBe('cat_chua_ho_tro');
+    expect((await get('/api/n8n/link-thuc-hanh?sdt=0988777666').expect(409)).body.code).toBe('nhieu_hoc_vien');
+    expect((await get('/api/n8n/link-thuc-hanh?sdt=0123456780').expect(404)).body.code).toBe('khong_thay_hoc_vien');
+  });
+
+  it('API 3: kiểm tra đầu vào và điều kiện (request_id, hình thức, bảo lưu, học phí lần 1, hạng online)', async () => {
+    const base = { hv_id: ids.a.toString(36), hinh_thuc: 'online' };
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', base).expect(400)).body.code).toBe('thieu_request_id');
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { ...base, request_id: newRid(), hinh_thuc: 'zoom' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { ...base, request_id: newRid(), hv_id: 'zzzzzz' }).expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { ...base, request_id: newRid(), hv_id: ids.paused.toString(36) }).expect(409)).body.code).toBe('chua_du_dieu_kien');
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { ...base, request_id: newRid() }).expect(409)).body.code).toBe('chua_du_dieu_kien');   // chưa đóng 3 triệu lần 1
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { hv_id: ids.c.toString(36), hinh_thuc: 'online', request_id: newRid() }).expect(409)).body.code).toBe('khong_ho_tro_online');
+    expect(await prisma.sessionParticipant.count({ where: { studentId: ids.a } })).toBe(0);   // các lần bị từ chối không xếp gì
+  });
+
+  it('API 3: đăng ký online xếp ngay đủ 6 buổi, không báo học viên; gọi lại cùng request_id trả đúng kết quả cũ; đã đăng ký → 409 kèm lịch', async () => {
+    await prisma.payment.create({ data: { receiptCode: 'PT-N8N-1', studentId: ids.a, amount: 3_000_000, paidDate: new Date() } });
+    const body = { hv_id: ids.a.toString(36), hinh_thuc: 'online', request_id: newRid() };
+    const r = await post('/api/n8n/ly-thuyet/dang-ky', body).expect(201);
+    expect(r.body.hinh_thuc).toBe('online'); expect(r.body.cac_buoi).toHaveLength(6);
+    expect(r.body.cac_buoi[0]).toMatchObject({ stt: 1, bat_dau: '18:00', ket_thuc: '21:00' });
+    const dates: string[] = r.body.cac_buoi.map((b: any) => b.ngay); expect([...dates].sort()).toEqual(dates);
+    for (const dt of dates) expect(new Date(dt + 'T00:00:00Z').getUTCDay()).toBe(4);   // tối thứ Năm
+    expect(dates[0] > nowVN().date || dates[0] === nowVN().date).toBe(true);
+    expect(await prisma.sessionParticipant.count({ where: { studentId: ids.a, kind: 'guest' } })).toBe(6);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: ids.a } })).toBe(0);   // không báo học viên
+    const before = await prisma.session.count();
+    const replay = await post('/api/n8n/ly-thuyet/dang-ky', body).expect(201);
+    expect(replay.body).toEqual(r.body); expect(await prisma.session.count()).toBe(before);
+    const dup = await post('/api/n8n/ly-thuyet/dang-ky', { ...body, request_id: newRid(), hinh_thuc: 'truc_tiep' }).expect(409);
+    expect(dup.body.code).toBe('da_dang_ky'); expect(dup.body.cac_buoi).toHaveLength(6);
+    const dupSame = await post('/api/n8n/ly-thuyet/dang-ky', { ...body, request_id: body.request_id + '-x' }).expect(409);
+    expect(dupSame.body.code).toBe('da_dang_ky');
+    // cùng request_id nhưng dùng cho việc khác (API khác) → không trả nhầm kết quả
+    expect(await prisma.n8nRequest.count({ where: { requestId: body.request_id } })).toBe(1);
+  });
+
+  it('API 3: học trực tiếp — sáng Chủ nhật 09:30, mọi hạng được học; nhận học viên theo số điện thoại', async () => {
+    const r = await post('/api/n8n/ly-thuyet/dang-ky', { sdt: '0911000222', hinh_thuc: 'truc_tiep', request_id: newRid() }).expect(201);
+    expect(r.body.hinh_thuc).toBe('truc_tiep'); expect(r.body.cac_buoi).toHaveLength(6);
+    expect(r.body.cac_buoi[0]).toMatchObject({ bat_dau: '09:30', ket_thuc: '12:30' });
+    for (const b of r.body.cac_buoi) expect(new Date(b.ngay + 'T00:00:00Z').getUTCDay()).toBe(0);
+    expect(r.body).toHaveProperty('dia_chi');
+    expect(addDays(r.body.cac_buoi[0].ngay, 0)).toBe(r.body.cac_buoi[0].ngay);
+  });
+});
+
+describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
+  const today = () => nowVN().date;
+  const jobs = async (ngay?: string) => (await get(`/api/n8n/viec-can-nhan${ngay ? `?ngay=${ngay}` : ''}`).expect(200)).body as { ngay: string; viec: any[] };
+  const mine = (b: { viec: any[] }, id: number) => b.viec.filter((v) => v.hv_id === id.toString(36));
+
+  it('xác thực và kiểm tra tham số', async () => {
+    await get('/api/n8n/viec-can-nhan', null).expect(401);
+    expect((await get('/api/n8n/viec-can-nhan?ngay=15-12-2026').expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await jobs()).ngay).toBe(today());
+  });
+
+  it('mời lý thuyết → báo đã gửi (lưu Zalo ID) → không trả lại trong 3 ngày → nhắc lần 2 → báo lỗi không tính', async () => {
+    const e = (await prisma.student.create({ data: { fullName: 'HV Mời Lý Thuyết', status: 'Đang học', licenseClass: 'B', phone: '0933000111', tuitionTotal: 10_000_000, feeSchedule: [{ date: '2026-01-01', amount: 3_000_000 }] } })).id;
+    expect(mine(await jobs(), e)).toHaveLength(0);   // chưa đóng lần 1
+    await prisma.payment.create({ data: { receiptCode: 'PT-N8N-E1', studentId: e, amount: 3_000_000, paidDate: new Date() } });
+    const hv = e.toString(36), b1 = await jobs();
+    expect(mine(b1, e)).toEqual([{ ma_viec: `moi_ly_thuyet:${hv}:1`, loai: 'moi_ly_thuyet', doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: 'HV Mời Lý Thuyết', sdt: '0933000111', zalo_id: '', hang: 'B', lan: 1, du_lieu: {} }]);
+    expect(mine(b1, ids.a)).toHaveLength(0); expect(mine(b1, ids.c)).toHaveLength(0);   // đã/không đủ điều kiện
+
+    // báo lỗi trước: không tính là đã gửi
+    const rq = () => ({ request_id: newRid(), ma_viec: `moi_ly_thuyet:${hv}:1`, hv_id: hv, kenh: 'oa', ok: false, loi: 'Hết hạn tương tác', zalo_id: '4203173465690424506', luc: new Date().toISOString() });
+    expect((await post('/api/n8n/da-gui', rq()).expect(200)).body).toEqual({ ok: true });
+    expect(mine(await jobs(), e)).toHaveLength(1);
+    expect(await prisma.zaloContact.count({ where: { userId: '4203173465690424506' } })).toBe(0);   // lỗi thì chưa lưu Zalo ID
+
+    const okBody = { ...rq(), ok: true, loi: '' };
+    expect((await post('/api/n8n/da-gui', okBody).expect(200)).body).toEqual({ ok: true });
+    expect((await post('/api/n8n/da-gui', okBody).expect(200)).body).toEqual({ ok: true });   // gọi lại cùng request_id
+    expect(await prisma.n8nJob.count({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).toBe(1);
+    const z = await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } }); expect(z.studentId).toBe(e);
+    // báo lỗi muộn không làm mất trạng thái đã gửi
+    await post('/api/n8n/da-gui', rq()).expect(200); expect((await prisma.n8nJob.findUniqueOrThrow({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).ok).toBe(true);
+
+    expect(mine(await jobs(), e)).toHaveLength(0);                                  // vừa nhắn xong
+    expect(mine(await jobs(addDays(today(), 2)), e)).toHaveLength(0);               // chưa đủ 3 ngày
+    const later = mine(await jobs(addDays(today(), 3)), e);
+    expect(later).toHaveLength(1); expect(later[0]).toMatchObject({ ma_viec: `moi_ly_thuyet:${hv}:2`, lan: 2, zalo_id: '4203173465690424506' });
+    // đã chọn hình thức thì ngừng mời
+    await post('/api/n8n/ly-thuyet/dang-ky', { hv_id: hv, hinh_thuc: 'truc_tiep', request_id: newRid() }).expect(201);
+    expect(mine(await jobs(addDays(today(), 3)), e)).toHaveLength(0);
+  });
+
+  it('API 2: kiểm tra dữ liệu và không cướp Zalo ID của học viên khác', async () => {
+    const hv = ids.a.toString(36), ok = { ma_viec: `moi_san_tho:${hv}:1`, hv_id: hv, kenh: 'zbs', ok: true };
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: 'tuy_tien' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: `loai_la:${hv}:1` }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), kenh: 'sms' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ok: 'true' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), hv_id: 'zz' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), zalo_id: 'abc' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: 'moi_san_tho:zzzzzz:1', hv_id: 'zzzzzz' }).expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await post('/api/n8n/da-gui', { ...ok }).expect(400)).body.code).toBe('thieu_request_id');
+    const owner = (await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } })).studentId;
+    await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), zalo_id: '4203173465690424506' }).expect(200);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } })).studentId).toBe(owner);   // giữ nguyên chủ cũ
+  });
+
+  it('mời sân thô (sau 7 ngày kể từ buổi lý thuyết đầu, còn đăng ký được) và hỏi treo giờ', async () => {
+    const hv = ids.a.toString(36);
+    const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
+    const st0 = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
+    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
+    // trang sân thô tính "mở/đóng" theo ngày thật nên đặt buổi lý thuyết đầu lùi về quá khứ
+    const setStart = async (n: number) => { const cur = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }); const d: any = cur.data; await prisma.student.update({ where: { id: ids.a }, data: { data: { ...d, theory: { ...d.theory, startDate: addDays(today(), -n), endDate: addDays(today(), 40) } } } }); };
+    await setStart(6); expect(mine(await jobs(addDays(today(), 3)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
+    await setStart(7);
+    const j = mine(await jobs(addDays(today(), 3)), ids.a);   // lần 1 đã báo gửi hôm nay → ngày thử là 3 ngày sau
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ ma_viec: `moi_san_tho:${hv}:2`, loai: 'moi_san_tho', doi_tuong: 'hoc_vien', lan: 2 });   // lần 1 đã báo gửi ở test trước
+    expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 });
+    expect(j[0].du_lieu.link).toMatch(/^http:\/\/localhost:3000\/admin\/dang-ky-san-tho\?t=/); expect(j[0].du_lieu.han_link).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await n8n().get(`/api/san-tho-public/${j[0].du_lieu.link.split('t=')[1]}`).expect(200);
+    // đã xong sân thô (2 buổi đã kết thúc) mà chưa treo giờ → sau 15 ngày hỏi treo giờ
+    const base = addDays(today(), -30);
+    for (let i = 0; i < 2; i++) {
+      const s = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(base, i) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } });
+      await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: ids.a, kind: 'participant' } });
+    }
+    const t1 = mine(await jobs(), ids.a);
+    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1) } });
+    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120 } });   // đã treo giờ xong
+    expect(mine(await jobs(), ids.a)).toHaveLength(0);
+  });
+
+  it('giấy tờ sắp hết hạn: báo nhóm một lần cho mỗi (học viên, ngày hết hạn)', async () => {
+    const han = addDays(today(), 10), hv = ids.d1.toString(36);
+    await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d1, documentType: 'Khám sức khỏe', status: 'valid', expiryDate: new Date(han + 'T00:00:00Z') } as any });
+    await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d2, documentType: 'CCCD', status: 'valid', expiryDate: new Date(addDays(today(), 90) + 'T00:00:00Z') } as any });
+    const j = mine(await jobs(), ids.d1);
+    expect(j).toEqual([{ ma_viec: `het_han_giay_to:${hv}:${han}`, loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hv, ho_ten: 'HV Trùng Một', sdt: '0988777666', du_lieu: { giay_to: 'Khám sức khỏe', han } }]);
+    expect(mine(await jobs(), ids.d2)).toHaveLength(0);   // còn xa
+    await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: j[0].ma_viec, hv_id: hv, kenh: 'nhom', ok: true }).expect(200);
+    expect(mine(await jobs(), ids.d1)).toHaveLength(0);
+  });
+});
+
+describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', () => {
+  it('chỉ quản trị chỉnh mốc; mốc đổi thì việc đổi theo; giá trị sai quay về mặc định', async () => {
+    const admin = request.agent(app.getHttpServer());
+    await n8n().get('/api/n8n-rules').expect(401);
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
+    await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
+    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
+    await prisma.session.deleteMany({ where: { category: 'san_tho', studentId: ids.a } });   // chưa đi buổi sân thô nào
+    const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
+    const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
+    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
+    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
+    await admin.put('/api/n8n-rules').send({}).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoAfterTheoryDays).toBe(7);
+  });
+
+  it('cấu hình lý thuyết: tự mở sân thô sớm sau 7 ngày (đặt 0 để tắt); trước mốc thì link vẫn đóng', async () => {
+    const admin = request.agent(app.getHttpServer());
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    const a = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }), th = (a.data as any).theory;
+    const key = ids.a.toString(36), link = async () => (await get(`/api/n8n/link-thuc-hanh?hv_id=${key}`).expect(200)).body;
+    expect((await admin.get('/api/theory/config').expect(200)).body.config.earlyAfterDays).toBe(7);
+    // dời buổi lý thuyết đầu về 3 ngày trước: chưa đủ 7 ngày → đóng; 8 ngày trước → mở
+    const setStart = (n: number) => prisma.student.update({ where: { id: ids.a }, data: { data: { ...(a.data as any), theory: { ...th, startDate: addDays(nowVN().date, -n), endDate: addDays(nowVN().date, 40) } } } });
+    await setStart(3); expect((await link()).state).toBe('closed');
+    await setStart(8); expect((await link()).state).toBe('open');
+    await admin.put('/api/theory/config').send({ earlyAfterDays: 0 }).expect(200);
+    await setStart(8); expect((await link()).state).toBe('closed');
+    await admin.put('/api/theory/config').send({ earlyAfterDays: 7 }).expect(200);
+  });
+});

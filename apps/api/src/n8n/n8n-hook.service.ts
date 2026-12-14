@@ -7,6 +7,7 @@ import { AuthUser } from '../auth/access';
 import { openSecret, sealSecret } from '../common/secret-box';
 import { N8nBody, buildN8nBody, hookUrlError } from '../common/n8n-payload';
 import { RegistrationEvent, onRegistration } from '../common/hook-bus';
+import { sameKey } from '../common/n8n-api';
 
 const CFG_KEY = 'n8n_hook', KEY_KEY = 'n8n_hook_key';
 const timeoutMs = () => Number(process.env.N8N_HOOK_TIMEOUT_MS) || 8000;
@@ -28,6 +29,8 @@ export class N8nHookService implements OnApplicationBootstrap, OnApplicationShut
   onApplicationShutdown() { onRegistration(null); for (const t of this.timers) clearTimeout(t); }
 
   private async config() { const c = ((await this.settings.get<{ enabled?: boolean; url?: string; includeStatus?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; url?: string; includeStatus?: boolean }; return { enabled: c.enabled === true, url: String(c.url ?? '').trim(), includeStatus: c.includeStatus !== false }; }
+  /** Khóa n8n gửi vào có khớp khóa đã lưu trong CMS không (chưa lưu khóa thì luôn sai). */
+  async verifyKey(given: unknown): Promise<boolean> { return sameKey(given, await this.key()); }
   private async key(): Promise<string> { const s = await this.settings.get<string>(KEY_KEY, null); return s ? (openSecret(String(s)) ?? '') : ''; }
 
   async status() {

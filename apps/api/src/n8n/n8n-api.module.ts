@@ -1,0 +1,9 @@
+import { Module } from '@nestjs/common';
+import { SessionsModule } from '../sessions/sessions.module';
+import { BookingModule } from '../booking/booking.module';
+import { N8nModule } from './n8n.module';
+import { N8nApiController, N8nApiService, N8nKeyGuard, N8nRulesController } from './n8n-api.service';
+
+/** API cho n8n gọi vào (đặc tả "tích hợp với n8n"): /api/n8n/… xác thực bằng x-schedule-key. */
+@Module({ imports: [SessionsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController], providers: [N8nApiService, N8nKeyGuard] })
+export class N8nApiModule {}
