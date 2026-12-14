@@ -28,3 +28,41 @@ describe('san-tho-link', () => {
     expect(sanThoLinkUrl(5, S, '').url).toBe('');
   });
 });
+
+import { createHmac } from 'crypto';
+import { makeConfirmToken, parseConfirmToken, verifyConfirmToken } from './theory';
+describe('mã link chỉ gồm chữ và số', () => {
+  const oldSig = (id: number, exp: number) => createHmac('sha256', S).update(`san-tho-link:${id}:${exp}`).digest('base64url').slice(0, 24);
+  it('mã MỚI không bao giờ có - hoặc _ (kiểm tra 3.000 học viên) và vẫn kiểm tra được', () => {
+    for (let id = 1; id <= 3000; id++) {
+      const { token } = makeSanThoToken(id, S, T0);
+      expect(token).toMatch(/^[0-9a-z]+\.[0-9a-z]+\.[A-Za-z0-9]{24}$/);
+      expect(checkSanThoToken(token, S, T0)).toMatchObject({ ok: true, studentId: id });
+    }
+  });
+  it('mã CŨ (chữ ký có - hoặc _) đã gửi cho học viên vẫn dùng được đến hết hạn', () => {
+    let seen = 0;
+    for (let id = 1; id <= 400 && seen < 5; id++) {
+      const { token, exp } = makeSanThoToken(id, S, T0), s = oldSig(id, exp);
+      if (!/[-_]/.test(s)) continue;
+      seen++;
+      const [a, b] = token.split('.');
+      expect(checkSanThoToken(`${a}.${b}.${s}`, S, T0)).toMatchObject({ ok: true, studentId: id });
+      expect(checkSanThoToken(`${a}.${b}.${s.slice(0, -1)}`, S, T0).ok).toBe(false);   // thiếu ký tự cuối (đúng lỗi bị cắt link) vẫn không hợp lệ
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+  it('mã xác nhận lý thuyết: mới chỉ chữ và số, cũ vẫn kiểm tra được', () => {
+    const at = '2026-12-14T01:02:03.000Z';
+    for (let id = 1; id <= 2000; id++) {
+      const t = makeConfirmToken(id, at, S);
+      expect(t).toMatch(/^[0-9a-z]+\.[A-Za-z0-9]{24}$/);
+      expect(verifyConfirmToken(parseConfirmToken(t), at, S)).toBe(true);
+    }
+    for (let id = 1; id <= 400; id++) {
+      const old = createHmac('sha256', S).update(`theory-confirm:${id}:${at}`).digest('base64url').slice(0, 24);
+      if (/[-_]/.test(old)) { expect(verifyConfirmToken(parseConfirmToken(`${id.toString(36)}.${old}`), at, S)).toBe(true); return; }
+    }
+    throw new Error('không tìm thấy mã cũ có - hoặc _');
+  });
+});
