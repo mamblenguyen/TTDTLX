@@ -2,7 +2,7 @@ import { SheetSyncService } from './sheet-sync.service';
 
 /** Lịch đẩy đồng bộ khi có thay đổi: 0 phút = gần như tức thì (~0,3 giây cho dữ liệu kịp lưu); N phút = sau N phút; gom nhiều thay đổi; đang chạy thì xếp hàng chạy lại. */
 describe('đẩy đồng bộ Google Sheet khi có thay đổi', () => {
-  const mk = () => { const svc: any = new SheetSyncService({} as any, {} as any, {} as any), run = jest.spyOn(svc, 'run').mockResolvedValue({} as any); return { svc, run }; };
+  const mk = () => { const svc: any = new SheetSyncService({} as any, {} as any, {} as any, {} as any, {} as any), run = jest.spyOn(svc, 'run').mockResolvedValue({} as any); return { svc, run }; };
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 

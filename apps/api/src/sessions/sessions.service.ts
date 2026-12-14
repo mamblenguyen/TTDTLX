@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { sheetBusySlots } from '../common/sheet-busy';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
@@ -65,6 +66,9 @@ export class SessionsService {
     return withNamedLock(this.prisma, SESSION_LOCK.replace(/^dtlx-/, ''), fn);
   }
 
+  /** Như slotsOf, kèm các khung thầy BẬN theo Google Sheet: chỉ dùng cho việc TỰ XẾP (đặt giờ, link đăng ký, xếp trọn gói), không dùng khi người sắp lịch xếp tay. */
+  async slotsOfAuto(db: Db, teacherId: number, date: string): Promise<SlotLite[]> { return [...(await this.slotsOf(db, teacherId, date)), ...sheetBusySlots(teacherId, date)]; }
+
   slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
     return db.teacherSlot.findMany({ where: { teacherId, status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) } } })
       .then((rows: any[]) => rows.map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })));
@@ -107,7 +111,8 @@ export class SessionsService {
   }
 
   /** Kiểm tra toàn bộ quy tắc rồi trả về dữ liệu đã chuẩn hóa (hoặc ném lỗi tiếng Việt). */
-  async validate(db: Db, u: AuthUser, input: SessionInput, existingId = 0) {
+  /** `relax.noVehicle`: cho phép buổi thực hành chưa có xe (buổi nhập từ Google Sheet, dòng trên Sheet không ghi biển số). Mọi quy tắc khác vẫn áp dụng. */
+  async validate(db: Db, u: AuthUser, input: SessionInput, existingId = 0, relax: { noVehicle?: boolean } = {}) {
     if (isStudent(u)) throw new ForbiddenException('Bạn không có quyền xếp lịch.');
     const date = input.date, start = input.startTime, end = input.endTime, type = input.type;
     if (!isDate(date)) throw new BadRequestException('Ngày học không hợp lệ.');
@@ -142,7 +147,7 @@ export class SessionsService {
       if (!studentIds.length && input.category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn ít nhất một học viên.');   // buổi thi thử được tạo trước, thêm học viên sau
       if (!category) throw new BadRequestException('Chọn hạng mục thực hành (sa hình, đường trường DAT hoặc thi thử).');
       if (!(PRACTICE_CATEGORIES as readonly string[]).includes(category)) throw new BadRequestException('Buổi thực hành chỉ thuộc sa hình, đường trường (DAT) hoặc thi thử.');
-      if (!vehicleId && category !== 'thi_thu') throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
+      if (!vehicleId && category !== 'thi_thu' && !relax.noVehicle) throw new BadRequestException('Buổi thực hành cần chọn xe tập lái.');
       if (vehicleId) {
       const v = await db.vehicle.findUnique({ where: { id: vehicleId } });
       const ve = [...new Set(hangs.flatMap((hang) => vehicleErrors(v && { plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: (v.data as any)?.training_off === true, offRanges: offRangesOf((v.data as any)?.off_ranges) }, hang, date, input.startTime, input.endTime)))];
@@ -173,9 +178,9 @@ export class SessionsService {
   }
 
   /** Kiểm tra thử một buổi (chưa lưu): trả lỗi nếu trùng thầy, xe, học viên, ngoài khung dạy, thầy không đủ điều kiện… */
-  async dryValidate(u: AuthUser, input: SessionInput): Promise<{ ok: boolean; message: string }> {
+  async dryValidate(u: AuthUser, input: SessionInput, relax: { noVehicle?: boolean } = {}): Promise<{ ok: boolean; message: string }> {
     if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) return { ok: false, message: 'Không thể xếp vào thời điểm đã qua.' };
-    try { await this.validate(this.prisma as any, u, input, 0); return { ok: true, message: '' }; }
+    try { await this.validate(this.prisma as any, u, input, 0, relax); return { ok: true, message: '' }; }
     catch (e: any) { return { ok: false, message: String(e?.response?.message ?? e?.message ?? 'Không xếp được') }; }
   }
 
@@ -185,10 +190,10 @@ export class SessionsService {
   private isPast(date: string, start: string) { const n = nowVN(); return date < n.date || (date === n.date && toMinutes(start) < n.minutes); }
 
   /** `quiet`: không báo giáo viên từng buổi (nơi gọi sẽ gửi một tin tổng hợp, vd. xếp trọn gói). */
-  async create(u: AuthUser, input: SessionInput, opts: { quiet?: boolean } = {}) {
+  async create(u: AuthUser, input: SessionInput, opts: { quiet?: boolean; noVehicle?: boolean } = {}) {
     if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể xếp lịch vào thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
     const id = await this.withLock(async (tx) => {
-      const v = await this.validate(tx, u, input);
+      const v = await this.validate(tx, u, input, 0, { noVehicle: opts.noVehicle });
       const s = await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } });
       return s.id;
     });
@@ -197,7 +202,7 @@ export class SessionsService {
     return this.get(u, id);
   }
 
-  async update(u: AuthUser, id: number, input: SessionInput) {
+  async update(u: AuthUser, id: number, input: SessionInput, relax: { noVehicle?: boolean } = {}) {
     await this.withLock(async (tx) => {
       const cur = await tx.session.findUnique({ where: { id } });
       if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
@@ -208,7 +213,7 @@ export class SessionsService {
         if (this.isPast(curDate, cur.startTime)) throw new BadRequestException('Buổi học đã diễn ra, không thể đổi ngày giờ.');
         if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể đổi lịch sang thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
       }
-      const v = await this.validate(tx, u, input, id);
+      const v = await this.validate(tx, u, input, id, relax);
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
       await tx.session.update({ where: { id }, data: { ...v.data, participants: { create: v.participants } } });
     });

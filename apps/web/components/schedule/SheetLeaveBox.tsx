@@ -16,7 +16,7 @@ const STATE: Record<Item['state'], { t: string; cls: string }> = {
 
 /** Đọc chữ NGHỈ trên Google Sheet LLV và tạo lịch nghỉ trong hệ thống (để không xếp thầy vào ngày nghỉ). Không thông báo, không tự đổi buổi đã xếp. */
 export function SheetLeaveBox({ disabled }: { disabled: boolean }) {
-  const [rep, setRep] = useState<Report | null>(null), [busy, setBusy] = useState(''), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [rep, setRep] = useState<Report | null>(null), [busyKey, setBusy] = useState(''), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
 
   async function call(key: string, path: string) {
     setBusy(key); setMsg(null);
@@ -32,15 +32,22 @@ export function SheetLeaveBox({ disabled }: { disabled: boolean }) {
     const j = await call('im', '/leaves/import'); if (j) { setRep(j); setMsg({ t: `Đã tạo ${j.created ?? 0} lịch nghỉ.${j.summary.trung_buoi ? ` Có ${j.summary.trung_buoi} buổi đã xếp trùng, xem danh sách bên dưới để liên hệ và chỉnh.` : ''}` }); }
   };
 
+  const [busy, setBusy2] = useState<{ teacher: string; date: string; from: string; to: string; text: string }[] | null>(null);
+  async function showBusy() { setBusy('bz'); const r = await fetch('/api/sheet-sync/busy', { cache: 'no-store' }), j = await r.json().catch(() => ({})); setBusy(''); if (r.ok) setBusy2((j.items ?? []).slice().sort((a: any, b: any) => a.date.localeCompare(b.date) || a.teacher.localeCompare(b.teacher))); }
   const withConf = rep?.items.filter((i) => i.conflicts.length) ?? [];
   return (
     <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[13px]">
       <p className="m-0 font-bold text-slate-700">Nhập lịch nghỉ của thầy từ chữ "NGHỈ" trên Sheet</p>
       <p className="mb-2 mt-1 text-slate-600">Đọc các ô ghi <strong>NGHỈ</strong> trên Sheet (từ hôm nay tới 60 ngày sau) và tạo lịch nghỉ trong hệ thống, để hệ thống không xếp thầy vào những buổi đó nữa. <strong>Không gửi thông báo</strong> cho ai và <strong>không tự đổi hay hủy</strong> buổi đã xếp: các buổi đã xếp trùng chỉ được liệt kê để bạn tự liên hệ và chỉnh. Chỉ tính chữ NGHỈ; ô DAT hoặc ghi chú khác không tính.</p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" onClick={preview} disabled={disabled || !!busy}>{busy === 'pv' ? 'Đang đọc Sheet…' : 'Xem trước các ô NGHỈ'}</Button>
-        <Button size="sm" onClick={create} disabled={disabled || !!busy || !rep || !rep.summary.moi || rep.created !== undefined}>{busy === 'im' ? 'Đang tạo…' : `Tạo ${rep?.summary.moi ?? 0} lịch nghỉ mới`}</Button>
+        <Button size="sm" variant="secondary" onClick={preview} disabled={disabled || !!busyKey}>{busyKey === 'pv' ? 'Đang đọc Sheet…' : 'Xem trước các ô NGHỈ'}</Button>
+        <Button size="sm" variant="secondary" onClick={showBusy} disabled={disabled || !!busyKey}>{busyKey === 'bz' ? 'Đang tải…' : 'Xem thầy đang bận theo Sheet'}</Button>
+        <Button size="sm" onClick={create} disabled={disabled || !!busyKey || !rep || !rep.summary.moi || rep.created !== undefined}>{busyKey === 'im' ? 'Đang tạo…' : `Tạo ${rep?.summary.moi ?? 0} lịch nghỉ mới`}</Button>
       </div>
+      {busy ? (
+        <div className="mt-3"><p className="m-0 text-slate-700">Thầy đang <strong>bận</strong> theo Sheet (lần quét gần nhất, hệ thống tránh xếp sân thô trùng): <strong>{busy.length}</strong> mục.</p>
+          {busy.length ? <div className="mt-1 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white"><table className="w-full border-collapse text-left text-xs"><thead className="sticky top-0 bg-slate-100 text-slate-600"><tr><th className="px-2 py-1.5">Thầy</th><th className="px-2 py-1.5">Ngày</th><th className="px-2 py-1.5">Giờ bận</th><th className="px-2 py-1.5">Nội dung trên Sheet</th></tr></thead><tbody>{busy.map((b, k) => <tr key={k} className="border-t border-slate-100"><td className="px-2 py-1.5 font-semibold text-slate-800">{b.teacher}</td><td className="whitespace-nowrap px-2 py-1.5">{vn(b.date)}</td><td className="whitespace-nowrap px-2 py-1.5">{b.from}–{b.to}</td><td className="px-2 py-1.5 text-slate-600">{b.text}</td></tr>)}</tbody></table></div> : null}</div>
+      ) : null}
       {disabled ? <p className="mb-0 mt-2 text-xs text-slate-500">Cần cấu hình cách ghi Google Sheet và ID sheet ở trên trước.</p> : null}
       {msg ? <div role="status" className={`mt-2 rounded-lg border p-2 ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
 

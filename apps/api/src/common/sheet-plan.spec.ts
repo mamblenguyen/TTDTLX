@@ -1,4 +1,5 @@
-import { DesiredLine, LEAVE_RANGE, Merge, SyncState, findLeaves, hLabel, isLeaveText, keyOf, lineText, locate, normName, planTab, sameDesired } from './sheet-plan';
+import { DesiredLine, LEAVE_RANGE, Merge, PERIOD_BLOCK, SyncState, SysLeave, analyzeTab, coversBlock, findLeaves, hLabel, isLeaveText, keyOf, lineText, locate, normName, parseLineRange, planLeaveMarks, planTab, sameDesired } from './sheet-plan';
+import { SAN_THO_BLOCKS } from './practice';
 
 const mkGrid = (): string[][] => [
   ...Array.from({ length: 8 }, () => ['', '', '', '', '', '']),
@@ -168,6 +169,72 @@ describe('sheet-plan', () => {
 
     it('không bật layout (client không hỗ trợ): không gộp/tách gì, hành vi như trước', () => {
       const { g, m } = setup(), r = run(g, [dung('sang', '9:1'), dung('chieu', '9:2')], empty(), m); expect(r.layout).toEqual({ unmerge: [], merge: [] }); expect(m).toEqual([]);
+    });
+  });
+
+  describe('thầy BẬN theo ô khác trên sheet (chỉ đọc)', () => {
+    const day = (g: string[][], label: string) => g.findIndex((x) => x[0] === label);
+    it('giờ ở đầu dòng: 7h30-11h, 8h-18h, 13:00-17:30; không có giờ / giờ sai / ngày tháng thì null', () => {
+      expect(parseLineRange('7h30-11h | KDC | A')).toEqual(['07:30', '11:00']); expect(parseLineRange('8h-18h CẢM ỨNG SA HÌNH')).toEqual(['08:00', '18:00']); expect(parseLineRange(' 13:00-17:30 DAT')).toEqual(['13:00', '17:30']); expect(parseLineRange('- 7h-9h30 x')).toEqual(['07:00', '09:30']);
+      for (const t of ['', 'GHÉP DAT CT', '- | - | Cao Thị Trúc Giang | 17/03/1993', '25h-26h x', '11h-7h30 x', '10-12 x']) expect(parseLineRange(t)).toBeNull();
+    });
+    it('khối giờ buổi trùng khối sân thô của hệ thống; khung nghỉ phủ buổi khi bao trọn khối', () => {
+      for (const b of SAN_THO_BLOCKS) expect(PERIOD_BLOCK[b.key as 'sang']).toEqual([b.start, b.end]);
+      expect(coversBlock('07:00', '12:00', 'sang')).toBe(true); expect(coversBlock('08:00', '12:00', 'sang')).toBe(false); expect(coversBlock('00:00', '23:59', 'toi')).toBe(true); expect(coversBlock('12:00', '17:30', 'chieu')).toBe(true); expect(coversBlock('13:30', '17:30', 'chieu')).toBe(false);
+    });
+    it('dòng DAT/KDC/cảm ứng/trực thi → bận đúng giờ; NGHỈ, dòng sân thô, ô trống, dấu gạch → không bận; ô gộp không ghi giờ phủ các buổi trong ô', () => {
+      const g = mkGrid(), r2 = day(g, 'T4 (2/12)');
+      g[r2][3] = '7h30-11h | KDC | Trương Quốc Hưng | 19/04/2008 | B | 0945 | Hẹn 85 | -\n13h-17h30 | DAT | Lâm Thị Thùy Dung | 27/02/1996 | BK100 | 0397 | Hẹn 85 | -';
+      g[r2 + 1][4] = '8h-18h CẢM ỨNG SA HÌNH C1 TÂY ĐÔ'; g[r2][5] = 'TRỰC THI VỊ THANH'; g[r2 + 2][2] = '-'; g[r2 + 1][2] = '7h30-11h | Sân thô | HV | - | B | 0912 | - | Xe 1'; g[r2 + 2][3] = '.|.';
+      const mg: Merge[] = [{ r1: r2, c1: 5, r2: r2 + 2, c2: 6 }];   // TRỰC THI gộp Sáng+Chiều của Lê Dũng
+      const an = analyzeTab(g, mg, 2026, 12, new Set()), my = an.busy.filter((b) => b.date === '2026-12-02');
+      expect(my.map((b) => [b.teacher, b.from, b.to]).sort()).toEqual([['KHƯƠNG', '08:00', '18:00'], ['Thầy Khoa', '07:30', '11:00'], ['Thầy Khoa', '13:00', '17:30'], ['Thầy Lê Dũng', '00:00', '17:30']].sort());
+      expect(an.busy.filter((b) => b.teacher === 'Thầy Lê Dũng' && b.date === '2026-12-02').map((b) => [b.from, b.to])).toEqual([['00:00', '17:30']]);
+      const h = mkGrid(); h[day(h, 'T4 (2/12)') + 1][5] = 'GHÉP DAT CT'; h[day(h, 'T4 (2/12)') + 2][4] = 'TẬP XE HẠNG A';   // ô lẻ không ghi giờ: chỉ bận ĐÚNG buổi của ô (Chiều / Tối), không lan ra cả ngày
+      expect(analyzeTab(h, [], 2026, 12).busy.filter((b) => b.date === '2026-12-02').map((b) => [b.teacher, b.from, b.to])).toEqual(expect.arrayContaining([['Thầy Lê Dũng', '12:00', '17:30'], ['KHƯƠNG', '17:30', '23:59']]));
+      expect(an.busy.some((b) => b.date === '2026-12-01')).toBe(true);   // DAT của Thầy Khoa ngày 1/12 (mẫu có sẵn)
+      expect(an.busy.filter((b) => b.teacher === 'Thầy Dũng' && b.date === '2026-12-02')).toEqual([]);   // dấu gạch và dòng sân thô không tính
+    });
+    it('dòng do hệ thống ghi (mine) hoặc sân thô nhập tay không tính; ô NGHỈ không tính là bận (đã là khung nghỉ); tab lạ → recognized=false; trả danh sách thầy có cột', () => {
+      const g = mkGrid(), r2 = day(g, 'T4 (2/12)'); g[r2][3] = 'GHI CHÚ HỆ THỐNG TỰ GHI'; g[r2 + 1][3] = 'NGHỈ';
+      const mine = new Set(['GHI CHÚ HỆ THỐNG TỰ GHI']), an = analyzeTab(g, [], 2026, 12, mine);
+      expect(an.recognized).toBe(true); expect(an.busy.filter((b) => b.date === '2026-12-02' && b.teacher === 'Thầy Khoa')).toEqual([]); expect(an.leaves.some((l) => l.teacher === 'Thầy Khoa' && l.date === '2026-12-02')).toBe(true);
+      expect(an.teachers).toEqual(expect.arrayContaining(['dung', 'khoa', 'khuong', 'le dung']));
+      expect(analyzeTab([['a', 'b'], ['c']], [], 2026, 12)).toEqual({ recognized: false, teachers: [], leaves: [], busy: [], lines: [] });
+    });
+  });
+
+  describe('ghi NGHỈ lên sheet cho khung nghỉ nhập trong hệ thống', () => {
+    const khoa = (date: string, from = '07:00', to = '21:00'): SysLeave => ({ teacherId: 7, teacher: 'Thầy Khoa', date, from, to });
+    const run2 = (g: string[][], leaves: SysLeave[], prev = {} as Record<string, any>, m: Merge[] = []) => planLeaveMarks({ year: 2026, month: 12, grid: g, merges: m, leaves, prev, ...W });
+    it('nghỉ cả ngày: ghi NGHỈ vào ô trống của 3 buổi; chạy lại không ghi thêm; khi khung nghỉ biến mất thì gỡ đúng chữ NGHỈ của mình', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'), r = run2(g, [khoa('2026-12-02')]);
+      expect(r.written).toBe(3); expect(r.edits.map((e) => [e.row, e.col, e.value])).toEqual([[r2, 3, 'NGHỈ'], [r2 + 1, 3, 'NGHỈ'], [r2 + 2, 3, 'NGHỈ']]); expect(Object.keys(r.marks)).toHaveLength(3); expect(r.conflicts).toEqual([]);
+      const again = run2(g, [khoa('2026-12-02')], r.marks); expect(again.edits).toEqual([]); expect(again.written).toBe(0);
+      const gone = run2(g, [], again.marks); expect(gone.cleared).toBe(3); expect([g[r2][3], g[r2 + 1][3], g[r2 + 2][3]]).toEqual(['', '', '']); expect(gone.marks).toEqual({});
+    });
+    it('chỉ nghỉ buổi sáng: ghi đúng ô Sáng; nghỉ một phần buổi (8h-10h) thì chưa ghi và báo; đã bao trọn khối thì ghi', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'), r = run2(g, [khoa('2026-12-02', '07:00', '12:00')]);
+      expect(r.edits).toEqual([{ row: r2, col: 3, value: 'NGHỈ' }]);
+      const h = mkGrid(), p = run2(h, [khoa('2026-12-02', '08:00', '10:00')]); expect(p.edits).toEqual([]); expect(p.conflicts.join(' ')).toContain('một phần buổi');
+    });
+    it('AN TOÀN: ô đã có chữ khác (DAT, dòng sân thô) không ghi và báo; ô người sắp lịch đã ghi NGHỈ thì khỏi ghi và không nhận là của mình; chữ NGHỈ bị người khác sửa thì không gỡ', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'); g[r2][3] = '7h30-11h | KDC | A | - | B | 0912 | - | -'; g[r2 + 1][3] = 'nghỉ phép';
+      const r = run2(g, [khoa('2026-12-02')]); expect(r.edits.map((e) => e.row)).toEqual([r2 + 2]); expect(r.conflicts.join(' ')).toContain('đã có nội dung khác'); expect(Object.keys(r.marks)).toHaveLength(1);
+      const own = run2(mkGrid(), [khoa('2026-12-02', '07:00', '12:00')]); const g2 = mkGrid(); g2[r2][3] = 'NGHỈ (ốm, đã báo)'; const kept = run2(g2, [], own.marks); expect(kept.edits).toEqual([]); expect(g2[r2][3]).toBe('NGHỈ (ốm, đã báo)'); expect(kept.marks).toEqual({});
+    });
+    it('ô gộp: gộp trống phủ đúng các buổi nghỉ thì ghi vào ô chính một lần; gộp lấn buổi không nghỉ hoặc nhiều thầy thì không ghi; thầy không có cột thì báo', () => {
+      const g = mkGrid(), r2 = g.findIndex((x) => x[0] === 'T4 (2/12)'), m: Merge[] = [{ r1: r2, c1: 3, r2: r2 + 3, c2: 4 }];
+      const ok = run2(g, [khoa('2026-12-02')], {}, m); expect(ok.edits).toEqual([{ row: r2, col: 3, value: 'NGHỈ' }]); expect(Object.keys(ok.marks)).toEqual([`2026-12-02|sang|7`]);
+      expect(run2(g, [khoa('2026-12-02')], ok.marks, m).edits).toEqual([]);
+      const h = mkGrid(), part = run2(h, [khoa('2026-12-02', '07:00', '12:00')], {}, m); expect(part.edits).toEqual([]); expect(part.conflicts.join(' ')).toContain('gộp lẫn buổi khác');
+      const w = mkGrid(), wide = run2(w, [khoa('2026-12-02')], {}, [{ r1: r2, c1: 3, r2: r2 + 3, c2: 5 }]); expect(wide.edits).toEqual([]);
+      expect(run2(mkGrid(), [{ ...khoa('2026-12-02'), teacher: 'Thầy Lạ' }]).conflicts.join(' ')).toContain('Không thấy cột');
+    });
+    it('chỉ xét ngày trong tab và trong cửa sổ; tab lạ không đụng; khung nghỉ theo từng ngày (nhiều ngày) ghi đúng từng ngày', () => {
+      const g = mkGrid(); const out = run2(g, [khoa('2027-01-01'), khoa('2026-11-30')]); expect(out.edits).toEqual([]);
+      expect(planLeaveMarks({ year: 2026, month: 12, grid: [['x']], merges: [], leaves: [khoa('2026-12-02')], prev: { k: { date: '2026-12-02', period: 'sang', teacher: 'Thầy Khoa' } }, ...W })).toMatchObject({ edits: [], marks: { k: expect.anything() } });
+      const two = run2(mkGrid(), [khoa('2026-12-01', '07:00', '12:00'), khoa('2026-12-02', '07:00', '12:00')]); expect(two.written).toBe(2); expect(two.edits.map((e) => e.row)).toEqual([...new Set(two.edits.map((e) => e.row))]);   // hai ngày, mỗi ngày một ô Sáng trống của Thầy Khoa
     });
   });
 
