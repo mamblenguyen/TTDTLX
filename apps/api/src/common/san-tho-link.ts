@@ -5,7 +5,12 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 
 export const SAN_THO_LINK_DAYS = 14;
-const sig = (studentId: number, exp: number, secret: string) => createHmac('sha256', secret).update(`san-tho-link:${studentId}:${exp}`).digest('base64url').slice(0, 24);
+/** Chữ ký thô (base64url có thể chứa `-` và `_`: chat/Zalo hay cắt ký tự đó ở cuối link làm link hỏng). */
+const rawSig = (studentId: number, exp: number, secret: string) => createHmac('sha256', secret).update(`san-tho-link:${studentId}:${exp}`).digest('base64url').slice(0, 24);
+/** Chữ ký dùng cho mã MỚI: chỉ chữ và số (`-` → `x`, `_` → `y`). Mã cũ (có `-`, `_`) vẫn được chấp nhận khi kiểm tra. */
+export const alnum = (s: string) => s.replace(/-/g, 'x').replace(/_/g, 'y');
+const sig = (studentId: number, exp: number, secret: string) => alnum(rawSig(studentId, exp, secret));
+const sameSig = (given: string, studentId: number, exp: number, secret: string) => [sig(studentId, exp, secret), rawSig(studentId, exp, secret)].some((w) => { const a = Buffer.from(given), b = Buffer.from(w); return a.length === b.length && timingSafeEqual(a, b); });
 /** Số ngày (giờ Việt Nam) kể từ 1970-01-01. */
 export const dayNumberVN = (now = Date.now()) => Math.floor((now + 7 * 3600e3) / 86400e3);
 
@@ -20,8 +25,7 @@ export function checkSanThoToken(token: unknown, secret: string, now = Date.now(
   if (!m) return { ok: false, reason: 'invalid' };
   const studentId = parseInt(m[1], 36), exp = parseInt(m[2], 36);
   if (!(studentId > 0) || !(exp > 0)) return { ok: false, reason: 'invalid' };
-  const a = Buffer.from(m[3]), b = Buffer.from(sig(studentId, exp, secret));
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: 'invalid' };
+  if (!sameSig(m[3], studentId, exp, secret)) return { ok: false, reason: 'invalid' };
   return exp < dayNumberVN(now) ? { ok: false, reason: 'expired' } : { ok: true, studentId, exp };
 }
 

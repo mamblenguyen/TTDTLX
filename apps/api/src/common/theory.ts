@@ -135,7 +135,9 @@ export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: Theo
 }
 
 /* ---------- Link xác nhận tham gia không cần đăng nhập (gửi qua Zalo / tin nhắn) ---------- */
-const confirmSig = (studentId: number, enrolledAt: string, secret: string) => createHmac('sha256', secret).update(`theory-confirm:${studentId}:${enrolledAt}`).digest('base64url').slice(0, 24);
+const rawConfirmSig = (studentId: number, enrolledAt: string, secret: string) => createHmac('sha256', secret).update(`theory-confirm:${studentId}:${enrolledAt}`).digest('base64url').slice(0, 24);
+/** Mã MỚI chỉ gồm chữ và số (`-` → `x`, `_` → `y`) để không bị cắt ký tự cuối khi gửi link; mã cũ vẫn được chấp nhận. */
+const confirmSig = (studentId: number, enrolledAt: string, secret: string) => rawConfirmSig(studentId, enrolledAt, secret).replace(/-/g, 'x').replace(/_/g, 'y');
 /** Mã riêng của từng học viên; đổi khi học viên được xếp lịch lại (enrolledAt đổi) nên mã cũ tự vô hiệu. */
 export const makeConfirmToken = (studentId: number, enrolledAt: string, secret: string) => `${studentId.toString(36)}.${confirmSig(studentId, enrolledAt, secret)}`;
 export function parseConfirmToken(token: unknown): { studentId: number; sig: string } | null {
@@ -145,8 +147,8 @@ export function parseConfirmToken(token: unknown): { studentId: number; sig: str
 }
 export function verifyConfirmToken(parsed: { studentId: number; sig: string } | null, enrolledAt: unknown, secret: string): boolean {
   if (!parsed || !enrolledAt) return false;
-  const a = Buffer.from(parsed.sig), b = Buffer.from(confirmSig(parsed.studentId, String(enrolledAt), secret));
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = Buffer.from(parsed.sig);
+  return [confirmSig(parsed.studentId, String(enrolledAt), secret), rawConfirmSig(parsed.studentId, String(enrolledAt), secret)].some((w) => { const b = Buffer.from(w); return a.length === b.length && timingSafeEqual(a, b); });
 }
 
 /* ---------- Học thực hành trong lúc học lý thuyết ---------- */
