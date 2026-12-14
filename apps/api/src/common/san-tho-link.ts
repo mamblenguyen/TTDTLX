@@ -29,8 +29,8 @@ export function checkSanThoToken(token: unknown, secret: string, now = Date.now(
 export const expDate = (exp: number) => new Date(exp * 86400e3).toISOString().slice(0, 10);
 
 /** Địa chỉ đầy đủ của link; rỗng nếu chưa cấu hình WEB_ORIGIN. */
-export function sanThoLinkUrl(studentId: number, secret: string, origin = String(process.env.WEB_ORIGIN || '')): { url: string; exp: number } {
+export function sanThoLinkUrl(studentId: number, secret: string, origin = String(process.env.WEB_ORIGIN || ''), page = 'dang-ky-san-tho'): { url: string; exp: number } {
   const base = origin.split(',')[0].trim().replace(/\/+$/, '');
   const { token, exp } = makeSanThoToken(studentId, secret);
-  return { url: base ? `${base}/admin/dang-ky-san-tho?t=${token}` : '', exp };
+  return { url: base ? `${base}/admin/${page}?t=${token}` : '', exp };
 }

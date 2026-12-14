@@ -1,3 +1,4 @@
+import { GhepRuocPublicController, GhepRuocPublicService } from './ghep-ruoc-public.service';
 import { Body, Controller, Get, Module, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { BookingService, SETTINGS } from './booking.service';
 import { SanThoLinkController, SanThoPublicController, SanThoPublicService } from './san-tho-public.service';
@@ -26,5 +27,5 @@ export class BookingController {
   @Get(':id/options') @StaffOnly() options(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.options(u, id); }
   @Post(':id/review') @StaffOnly() review(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.review(u, id, b); }
 }
-@Module({ imports: [SessionsModule], controllers: [BookingController, SanThoPublicController, SanThoLinkController], providers: [BookingService, SanThoPublicService], exports: [BookingService, SanThoPublicService] })
+@Module({ imports: [SessionsModule], controllers: [BookingController, SanThoPublicController, SanThoLinkController, GhepRuocPublicController], providers: [BookingService, SanThoPublicService, GhepRuocPublicService], exports: [BookingService, SanThoPublicService, GhepRuocPublicService] })
 export class BookingModule {}

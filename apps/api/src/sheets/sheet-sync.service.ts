@@ -233,7 +233,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
 
   /** Các dòng sân thô cần có trên sheet (mỗi học viên của mỗi buổi một dòng). */
   async desired(from: string, to: string): Promise<DesiredLine[]> {
-    const ss = await this.prisma.session.findMany({ where: { type: 'Thực hành', category: 'san_tho', teacherId: { not: null }, date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], include: { teacher: { select: { id: true, fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } } } });
+    const ss = await this.prisma.session.findMany({ where: { type: 'Thực hành', teacherId: { not: null }, date: { gte: dateToDb(from), lte: dateToDb(to) }, OR: [{ category: 'san_tho' }, { category: { in: ['sa_hinh', 'duong_truong'] }, requestId: { not: null } }] }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], include: { teacher: { select: { id: true, fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } } } });
     const ids = [...new Set(ss.flatMap((s) => [...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]))];
     const st = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, dob: true, phone: true, licenseClass: true, class: { select: { name: true } } } })).map((x) => [x.id, x]));
     const out: DesiredLine[] = [];
@@ -241,7 +241,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       const members = [...new Set([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)])];
       for (const sid of members) {
         const x = st.get(sid); if (!x || !s.teacher) continue;
-        out.push({ id: `${s.id}:${sid}`, date: dbToDate(s.date), period: periodOf(s.startTime), teacherId: s.teacher.id, teacher: s.teacher.fullName, text: lineText({ start: s.startTime, end: s.endTime, name: x.fullName, dob: x.dob ? dbToDate(x.dob) : '', klass: x.class?.name || x.licenseClass || '', phone: x.phone ?? '', vehicle: s.vehicle?.plateNumber ?? '' }) });
+        out.push({ id: `${s.id}:${sid}`, date: dbToDate(s.date), period: periodOf(s.startTime), teacherId: s.teacher.id, teacher: s.teacher.fullName, text: lineText({ start: s.startTime, end: s.endTime, name: x.fullName, dob: x.dob ? dbToDate(x.dob) : '', klass: x.class?.name || x.licenseClass || '', phone: x.phone ?? '', vehicle: s.vehicle?.plateNumber ?? '', category: s.category ?? undefined }) });
       }
     }
     return out;

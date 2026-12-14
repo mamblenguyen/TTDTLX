@@ -37,3 +37,14 @@ describe('API n8n: hàm thuần', () => {
     expect(sameKey('abc', '')).toBe(false);
   });
 });
+
+import { hangLabel } from './n8n-api';
+describe('hạng gửi n8n', () => {
+  it('thêm loại số theo tên khóa học', () => {
+    expect(hangLabel('B', 'Học và thi sát hạch B số sàn')).toBe('B số sàn');
+    expect(hangLabel('B', 'Học và thi sát hạch B số tự động')).toBe('B số tự động');
+    expect(hangLabel('C1', 'Học và thi sát hạch C1')).toBe('C1');
+    expect(hangLabel('C', null)).toBe('C');
+    expect(hangLabel('', 'B số sàn')).toBe('');
+  });
+});
