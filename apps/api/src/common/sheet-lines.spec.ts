@@ -14,10 +14,10 @@ describe('sheet-lines: dòng học viên gõ tay trên Sheet', () => {
     expect(phoneKey('0912 345 678')).toBe('912345678'); expect(phoneKey('+84 912 345 678')).toBe('912345678'); expect(phoneKey('09123')).toBe(''); expect(phoneKey('-')).toBe('');
     expect(plateKey('65A-417.37')).toBe('65A41737'); expect(plateKey('65a 417 37')).toBe('65A41737');
   });
-  it('loại buổi theo chữ trên dòng: DAT/sân thô/sa hình/thi thử nhận; chữ lạ như KDC là địa điểm (loại do người duyệt chọn); cảm ứng, thi, lý thuyết chưa nhận', () => {
+  it('loại buổi theo chữ trên dòng: DAT/sân thô/sa hình/thi thử nhận; KDC = sân thô tập tại KDC; chữ lạ khác là địa điểm (loại do người duyệt chọn); cảm ứng, thi, lý thuyết chưa nhận', () => {
     expect(categoryOfKind('DAT')).toMatchObject({ category: 'duong_truong', supported: true }); expect(categoryOfKind('Đường trường')).toMatchObject({ category: 'duong_truong' }); expect(categoryOfKind('Sân thô')).toMatchObject({ category: 'san_tho' });
     expect(categoryOfKind('Sa hình')).toMatchObject({ category: 'sa_hinh' }); expect(categoryOfKind('thi thử')).toMatchObject({ category: 'thi_thu' });
-    expect(categoryOfKind('KDC')).toEqual({ category: null, supported: true, label: '', location: 'KDC' }); expect(categoryOfKind('-')).toEqual({ category: null, supported: true, label: '', location: '' }); expect(categoryOfKind('DAT').location).toBe('');   // KDC là ĐỊA ĐIỂM: không có loại, chữ được giữ làm địa điểm
+    expect(categoryOfKind('KDC')).toEqual({ category: 'san_tho', supported: true, label: 'Sân thô (tại KDC)', location: 'KDC' }); expect(categoryOfKind('kdc')).toMatchObject({ category: 'san_tho', location: 'KDC' }); expect(categoryOfKind('Bãi tập số 2')).toEqual({ category: null, supported: true, label: '', location: 'Bãi tập số 2' }); expect(categoryOfKind('-')).toEqual({ category: null, supported: true, label: '', location: '' }); expect(categoryOfKind('DAT').location).toBe('');   // KDC là ĐỊA ĐIỂM: không có loại, chữ được giữ làm địa điểm
     for (const k of ['Cảm ứng', 'Cảm ứng sa hình', 'CẢM ỨNG ĐƯỜNG TRƯỜNG', 'Thi', 'Lý thuyết']) expect(categoryOfKind(k)).toMatchObject({ category: null, supported: false });
   });
   it('khớp học viên CHẶT: họ tên + ngày sinh; lệch ngày sinh thì phải cùng SĐT; trùng nhiều người thì không đoán; không khớp thì none (không bao giờ tạo học viên)', () => {
