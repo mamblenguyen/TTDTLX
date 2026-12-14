@@ -17,7 +17,7 @@ const WD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu'
 const select = 'block min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm disabled:bg-slate-100';
 const lab = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 interface Mode { weekday: number; start: string; end: string; place?: string; joinUrl?: string; passcode?: string }
-interface Data { config: { online: Mode; offline: Mode; sessions: number; leadHours: number; teacherId: number; enabled: boolean; autoApprove?: boolean; licenses: string[]; lms?: { url: string; account: string; password: string } }; teacher: { id: number; name: string } | null; teachers: { id: number; name: string; type: string }[] }
+interface Data { config: { online: Mode; offline: Mode; sessions: number; leadHours: number; earlyAfterDays?: number; teacherId: number; enabled: boolean; autoApprove?: boolean; licenses: string[]; lms?: { url: string; account: string; password: string } }; teacher: { id: number; name: string } | null; teachers: { id: number; name: string; type: string }[] }
 
 /** Cài đặt → Lịch lý thuyết: thứ, giờ, địa chỉ, link học dùng chung cho mọi học viên (chỉ quản trị viên sửa được). */
 export default async function TheoryConfigPage() {
@@ -49,6 +49,7 @@ export default async function TheoryConfigPage() {
             <div className="grid gap-x-5 sm:grid-cols-3">
               <BizField name="sessions" f={{ label: 'Số buổi mỗi học viên', type: 'number', value: g.sessions }} />
               <BizField name="leadHours" f={{ label: 'Đăng ký sát giờ: cần trước giờ học tối thiểu (giờ)', type: 'number', value: g.leadHours }} />
+              <BizField name="earlyAfterDays" f={{ label: 'Tự mở học sân thô/sa hình sau (ngày kể từ buổi lý thuyết đầu, 0 = tắt)', type: 'number', value: g.earlyAfterDays ?? 7 }} />
               <div className="mb-4"><label htmlFor="teacherId" className={lab}>Giáo viên lý thuyết</label><select id="teacherId" name="teacherId" defaultValue={g.teacherId} className={select}><option value={0}>Tự chọn giáo viên lý thuyết đang làm việc{teacher && !g.teacherId ? ` (hiện: ${teacher.name})` : ''}</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}{t.type ? ` · ${t.type}` : ''}</option>)}</select></div>
             </div>
             <p className="-mt-2 mb-3 text-xs text-slate-500">Ít hơn mức “cần trước giờ học” thì buổi đầu lùi sang tuần sau.</p>

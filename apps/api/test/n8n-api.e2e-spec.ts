@@ -175,10 +175,12 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     const hv = ids.a.toString(36);
     const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
     const st0 = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
-    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio')] }, data: { ...(st0.data as any), practiceEarly: true } } });
-    const start = (st0.data as any).theory.startDate as string;
-    expect(mine(await jobs(addDays(start, 6)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
-    const j = mine(await jobs(addDays(start, 7)), ids.a);
+    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
+    // trang sân thô tính "mở/đóng" theo ngày thật nên đặt buổi lý thuyết đầu lùi về quá khứ
+    const setStart = async (n: number) => { const cur = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }); const d: any = cur.data; await prisma.student.update({ where: { id: ids.a }, data: { data: { ...d, theory: { ...d.theory, startDate: addDays(today(), -n), endDate: addDays(today(), 40) } } } }); };
+    await setStart(6); expect(mine(await jobs(addDays(today(), 3)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
+    await setStart(7);
+    const j = mine(await jobs(addDays(today(), 3)), ids.a);   // lần 1 đã báo gửi hôm nay → ngày thử là 3 ngày sau
     expect(j).toHaveLength(1);
     expect(j[0]).toMatchObject({ ma_viec: `moi_san_tho:${hv}:2`, loai: 'moi_san_tho', doi_tuong: 'hoc_vien', lan: 2 });   // lần 1 đã báo gửi ở test trước
     expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 });
@@ -205,5 +207,42 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     expect(mine(await jobs(), ids.d2)).toHaveLength(0);   // còn xa
     await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: j[0].ma_viec, hv_id: hv, kenh: 'nhom', ok: true }).expect(200);
     expect(mine(await jobs(), ids.d1)).toHaveLength(0);
+  });
+});
+
+describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', () => {
+  it('chỉ quản trị chỉnh mốc; mốc đổi thì việc đổi theo; giá trị sai quay về mặc định', async () => {
+    const admin = request.agent(app.getHttpServer());
+    await n8n().get('/api/n8n-rules').expect(401);
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
+    await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
+    await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
+    await prisma.session.deleteMany({ where: { category: 'san_tho', studentId: ids.a } });   // chưa đi buổi sân thô nào
+    const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
+    const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
+    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
+    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
+    expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
+    await admin.put('/api/n8n-rules').send({}).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoAfterTheoryDays).toBe(7);
+  });
+
+  it('cấu hình lý thuyết: tự mở sân thô sớm sau 7 ngày (đặt 0 để tắt); trước mốc thì link vẫn đóng', async () => {
+    const admin = request.agent(app.getHttpServer());
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    const a = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }), th = (a.data as any).theory;
+    const key = ids.a.toString(36), link = async () => (await get(`/api/n8n/link-thuc-hanh?hv_id=${key}`).expect(200)).body;
+    expect((await admin.get('/api/theory/config').expect(200)).body.config.earlyAfterDays).toBe(7);
+    // dời buổi lý thuyết đầu về 3 ngày trước: chưa đủ 7 ngày → đóng; 8 ngày trước → mở
+    const setStart = (n: number) => prisma.student.update({ where: { id: ids.a }, data: { data: { ...(a.data as any), theory: { ...th, startDate: addDays(nowVN().date, -n), endDate: addDays(nowVN().date, 40) } } } });
+    await setStart(3); expect((await link()).state).toBe('closed');
+    await setStart(8); expect((await link()).state).toBe('open');
+    await admin.put('/api/theory/config').send({ earlyAfterDays: 0 }).expect(200);
+    await setStart(8); expect((await link()).state).toBe('closed');
+    await admin.put('/api/theory/config').send({ earlyAfterDays: 7 }).expect(200);
   });
 });

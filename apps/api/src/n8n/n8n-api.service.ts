@@ -10,7 +10,11 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { JOB_KINDS, JobHistory, N8N_RULES, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, pickStudentJob } from '../common/n8n-jobs';
+import { JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob } from '../common/n8n-jobs';
+import { SettingsService } from '../common/settings.service';
+import { AuditService } from '../common/audit.service';
+import { AdminOnly, CurrentUser } from '../auth/decorators';
+import { Put } from '@nestjs/common';
 import { ACTIVE_FOR_TRAINING } from '../common/constants';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 
@@ -35,7 +39,15 @@ export class N8nKeyGuard implements CanActivate {
 
 @Injectable()
 export class N8nApiService {
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private progress: ProgressService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService) {}
+
+  async rules(): Promise<N8nRules> { return normalizeN8nRules(await this.settings.get('n8n_rules', null)); }
+  async saveRules(u: AuthUser, body: any) {
+    const r = normalizeN8nRules(body);
+    await this.settings.set(u, 'n8n_rules', r);
+    await this.audit.log(u, 'config', 'bao-n8n', 0, 'Mốc nhắc việc cho n8n').catch(() => undefined);
+    return r;
+  }
 
   /** Tìm học viên theo hv_id (ưu tiên) hoặc số điện thoại. */
   async student(hvId: unknown, sdt: unknown) {
@@ -121,7 +133,7 @@ export class N8nApiService {
   async pendingJobs(ngayIn: unknown) {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? today : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
-    const cfg = await this.theory.config();
+    const cfg = await this.theory.config(), rules = await this.rules();
     const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, data: true } });
     const ids = students.map((s) => s.id);
     const [pay, okJobs, zalo] = await Promise.all([
@@ -136,8 +148,11 @@ export class N8nApiService {
       const h = hist.get(j.studentId) ?? {}; const k = j.kind as StudentJobKind, d = this.vnDate(j.sentAt), cur = h[k];
       h[k] = { count: (cur?.count ?? 0) + 1, lastOk: cur && cur.lastOk > d ? cur.lastOk : d }; hist.set(j.studentId, h);
     }
+    // Học viên đã có buổi sân thô đã diễn ra (kể cả không có lịch lý thuyết trong hệ thống): chỉ những người này mới cần xét "đủ sân thô → hỏi treo giờ".
+    const sanThoRows = await this.prisma.session.findMany({ where: { type: 'Thực hành', category: 'san_tho', date: { lte: dateToDb(ngay) } }, select: { studentId: true, participants: { where: { kind: 'participant' }, select: { studentId: true } } } });
+    const hasSanTho = new Set<number>(); for (const r of sanThoRows) { if (r.studentId) hasSanTho.add(r.studentId); for (const p of r.participants) hasSanTho.add(p.studentId); }
     const viec: any[] = [];
-    for (const st of students) {
+    const evalStudent = async (st: (typeof students)[number]) => {
       const d = dataOf(st), th = d.theory as { mode?: string; startDate?: string } | undefined, p = payBy.get(st.id);
       const paid = paidAmount(d.openingPaid, Number(p?._sum.amount ?? 0), p?._count._all ?? 0, d.paidLegacy);
       const facts: StudentFacts = {
@@ -145,9 +160,12 @@ export class N8nApiService {
         theoryEligible: cfg.enabled && theoryLicenseOk(cfg, st.licenseClass), hasTheory: !!th?.mode, hasChoice: !!(d.theoryChoice as any)?.mode,
         theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null,
       };
-      // Chỉ tra cứu tiến độ thực hành khi học viên đã có lịch lý thuyết (tránh tính toán nặng cho cả trung tâm).
+      // Chỉ tra cứu tiến độ thực hành (nặng) khi có khả năng đến hạn nhắc: đã có lịch lý thuyết, đủ ngày và chưa vừa nhắc/đủ số lần.
       let link: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null;
-      if (facts.hasTheory) {
+      const hh = hist.get(st.id) ?? {};
+      const mayInvite = !!facts.theoryStart && daysBetween(facts.theoryStart, ngay) >= rules.sanThoAfterTheoryDays && due(hh, 'moi_san_tho', ngay, rules) > 0;
+      const mayAskTreo = hasSanTho.has(st.id) && due(hh, 'hoi_treo_gio', ngay, rules) > 0;
+      if ((facts.hasTheory && mayInvite) || mayAskTreo) {
         const pr = await this.progress.forStudent(st.id);
         const rows = pr?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
         facts.sanThoDone = rows.length > 0 && rows.every((x) => x.ok);
@@ -155,20 +173,22 @@ export class N8nApiService {
         if (facts.sanThoDone) {
           const last = await this.prisma.session.findFirst({ where: { type: 'Thực hành', category: 'san_tho', date: { lte: dateToDb(ngay) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: 'participant' } } }] }, orderBy: { date: 'desc' }, select: { date: true } });
           facts.sanThoDoneDate = last ? dbToDate(last.date) : null;
-        } else if (facts.theoryStart && addDays(facts.theoryStart, N8N_RULES.sanThoAfterTheoryDays) <= ngay) {
+        } else if (facts.theoryStart && addDays(facts.theoryStart, rules.sanThoAfterTheoryDays) <= ngay) {
           try { link = await this.sanTho.linkForN8n(st.id); facts.sanTho = { open: link.state === 'open', daHoc: link.da_hoc, daXep: link.da_xep, can: link.can }; } catch { /* chưa cấu hình website: bỏ qua việc mời sân thô */ }
         }
       }
-      const job = pickStudentJob(facts, ngay, hist.get(st.id) ?? {});
-      if (!job) continue;
+      const job = pickStudentJob(facts, ngay, hh, rules);
+      if (!job) return null;
       const hv = hvIdOf(st.id);
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: st.licenseClass ?? '', lan: job.lan, du_lieu: {} };
       if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han };
       if (job.loai === 'hoi_treo_gio') row.du_lieu = { ngay_xong_san_tho: facts.sanThoDoneDate };
-      viec.push(row);
-    }
+      return row;
+    };
+    // Chạy song song từng nhóm nhỏ cho nhanh (mỗi học viên vài truy vấn); giữ nguyên thứ tự kết quả.
+    for (let i = 0; i < students.length; i += 8) for (const r of await Promise.all(students.slice(i, i + 8).map(evalStudent))) if (r) viec.push(r);
     // Giấy tờ sắp hết hạn: nhắn nhóm quản lý một lần cho mỗi (học viên, ngày hết hạn).
-    const docs = await this.prisma.document.findMany({ where: { ownerType: 'student', status: 'valid', expiryDate: { gte: dateToDb(ngay), lte: dateToDb(addDays(ngay, N8N_RULES.docWarnDays)) } }, select: { ownerId: true, documentType: true, expiryDate: true }, orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }] });
+    const docs = await this.prisma.document.findMany({ where: { ownerType: 'student', status: 'valid', expiryDate: { gte: dateToDb(ngay), lte: dateToDb(addDays(ngay, rules.docWarnDays)) } }, select: { ownerId: true, documentType: true, expiryDate: true }, orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }] });
     const byStudent = new Map(students.map((s) => [s.id, s]));
     const grouped = new Map<string, { st: (typeof students)[number]; han: string; names: string[] }>();
     for (const x of docs) {
@@ -218,6 +238,14 @@ export class N8nApiService {
     const st = await this.student(q?.hv_id, q?.sdt);
     return { hv_id: hvIdOf(st.id), ...(await this.sanTho.linkForN8n(st.id)) };
   }
+}
+
+/** Màn hình CMS (quản trị): chỉnh các mốc ngày nhắc việc cho n8n. */
+@Controller('n8n-rules')
+export class N8nRulesController {
+  constructor(private s: N8nApiService) {}
+  @AdminOnly() @Get() get() { return this.s.rules(); }
+  @AdminOnly() @Put() put(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveRules(u, b); }
 }
 
 @Controller('n8n')

@@ -12,6 +12,17 @@ export const N8N_RULES = {
   docWarnDays: 30,
 };
 
+export type N8nRules = typeof N8N_RULES;
+const clampInt = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) && String(v ?? '').trim() !== '' && n >= min && n <= max ? n : def; };
+/** Chuẩn hóa mốc nhắc lưu ở CMS; giá trị thiếu/sai quay về mặc định. */
+export function normalizeN8nRules(raw: unknown): N8nRules {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, d = N8N_RULES;
+  return {
+    remindEveryDays: clampInt(r.remindEveryDays, d.remindEveryDays, 1, 60), sanThoAfterTheoryDays: clampInt(r.sanThoAfterTheoryDays, d.sanThoAfterTheoryDays, 0, 120),
+    treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180),
+  };
+}
+
 export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio'] as const;
 export const JOB_KINDS = [...STUDENT_JOB_KINDS, 'het_han_giay_to'] as const;
 export type StudentJobKind = (typeof STUDENT_JOB_KINDS)[number];
@@ -35,23 +46,23 @@ export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk:
 
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 
-function due(h: JobHistory, kind: StudentJobKind, today: string): number {
+export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N8nRules): number {
   const x = h[kind], count = x?.count ?? 0;
-  if (count >= N8N_RULES.maxReminders) return 0;
-  if (count > 0 && x && daysBetween(x.lastOk, today) < N8N_RULES.remindEveryDays) return 0;
+  if (count >= rules.maxReminders) return 0;
+  if (count > 0 && x && daysBetween(x.lastOk, today) < rules.remindEveryDays) return 0;
   return count + 1;
 }
 
 /** Việc nhắn học viên hôm nay (tối đa một việc, ưu tiên theo thứ tự lý thuyết → sân thô → treo giờ). */
-export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory): { loai: StudentJobKind; lan: number } | null {
+export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES): { loai: StudentJobKind; lan: number } | null {
   if (f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) {
-    const lan = due(h, 'moi_ly_thuyet', today); if (lan) return { loai: 'moi_ly_thuyet', lan };
+    const lan = due(h, 'moi_ly_thuyet', today, rules); if (lan) return { loai: 'moi_ly_thuyet', lan };
   }
-  if (f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= N8N_RULES.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) {
-    const lan = due(h, 'moi_san_tho', today); if (lan) return { loai: 'moi_san_tho', lan };
+  if (f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) {
+    const lan = due(h, 'moi_san_tho', today, rules); if (lan) return { loai: 'moi_san_tho', lan };
   }
-  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && daysBetween(f.sanThoDoneDate, today) >= N8N_RULES.treoGioAfterSanThoDays) {
-    const lan = due(h, 'hoi_treo_gio', today); if (lan) return { loai: 'hoi_treo_gio', lan };
+  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
+    const lan = due(h, 'hoi_treo_gio', today, rules); if (lan) return { loai: 'hoi_treo_gio', lan };
   }
   return null;
 }

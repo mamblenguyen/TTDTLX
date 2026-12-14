@@ -28,3 +28,18 @@ describe('việc nhắn n8n', () => {
     expect(pickStudentJob({ ...f, treoGioDone: null }, T, {})).toBeNull();
   });
 });
+
+import { N8N_RULES, normalizeN8nRules } from './n8n-jobs';
+describe('mốc nhắc chỉnh được', () => {
+  it('chuẩn hóa: thiếu/sai quay về mặc định, có kẹp biên', () => {
+    expect(normalizeN8nRules(null)).toEqual(N8N_RULES);
+    expect(normalizeN8nRules({ remindEveryDays: 5, maxReminders: 0, docWarnDays: 'abc', sanThoAfterTheoryDays: '' })).toEqual({ ...N8N_RULES, remindEveryDays: 5 });
+    expect(normalizeN8nRules({ remindEveryDays: 1000 }).remindEveryDays).toBe(N8N_RULES.remindEveryDays);
+  });
+  it('dùng mốc truyền vào', () => {
+    const f = { paidFirst: true, theoryEligible: true, hasTheory: false, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: false } as StudentFacts;
+    const rules = { ...N8N_RULES, remindEveryDays: 1 };
+    expect(pickStudentJob(f, '2026-12-15', { moi_ly_thuyet: { count: 1, lastOk: '2026-12-14' } }, rules)).toEqual({ loai: 'moi_ly_thuyet', lan: 2 });
+    expect(pickStudentJob(f, '2026-12-15', { moi_ly_thuyet: { count: 1, lastOk: '2026-12-14' } })).toBeNull();
+  });
+});
