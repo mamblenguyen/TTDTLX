@@ -3935,7 +3935,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       let L = await list(), them = await mine('them'); expect(them).toHaveLength(4);
       const A = them.find((i: any) => i.studentId === s1.id && i.date === d1), B = them.find((i: any) => i.studentId === s2.id), C = them.find((i: any) => i.studentId === s1.id && i.date === d2), D = them.find((i: any) => i.studentId === s3.id);
       expect(A).toMatchObject({ status: 'cho', category: 'duong_truong', needCategory: false, valid: true, teacherId: t1.id, from: '07:30', to: '11:00' });
-      expect(B).toMatchObject({ category: null, needCategory: true, valid: null, from: '13:00', to: '17:30' }); expect(C).toMatchObject({ valid: false }); expect(C.reason).toContain('chưa nhận'); expect(D.valid).toBe(false); expect(D.reason).toMatch(/nghỉ/i);
+      expect(B).toMatchObject({ category: null, needCategory: true, valid: null, from: '13:00', to: '17:30', location: 'KDC' }); expect(A.location).toBe('');   // KDC là địa điểm, không phải loại buổi expect(C).toMatchObject({ valid: false }); expect(C.reason).toContain('chưa nhận'); expect(D.valid).toBe(false); expect(D.reason).toMatch(/nghỉ/i);
       expect(L.unmatched).toBeGreaterThanOrEqual(1); expect(L.samples.some((x: any) => x.text.includes('Người Lạ Hoàn Toàn'))).toBe(true); expect(await prisma.student.count()).toBe(stud0); expect((await list()).items.some((i: any) => i.text.includes('CẢM ỨNG SA HÌNH C1'))).toBe(false);
       expect(await prisma.session.count({ where: { studentId: { in: sIds }, teacherId: { in: [t1.id, t2.id] } } })).toBe(0);   // mới phát hiện: chưa tạo gì
       // --- Áp dụng: A tạo buổi không xe, im lặng, không tạo học viên; chạy lại không đề nghị lại
@@ -3946,7 +3946,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       r = await run(); expect(await mine('them')).toHaveLength(4); expect((await mine('them')).filter((i: any) => i.status === 'cho')).toHaveLength(3); expect((await mine('them')).find((i: any) => i.id === A.id)).toMatchObject({ status: 'da' });   // A đã xử lý, không đề nghị lại
       // B: chưa chọn loại → 400; chọn loại không hợp lệ → 400; chọn sa hình → tạo
       expect((await apply(B.id).expect(400)).body.message).toContain('chọn loại'); await apply(B.id, { category: 'ly_thuyet' }).expect(400);
-      await apply(B.id, { category: 'sa_hinh' }).expect(201); const sb = await prisma.session.findFirstOrThrow({ where: { studentId: s2.id, teacherId: t1.id } }); expect(sb).toMatchObject({ category: 'sa_hinh', startTime: '13:00', endTime: '17:30', vehicleId: null }); madeS.push(sb.id);
+      await apply(B.id, { category: 'sa_hinh' }).expect(201); const sb = await prisma.session.findFirstOrThrow({ where: { studentId: s2.id, teacherId: t1.id } }); expect(sb).toMatchObject({ category: 'sa_hinh', startTime: '13:00', endTime: '17:30', vehicleId: null, location: 'KDC' }); madeS.push(sb.id);
       // C (loại chưa nhận) và D (thầy nghỉ): không áp dụng được, báo lý do, mục vẫn chờ
       expect((await apply(C.id).expect(400)).body.message).toContain('chưa nhận'); expect((await apply(D.id).expect(400)).body.message).toMatch(/nghỉ/i); expect((await mine('them')).find((i: any) => i.id === D.id)).toMatchObject({ status: 'cho', valid: false });
       // Bỏ qua D: không hiện lại sau khi quét

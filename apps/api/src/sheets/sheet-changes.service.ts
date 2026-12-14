@@ -23,7 +23,7 @@ export interface Change {
   id: string; kind: 'them' | 'doi' | 'xoa'; status: 'cho' | 'da' | 'bo';
   teacherId: number; teacher: string; date: string; from: string; to: string; plate: string;
   studentId: number; studentName: string; text: string; oldText: string;
-  category: string | null; categoryLabel: string; needCategory: boolean; sessionId: number;
+  category: string | null; categoryLabel: string; location: string; needCategory: boolean; sessionId: number;
   summary: string; valid: boolean | null; reason: string; at: string; checkedAt: string; doneAt: string; result: string;
 }
 export interface ChangeStore { items: Change[]; unmatched: number; samples: { teacher: string; date: string; text: string; why: string }[] }
@@ -59,7 +59,7 @@ export class SheetChangesService {
     const sess = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(a.today), lte: dateToDb(a.to) } }, select: { id: true, teacherId: true, date: true, startTime: true, endTime: true, studentId: true, type: true, category: true, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } } } });
     const sById = new Map(sess.map((s) => [s.id, s]));
     const members = (s: (typeof sess)[number]) => [...new Set([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant' || p.kind === 'guest').map((p) => p.studentId)])];
-    const found: Change[] = [], base = { status: 'cho' as Change['status'], teacherId: 0, teacher: '', date: '', from: '', to: '', plate: '', studentId: 0, studentName: '', text: '', oldText: '', category: null as string | null, categoryLabel: '', needCategory: false, sessionId: 0, summary: '', valid: null as boolean | null, reason: '', at: now, checkedAt: '', doneAt: '', result: '' };
+    const found: Change[] = [], base = { status: 'cho' as Change['status'], teacherId: 0, teacher: '', date: '', from: '', to: '', plate: '', studentId: 0, studentName: '', text: '', oldText: '', category: null as string | null, categoryLabel: '', location: '', needCategory: false, sessionId: 0, summary: '', valid: null as boolean | null, reason: '', at: now, checkedAt: '', doneAt: '', result: '' };
     const cached = new Map(store.items.filter((i) => i.status === 'cho').map((i) => [i.id, i]));
     const fresh = (c?: Change) => !!c && !!c.checkedAt && Date.now() - Date.parse(c.checkedAt) < 10 * 60_000;
 
@@ -103,9 +103,9 @@ export class SheetChangesService {
       const [from, to] = lineTimes(p, l);
       if (sess.some((s) => s.teacherId === tid && dbToDate(s.date) === l.date && members(s).includes(m.id) && overlaps(toMinutes(from), toMinutes(to), toMinutes(s.startTime), toMinutes(s.endTime)))) continue;   // đã có buổi này trong hệ thống
       const cat = categoryOfKind(p.kind), id = `them|${tid}|${l.date}|${m.id}|${hash(l.text)}`, c = cached.get(id);
-      const it: Change = { ...base, ...(fresh(c) ? { valid: c!.valid, reason: c!.reason, checkedAt: c!.checkedAt } : {}), id, kind: 'them', teacherId: tid, teacher: l.teacher, date: l.date, from, to, plate: p.plate, studentId: m.id, studentName: nameById.get(m.id) ?? p.name, text: l.text, category: cat.category, categoryLabel: cat.label, needCategory: cat.supported && !cat.category, summary: 'Thêm buổi cho học viên đã có trong hệ thống.' };
+      const it: Change = { ...base, ...(fresh(c) ? { valid: c!.valid, reason: c!.reason, checkedAt: c!.checkedAt } : {}), id, kind: 'them', teacherId: tid, teacher: l.teacher, date: l.date, from, to, plate: p.plate, studentId: m.id, studentName: nameById.get(m.id) ?? p.name, text: l.text, category: cat.category, categoryLabel: cat.label, location: cat.location, needCategory: cat.supported && !cat.category, summary: cat.location ? `Thêm buổi tại ${cat.location} cho học viên đã có trong hệ thống.` : 'Thêm buổi cho học viên đã có trong hệ thống.' };
       if (!cat.supported) { it.valid = false; it.reason = `Loại "${cat.label}" chưa nhận từ Sheet: hãy xếp ở trang Lịch học.`; }
-      else if (it.needCategory) { it.valid = null; it.reason = 'Chưa biết loại buổi: chọn loại rồi bấm Áp dụng.'; }
+      else if (it.needCategory) { it.valid = null; it.reason = it.location ? `Địa điểm "${it.location}". Chọn loại buổi rồi bấm Áp dụng.` : 'Chưa biết loại buổi: chọn loại rồi bấm Áp dụng.'; }
       else if (!fresh(c)) { const r = await this.check(await this.inputOf(it, it.category!)); it.valid = r.ok; it.reason = r.message; it.checkedAt = now; }
       found.push(it);
     }
@@ -125,7 +125,7 @@ export class SheetChangesService {
     const vs = await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } }); return vs.find((v) => plateKey(v.plateNumber) === plate)?.id ?? null;
   }
   private async inputOf(it: Change, category: string): Promise<SessionInput> {
-    return { teacherId: it.teacherId, vehicleId: await this.vehicleOf(it.plate), date: it.date, startTime: it.from, endTime: it.to, type: 'Thực hành', category, studentId: it.studentId, content: 'Nhập từ Google Sheet' };
+    return { teacherId: it.teacherId, vehicleId: await this.vehicleOf(it.plate), date: it.date, startTime: it.from, endTime: it.to, type: 'Thực hành', category, studentId: it.studentId, content: 'Nhập từ Google Sheet', location: it.location || null };
   }
 
   private async mark(id: string, patch: Partial<Change>) { const s = await this.load(); const i = s.items.findIndex((x) => x.id === id); if (i >= 0) { s.items[i] = { ...s.items[i], ...patch }; await this.save(s); } }

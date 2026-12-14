@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 
 interface Change {
   id: string; kind: 'them' | 'doi' | 'xoa'; status: 'cho' | 'da' | 'bo'; teacher: string; date: string; from: string; to: string;
-  studentName: string; text: string; oldText: string; category: string | null; categoryLabel: string; needCategory: boolean;
+  studentName: string; text: string; oldText: string; category: string | null; categoryLabel: string; location: string; needCategory: boolean;
   summary: string; valid: boolean | null; reason: string; result: string; doneAt: string;
 }
 interface Store { items: Change[]; unmatched: number; samples: { teacher: string; date: string; text: string; why: string }[] }
@@ -52,7 +52,7 @@ export function SheetChangesBox({ disabled }: { disabled: boolean }) {
                 <td className="px-2 py-1.5 font-semibold text-slate-800">{c.studentName}</td>
                 <td className="whitespace-nowrap px-2 py-1.5">{c.teacher}<br />{vn(c.date)} · {c.from}–{c.to}</td>
                 <td className="max-w-[320px] px-2 py-1.5 text-slate-600">
-                  {c.kind === 'them' ? <><span className="break-words">{c.text}</span><br /><span className="text-slate-500">Loại: {c.categoryLabel || 'chưa rõ'}</span>{c.needCategory ? <select aria-label="Chọn loại buổi" value={pick[c.id] ?? ''} onChange={(e) => setPick({ ...pick, [c.id]: e.target.value })} className="ml-2 rounded border border-slate-300 bg-white px-1 py-0.5"><option value="">Chọn loại buổi…</option>{CATS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> : null}</> : c.kind === 'doi' ? <><strong>{c.summary}</strong><br /><span className="break-words text-slate-500">Dòng mới trên Sheet: {c.text}</span></> : <>{c.summary}<br /><span className="break-words text-slate-500">Dòng cũ: {c.oldText}</span></>}
+                  {c.kind === 'them' ? <><span className="break-words">{c.text}</span><br /><span className="text-slate-500">{c.location ? `Địa điểm: ${c.location} · ` : ''}Loại: {c.categoryLabel || 'chưa rõ'}</span>{c.needCategory ? <select aria-label="Chọn loại buổi" value={pick[c.id] ?? ''} onChange={(e) => setPick({ ...pick, [c.id]: e.target.value })} className="ml-2 rounded border border-slate-300 bg-white px-1 py-0.5"><option value="">Chọn loại buổi…</option>{CATS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select> : null}</> : c.kind === 'doi' ? <><strong>{c.summary}</strong><br /><span className="break-words text-slate-500">Dòng mới trên Sheet: {c.text}</span></> : <>{c.summary}<br /><span className="break-words text-slate-500">Dòng cũ: {c.oldText}</span></>}
                 </td>
                 <td className="px-2 py-1.5">{c.kind === 'xoa' ? <span className="text-slate-500">Chỉ báo</span> : c.valid === true ? <span className="font-semibold text-emerald-700">Hợp lệ</span> : c.valid === false ? <span className="text-red-700">{c.reason}</span> : <span className="text-amber-700">{c.reason || 'Chưa kiểm tra'}</span>}</td>
                 <td className="whitespace-nowrap px-2 py-1.5"><div className="flex gap-1.5"><Button size="sm" onClick={() => void act(c.id, 'apply', c.needCategory ? { category: pick[c.id] } : {})} disabled={!!busy || (c.needCategory && !pick[c.id])}>{busy === c.id + 'apply' ? '…' : c.kind === 'xoa' ? 'Đã xem' : 'Áp dụng'}</Button>{c.kind !== 'xoa' ? <Button size="sm" variant="secondary" onClick={() => void act(c.id, 'reject')} disabled={!!busy}>Bỏ qua</Button> : null}</div></td>
