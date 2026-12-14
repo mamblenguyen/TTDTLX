@@ -108,7 +108,9 @@ export function findLeaves(grid: string[][], merges: Merge[], year: number, mont
 }
 
 export interface BusyFound { teacher: string; date: string; from: string; to: string; text: string }
-export interface TabAnalysis { recognized: boolean; teachers: string[]; leaves: LeaveFound[]; busy: BusyFound[] }
+/** Một dòng chữ trong ô của thầy (không phải NGHỈ): để nhận dạng thay đổi sửa tay / dòng học viên gõ tay. `system`: đúng nguyên văn dòng hệ thống đã ghi. */
+export interface SheetLineAt { teacher: string; date: string; periods: Period[]; text: string; system: boolean }
+export interface TabAnalysis { recognized: boolean; teachers: string[]; leaves: LeaveFound[]; busy: BusyFound[]; lines: SheetLineAt[] }
 const alnum = (t: string): number => (t.match(/[\p{L}\p{N}]/gu) ?? []).length;
 const pad2 = (n: number) => String(n).padStart(2, '0');
 /** Giờ ghi ở đầu dòng: "7h30-11h | KDC…", "8h-18h CẢM ỨNG…", "13:00-17:30 …". Không có thì null. */
@@ -123,8 +125,8 @@ const isSanThoLine = (line: string, mine: Set<string>): boolean => mine.has(line
 
 /** Phân tích MỘT tab tháng: có nhận ra cấu trúc không, các thầy có cột, các khung NGHỈ, và các khung thầy BẬN (ô có buổi/ghi chú khác, không phải NGHỈ, không phải dòng sân thô). */
 export function analyzeTab(grid: string[][], merges: Merge[], year: number, month: number, mine: Set<string> = new Set()): TabAnalysis {
-  const loc = locate(grid, year, month); if (!loc) return { recognized: false, teachers: [], leaves: [], busy: [] };
-  const busy: BusyFound[] = [], seen = new Set<string>();
+  const loc = locate(grid, year, month); if (!loc) return { recognized: false, teachers: [], leaves: [], busy: [], lines: [] };
+  const busy: BusyFound[] = [], lines: SheetLineAt[] = [], seen = new Set<string>();
   for (const [, col] of loc.cols) {
     const teacher = String(grid[loc.headerRow]?.[col] ?? '').trim();
     for (const [date, rows] of loc.rows) {
@@ -135,14 +137,15 @@ export function analyzeTab(grid: string[][], merges: Merge[], year: number, mont
         const mg = mergeAt(r, col, merges), covered = mg ? PERIODS.filter((q) => rows[q] !== undefined && rows[q]! >= mg.r1 && rows[q]! < mg.r2) : [p];   // ô lẻ: đúng buổi của ô; ô gộp: các buổi nằm trong ô gộp
         const range: [string, string] = [LEAVE_RANGE[covered[0] ?? p][0], LEAVE_RANGE[covered[covered.length - 1] ?? p][1]];
         for (const raw of String(grid[m.r]?.[m.c] ?? '').split('\n')) {
-          const line = raw.trim(); if (alnum(line) < 2 || isLeaveText(line) || isSanThoLine(line, mine)) continue;
+          const line = raw.trim(); if (alnum(line) >= 2 && !isLeaveText(line)) lines.push({ teacher, date, periods: covered.length ? covered : [p], text: line, system: mine.has(line) });
+          if (alnum(line) < 2 || isLeaveText(line) || isSanThoLine(line, mine)) continue;
           const [from, to] = parseLineRange(line) ?? range, k = `${teacher}|${date}|${from}|${to}|${line}`; if (seen.has(k)) continue; seen.add(k);
           busy.push({ teacher, date, from, to, text: line.slice(0, 80) });
         }
       }
     }
   }
-  return { recognized: true, teachers: [...loc.cols.keys()], leaves: leavesOf(loc, grid, merges), busy };
+  return { recognized: true, teachers: [...loc.cols.keys()], leaves: leavesOf(loc, grid, merges), busy, lines };
 }
 
 /** Một khung nghỉ đã nhập TRONG HỆ THỐNG, tách theo ngày (đã xét thứ trong tuần), cần ghi NGHỈ lên sheet. */

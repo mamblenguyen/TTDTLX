@@ -200,7 +200,7 @@ describe('sheet-plan', () => {
       const mine = new Set(['GHI CHÚ HỆ THỐNG TỰ GHI']), an = analyzeTab(g, [], 2026, 12, mine);
       expect(an.recognized).toBe(true); expect(an.busy.filter((b) => b.date === '2026-12-02' && b.teacher === 'Thầy Khoa')).toEqual([]); expect(an.leaves.some((l) => l.teacher === 'Thầy Khoa' && l.date === '2026-12-02')).toBe(true);
       expect(an.teachers).toEqual(expect.arrayContaining(['dung', 'khoa', 'khuong', 'le dung']));
-      expect(analyzeTab([['a', 'b'], ['c']], [], 2026, 12)).toEqual({ recognized: false, teachers: [], leaves: [], busy: [] });
+      expect(analyzeTab([['a', 'b'], ['c']], [], 2026, 12)).toEqual({ recognized: false, teachers: [], leaves: [], busy: [], lines: [] });
     });
   });
 
