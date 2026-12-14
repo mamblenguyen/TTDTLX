@@ -13,10 +13,10 @@ export interface TheoryModeCfg { weekday: number; start: string; end: string; pl
 /** Học online 120 giờ tại trung tâm (hệ thống học trực tuyến riêng): link, cách đăng nhập và mật khẩu mặc định gửi cho học viên. */
 export interface LmsCfg { url: string; account: string; password: string }
 export const DEFAULT_LMS: LmsCfg = { url: 'https://shlxcgdbtaydo.huelms.com', account: 'số CCCD của học viên', password: '123456' };
-export interface TheoryConfig { lms: LmsCfg; enabled: boolean; /** Tùy chọn: tự xếp lịch ngay khi chọn hình thức (bỏ qua bước duyệt của văn phòng). Mặc định tắt. */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
+export interface TheoryConfig { lms: LmsCfg; /** Tự cho học thực hành sớm (sân thô, sa hình) sau bấy nhiêu ngày kể từ buổi lý thuyết đầu; 0 = tắt (chỉ khi người sắp lịch bật cho từng học viên). */ earlyAfterDays: number; enabled: boolean; /** Tùy chọn: tự xếp lịch ngay khi chọn hình thức (bỏ qua bước duyệt của văn phòng). Mặc định tắt. */ autoApprove: boolean; sessions: number; licenses: string[]; leadHours: number; teacherId: number; online: TheoryModeCfg; offline: TheoryModeCfg }
 
 export const DEFAULT_THEORY: TheoryConfig = {
-  lms: { ...DEFAULT_LMS }, enabled: true, autoApprove: false, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0,
+  lms: { ...DEFAULT_LMS }, enabled: true, autoApprove: false, sessions: 6, licenses: THEORY_LICENSES, leadHours: 3, teacherId: 0, earlyAfterDays: 7,
   online: { weekday: 4, start: '18:00', end: '21:00', place: '', joinUrl: '', passcode: '' }, // online: thứ 5 lúc 18:00, 3 tiếng
   offline: { weekday: 7, start: '09:30', end: '12:30', place: '', joinUrl: '', passcode: '' }, // trực tiếp: Chủ nhật lúc 9:30, 3 tiếng
 };
@@ -57,6 +57,7 @@ export function normalizeTheoryConfig(raw: unknown): TheoryConfig {
     sessions: n >= 1 && n <= 24 ? n : DEFAULT_THEORY.sessions,
     licenses: lic && lic.length ? lic : [...DEFAULT_THEORY.licenses],
     leadHours: Number.isFinite(lead) && lead >= 0 && lead <= 168 ? lead : DEFAULT_THEORY.leadHours,
+    earlyAfterDays: r.earlyAfterDays === undefined || r.earlyAfterDays === '' ? DEFAULT_THEORY.earlyAfterDays : Math.min(60, Math.max(0, Math.trunc(Number(r.earlyAfterDays)) || 0)),
     teacherId: Math.max(0, Math.trunc(Number(r.teacherId)) || 0),
     online: cleanMode(r.online, DEFAULT_THEORY.online), offline: cleanMode(r.offline, DEFAULT_THEORY.offline),
   };
@@ -152,18 +153,19 @@ export function verifyConfirmToken(parsed: { studentId: number; sig: string } | 
 /**
  * Quyền học thực hành của học viên:
  * - 'full': đã xong lý thuyết, hoặc hạng không học lý thuyết theo lịch cố định → xếp mọi hạng mục;
- * - 'early': đang học lý thuyết và người sắp lịch đã bật "học thực hành sớm" → chỉ sân thô và sa hình;
+ * - 'early': đang học lý thuyết và người sắp lịch đã bật "học thực hành sớm" (hoặc đã đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu) → chỉ sân thô và sa hình;
  * - 'blocked': đang học lý thuyết, chưa được bật → chưa xếp thực hành.
  * `unscheduled`: học viên chưa có lịch lý thuyết nào trong hệ thống (ví dụ học viên cũ học lý thuyết ngoài hệ thống): không chặn gì
  * (giữ như trước đây), nhưng cũng không tự vào danh sách chờ xếp thực hành.
  */
 export type PracticeAccess = 'full' | 'early' | 'blocked';
 export const EARLY_CATEGORIES: readonly string[] = ['san_tho', 'sa_hinh'];
-export function practiceAccess(cfg: TheoryConfig, license: string | null | undefined, th: { endDate?: string; endTime?: string } | null | undefined, early: boolean, now: { date: string; minutes: number }): { access: PracticeAccess; noTheory: boolean; unscheduled: boolean } {
+export function practiceAccess(cfg: TheoryConfig, license: string | null | undefined, th: { startDate?: string; endDate?: string; endTime?: string } | null | undefined, early: boolean, now: { date: string; minutes: number }): { access: PracticeAccess; noTheory: boolean; unscheduled: boolean } {
   if (!cfg.enabled || !theoryLicenseOk(cfg, license)) return { access: 'full', noTheory: true, unscheduled: false };
   if (!th) return { access: 'full', noTheory: false, unscheduled: true };
   if (theoryFinished(th, now)) return { access: 'full', noTheory: false, unscheduled: false };
-  return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
+  const auto = cfg.earlyAfterDays > 0 && !!th.startDate && daysBetween(th.startDate, now.date) >= cfg.earlyAfterDays;   // đủ N ngày kể từ buổi lý thuyết đầu → tự mở
+  return { access: early || auto ? 'early' : 'blocked', noTheory: false, unscheduled: false };
 }
 /** `earlyDat` (cài đặt): cho học viên học sớm cũng được xếp đường trường (DAT). */
 export const categoryAllowed = (access: PracticeAccess, category: string, earlyDat = false): boolean => access === 'full' || (access === 'early' && (EARLY_CATEGORIES.includes(category) || (earlyDat && category === 'duong_truong')));

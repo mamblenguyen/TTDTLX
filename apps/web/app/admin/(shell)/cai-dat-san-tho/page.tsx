@@ -10,6 +10,7 @@ import { adminUrl } from '@/lib/urls';
 import { sanThoConfigAction } from './actions';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
+import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
 
 export const metadata: Metadata = { title: 'Cấu hình sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
@@ -41,6 +42,7 @@ export default async function SanThoSettingsPage() {
       </Card>
       <SheetSyncCard />
       <N8nHookCard />
+      <N8nRulesCard />
     </>
   );
 }
