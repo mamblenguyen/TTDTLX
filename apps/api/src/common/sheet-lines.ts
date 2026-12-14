@@ -30,13 +30,15 @@ export function parseStudentLine(line: string): SheetStudentLine | null {
 
 export type SheetCategory = 'san_tho' | 'sa_hinh' | 'duong_truong' | 'thi_thu';
 /**
- * Loại buổi theo chữ ở cột thứ hai của dòng. Chữ không phải tên loại (vd. KDC) là ĐỊA ĐIỂM: ghi vào địa điểm của buổi, còn loại buổi do người duyệt chọn.
+ * Loại buổi theo chữ ở cột thứ hai của dòng. `KDC` là buổi SÂN THÔ nhưng tập tại KDC (không tập trong sân): loại sân thô + địa điểm KDC.
+ * Chữ khác không phải tên loại là ĐỊA ĐIỂM: ghi vào địa điểm của buổi, còn loại buổi do người duyệt chọn.
  * `category` null = chưa biết loại; `supported` false = loại hệ thống chưa nhận từ Sheet (cảm ứng, thi, lý thuyết).
  */
 export function categoryOfKind(kind: string): { category: SheetCategory | null; supported: boolean; label: string; location: string } {
   const k = normName(kind).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!k || k === '-') return { category: null, supported: true, label: '', location: '' };
   if (/\bcam ung\b|\bly thuyet\b|^lt$|^thi$|\bthi (sat hach|tot nghiep|chinh thuc)\b/.test(k)) return { category: null, supported: false, label: kind.trim(), location: '' };   // phải kiểm tra trước: "cảm ứng sa hình" không phải "sa hình"
+  if (/^kdc\b/.test(k)) return { category: 'san_tho', supported: true, label: 'Sân thô (tại KDC)', location: 'KDC' };
   if (/\bsan tho\b/.test(k)) return { category: 'san_tho', supported: true, label: 'Sân thô', location: '' };
   if (/\bsa hinh\b|^sh$/.test(k)) return { category: 'sa_hinh', supported: true, label: 'Sa hình', location: '' };
   if (/\bduong truong\b|^dat$|\bdat\b/.test(k)) return { category: 'duong_truong', supported: true, label: 'Đường trường (DAT)', location: '' };
