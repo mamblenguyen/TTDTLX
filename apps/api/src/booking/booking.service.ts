@@ -9,7 +9,7 @@ import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, SESSION_CATEGORIES } from '../c
 import { RowSession, availabilityErrors, offHit, offRangesOf, sessionConflicts, teacherIssues, vehicleErrors } from '../common/rules';
 import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toMinutes } from '../common/time';
 import { TheoryService } from '../sessions/theory.service';
-import { categoryAllowed, practiceAccess } from '../common/theory';
+import { categoryAllowed, earlyByDays, practiceAccess } from '../common/theory';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -72,7 +72,7 @@ export class BookingService {
     }
     if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}`; break; }
     // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
-    const acc = practiceAccess(await this.theory.config(), st.licenseClass, (st.data as any)?.theory, (st.data as any)?.practiceEarly === true, nowVN()).access;
+    const tcfg = await this.theory.config(), acc = practiceAccess(tcfg, st.licenseClass, (st.data as any)?.theory, (st.data as any)?.practiceEarly === true || earlyByDays(tcfg, (st.data as any)?.theory, nowVN()), nowVN()).access;
     const earlyDat = (await this.sessions.practiceConfig()).earlyDat;
     if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat)) items[cat] = { ...it, status: 'locked', note: (acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
     return { error: '', items };

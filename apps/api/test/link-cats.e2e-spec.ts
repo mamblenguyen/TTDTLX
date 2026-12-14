@@ -8,6 +8,7 @@ import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, dbToDate, nowVN } from '../src/common/time';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import { SettingsService } from '../src/common/settings.service';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
 
 const PW = 'Mat-khau-test-1';
@@ -153,5 +154,29 @@ describe('Ghi lên Google Sheet: buổi sa hình và DAT đăng ký bằng link'
       expect((await prisma.session.findUniqueOrThrow({ where: { id: manual } })).requestId).toBeNull();
       const again = (await admin.post('/api/sheet-sync/run').expect(201)).body; expect(again.written).toBe(0); expect(again.removed).toBe(0);
     } finally { svc.client = prev; }
+  });
+});
+
+describe('Tự mở sân thô sau N ngày: chỉ cho học viên tự đăng ký, không đổi danh sách của người sắp lịch', () => {
+  it('học viên đang học lý thuyết 10 ngày đăng ký sân thô được bằng link; người sắp lịch vẫn bị chặn nếu chưa bật học sớm', async () => {
+    const mid = (await prisma.student.create({ data: { fullName: 'HV Giữa Chừng', status: 'Đang học', licenseClass: 'B', curriculumSnapshot: { rows: [row('san_tho', 3, 'buoi')] } as any, data: { theory: { mode: 'online', count: 6, startDate: d(-10), endDate: d(32), endTime: '21:00' } } } })).id;
+    const young = (await prisma.student.create({ data: { fullName: 'HV Mới Học Lý Thuyết', status: 'Đang học', licenseClass: 'B', curriculumSnapshot: { rows: [row('san_tho', 3, 'buoi')] } as any, data: { theory: { mode: 'online', count: 6, startDate: d(-3), endDate: d(39), endTime: '21:00' } } } })).id;
+    const t = await tokenOf(mid, 'san_tho'), days = (await anon().get(`/api/san-tho-public/${t}/days?cat=san_tho`).expect(200)).body.days as any[];
+    expect((await anon().get(`/api/san-tho-public/${t}?cat=san_tho`).expect(200)).body.state).toBe('open');
+    const day = days[days.length - 1], start = day.items[0].start, part = start < '12:00' ? 'sang' : start < '17:00' ? 'chieu' : 'toi';
+    const r = (await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day.date}|${part}`] }).expect(201)).body.results[0];
+    expect(r.ok).toBe(true);
+    // "tự xếp luôn" bật (như production): học viên giữa chừng lý thuyết được xếp thật, không bị chặn ở bước duyệt tự động
+    const settings = app.get(SettingsService); await settings.set(null, 'practice_config', { sanThoLinkAuto: true, sanThoMax: 3 });
+    const mid2 = (await prisma.student.create({ data: { fullName: 'HV Giữa Chừng Hai', status: 'Đang học', licenseClass: 'B', curriculumSnapshot: { rows: [row('san_tho', 3, 'buoi')] } as any, data: { theory: { mode: 'online', count: 6, startDate: d(-8), endDate: d(34), endTime: '21:00' } } } })).id;
+    const t2 = await tokenOf(mid2, 'san_tho'), days2 = (await anon().get(`/api/san-tho-public/${t2}/days?cat=san_tho`).expect(200)).body.days as any[], day2 = days2[days2.length - 2];
+    const r2 = (await anon().post(`/api/san-tho-public/${t2}/book-parts`).send({ cat: 'san_tho', parts: [`${day2.date}|${day2.items[0].start < '12:00' ? 'sang' : day2.items[0].start < '17:00' ? 'chieu' : 'toi'}`] }).expect(201)).body.results[0];
+    expect(r2).toMatchObject({ ok: true, official: true });
+    await settings.set(null, 'practice_config', { sanThoLinkAuto: false, sanThoMax: 3 });
+    // mới 3 ngày: link đóng
+    const ty = await tokenOf(young, 'san_tho');
+    expect((await anon().get(`/api/san-tho-public/${ty}?cat=san_tho`).expect(200)).body.state).toBe('closed');
+    // người sắp lịch: không tự xếp cho học viên chưa bật "học sớm" (danh sách xếp lịch không đổi)
+    await sched.post('/api/practice/schedule').send({ studentId: mid, category: 'san_tho', date: d(9), start: '08:00', end: '10:00', teacherId: ids.t1, vehicleId: ids.v1 }).expect(400);
   });
 });

@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, nowVN } from '../src/common/time';
+import { DEFAULT_THEORY, theoryDates } from '../src/common/theory';
 
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
 const prisma = new PrismaClient();
@@ -116,6 +117,8 @@ describe('API cho n8n gọi vào (/api/n8n/*)', () => {
     expect(r.body.cac_buoi[0]).toMatchObject({ bat_dau: '09:30', ket_thuc: '12:30' });
     for (const b of r.body.cac_buoi) expect(new Date(b.ngay + 'T00:00:00Z').getUTCDay()).toBe(0);
     expect(r.body).toHaveProperty('dia_chi');
+    // đặc tả: buổi đầu là buổi gần nhất CHƯA DIỄN RA tính từ lúc đăng ký (không áp giờ báo trước 3 giờ của lịch lý thuyết)
+    const now = nowVN(); expect(r.body.cac_buoi[0].ngay).toBe(theoryDates(now.date, now.minutes, DEFAULT_THEORY.offline, 6, 0)[0]);
     expect(addDays(r.body.cac_buoi[0].ngay, 0)).toBe(r.body.cac_buoi[0].ngay);
   });
 });
@@ -218,6 +221,10 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     const j = mine(await jobs(), ids.d1);
     expect(j).toEqual([{ ma_viec: `het_han_giay_to:${hv}:${han}`, loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hv, ho_ten: 'HV Trùng Một', sdt: '0988777666', du_lieu: { giay_to: 'Khám sức khỏe', han } }]);
     expect(mine(await jobs(), ids.d2)).toHaveLength(0);   // còn xa
+    // hạn giấy khám sức khỏe lưu trong hồ sơ (gks_han), như bộ quét hạn giấy tờ của hệ thống
+    const han2 = addDays(today(), 12), hv2 = ids.d2.toString(36);
+    await prisma.student.update({ where: { id: ids.d2 }, data: { data: { gks_han: han2 } } });
+    expect(mine(await jobs(), ids.d2)).toEqual([expect.objectContaining({ ma_viec: `het_han_giay_to:${hv2}:${han2}`, du_lieu: { giay_to: 'Giấy khám sức khỏe', han: han2 } })]);
     await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: j[0].ma_viec, hv_id: hv, kenh: 'nhom', ok: true }).expect(200);
     expect(mine(await jobs(), ids.d1)).toHaveLength(0);
   });

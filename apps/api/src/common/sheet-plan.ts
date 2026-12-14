@@ -23,6 +23,14 @@ export const a1 = (tab: string, row: number, col: number): string => `'${tab.rep
 
 /** Chữ ở cột loại của dòng do hệ thống ghi. */
 export const KIND_LABEL: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình', duong_truong: 'DAT' };
+/** Nhóm loại của chữ ở cột 2 (nhận cả cách gõ tay: "Sân thô tại KDC", "Đường trường", "SH"…). Rỗng nếu không thuộc ba loại hệ thống ghi. */
+export function kindOfText(raw: string): 'san_tho' | 'sa_hinh' | 'duong_truong' | '' {
+  const k = normName(raw);
+  if (/\bsan tho\b|^kdc\b/.test(k)) return 'san_tho';
+  if (/\bsa hinh\b|^sh$|\bcam ung\b/.test(k)) return 'sa_hinh';
+  if (/\bduong truong\b|^dat$|\bdat\b/.test(k)) return 'duong_truong';
+  return '';
+}
 export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string; /** san_tho (mặc định) | sa_hinh | duong_truong */ category?: string }
 /** "7h30-11h | Sân thô | Họ tên | dd/mm/yyyy | lớp | SĐT | - | Xe 65A-xxx" (đúng thứ tự cột như các ô đang nhập tay). */
 export function lineText(i: LineInfo): string {
@@ -288,7 +296,7 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
     for (const w of wants) {
       if (next.some((e) => e.id === w.id)) continue;
       // học viên đã có dòng sân thô trong ô (người sắp lịch tự nhập từ trước): coi như đã có, không thêm dòng trùng và không đụng tới
-      const who = normName(w.text.split(' | ')[2] ?? ''), kind = normName(w.text.split(' | ')[1] ?? ''), typed = lines.some((l) => normName(l.split('|')[1] ?? '') === kind && normName(l.split('|')[2] ?? '') === who);
+      const who = normName(w.text.split(' | ')[2] ?? ''), kind = kindOfText(w.text.split(' | ')[1] ?? ''), typed = lines.some((l) => kindOfText(l.split('|')[1] ?? '') === kind && normName(l.split('|')[2] ?? '') === who);
       if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
       if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
       mine.add(w.text);

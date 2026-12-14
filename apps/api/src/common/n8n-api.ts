@@ -36,3 +36,12 @@ export function sameKey(given: unknown, stored: string): boolean {
   const a = createHash('sha256').update(given).digest(), b = createHash('sha256').update(stored).digest();
   return timingSafeEqual(a, b);
 }
+
+/** Hạng gửi cho n8n: "B số sàn" / "B số tự động" khi tên khóa học cho biết loại số; không thì chỉ hạng. */
+export function hangLabel(license: string | null | undefined, courseTitle: string | null | undefined): string {
+  const l = String(license ?? '').trim(), t = String(courseTitle ?? '').toLowerCase();
+  if (!l) return '';
+  if (/số\s*sàn/.test(t)) return `${l} số sàn`;
+  if (/số\s*tự\s*động|\bstd\b/.test(t)) return `${l} số tự động`;
+  return l;
+}

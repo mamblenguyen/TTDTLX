@@ -316,7 +316,7 @@ export class SanThoPublicService {
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const { url, exp } = sanThoLinkUrl(studentId, jwtSecret(), undefined, meta.page);
     if (!url) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
-    return { url, expires: expDate(exp), text: `Chào ${st.fullName}, bạn bấm vào liên kết này để đăng ký giờ học ${L} (không cần đăng nhập, hạn đến ${dmy(expDate(exp))}): ${url}` };
+    return { url, expires: expDate(exp), text: `Chào ${st.fullName}, bạn bấm vào liên kết này để ${cat === 'ghep_ruoc' ? 'chọn buổi DAT đi cùng (trung tâm rước bạn)' : `đăng ký giờ học ${L}`} (không cần đăng nhập, hạn đến ${dmy(expDate(exp))}): ${url}` };
   }
 }
 
