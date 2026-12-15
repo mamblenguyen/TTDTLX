@@ -15,6 +15,7 @@ export class AllExceptions implements ExceptionFilter {
 
 /** Cấu hình dùng chung cho ứng dụng thật (main.ts) và test e2e. */
 export function configureApp(app: INestApplication) {
+  (app as any).getHttpAdapter?.().getInstance?.().disable?.('x-powered-by');   // không lộ công nghệ máy chủ
   app.setGlobalPrefix('api');
   app.use(requestContext);
   app.use(cookieParser());
