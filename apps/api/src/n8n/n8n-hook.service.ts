@@ -48,7 +48,7 @@ export class N8nHookService implements OnApplicationBootstrap, OnApplicationShut
   }
   async saveKey(u: AuthUser, raw: unknown) {
     const k = String(raw ?? '').trim();
-    if (k.length < 8 || k.length > 300 || /[\r\n]/.test(k)) throw new BadRequestException('Khóa không hợp lệ (ít nhất 8 ký tự, không xuống dòng).');
+    if (k.length < 24 || k.length > 300 || /[\r\n]/.test(k)) throw new BadRequestException('Khóa không hợp lệ (ít nhất 24 ký tự, không xuống dòng).');
     await this.settings.set(u, KEY_KEY, sealSecret(k));
     await this.audit.log(u, 'config', 'bao-n8n', 0, 'Nhập khóa X-Schedule-Key cho n8n').catch(() => undefined);
     return this.status();
