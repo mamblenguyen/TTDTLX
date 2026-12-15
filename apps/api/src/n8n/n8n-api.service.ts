@@ -25,14 +25,29 @@ const SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'n8n 
 const err = (status: number, code: string, message: string, extra: Record<string, unknown> = {}) => new HttpException({ message, code, ...extra }, status);
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? s.data : {});
 
-/** Mọi API n8n gọi vào: khóa x-schedule-key đã nhập ở CMS + giới hạn 300 lần/phút. */
+/** Số lần gửi SAI khóa tối đa trong 10 phút: mỗi địa chỉ nguồn 20 lần, toàn hệ thống 200 lần. Khóa ĐÚNG không bao giờ bị chặn bởi giới hạn này. */
+export const KEY_FAIL_PER_IP = 20, KEY_FAIL_TOTAL = 200, KEY_FAIL_WINDOW_MS = 600_000;
+
+/** Mọi API n8n gọi vào: khóa x-schedule-key đã nhập ở CMS + giới hạn 300 lần/phút (khóa đúng) + chặn dò khóa (khóa sai). */
 @Injectable()
 export class N8nKeyGuard implements CanActivate {
   private hits: number[] = [];
+  private fails = new Map<string, number[]>();
   constructor(private hook: N8nHookService) {}
+  private ipOf(req: any): string { const h = req.headers || {}; return String(h['cf-connecting-ip'] || String(h['x-forwarded-for'] || '').split(',')[0] || req.ip || '?').trim().slice(0, 64); }
+  /** Ghi một lần sai khóa; trả true nếu đã vượt giới hạn. */
+  private failed(ip: string, now: number): boolean {
+    const mine = (this.fails.get(ip) ?? []).filter((t) => now - t < KEY_FAIL_WINDOW_MS); mine.push(now); this.fails.set(ip, mine);
+    if (this.fails.size > 500) for (const [k, v] of this.fails) if (!v.some((t) => now - t < KEY_FAIL_WINDOW_MS)) this.fails.delete(k);
+    let total = 0; for (const v of this.fails.values()) total += v.filter((t) => now - t < KEY_FAIL_WINDOW_MS).length;
+    return mine.length > KEY_FAIL_PER_IP || total > KEY_FAIL_TOTAL;
+  }
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
-    if (!(await this.hook.verifyKey(req.headers?.['x-schedule-key']))) throw err(401, 'sai_khoa', 'Sai hoặc thiếu khóa x-schedule-key.');
+    if (!(await this.hook.verifyKey(req.headers?.['x-schedule-key']))) {
+      if (this.failed(this.ipOf(req), Date.now())) throw err(HttpStatus.TOO_MANY_REQUESTS, 'qua_nhanh', 'Sai khóa quá nhiều lần, vui lòng thử lại sau ít phút.');
+      throw err(401, 'sai_khoa', 'Sai hoặc thiếu khóa x-schedule-key.');
+    }
     const now = Date.now(); this.hits = this.hits.filter((t) => now - t < 60_000);
     if (this.hits.length >= 300) throw err(HttpStatus.TOO_MANY_REQUESTS, 'qua_nhanh', 'Gọi quá nhanh, vui lòng thử lại sau ít giây.');
     this.hits.push(now);
@@ -73,7 +88,15 @@ export class N8nApiService {
   }
 
   /** Chống xử lý trùng: cùng request_id thì trả đúng kết quả lần đầu. */
+  private lastClean = 0;
+  /** request_id được nhớ 30 ngày; dọn bản ghi cũ hơn, tối đa mỗi giờ một lần, không chặn yêu cầu đang xử lý. */
+  private cleanOld() {
+    if (Date.now() - this.lastClean < 3_600_000) return;
+    this.lastClean = Date.now();
+    void this.prisma.n8nRequest.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } }).catch(() => undefined);
+  }
   async once<T>(requestId: unknown, endpoint: string, run: () => Promise<T>, okStatus = 201): Promise<{ status: number; body: any }> {
+    this.cleanOld();
     const rid = String(requestId ?? '').trim();
     if (!/^[\w.:-]{6,100}$/.test(rid)) throw err(400, 'thieu_request_id', 'Cần request_id (6–100 ký tự chữ, số, - _ . :).');
     try { await this.prisma.n8nRequest.create({ data: { requestId: rid, endpoint } }); }
@@ -242,7 +265,8 @@ export class N8nApiService {
     await this.prisma.n8nJob.upsert({ where: { jobCode: code }, create: { jobCode: code, ...data }, update: old?.ok && !b.ok ? {} : data });   // đã gửi được thì không bị báo lỗi đè lại
     if (zalo && b.ok) {
       const c = await this.prisma.zaloContact.findUnique({ where: { userId: zalo } });
-      if (!c) await this.prisma.zaloContact.create({ data: { userId: zalo, studentId, following: true, lastInteractAt: sentAt } });
+      // lastInteractAt để TRỐNG: đây chỉ là Zalo ID n8n tìm được, không phải lần học viên nhắn cho OA (mốc này quyết định còn trong cửa sổ được nhắn hay không)
+      if (!c) await this.prisma.zaloContact.create({ data: { userId: zalo, studentId, following: true, lastInteractAt: null } });
       else if (c.studentId === 0 || c.studentId === studentId) await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId, following: true } });
     }
     return { ok: true };

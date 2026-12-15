@@ -16,3 +16,8 @@ docs/screenshots/_fail.png
 graphify-out/
 .next-demo
 *.whl
+
+# Bản sao lưu cơ sở dữ liệu chứa dữ liệu cá nhân thật: không bao giờ đưa vào git
+docs/backup-db/
+backups/
+*.sql.gz

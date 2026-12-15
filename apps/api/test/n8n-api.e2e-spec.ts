@@ -8,6 +8,7 @@ import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, nowVN } from '../src/common/time';
 import { DEFAULT_THEORY, theoryDates } from '../src/common/theory';
+import { N8nApiService, KEY_FAIL_PER_IP } from '../src/n8n/n8n-api.service';
 
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
 const prisma = new PrismaClient();
@@ -153,6 +154,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     expect((await post('/api/n8n/da-gui', okBody).expect(200)).body).toEqual({ ok: true });   // gọi lại cùng request_id
     expect(await prisma.n8nJob.count({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).toBe(1);
     const z = await prisma.zaloContact.findUniqueOrThrow({ where: { userId: '4203173465690424506' } }); expect(z.studentId).toBe(e);
+    expect(z.lastInteractAt).toBeNull();   // chỉ là Zalo ID n8n tìm được, KHÔNG phải lần học viên nhắn cho OA (không làm hệ thống tưởng còn trong cửa sổ nhắn)
     // báo lỗi muộn không làm mất trạng thái đã gửi
     await post('/api/n8n/da-gui', rq()).expect(200); expect((await prisma.n8nJob.findUniqueOrThrow({ where: { jobCode: `moi_ly_thuyet:${hv}:1` } })).ok).toBe(true);
 
@@ -264,5 +266,30 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     await admin.put('/api/theory/config').send({ earlyAfterDays: 0 }).expect(200);
     await setStart(8); expect((await link()).state).toBe('closed');
     await admin.put('/api/theory/config').send({ earlyAfterDays: 7 }).expect(200);
+  });
+});
+
+describe('Chặn dò khóa, dọn bảng chống trùng, độ dài khóa', () => {
+  it('sai khóa quá 20 lần/10 phút → 429 cho người sai; khóa ĐÚNG vẫn vào bình thường; địa chỉ khác không bị vạ lây', async () => {
+    const ip = '203.0.113.9', bad = (addr = ip) => n8n().get('/api/n8n/viec-can-nhan').set('cf-connecting-ip', addr).set('x-schedule-key', 'khoa-sai-khoa-sai-12345');
+    for (let i = 0; i < KEY_FAIL_PER_IP; i++) expect((await bad()).status).toBe(401);
+    const r = await bad(); expect(r.status).toBe(429); expect(r.body.code).toBe('qua_nhanh');
+    expect((await get('/api/n8n/viec-can-nhan').set('cf-connecting-ip', ip)).status).toBe(200);   // khóa đúng không bị chặn
+    expect((await bad('203.0.113.77')).status).toBe(401);                                          // người khác vẫn thấy 401 bình thường
+  });
+  it('bản ghi chống trùng cũ hơn 30 ngày được dọn, bản mới giữ nguyên', async () => {
+    const old = await prisma.n8nRequest.create({ data: { requestId: 'req-cu-40-ngay', endpoint: 'da-gui', status: 200, response: {} as any, createdAt: new Date(Date.now() - 40 * 86_400_000) } });
+    const fresh = await prisma.n8nRequest.create({ data: { requestId: 'req-moi-1-ngay', endpoint: 'da-gui', status: 200, response: {} as any, createdAt: new Date(Date.now() - 86_400_000) } });
+    (app.get(N8nApiService) as any).lastClean = 0;
+    await post('/api/n8n/da-gui', { request_id: 'req-kich-hoat-don', ma_viec: 'moi_ly_thuyet:zz:1', kenh: 'oa', ok: true });   // lỗi 4xx cũng đi qua bước dọn
+    for (let i = 0; i < 20 && (await prisma.n8nRequest.count({ where: { id: old.id } })); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await prisma.n8nRequest.count({ where: { id: old.id } })).toBe(0);
+    expect(await prisma.n8nRequest.count({ where: { id: fresh.id } })).toBe(1);
+  });
+  it('khóa mới lưu ở CMS phải từ 24 ký tự', async () => {
+    const admin = request.agent(app.getHttpServer());
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    expect((await admin.put('/api/n8n-hook/key').send({ key: 'a'.repeat(23) }).expect(400)).body.message).toContain('24');
+    await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200);   // khóa hiện dùng của test (26 ký tự) vẫn nhận
   });
 });
