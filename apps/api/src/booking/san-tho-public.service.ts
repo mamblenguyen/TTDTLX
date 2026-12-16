@@ -13,6 +13,7 @@ import { orderByLoad } from '../common/slot-pick';
 import { SAN_THO_BLOCKS } from '../common/practice';
 import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
+import { DEMO_TOKEN, demoBook, demoBookMany, demoBookParts, demoCalendar, demoDays, demoInfo, demoSlots } from './link-demo';
 
 /** Link công khai: đăng ký sân thô, sa hình (cảm ứng), DAT; ghép rước xe ở ghep-ruoc-public.service.ts. */
 const CAT = 'san_tho';
@@ -82,6 +83,7 @@ export class SanThoPublicService {
 
   async info(token: string, catIn?: unknown) {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
+    if (token === DEMO_TOKEN) return demoInfo(CAT);
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
@@ -108,6 +110,7 @@ export class SanThoPublicService {
 
   /** Lịch của chính học viên trong khoảng ngày (như trang lịch của học viên): buổi đã xếp + đề nghị sân thô đang chờ duyệt. */
   async calendar(token: string, from: string, to: string) {
+    if (token === DEMO_TOKEN) return demoCalendar(from, to);
     const u = await this.userOf(token);
     if (!isDate(from) || !isDate(to) || to < from) throw new BadRequestException('Khoảng ngày không hợp lệ.');
     if (daysBetween(from, to) > MAX_RANGE_DAYS) throw new BadRequestException(`Chỉ xem tối đa ${MAX_RANGE_DAYS} ngày một lần.`);
@@ -150,6 +153,7 @@ export class SanThoPublicService {
   /** Giờ còn trống của một ngày; học viên tự chọn giáo viên. */
   async slots(token: string, catIn: unknown, date: string) {
     const CAT = this.catOf(catIn);
+    if (token === DEMO_TOKEN) return demoSlots(CAT, date);
     const u = await this.userOf(token);
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
     const r = await this.slotItems(u, date, CAT);
@@ -159,6 +163,7 @@ export class SanThoPublicService {
   /** Các ngày CÒN giờ trống từ `from` đến `to` (không có `to`: 14 ngày; tối đa 42 ngày, trong hạn đăng ký); chỉ trả ngày có giờ. `next` = ngày bắt đầu của lần "Xem thêm". */
   async days(token: string, catIn: unknown, from: string, to?: string) {
     const CAT = this.catOf(catIn);
+    if (token === DEMO_TOKEN) return demoDays(CAT, from, to);
     const u = await this.userOf(token), today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
     const start = isDate(from) && from >= today ? from : today;
     const dates: string[] = [];
@@ -178,6 +183,7 @@ export class SanThoPublicService {
 
   async book(token: string, catIn: unknown, slotIn: unknown) {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
+    if (token === DEMO_TOKEN) return demoBook();
     const u = await this.userOf(token), slot = String(slotIn ?? '');
     if (!SLOT_RE.test(slot)) throw new BadRequestException('Khung giờ không hợp lệ.');
     const [, , date, start] = slot.split('|');
@@ -199,6 +205,7 @@ export class SanThoPublicService {
    */
   async bookParts(token: string, catIn: unknown, partsIn: unknown) {
     const CAT = this.catOf(catIn);
+    if (token === DEMO_TOKEN) return demoBookParts(partsIn);
     const list = Array.isArray(partsIn) ? [...new Set(partsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn buổi nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
@@ -280,6 +287,7 @@ export class SanThoPublicService {
   /** Đăng ký nhiều khung giờ một lượt: xử lý lần lượt từng khung, buổi nào lỗi thì báo riêng, các buổi khác vẫn được ghi nhận. */
   async bookMany(token: string, cat: unknown, slotsIn: unknown) {
     this.catOf(cat);
+    if (token === DEMO_TOKEN) return demoBookMany(slotsIn);
     const list = Array.isArray(slotsIn) ? [...new Set(slotsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn khung giờ nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
