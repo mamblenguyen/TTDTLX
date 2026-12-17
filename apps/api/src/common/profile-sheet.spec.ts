@@ -48,6 +48,18 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const b = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
     const bottom = [...Array(14).fill(''), ...b, ...b, 'NGÀY HỌC', 'TIẾN ĐỘ', 'TỔNG', ...Array(5).fill(['Km', 'ngày']).flat(), 'HẠNG', 'ZALO ID', 'HÌNH THỨC LT', 'TRẠNG THÁI', 'MÃ LINK', 'NHẬT KÝ HỆ THỐNG', 'HẠN GIẤY TỜ HV', 'GIỜ DAT (tổng / đêm / STĐ)'];
     expect(bottom).toHaveLength(47);
-    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46 });
+    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41 });
+  });
+
+  it('chỉ ghi cột được bật; HẠNG và HÌNH THỨC LT chỉ khi bật; cột tắt không bị sửa hay xoá', () => {
+    const h = [...head, '', ''], b = [...sub, 'HẠNG', 'HÌNH THỨC LT'], g = [h, b, [...blank('Võ Văn Test', '0352000001'), '', '']];
+    const l = profileLayout(g) as ProfileLayout, f = facts({ hang: 'B số sàn', mode: 'Online' });
+    expect(l).toMatchObject({ hang: 15, mode: 16 });
+    expect(planProfile(g, l, [f], {}).edits.map((e) => e.col)).not.toContain(15);   // mặc định tắt
+    expect(planProfile(g, l, [f], {}, ['hang', 'mode']).edits.map((e) => [e.col, e.value])).toEqual([[15, 'B số sàn'], [16, 'Online']]);
+    const all = planProfile(g, l, [f], {}, ['lt', 'san']);
+    expect(new Set(all.edits.map((e) => e.col))).toEqual(new Set([3, 4, 6])); expect(all.ids).toEqual([7]);
+    const off = planProfile(apply(g, all.edits), l, [facts({ lt: [], san: [] })], all.state, []);
+    expect(off.edits).toEqual([]); expect(off.state).toEqual(all.state);
   });
 });

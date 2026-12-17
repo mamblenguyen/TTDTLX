@@ -11,11 +11,23 @@ export interface ProfileFacts {
   lt: string[]; san: string[];                       // ngày ISO, tăng dần
   dat: { date: string; km: number }[];
   summary: string;                                   // "giờ / giờ đêm / giờ xe số tự động", rỗng nếu chưa chạy DAT
+  hang?: string; mode?: string;                      // "B số sàn"; hình thức lý thuyết "Online" / "Trực tiếp"
   done: { course: string; hang: string; km: number; hours: number; night: number; date: string } | null;   // đủ DAT
 }
+/** Nhóm cột quản trị được bật / tắt trên CMS. Hai nhóm sau mặc định tắt. */
+export const PROFILE_COLUMNS = [
+  { key: 'lt', label: 'Ngày lý thuyết (LT B1–B6)' },
+  { key: 'san', label: 'Ngày sân thô (B1–B6)' },
+  { key: 'dat', label: 'Các phiên DAT (Km, ngày)' },
+  { key: 'gio', label: 'Giờ DAT (tổng / đêm / số tự động)' },
+  { key: 'done', label: 'Tab ĐỦ DAT (thêm học viên đã đủ)' },
+  { key: 'hang', label: 'HẠNG' },
+  { key: 'mode', label: 'HÌNH THỨC LT' },
+] as const;
+export const DEFAULT_COLUMNS: string[] = ['lt', 'san', 'dat', 'gio', 'done'];
 export interface ProfileEdit { row: number; col: number; value: string; old: string; student: string; field: string }
-export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number }
-export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number }
+export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number; ids: number[] }
+export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number }
 
 const cell = (g: string[][], r: number, c: number) => String(g[r]?.[c] ?? '').trim();
 export const phoneKey = (v: string) => { let d = v.replace(/\D/g, ''); if (d.startsWith('84') && d.length >= 11) d = d.slice(2); return d.replace(/^0+/, ''); };
@@ -31,7 +43,7 @@ const sameDay = (text: string, iso: string) => {
 export function profileLayout(grid: string[][]): ProfileLayout | string {
   const top = grid.findIndex((r) => (r ?? []).some((x) => normName(String(x ?? '')) === 'ho ten'));
   if (top < 0 || !grid[top + 1]) return 'Không tìm thấy dòng tiêu đề có cột "HỌ TÊN".';
-  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1 };
+  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1, hang: -1, mode: -1 };
   let group = '', km = -1;
   for (let c = 0; c < width; c++) {
     const head = normName(cell(grid, top, c)), sub = normName(cell(grid, top + 1, c));
@@ -44,13 +56,16 @@ export function profileLayout(grid: string[][]): ProfileLayout | string {
     if (group === 'dat' && sub === 'km') km = c;
     if (group === 'dat' && sub === 'ngay' && km >= 0) { out.dat.push([km, c]); km = -1; }
     if (sub.startsWith('gio dat')) out.hours = c;
+    if (group === 'he thong' && sub === 'hang') out.hang = c;
+    if (sub === 'hinh thuc lt') out.mode = c;
   }
   if (out.name < 0 || out.phone < 0 || !out.lt.length || !out.san.length) return 'Tab không đúng mẫu danh sách hồ sơ (cần HỌ TÊN, SĐT, nhóm LT và SÂN THÔ với cột B1…B6).';
   return out;
 }
 
-export function planProfile(grid: string[][], lay: ProfileLayout, students: ProfileFacts[], prev: Record<string, string>): ProfilePlan {
-  const plan: ProfilePlan = { edits: [], issues: [], state: { ...prev }, matched: 0 };
+export function planProfile(grid: string[][], lay: ProfileLayout, students: ProfileFacts[], prev: Record<string, string>, columns: string[] = DEFAULT_COLUMNS): ProfilePlan {
+  const on = new Set(columns);
+  const plan: ProfilePlan = { edits: [], issues: [], state: { ...prev }, matched: 0, ids: [] };
   const byId = new Map(students.map((s) => [s.id, s])), byKey = new Map<string, ProfileFacts[]>();
   for (const s of students) { const k = `${phoneKey(s.phone)}|${normName(s.name)}`; byKey.set(k, [...(byKey.get(k) ?? []), s]); }
   const used = new Set<number>();
@@ -65,7 +80,7 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
       st = found[0];
     }
     if (used.has(st.id)) { plan.issues.push(`${at}: học viên này đã có ở dòng trên, bỏ qua dòng trùng.`); continue; }
-    used.add(st.id); plan.matched++;
+    used.add(st.id); plan.matched++; plan.ids.push(st.id);
     const own = (key: string, c: number) => prev[`${st!.id}|${key}`] !== undefined && cell(grid, r, c) === prev[`${st!.id}|${key}`];
     const free = (key: string, c: number) => cell(grid, r, c) === '' || own(key, c);
     const put = (key: string, c: number, value: string, field: string) => {
@@ -75,6 +90,7 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
       if (value) plan.state[k] = value; else delete plan.state[k];
     };
     for (const [prefix, label, cols, dates] of [['lt', 'LT', lay.lt, st.lt], ['san', 'Sân thô', lay.san, st.san]] as const) {
+      if (!on.has(prefix)) continue;
       const fixed = cols.filter((c, i) => !free(`${prefix}${i}`, c)).map((c) => cell(grid, r, c));
       for (const f of fixed) if (/^\d{1,2}\/\d{1,2}/.test(f) && !dates.some((d) => sameDay(f, d))) plan.issues.push(`${at}: ${label} trên sheet ghi ${f} nhưng hệ thống không có buổi ngày này (giữ nguyên).`);
       const rest = dates.filter((d) => !fixed.some((f) => sameDay(f, d)));
@@ -86,13 +102,15 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
     const fixedDat = lay.dat.filter((p, i) => !pairFree(p, i)).map(([, d]) => cell(grid, r, d));
     const restDat = st.dat.filter((x) => !fixedDat.some((f) => sameDay(f, x.date)));
     let n = 0;
-    lay.dat.forEach((p, i) => {
+    if (on.has('dat')) lay.dat.forEach((p, i) => {
       if (!pairFree(p, i)) return;
       const x = restDat[n++];
       put(`km${i}`, p[0], x ? num(x.km) : '', `DAT ${i + 1} km`); put(`ngay${i}`, p[1], x ? dmy(x.date) : '', `DAT ${i + 1} ngày`);
     });
-    if (lay.dat.length && restDat.length > n) plan.issues.push(`${at}: còn ${restDat.length - n} phiên DAT không đủ ô để ghi.`);
-    if (lay.hours >= 0) put('gio', lay.hours, st.summary, 'Giờ DAT');
+    if (on.has('dat') && lay.dat.length && restDat.length > n) plan.issues.push(`${at}: còn ${restDat.length - n} phiên DAT không đủ ô để ghi.`);
+    if (on.has('gio') && lay.hours >= 0) put('gio', lay.hours, st.summary, 'Giờ DAT');
+    if (on.has('hang') && lay.hang >= 0) put('hang', lay.hang, st.hang ?? '', 'Hạng');
+    if (on.has('mode') && lay.mode >= 0) put('mode', lay.mode, st.mode ?? '', 'Hình thức LT');
   }
   return plan;
 }
