@@ -607,9 +607,9 @@ const slotsByTeacherDay: Record<string, any[]> = {};
 
   /** Buổi thực hành đã xếp từ hôm nay trở đi của học viên, theo hạng mục (để không xếp trùng khi xếp trọn gói). */
   private async upcomingBy(studentId: number): Promise<Record<string, { count: number; minutes: number }>> {
-    const rows = await this.prisma.session.findMany({ where: { type: 'Thực hành', date: { gte: dateToDb(nowVN().date) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] }, select: { category: true, startTime: true, endTime: true } });
+    const rows = await this.prisma.session.findMany({ where: { type: 'Thực hành', date: { gte: dateToDb(nowVN().date) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] }, select: { category: true, startTime: true, endTime: true, studentId: true, participants: { select: { studentId: true, kind: true } } } });
     const out: Record<string, { count: number; minutes: number }> = {};
-    for (const r of rows) { const k = r.category ?? ''; out[k] ??= { count: 0, minutes: 0 }; out[k].count++; out[k].minutes += Math.max(0, toMinutes(r.endTime) - toMinutes(r.startTime)); }
+    for (const r of rows) { const k = r.category ?? ''; out[k] ??= { count: 0, minutes: 0 }; out[k].count++; const n = k === 'duong_truong' ? new Set([...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]).size : 1; out[k].minutes += Math.max(0, toMinutes(r.endTime) - toMinutes(r.startTime)) / Math.max(1, n); }
     return out;
   }
 
