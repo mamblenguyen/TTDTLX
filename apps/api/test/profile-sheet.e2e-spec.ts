@@ -83,6 +83,12 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, columns: ['row', 'san'] }).expect(200);
       const add = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field.startsWith('Dòng mới'));
       expect(new Set(add.map((x: any) => x.student))).toEqual(new Set(['Mới Thêm Test'])); expect(add.map((x: any) => x.value)).toContain('0352000010');
+      // dòng tự thêm được chép định dạng của dòng học viên đầu tiên, đúng một lần
+      const formatted: number[][] = []; fake.tabs = async () => [{ title: 'CÁC HẠNG', sheetId: 0, merges: [] }]; fake.formatRows = async (_i, _t, template, rows) => { formatted.push([template, ...rows]); };
+      const rev = (await admin.post('/api/profile-sheet/preview').expect(201)).body.revision;
+      await admin.post('/api/profile-sheet/write').send({ revision: rev }).expect(201);
+      expect(formatted).toHaveLength(1); expect(formatted[0][0]).toBe(2); expect(formatted[0].length).toBe(2);
+      await app.get(ProfileSheetService).runAuto(); expect(formatted).toHaveLength(1);   // chạy lại không định dạng lần nữa
       // tự ghi: tắt thì không làm gì; bật thì ghi ngay không cần duyệt, vẫn không đụng ô người khác nhập
       const auto = app.get(ProfileSheetService);
       expect(await auto.runAuto()).toBeNull();

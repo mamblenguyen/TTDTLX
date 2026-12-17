@@ -14,6 +14,8 @@ export interface SheetsApi {
   write(spreadsheetId: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void>;
   /** Gộp hoặc tách ô (chỉ số 0, cuối loại trừ). Không có thì hệ thống không tự gộp/tách ô. */
   layout?(spreadsheetId: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void>;
+  /** Chép định dạng của dòng mẫu sang các dòng (chỉ số 0), không chép màu nền đánh dấu. */
+  formatRows?(spreadsheetId: string, tab: TabInfo, template: number, rows: number[], width: number): Promise<void>;
   /** Kiểm tra bên kia có hiểu lệnh gộp/tách ô không (Apps Script bản cũ thì không). Không có thì coi là có. */
   probeLayout?(spreadsheetId: string, tab: TabInfo): Promise<boolean>;
 }
@@ -74,6 +76,20 @@ export class GoogleSheetsClient implements SheetsApi {
     if (!ranges.length) return;
     if (tab.sheetId === undefined) throw new Error('Không biết mã tab (sheetId) nên chưa gộp/tách ô được.');
     const requests = ranges.map((m) => { const range = { sheetId: tab.sheetId, startRowIndex: m.r1, endRowIndex: m.r2, startColumnIndex: m.c1, endColumnIndex: m.c2 }; return kind === 'merge' ? { mergeCells: { range, mergeType: 'MERGE_ALL' } } : { unmergeCells: { range } }; });
+    await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
+  }
+
+  async formatRows(id: string, tab: TabInfo, template: number, rows: number[], width: number): Promise<void> {
+    if (!rows.length) return;
+    if (tab.sheetId === undefined) throw new Error('Không biết mã tab (sheetId) nên chưa định dạng được.');
+    const range = (r1: number, r2: number) => ({ sheetId: tab.sheetId, startRowIndex: r1, endRowIndex: r2, startColumnIndex: 0, endColumnIndex: width });
+    const blocks: [number, number][] = [];
+    for (const r of [...new Set(rows)].sort((a, b) => a - b)) { const last = blocks[blocks.length - 1]; if (last && last[1] === r) last[1] = r + 1; else blocks.push([r, r + 1]); }
+    const requests = blocks.flatMap(([a, b]) => [
+      { copyPaste: { source: range(template, template + 1), destination: range(a, b), pasteType: 'PASTE_FORMAT' } },
+      { repeatCell: { range: range(a, b), cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } }, fields: 'userEnteredFormat.backgroundColor' } },
+      { autoResizeDimensions: { dimensions: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: a, endIndex: b } } },
+    ]);
     await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
   }
 
