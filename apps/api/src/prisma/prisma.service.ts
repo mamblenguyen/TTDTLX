@@ -2,7 +2,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { getRequestContext, recordChange } from '../common/request-context';
 import { TRACKED_MODELS, diffRecord, snapshotChanges } from '../common/change-diff';
-import { kickSheetSync } from '../common/sheet-kick';
+import { kickProfileSheet, kickSheetSync } from '../common/sheet-kick';
 
 /** Bảng có cột branch_id trực tiếp. */
 export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction', 'ZaloTask'] as const;
@@ -52,6 +52,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.$use(async (params, next) => {
       const res = await next(params);
       if (KICK_MODELS.has(params.model as string) && SESSION_WRITES.has(params.action)) kickSheetSync();
+      else if (params.model === 'Attendance' && SESSION_WRITES.has(params.action)) kickProfileSheet();
       return res;
     });
     this.$use(async (params, next) => {
