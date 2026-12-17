@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -16,36 +17,64 @@ import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
 export const metadata: Metadata = { title: 'Cấu hình sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 
-/** Cài đặt → Sân thô: số học viên tối đa mỗi buổi, thời lượng gợi ý và tự xếp sân thô cho mọi học viên. */
-export default async function SanThoSettingsPage() {
+/** Cài đặt → Sân thô, chia tab: quy tắc xếp lịch, sheet lịch học (LLV), sheet hồ sơ, n8n. */
+const TABS = [['quy-tac', 'Quy tắc xếp lịch'], ['llv', 'Sheet lịch học'], ['ho-so', 'Sheet hồ sơ'], ['n8n', 'n8n']] as const;
+const group = 'rounded-lg border border-slate-200 p-3';
+const legend = 'px-1 text-[13px] font-extrabold uppercase text-brand';
+const check = 'flex items-start gap-2 font-bold text-slate-700';
+const box = 'mt-0.5 size-4 shrink-0 accent-brand';
+
+export default async function SanThoSettingsPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { me, shell } = await requirePage('cai-dat-san-tho');
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
+  // Google trả về sau khi kết nối (?oauth=…) thì mở đúng tab sheet lịch học
+  const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'llv' : 'quy-tac');
   const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
       <PageHeader me={me} slug="cai-dat-san-tho" title="Cấu hình sân thô" pending={shell.pending} />
-      <Card>
-        <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Cấu hình sân thô</h2>
-        <form action={sanThoConfigAction} className="flex flex-wrap items-end gap-3 text-sm">
-          <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-          <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
-          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className="size-4 accent-brand" />Tự xếp sân thô cho mọi học viên</label>
-          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className="size-4 accent-brand" />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả đường trường (DAT)</label>
-          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className="size-4 accent-brand" />Tự đề xuất sân thô khi học viên xong lý thuyết</label>
-          <label className="grid gap-1 font-bold text-slate-700">Bắt đầu sau khi xong lý thuyết<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
-          <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoLinkAuto" value="1" defaultChecked={!!c.sanThoLinkAuto} disabled={!admin} className="size-4 accent-brand" />Link đăng ký sân thô: tự xếp luôn, không cần duyệt</label>
-          <label className="grid gap-1 font-bold text-slate-700">Buổi DAT học viên tự đặt<select name="datMax" defaultValue={c.datMax ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n === 1 ? '1 người (không ghép)' : `Ghép tối đa ${n} người cùng hạng`}</option>)}</select></label>
-          {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}
-        </form>
-        <p className="mb-0 mt-3 text-[13px] text-slate-500">Đề xuất tự động: mỗi ngày hệ thống quét học viên đã xong lý thuyết, chọn sẵn giờ, thầy, xe cho sân thô rồi gửi cho Sắp lịch duyệt ở trang Chờ xếp. Chưa duyệt thì chưa báo học viên. Không xếp được thì báo Sắp lịch.</p>
-        <p className="mb-0 mt-3 text-[13px] text-slate-500">Link học viên dùng 3 khối giờ cố định: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30. Mỗi buổi do một thầy và một xe phụ trách, các học viên (tối đa số ở ô "Tối đa học viên mỗi buổi") chia nhau học trong khối; mỗi học viên tính 1 buổi. Tự xếp luôn (link học viên): học viên chọn buổi Sáng/Chiều/Tối rồi Lưu, hệ thống tự chọn thầy, xe không trùng lịch và tạo buổi chính thức ngay, báo kết quả từng buổi trên trang đăng ký. Người sắp lịch xem lại ở mục "Vừa tự xếp" (trang Đăng ký lịch học) và đổi thầy/xe hoặc hủy nếu cần. Tắt thì đề nghị vẫn chờ duyệt như cũ.</p>
-        <p className="mb-0 mt-2 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
-      </Card>
-      <SheetSyncCard />
-      <ProfileSheetCard />
-      <N8nHookCard />
-      <N8nRulesCard />
+      <nav aria-label="Mục cấu hình" className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {TABS.map(([k, label]) => <Link key={k} href={adminUrl('cai-dat-san-tho', { tab: k })} aria-current={tab === k ? 'page' : undefined} className={`inline-flex min-h-[40px] items-center rounded-lg border px-4 text-sm font-bold no-underline ${tab === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label}</Link>)}
+      </nav>
+      {tab === 'quy-tac' ? (
+        <Card>
+          <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Quy tắc xếp lịch</h2>
+          <form action={sanThoConfigAction} className="grid gap-3 text-sm">
+            <fieldset className={group}>
+              <legend className={legend}>Buổi sân thô</legend>
+              <div className="flex flex-wrap items-end gap-4">
+                <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+                <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
+              </div>
+            </fieldset>
+            <fieldset className={group}>
+              <legend className={legend}>Tự xếp và đề xuất sân thô</legend>
+              <div className="grid gap-2">
+                <label className={check}><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className={box} />Tự xếp sân thô cho mọi học viên</label>
+                <label className={check}><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className={box} />Tự đề xuất sân thô khi học viên xong lý thuyết (Sắp lịch duyệt)</label>
+                <label className="grid w-fit gap-1 font-bold text-slate-700">Bắt đầu sau khi xong lý thuyết<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
+              </div>
+            </fieldset>
+            <fieldset className={group}>
+              <legend className={legend}>Link học viên tự đăng ký</legend>
+              <p className="mb-2 mt-0 text-[13px] text-slate-500">Ba khối giờ: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30. Chỉ đăng ký trước 10 ngày.</p>
+              <label className={check}><input type="checkbox" name="sanThoLinkAuto" value="1" defaultChecked={!!c.sanThoLinkAuto} disabled={!admin} className={box} />Sân thô: xếp luôn, không cần duyệt</label>
+            </fieldset>
+            <fieldset className={group}>
+              <legend className={legend}>DAT (đường trường)</legend>
+              <div className="grid gap-2">
+                <label className="grid w-fit gap-1 font-bold text-slate-700">Buổi DAT học viên tự đặt<select name="datMax" defaultValue={c.datMax ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n === 1 ? '1 người (không ghép)' : `Ghép tối đa ${n} người cùng hạng`}</option>)}</select></label>
+                <label className={check}><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className={box} />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả DAT</label>
+              </div>
+            </fieldset>
+            {admin ? <div><Button type="submit">Lưu quy tắc</Button></div> : null}
+          </form>
+        </Card>
+      ) : null}
+      {tab === 'llv' ? <SheetSyncCard /> : null}
+      {tab === 'ho-so' ? <ProfileSheetCard /> : null}
+      {tab === 'n8n' ? <><N8nHookCard /><N8nRulesCard /></> : null}
     </>
   );
 }
