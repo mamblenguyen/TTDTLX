@@ -31,7 +31,7 @@ export const PROFILE_COLUMNS = [
 ] as const;
 export const DEFAULT_COLUMNS: string[] = ['lt', 'san', 'dat', 'gio', 'done'];
 export interface ProfileEdit { row: number; col: number; value: string; old: string; student: string; field: string }
-export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number; ids: number[] }
+export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number; ids: number[]; rows: Record<number, number> }
 export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number; hp: number[]; stt: number; dob: number; cccd: number; course: number }
 
 const cell = (g: string[][], r: number, c: number) => String(g[r]?.[c] ?? '').trim();
@@ -101,7 +101,7 @@ export function profileLayout(grid: string[][]): ProfileLayout | string {
 
 export function planProfile(grid: string[][], lay: ProfileLayout, students: ProfileFacts[], prev: Record<string, string>, columns: string[] = DEFAULT_COLUMNS): ProfilePlan {
   const on = new Set(columns);
-  const plan: ProfilePlan = { edits: [], issues: [], state: { ...prev }, matched: 0, ids: [] };
+  const plan: ProfilePlan = { edits: [], issues: [], state: { ...prev }, matched: 0, ids: [], rows: {} };
   const byId = new Map(students.map((s) => [s.id, s])), byKey = new Map<string, ProfileFacts[]>();
   for (const s of students) { const k = `${phoneKey(s.phone)}|${normName(s.name)}`; byKey.set(k, [...(byKey.get(k) ?? []), s]); }
   const used = new Set<number>();
@@ -117,7 +117,7 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
       st = found[0];
     }
     if (used.has(st.id)) { plan.issues.push(`${at}: học viên này đã có ở dòng trên, bỏ qua dòng trùng.`); continue; }
-    used.add(st.id); plan.matched++; plan.ids.push(st.id);
+    used.add(st.id); plan.matched++; plan.ids.push(st.id); plan.rows[st.id] = r;
     const own = (key: string, c: number) => prev[`${st!.id}|${key}`] !== undefined && cell(grid, r, c) === prev[`${st!.id}|${key}`];
     const free = (key: string, c: number) => cell(grid, r, c) === '' || own(key, c);
     const put = (key: string, c: number, value: string, field: string) => {
