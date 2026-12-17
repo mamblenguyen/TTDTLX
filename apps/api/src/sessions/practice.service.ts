@@ -1,6 +1,7 @@
 /** Xếp thực hành sau lý thuyết: danh sách "chờ xếp thực hành", gợi ý giờ rảnh (thầy + xe), xếp buổi, nhắc học viên phần còn thiếu. */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { sheetBusySlots } from '../common/sheet-busy';
+import { eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProgressService } from '../common/progress.service';
 import { NotifyService } from '../common/notify.service';
@@ -361,14 +362,18 @@ export class PracticeService {
     const rowsByDay: Record<string, any[]> = {};
     for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
     const slots = teachers.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: teachers.map((t) => t.id) }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
-    const slotsByTeacherDay: Record<string, any[]> = {};
-    for (const t of teachers) { const mine = slots.filter((s) => s.teacherId === t.id).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t.id}|${d}`] = [...mine, ...sheetBusySlots(t.id, d)]; }   // + thầy bận theo Google Sheet (chỉ khi tự xếp)
+        const noEve = await this.sessions.noEveningTeachers(this.prisma, teachers.map((t) => t.id));
+const slotsByTeacherDay: Record<string, any[]> = {};
+    for (const t of teachers) { const mine = slots.filter((s) => s.teacherId === t.id).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t.id}|${d}`] = [...(noEve.has(t.id) ? [eveningOffSlot(d)] : []), ...mine, ...sheetBusySlots(t.id, d)]; }   // + thầy bận theo Google Sheet (chỉ khi tự xếp)
     const needNight = category === 'duong_truong' && needs.some((n) => n.loai === 'ban_dem');
+    const gear = await this.sessions.gearOf(this.prisma, st.id), needAutoHours = needs.some((n) => n.loai === 'xe_tu_dong');
+    const gearVehicles = vehicles.filter((v) => gearOk(gear, isAutomatic(v.auto, v.licenseClass), category, needAutoHours));
     // Sân thô: các buổi nhóm đã có còn chỗ, thầy dạy được hạng của học viên, học viên rảnh giờ đó → gợi ý ghép trước.
     if (isGroupCategory(category)) {
       const cap = groupMax(category, cfg.sanThoMax);
       for (const g of await this.sessions.sanThoGroups(this.prisma, { from: days[0], to: days[days.length - 1] }, category)) {
         if (g.members.includes(st.id) || g.members.length >= cap || !g.teacherId) continue;
+        { const gv = vehicles.find((v) => v.id === g.vehicleId); if (gv && !gearOk(gear, isAutomatic(gv.auto, gv.licenseClass), category, needAutoHours)) continue; }
         const tr = await this.prisma.staff.findUnique({ where: { id: g.teacherId } });
         if (!tr || teacherIssues({ id: tr.id, role: tr.role, workStatus: tr.workStatus, teacherType: tr.teacherType, specialty: tr.specialty, permitExpiry: dbToDate(tr.permitExpiry) || null, employmentStart: dbToDate(tr.employmentStart) || null, employmentEnd: dbToDate(tr.employmentEnd) || null }, 'Thực hành', hang, dbToDate(g.date)).length) continue;   // thầy của buổi phải dạy được hạng của học viên
         const d = dbToDate(g.date), rows = (rowsByDay[d] ?? []).filter((x: any) => x.id !== g.id);
@@ -377,7 +382,7 @@ export class PracticeService {
         if (base.joins.length >= 8) break;
       }
     }
-    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
+    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles: gearVehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
     return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !teachers.some((t) => !teacherIssues(t, 'Thực hành', hang, days[0]).length) ? `Chưa có giáo viên nào được khai báo dạy hạng ${hang ?? ''}. Vào hồ sơ giáo viên, mục chuyên môn, thêm mã hạng ${hang ?? ''}.` : !vehicles.length && category !== 'thi_thu' ? 'Chưa có xe tập lái.' : !suggestions.length && category !== 'thi_thu' && !vehicles.some((v) => !vehicleErrors(v, hang, days[0]).length) ? `Chưa có xe tập lái phù hợp hạng ${hang ?? ''} (còn hạn kiểm định, bảo hiểm).` : '' };
   }
 
@@ -655,7 +660,7 @@ export class PracticeService {
       if (!needs.length && !sanThoRemaining) { skipped.push({ id, name: r.fullName, reason: 'Đã có đủ buổi sắp tới cho phần còn thiếu.' }); continue; }
       let teachers = teachersOf.get(r.classId ?? 0);   // học viên không có lớp: mọi thầy thực hành đang làm việc
       if (!teachers) { teachers = await this.teachersOfClass({ practiceTeacherId: null, teachers: [] }); teachersOf.set(0, teachers); }
-      students.push({ id, name: r.fullName, classId: r.classId ?? 0, classHang: cls?.licenseClass ?? r.licenseClass ?? null, joinedAt: null, needs, sanThoRemaining, teachers, needsRide: needsPickup(r.province), preferAuto: needs.some((n) => n.loai === 'xe_tu_dong') });
+      students.push({ id, name: r.fullName, classId: r.classId ?? 0, classHang: cls?.licenseClass ?? r.licenseClass ?? null, joinedAt: null, needs, sanThoRemaining, teachers, needsRide: needsPickup(r.province), preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), gear: await this.sessions.gearOf(this.prisma, id) });
       names.set(id, { name: r.fullName, className: r.class?.name ?? '' });
     }
     const vehicles = await this.vehiclesAll();
@@ -663,8 +668,9 @@ export class PracticeService {
     for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
     const tIds = [...new Set(students.flatMap((s) => s.teachers.map((t) => t.id)))];
     const slots = tIds.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: tIds }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
-    const slotsByTeacherDay: Record<string, any[]> = {};
-    for (const t of tIds) { const mine = slots.filter((s) => s.teacherId === t).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t}|${d}`] = [...mine, ...sheetBusySlots(t, d)]; }
+        const noEve = await this.sessions.noEveningTeachers(this.prisma, tIds);
+const slotsByTeacherDay: Record<string, any[]> = {};
+    for (const t of tIds) { const mine = slots.filter((s) => s.teacherId === t).map((s) => ({ slotType: s.slotType, timeFrom: s.timeFrom, timeTo: s.timeTo, dateFrom: dbToDate(s.dateFrom), dateTo: dbToDate(s.dateTo), weekdays: s.weekdays, status: s.status })); for (const d of days) slotsByTeacherDay[`${t}|${d}`] = [...(noEve.has(t) ? [eveningOffSlot(d)] : []), ...mine, ...sheetBusySlots(t, d)]; }
     const range = { from: days[0], to: days[days.length - 1] }, groupRows = [
       ...(students.some((s) => s.sanThoRemaining > 0) ? await this.sessions.sanThoGroups(this.prisma, range) : []),
       ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),
