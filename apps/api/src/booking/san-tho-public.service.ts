@@ -98,7 +98,7 @@ export class SanThoPublicService {
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
   private async maxPick(u: AuthUser, it: any): Promise<{ maxPick: number; maxReason: 'full' | 'pending' | '' }> {
     const left = Number(String(it?.stats?.left ?? '').replace(',', '.')), unit = String(it?.stats?.unit ?? '');
-    const byQuota = !Number.isFinite(left) ? MAX_BATCH : Math.max(0, unit === 'giờ' ? Math.floor((left * 60) / 210 + 1e-6) : Math.floor(left + 1e-6));
+    const byQuota = !Number.isFinite(left) ? MAX_BATCH : Math.max(0, unit === 'giờ' ? Math.ceil((left * 60) / 210 - 1e-6) : Math.floor(left + 1e-6));
     const pending = await this.prisma.request.count({ where: { studentId: u.entityId, requestType: 'booking', status: 'pending' } });
     const byPending = Math.max(0, MAX_BATCH - pending), n = Math.min(MAX_BATCH, byQuota, byPending);
     return { maxPick: n, maxReason: n > 0 ? '' : byQuota <= byPending ? 'full' : 'pending' };
