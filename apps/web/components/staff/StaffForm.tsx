@@ -38,6 +38,8 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
         <Sel name="loai_giao_vien" label="Phân loại giáo viên (Sắp lịch: chọn để được xếp dạy lái)" value={v.teacherType} blank="— Không áp dụng —" options={['Lý thuyết', 'Thực hành', 'Cả hai']} />
         <BizField name="hang_gplx" f={{ label: 'Hạng GPLX', value: v.license }} />
       </div>
+      <input type="hidden" name="day_toi_submitted" value="1" />
+      <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" name="day_toi" value="1" defaultChecked={v.eveningOk !== false} className="size-4 accent-brand" />Nhận dạy buổi tối (bỏ tick: hệ thống không tự xếp giáo viên này vào buổi từ 17h30; người sắp lịch vẫn xếp tay được)</label>
 
       <H>Tài khoản đăng nhập (không bắt buộc)</H>
       <div className="grid gap-x-5 sm:grid-cols-2">

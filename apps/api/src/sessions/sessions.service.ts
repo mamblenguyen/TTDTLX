@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Gear, studentGear, teachesEvening } from '../common/auto-limits';
 import { sheetBusySlots } from '../common/sheet-busy';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
@@ -68,6 +69,21 @@ export class SessionsService {
 
   /** Như slotsOf, kèm các khung thầy BẬN theo Google Sheet: chỉ dùng cho việc TỰ XẾP (đặt giờ, link đăng ký, xếp trọn gói), không dùng khi người sắp lịch xếp tay. */
   async slotsOfAuto(db: Db, teacherId: number, date: string): Promise<SlotLite[]> { return [...(await this.slotsOf(db, teacherId, date)), ...sheetBusySlots(teacherId, date)]; }
+
+  /** Loại số học viên đăng ký học: theo khóa học của hồ sơ (không có thì khóa của lớp) và hạng. */
+  async gearOf(db: Db, studentId: number): Promise<Gear> {
+    const st = await db.student.findUnique({ where: { id: studentId }, select: { courseId: true, classId: true, licenseClass: true } });
+    if (!st) return null;
+    const cls = st.classId ? await db.class.findUnique({ where: { id: st.classId }, select: { courseId: true, licenseClass: true } }) : null;
+    const courseId = st.courseId ?? cls?.courseId ?? null;
+    const course = courseId ? await db.course.findUnique({ where: { id: courseId }, select: { title: true } }) : null;
+    return studentGear(cls?.licenseClass ?? st.licenseClass, course?.title);
+  }
+  /** Những thầy KHÔNG nhận dạy buổi tối (chỉ dùng khi hệ thống tự chọn). */
+  async noEveningTeachers(db: Db, ids: number[]): Promise<Set<number>> {
+    const rows = ids.length ? await db.staff.findMany({ where: { id: { in: ids } }, select: { id: true, data: true } }) : [];
+    return new Set(rows.filter((r: any) => !teachesEvening(r.data)).map((r: any) => r.id as number));
+  }
 
   slotsOf(db: Db, teacherId: number, date: string): Promise<SlotLite[]> {
     return db.teacherSlot.findMany({ where: { teacherId, status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) } } })
