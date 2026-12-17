@@ -49,7 +49,7 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const b = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
     const bottom = [...Array(14).fill(''), ...b, ...b, 'NGÀY HỌC', 'TIẾN ĐỘ', 'TỔNG', ...Array(5).fill(['Km', 'ngày']).flat(), 'HẠNG', 'ZALO ID', 'HÌNH THỨC LT', 'TRẠNG THÁI', 'MÃ LINK', 'NHẬT KÝ HỆ THỐNG', 'HẠN GIẤY TỜ HV', 'GIỜ DAT (tổng / đêm / STĐ)'];
     expect(bottom).toHaveLength(47);
-    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, hp: [8, 9, 10] });
+    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, hp: [8, 9, 10], stt: 0, dob: 2, cccd: 3, course: 4 });
   });
 
   it('chỉ ghi cột được bật; HẠNG và HÌNH THỨC LT chỉ khi bật; cột tắt không bị sửa hay xoá', () => {
@@ -94,5 +94,17 @@ describe('ghi sheet danh sách hồ sơ', () => {
       expect(got).toEqual(want);
       expect(got.reduce((a, t) => a + vnd(t), 0)).toBe(paidAmount(opening as number, rows.reduce((a, r) => a + r.amount, 0), rows.length, legacy as number));
     }
+  });
+
+  it('tự thêm dòng: chỉ người đủ điều kiện; không dòng đôi; dòng bị xoá không thêm lại', () => {
+    const g = [head, sub, blank('Người Sẵn Có', '0900000001')];
+    const list = [facts({ addable: true, khoa: 'Bss', dob: '2000-01-02' }), facts({ id: 8, name: 'Chưa Lịch', phone: '0900000008' }), facts({ id: 9, name: 'Người Sẵn Có', phone: '0900000999', addable: true })];
+    expect(planProfile(g, lay(), list, {}).edits.filter((e) => e.row > 2)).toEqual([]);   // mặc định tắt
+    const p = planProfile(g, lay(), list, {}, ['row', 'san']);
+    expect(p.edits.filter((e) => e.row === 3).map((e) => e.value)).toEqual(['2', 'Võ Văn Test', '0352000001', '20/12/2026']);
+    expect(p.issues.join()).toContain('trùng tên'); expect(p.edits.some((e) => e.row > 3)).toBe(false);
+    const g2 = apply(g, p.edits);
+    expect(planProfile(g2, lay(), list, p.state, ['row', 'san']).edits).toEqual([]);                    // chạy lại không thêm nữa
+    expect(planProfile(g, lay(), list, p.state, ['row', 'san']).edits.filter((e) => e.row > 2)).toEqual([]);   // người dùng xoá dòng: không thêm lại
   });
 });
