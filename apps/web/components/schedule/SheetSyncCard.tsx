@@ -24,7 +24,7 @@ export function SheetSyncCard() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   const [delay, setDelay] = useState('0'), [autoMerge, setAutoMerge] = useState(true), [autoLeave, setAutoLeave] = useState(true), [readBusy, setReadBusy] = useState(true), [detect, setDetect] = useState(true), [view, setView] = useState<Method | null>(null), cur: Method = view ?? st?.method ?? 'google';
-  useEffect(() => { const p = new URLSearchParams(window.location.search).get('oauth'); if (p) { setView('oauth'); window.history.replaceState(null, '', window.location.pathname); if (p === 'ok') setMsg({ t: 'Đã kết nối tài khoản Google. Hệ thống chuyển sang ghi bằng OAuth2.' }); } }, []);   // quay về từ trang đồng ý của Google
+  useEffect(() => { const p = new URLSearchParams(window.location.search).get('oauth'); if (p) { setView('oauth'); window.history.replaceState(null, '', window.location.pathname + '?tab=llv'); if (p === 'ok') setMsg({ t: 'Đã kết nối tài khoản Google. Hệ thống chuyển sang ghi bằng OAuth2.' }); } }, []);   // quay về từ trang đồng ý của Google
 
   async function call(key: string, path: string, method = 'POST', body?: object) {
     setBusy(key); setMsg(null);
@@ -47,6 +47,8 @@ export function SheetSyncCard() {
     <Card className="mt-4">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Đồng bộ sang Google Sheet (LLV)</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Buổi sân thô hệ thống xếp được tự ghi vào đúng ô trên sheet (cột thầy, dòng ngày và Sáng/Chiều/Tối), mỗi học viên một dòng. Dòng do người khác nhập, hoặc dòng bạn đã sửa tay, không bị ghi đè hay xóa.</p>
+      <details className="mb-3" {...(!st.configured || view ? { open: true } : {})}>
+      <summary className="mb-2 cursor-pointer text-sm font-bold text-brand">Kết nối Google {st.configured ? `(đang dùng ${NAME[st.method]}; bấm để đổi)` : '(chưa cấu hình)'}</summary>
       <div className="mb-3 rounded-lg border border-slate-200 bg-white p-3 text-[13px]">
         <p className="m-0 font-bold text-slate-700">Cách ghi Google Sheet</p>
         <div className="mt-2 flex flex-wrap gap-2" role="tablist">
@@ -78,6 +80,7 @@ export function SheetSyncCard() {
           </>
         )}
       </div>
+      </details>
       <label className="mb-2 block text-[13px] font-bold text-slate-700">Đường dẫn hoặc ID Google Sheet<input value={id} onChange={(e) => setId(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className={`${input} mt-1 font-normal`} /></label>
       <label className="mb-3 block text-[13px] font-bold text-slate-700">Độ trễ đồng bộ sau khi lưu lịch (phút)<input type="number" min={0} max={60} step={1} inputMode="numeric" value={delay} onChange={(e) => setDelay(e.target.value)} className={`${input} mt-1 max-w-[160px]`} /><span className="mt-1 block font-normal text-slate-500">0 = ghi sang Sheet ngay khi lưu (khoảng 1–3 giây); 1 = sau 1 phút (gom các thay đổi liên tiếp vào một lần ghi). Hệ thống vẫn quét lại mỗi 2 phút để bắt các thay đổi bị sót.</span></label>
       <label className="mb-3 flex items-start gap-2 text-sm font-bold text-slate-700"><input type="checkbox" checked={autoLeave} onChange={(e) => setAutoLeave(e.target.checked)} className="mt-0.5 size-4 accent-brand" /><span>Tự đồng bộ lịch nghỉ hai chiều (chữ NGHỈ trên Sheet ⇄ khung nghỉ trong hệ thống)<span className="mt-0.5 block font-normal text-slate-500">Ô NGHỈ trên Sheet tự thành lịch nghỉ trong hệ thống (và tự gỡ khi bạn xóa chữ NGHỈ); lịch nghỉ nhập trong hệ thống tự ghi chữ NGHỈ lên Sheet (chỉ vào ô trống). Không gửi gì cho thầy hay học viên; buổi đã xếp trùng chỉ được báo cho người sắp lịch và quản trị, không tự đổi.</span></span></label>
