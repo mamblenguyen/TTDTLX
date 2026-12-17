@@ -292,4 +292,17 @@ describe('Chặn dò khóa, dọn bảng chống trùng, độ dài khóa', () =
     expect((await admin.put('/api/n8n-hook/key').send({ key: 'a'.repeat(23) }).expect(400)).body.message).toContain('24');
     await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200);   // khóa hiện dùng của test (26 ký tự) vẫn nhận
   });
+
+  it('API 5: học viên báo treo giờ — đánh dấu chờ xác nhận, không tự ghi nhận hoàn thành, chống trùng', async () => {
+    const hv = ids.a.toString(36), rid = newRid();
+    await post('/api/n8n/treo-gio', { hv_id: hv, trang_thai: 'da_xong', request_id: rid }, null).expect(401);
+    expect((await post('/api/n8n/treo-gio', { hv_id: hv, trang_thai: 'xong_roi', request_id: newRid() }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/treo-gio', { hv_id: hv, trang_thai: 'da_xong' }).expect(400)).body.code).toBe('thieu_request_id');
+    const before = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
+    expect((await post('/api/n8n/treo-gio', { hv_id: hv, trang_thai: 'da_xong', request_id: rid }).expect(200)).body).toEqual({ ok: true });
+    expect((await post('/api/n8n/treo-gio', { hv_id: hv, trang_thai: 'da_xong', request_id: rid }).expect(200)).body).toEqual({ ok: true });
+    const after = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
+    expect((after.data as any).treoGio.trang_thai).toBe('da_xong'); expect(Number(after.onlineHours)).toBe(Number(before.onlineHours));
+    expect(await prisma.notification.count({ where: { title: 'Học viên báo đã treo đủ giờ' } })).toBe(1);
+  });
 });

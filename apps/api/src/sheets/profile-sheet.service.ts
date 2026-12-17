@@ -141,7 +141,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const done = cfg.columns.includes('done') ? planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id))) : { edits: [] as ProfileEdit[], issue: '' };
     if (done.issue) plan.issues.push(done.issue);
     const revision = createHash('sha256').update(JSON.stringify([cfg, plan.edits, done.edits])).digest('hex').slice(0, 24);
-    return { cfg, client, prev, plan, done, revision };
+    return { cfg, client, prev, plan, done, revision, template: lay.data, width: Math.max(grid[lay.data - 2]?.length ?? 0, grid[lay.data - 1]?.length ?? 0) };
   }
 
   private view(x: Awaited<ReturnType<ProfileSheetService['build']>>) {
@@ -153,11 +153,25 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
   private async apply(u: AuthUser, x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<number> {
     const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
     await put(x.cfg.tab, x.plan.edits);
-    if (x.plan.edits.length) await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
+    const formatted = await this.formatNewRows(x);
+    if (x.plan.edits.length || formatted) await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
     await put(x.cfg.doneTab, x.done.edits);
     const n = x.plan.edits.length + x.done.edits.length;
     if (n) await this.audit.log(u, 'update', 'sheet-ho-so', 0, `Ghi ${n} ô sang sheet danh sách hồ sơ`);
     return n;
+  }
+
+  /** Dòng hệ thống tự thêm mà chưa định dạng: chép định dạng của dòng học viên đầu tiên (kể cả dòng thêm từ trước). Lỗi định dạng không làm hỏng việc ghi dữ liệu. */
+  private async formatNewRows(x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<boolean> {
+    const ids = Object.entries(x.plan.rows).filter(([id, row]) => x.plan.state[`${id}|row`] === '1' && row !== x.template).map(([id]) => Number(id));
+    if (!ids.length || !x.client.formatRows) return false;
+    try {
+      const tab = (await x.client.tabs(x.cfg.spreadsheetId)).find((t) => t.title === x.cfg.tab);
+      if (!tab) return false;
+      await x.client.formatRows(x.cfg.spreadsheetId, tab, x.template, ids.map((id) => x.plan.rows[id]), x.width);
+      for (const id of ids) x.plan.state[`${id}|row`] = '2';
+      return true;
+    } catch (e: any) { this.log.warn(`Chưa định dạng được dòng mới: ${String(e?.message ?? e).slice(0, 200)}`); return false; }
   }
 
   async write(u: AuthUser, revision: unknown) {

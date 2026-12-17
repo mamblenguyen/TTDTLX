@@ -41,6 +41,8 @@ export interface StudentFacts {
   sanThoDoneDate: string | null;
   /** null = chương trình không có mục lý thuyết online (treo giờ). */
   treoGioDone: boolean | null;
+  /** Học viên đã tự báo qua tin nhắn (đã treo đủ / cần hỗ trợ): ngừng hỏi, chờ nhân viên xử lý. */
+  treoGioReported?: boolean;
   /** Đường trường (DAT): chỉ có khi đã tra cứu; open = còn thiếu và đang đăng ký được. */
   dat?: { open: boolean } | null;
 }
@@ -63,7 +65,7 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
   if (f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) {
     const lan = due(h, 'moi_san_tho', today, rules); if (lan) return { loai: 'moi_san_tho', lan };
   }
-  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
+  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && !f.treoGioReported && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
     const lan = due(h, 'hoi_treo_gio', today, rules); if (lan) return { loai: 'hoi_treo_gio', lan };
   }
   if (f.treoGioDone === true && f.dat?.open) {
