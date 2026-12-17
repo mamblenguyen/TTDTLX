@@ -8,6 +8,7 @@ import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, nowVN } from '../src/common/time';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import { ProfileSheetService } from '../src/sheets/profile-sheet.service';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
 
 const PW = 'Mat-khau-test-1';
@@ -47,6 +48,7 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
     const st = await prisma.student.create({ data: { fullName: 'Hồ Sơ Test', phone: '0352000009', status: 'Đang học', licenseClass: 'B' } });
     await prisma.session.create({ data: { type: 'Lý thuyết', date: dateToDb(d(3)), startTime: '19:00', endTime: '21:00', participants: { create: [{ studentId: st.id, kind: 'guest' }] } } });
     await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: st.id, date: dateToDb(d(5)), startTime: '07:30', endTime: '11:00' } });
+    const dbDate = dateToDb;
     const dmy = (x: string) => x.split('-').reverse().join('/');
     const grids: Record<string, string[][]> = {
       'CÁC HẠNG': [['STT', 'HỌ TÊN', 'SĐT', 'LT', '', 'SÂN THÔ', ''], ['', '', '', 'B1', 'B2', 'B1', 'B2'], ['1', 'Hồ Sơ Test', '352000009']],
@@ -67,6 +69,16 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       expect(grids['CÁC HẠNG'][2].slice(3)).toEqual([dmy(d(3)), undefined, dmy(d(5))]);
       expect((await admin.post('/api/profile-sheet/preview').expect(201)).body.edits).toEqual([]);
       expect(await prisma.student.count()).toBe(1);   // không tạo học viên từ sheet
+      // tự ghi: tắt thì không làm gì; bật thì ghi ngay không cần duyệt, vẫn không đụng ô người khác nhập
+      const auto = app.get(ProfileSheetService);
+      expect(await auto.runAuto()).toBeNull();
+      grids['CÁC HẠNG'][2][4] = 'người gõ';
+      await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: st.id, date: dbDate(d(6)), startTime: '07:30', endTime: '11:00' } });
+      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, auto: true }).expect(200);
+      for (let i = 0; i < 50 && grids['CÁC HẠNG'][2][6] !== dmy(d(6)); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(grids['CÁC HẠNG'][2][6]).toBe(dmy(d(6))); expect(grids['CÁC HẠNG'][2][4]).toBe('người gõ');
+      expect(await auto.runAuto()).toMatchObject({ ok: true, written: 0 });
+      expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
     } finally { svc.client = prev; }
   });
 });
