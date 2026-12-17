@@ -43,3 +43,12 @@ describe('mốc nhắc chỉnh được', () => {
     expect(pickStudentJob(f, '2026-12-15', { moi_ly_thuyet: { count: 1, lastOk: '2026-12-14' } })).toBeNull();
   });
 });
+
+describe('học viên đã tự báo treo giờ', () => {
+  it('không hỏi treo giờ nữa', () => {
+    const f: any = { paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: '2026-10-01', sanTho: null, sanThoDone: true, sanThoDoneDate: '2026-11-01', treoGioDone: false };
+    const rules = normalizeN8nRules(null);
+    expect(pickStudentJob(f, '2026-12-17', {}, rules)?.loai).toBe('hoi_treo_gio');
+    expect(pickStudentJob({ ...f, treoGioReported: true }, '2026-12-17', {}, rules)).toBeNull();
+  });
+});
