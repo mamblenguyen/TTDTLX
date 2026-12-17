@@ -10,12 +10,12 @@ import { AuthUser } from '../auth/access';
 import { dbToDate } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
-import { ProfileEdit, ProfileFacts, num, phoneKey, planDone, planProfile, profileLayout } from '../common/profile-sheet';
+import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, planDone, planProfile, profileLayout } from '../common/profile-sheet';
 import { SheetSyncService } from './sheet-sync.service';
 
 const CFG_KEY = 'profile_sheet', STATE_KEY = 'profile_sheet_state';
-interface Cfg { spreadsheetId: string; tab: string; doneTab: string }
-const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ DAT' };
+interface Cfg { spreadsheetId: string; tab: string; doneTab: string; columns: string[] }
+const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ DAT', columns: DEFAULT_COLUMNS };
 const LAST_COL = 'BZ';
 
 /** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": chỉ khi quản trị bấm, sau khi xem trước. Không có lịch chạy tự động. */
@@ -29,7 +29,9 @@ export class ProfileSheetService {
     const raw = String(b?.spreadsheetId ?? '').trim(), m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(raw), id = m ? m[1] : raw;
     if (id && !/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
     const name = (v: unknown, d: string) => String(v ?? '').trim().slice(0, 100) || d;
-    const cfg: Cfg = { spreadsheetId: id, tab: name(b?.tab, DEFAULTS.tab), doneTab: name(b?.doneTab, DEFAULTS.doneTab) };
+    const prev = await this.config();
+    const columns = Array.isArray(b?.columns) ? PROFILE_COLUMNS.map((c) => c.key as string).filter((k) => b.columns.includes(k)) : prev.columns;
+    const cfg: Cfg = { spreadsheetId: id, tab: name(b?.tab, prev.tab), doneTab: name(b?.doneTab, prev.doneTab), columns };
     await this.settings.set(u, CFG_KEY, cfg);
     await this.audit.log(u, 'config', 'sheet-ho-so', 0, 'Cấu hình sheet danh sách hồ sơ');
     return cfg;
@@ -57,9 +59,11 @@ export class ProfileSheetService {
       const km = road?.row.don_vi === 'km' ? road.value : 0, hours = road?.hours ?? 0;
       const ok = !!road?.ok && (!night || night.ok) && (!auto || auto.ok);
       const gear = await this.sessions.gearOf(this.prisma, st.id);
-      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      const hang = `${st.licenseClass ?? ''}${gear === 'auto' ? ' số tự động' : gear === 'manual' ? ' số sàn' : ''}`.trim();
+      const theory = (st.data as any)?.theory?.mode, mode = theory === 'online' ? 'Online' : theory === 'offline' ? 'Trực tiếp' : '';
+      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
-        done: ok ? { course: st.course?.title ?? '', hang: `${st.licenseClass ?? ''}${gear === 'auto' ? ' số tự động' : gear === 'manual' ? ' số sàn' : ''}`.trim(), km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
+        done: ok ? { course: st.course?.title ?? '', hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
     return out;
   }
@@ -80,9 +84,9 @@ export class ProfileSheetService {
     }
     const facts = await this.factsOf(all.filter((s) => codes.has(s.id) || keys.has(`${phoneKey(s.phone ?? '')}|${normName(s.fullName)}`)).map((s) => s.id));
     const prev = ((await this.settings.get<Record<string, Record<string, string>>>(STATE_KEY, null)) ?? {}) as Record<string, Record<string, string>>;
-    const plan = planProfile(grid, lay, facts, prev[cfg.spreadsheetId] ?? {});
-    const matched = new Set(Object.keys(plan.state).map((k) => Number(k.split('|')[0])));
-    const done = planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id)));
+    const plan = planProfile(grid, lay, facts, prev[cfg.spreadsheetId] ?? {}, cfg.columns);
+    const matched = new Set(plan.ids);
+    const done = cfg.columns.includes('done') ? planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id))) : { edits: [] as ProfileEdit[], issue: '' };
     if (done.issue) plan.issues.push(done.issue);
     const revision = createHash('sha256').update(JSON.stringify([cfg, plan.edits, done.edits])).digest('hex').slice(0, 24);
     return { cfg, client, prev, plan, done, revision };

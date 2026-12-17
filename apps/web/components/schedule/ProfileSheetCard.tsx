@@ -6,12 +6,13 @@ import { Card } from '@/components/ui/Card';
 
 interface Edit { row: number; student: string; field: string; old: string; value: string }
 interface View { revision: string; matched: number; edits: Edit[]; issues: string[]; written?: number }
+const COLUMNS: [string, string][] = [['lt', 'Ngày lý thuyết (LT B1–B6)'], ['san', 'Ngày sân thô (B1–B6)'], ['dat', 'Các phiên DAT (Km, ngày)'], ['gio', 'Giờ DAT (tổng / đêm / số tự động)'], ['done', 'Tab ĐỦ DAT (thêm học viên đã đủ)'], ['hang', 'HẠNG'], ['mode', 'HÌNH THỨC LT']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: ghi một chiều sang sheet "DANH SÁCH HỒ SƠ" (xem trước rồi mới ghi; không chạy tự động). */
 export function ProfileSheetCard() {
-  const [id, setId] = useState<string | null>(null), [busy, setBusy] = useState(''), [view, setView] = useState<View | null>(null), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/profile-sheet', { cache: 'no-store' }); if (r.ok) setId((await r.json()).spreadsheetId ?? ''); }, []);
+  const [id, setId] = useState<string | null>(null), [busy, setBusy] = useState(''), [view, setView] = useState<View | null>(null), [cols, setCols] = useState<string[]>([]), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/profile-sheet', { cache: 'no-store' }); if (r.ok) { const j = await r.json(); setId(j.spreadsheetId ?? ''); setCols(j.columns ?? []); } }, []);
   useEffect(() => { void load(); }, [load]);
   async function call(what: string, path: string, method: string, body: unknown, done: (j: any) => void) {
     setBusy(what); setMsg(null);
@@ -20,6 +21,7 @@ export function ProfileSheetCard() {
     if (!r.ok) { setMsg({ t: j.message || 'Không thực hiện được.', bad: true }); return; }
     done(j);
   }
+  const save = (then: () => void) => call('save', '/api/profile-sheet', 'PUT', { spreadsheetId: id, columns: cols }, (j) => { setId(j.spreadsheetId); setCols(j.columns); then(); });
   if (id === null) return null;
   return (
     <Card className="mt-4">
@@ -28,9 +30,16 @@ export function ProfileSheetCard() {
       <label className="block text-[13px] font-bold text-slate-700">Đường dẫn hoặc ID Google Sheet
         <input value={id} onChange={(e) => { setId(e.target.value); setView(null); }} className={`${input} mt-1 font-normal`} />
       </label>
+      <fieldset className="mt-3 border-0 p-0">
+        <legend className="mb-1 text-[13px] font-bold text-slate-700">Cột hệ thống được ghi</legend>
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {COLUMNS.map(([k, l]) => <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-brand" checked={cols.includes(k)} onChange={(e) => { setCols(e.target.checked ? [...cols, k] : cols.filter((x) => x !== k)); setView(null); }} />{l}</label>)}
+        </div>
+        <p className="mb-0 mt-1 text-xs text-slate-500">Bỏ tick thì hệ thống không đụng tới cột đó (ô đã ghi trước vẫn giữ nguyên).</p>
+      </fieldset>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => call('save', '/api/profile-sheet', 'PUT', { spreadsheetId: id }, (j) => { setId(j.spreadsheetId); setMsg({ t: 'Đã lưu.' }); })}>Lưu</Button>
-        <Button size="sm" disabled={!!busy || !id} onClick={() => call('preview', '/api/profile-sheet/preview', 'POST', {}, setView)}>{busy === 'preview' ? 'Đang đọc…' : 'Xem trước'}</Button>
+        <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => save(() => setMsg({ t: 'Đã lưu.' }))}>Lưu</Button>
+        <Button size="sm" disabled={!!busy || !id} onClick={() => save(() => call('preview', '/api/profile-sheet/preview', 'POST', {}, setView))}>{busy === 'preview' ? 'Đang đọc…' : 'Xem trước'}</Button>
         {view?.edits.length ? <Button size="sm" disabled={!!busy} onClick={() => call('write', '/api/profile-sheet/write', 'POST', { revision: view.revision }, (j) => { setView(null); setMsg({ t: `Đã ghi ${j.written} ô.` }); })}>{busy === 'write' ? 'Đang ghi…' : `Ghi ${view.edits.length} ô`}</Button> : null}
       </div>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
