@@ -14,8 +14,8 @@ export interface PublicInfo { name: string; note: string; today: string; until: 
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
-  { key: 'chieu', label: 'Buổi chiều', time: '13h–17h30', from: '13:00', to: '17:30', test: (t: string) => t >= '12:00' && t < '17:00' },
-  { key: 'toi', label: 'Buổi tối', time: '18h–21h', from: '18:00', to: '21:00', test: (t: string) => t >= '17:00' },
+  { key: 'chieu', label: 'Buổi chiều', time: '13h–17h', from: '13:00', to: '17:00', test: (t: string) => t >= '12:00' && t < '17:00' },
+  { key: 'toi', label: 'Buổi tối', time: '17h30–20h30', from: '17:30', to: '20:30', test: (t: string) => t >= '17:00' },
 ];
 const MAX_PICK = 10;
 const NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -116,7 +116,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
       {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
-      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h30, Tối 18h–21h{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
+      <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : cat === 'duong_truong' ? '; có thể học ghép với một bạn cùng hạng, hai người chia giờ trong buổi' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
         <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">

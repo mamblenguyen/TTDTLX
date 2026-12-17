@@ -9,6 +9,7 @@ import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, dbToDate, nowVN } from '../src/common/time';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
 import { SettingsService } from '../src/common/settings.service';
+import { BookingService } from '../src/booking/booking.service';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
 
 const PW = 'Mat-khau-test-1';
@@ -67,11 +68,10 @@ describe('Link đăng ký SA HÌNH (1-1) và DAT: cùng luồng với sân thô,
       const s = await prisma.session.findFirstOrThrow({ where: { category: cat, date: dateToDb(day.date) }, include: { participants: true } });
       expect(s.type).toBe('Thực hành'); expect(s.teacherId).toBeTruthy(); expect(s.vehicleId).toBeTruthy();
       expect([...new Set([s.studentId, ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)].filter(Boolean))]).toEqual([ids.a]);
-      // học viên khác không bị ghép chung vào buổi 1-1/DAT của người này (mỗi người một buổi riêng)
+      // sa hình 1-1: học viên khác không vào buổi này. DAT: học viên CÙNG HẠNG chọn cùng khung thì học chung (tối đa 2)
       const t2 = await tokenOf(ids.b, cat);
-      const r2 = (await anon().post(`/api/san-tho-public/${t2}/book-parts`).send({ cat, parts: [`${day.date}|${part}`] }).expect(201)).body;
-      if (r2.results[0].ok) { const n = await prisma.session.count({ where: { category: cat, date: dateToDb(day.date), OR: [{ studentId: ids.b }, { participants: { some: { studentId: ids.b } } }] } }); expect(n).toBe(1); const sess = await prisma.session.findFirstOrThrow({ where: { category: cat, date: dateToDb(day.date), OR: [{ studentId: ids.b }, { participants: { some: { studentId: ids.b } } }] }, include: { participants: true } }); expect(sess.id).not.toBe(s.id); }
-      expect(await prisma.sessionParticipant.count({ where: { sessionId: s.id, kind: 'participant', studentId: ids.b } })).toBe(0);
+      await anon().post(`/api/san-tho-public/${t2}/book-parts`).send({ cat, parts: [`${day.date}|${part}`] }).expect(201);
+      expect(await prisma.sessionParticipant.count({ where: { sessionId: s.id, kind: 'participant', studentId: ids.b } })).toBe(cat === 'duong_truong' ? 1 : 0);
     });
   }
 
@@ -234,5 +234,24 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
     const t = await tokenOf(manual, 'san_tho'), days = (await anon().get(`/api/san-tho-public/${t}/days?cat=san_tho`).expect(200)).body.days as any[];
     const [teacher, , date, a, b] = days[0].items[0].options[0].slot.split('|');
     await anon().post(`/api/san-tho-public/${t}/book`).send({ cat: 'san_tho', slot: `${teacher}|${auto}|${date}|${a}|${b}` }).expect(400);
+  });
+
+  it('DAT ghép: tối đa 2 người cùng hạng và loại số; mỗi người tạm tính nửa số giờ; đặt datMax = 1 thì không ghép', async () => {
+    const course = async (title: string) => (await prisma.course.create({ data: { title, licenseClass: 'B', curriculum: [] } as any })).id;
+    const san = await course('B số sàn (ghép DAT)'), tudong = await course('B số tự động (ghép DAT)');
+    const m1 = await hvWith('Ghép Sàn 1', san), m2 = await hvWith('Ghép Sàn 2', san), m3 = await hvWith('Ghép Sàn 3', san), at = await hvWith('Ghép Tự Động', tudong);
+    await prisma.vehicle.upsert({ where: { plateNumber: '65C-999.99' }, update: {}, create: { plateNumber: '65C-999.99', licenseClass: 'B', vehicleType: 'VinFast VF5 · Xe điện · Số tự động' } });
+    const day = d(9), queued = async (hv: number) => (await app.get(BookingService).planned(hv)).duong_truong?.hours ?? 0;
+    const book = async (hv: number) => (await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day}|sang`] }).expect(201)).body.results[0];
+    const r1 = await book(m1); expect(r1).toMatchObject({ ok: true, members: 1 }); expect(await queued(m1)).toBeCloseTo(3.5);
+    const r2 = await book(m2); expect(r2).toMatchObject({ ok: true, members: 2, teacherId: r1.teacherId, vehicle: r1.vehicle });
+    expect(await queued(m1)).toBeCloseTo(1.75); expect(await queued(m2)).toBeCloseTo(1.75);
+    const r3 = await book(m3); if (r3.ok) { expect(r3.members).toBe(1); expect(r3.teacherId).not.toBe(r1.teacherId); }   // buổi đã đủ 2 → sang thầy khác
+    const ra = await book(at); if (ra.ok) { expect(ra.members).toBe(1); expect(ra.teacherId).not.toBe(r1.teacherId); }   // số tự động không ghép với số sàn
+    await app.get(SettingsService).set(null, 'practice_config', { sanThoLinkAuto: true, datMax: 1 });
+    const day2 = d(8);
+    const n1 = await hvWith('Không Ghép 1', san), n2 = await hvWith('Không Ghép 2', san);
+    const one = async (hv: number) => (await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day2}|chieu`] }).expect(201)).body.results[0];
+    const s1 = await one(n1), s2 = await one(n2); expect(s1).toMatchObject({ ok: true, members: 1 }); if (s2.ok) expect(s2.members).toBe(1);
   });
 });

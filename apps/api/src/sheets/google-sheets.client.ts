@@ -10,7 +10,7 @@ export interface SheetsApi {
   configured(): boolean;
   serviceEmail(): string;
   tabs(spreadsheetId: string): Promise<TabInfo[]>;
-  values(spreadsheetId: string, tab: string): Promise<string[][]>;
+  values(spreadsheetId: string, tab: string, lastCol?: string): Promise<string[][]>;
   write(spreadsheetId: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void>;
   /** Gộp hoặc tách ô (chỉ số 0, cuối loại trừ). Không có thì hệ thống không tự gộp/tách ô. */
   layout?(spreadsheetId: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void>;
@@ -65,8 +65,8 @@ export class GoogleSheetsClient implements SheetsApi {
     return (j.sheets ?? []).map((s: any) => ({ sheetId: typeof s.properties?.sheetId === 'number' ? s.properties.sheetId : undefined, title: String(s.properties?.title ?? ''), merges: (s.merges ?? []).map((m: any) => ({ r1: m.startRowIndex ?? 0, c1: m.startColumnIndex ?? 0, r2: m.endRowIndex ?? 0, c2: m.endColumnIndex ?? 0 })) }));
   }
 
-  async values(id: string, tab: string): Promise<string[][]> {
-    const j = await this.call(`${encodeURIComponent(id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:Z1200`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`);
+  async values(id: string, tab: string, lastCol = 'Z'): Promise<string[][]> {
+    const j = await this.call(`${encodeURIComponent(id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:${lastCol}1200`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`);
     return ((j.values ?? []) as any[][]).map((r) => r.map((x) => String(x ?? '')));
   }
 

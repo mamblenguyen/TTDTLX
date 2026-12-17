@@ -9,7 +9,7 @@ import { SETTINGS } from './booking.service';
 export const DEMO_TOKEN = 'demo';
 const NOTE = 'Đây là trang mẫu: thông tin chỉ để minh họa, đăng ký ở đây không được lưu.';
 
-const horizon = () => { const today = nowVN().date; return { today, until: addDays(today, SETTINGS.horizonDays) }; };
+const horizon = () => { const today = nowVN().date; return { today, until: addDays(today, SETTINGS.linkHorizonDays) }; };
 const itemsOf = (date: string) => SAN_THO_BLOCKS.map((b) => ({
   start: b.start as string, end: b.end as string, night: b.key === 'toi',
   options: [{ slot: `0|0|${date}|${b.start}|${b.end}`, teacher: 'Giáo viên Mẫu', group: false }],

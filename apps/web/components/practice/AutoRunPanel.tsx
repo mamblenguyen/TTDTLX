@@ -10,7 +10,7 @@ import { runAutoAction, type AutoOptions, type AutoReport } from '@/app/admin/(s
 export interface AutoOverview { theory: { ready: number; noChoice: number; enabled: boolean }; practice: { ready: number; hasUpcoming: number; max: number }; pickup: { waiting: number; noDat: number } }
 export interface TeacherOption { id: number; name: string }
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
-const HOURS = ['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00'];
+const HOURS = ['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00', '17:30', '18:00', '19:00'];
 const SAN_MODES: [AutoOptions['sanTho'], string][] = [['config', 'Theo Cấu hình sân thô (mặc định: chỉ người đã chọn học)'], ['all', 'Xếp sân thô cho mọi học viên còn thiếu'], ['none', 'Không xếp sân thô lần này']];
 
 /** Chạy tự động toàn bộ: bấm nút mở cửa sổ cấu hình (bước nào, số ngày, sân thô, thầy, giờ, ngày bắt đầu), xem tóm tắt rồi mới chạy. */

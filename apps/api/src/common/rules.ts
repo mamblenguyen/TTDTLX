@@ -95,7 +95,7 @@ export function teacherIssues(t: TeacherLite | null | undefined, kind: string, h
 }
 
 export type OffPart = 'all' | 'sang' | 'chieu' | 'toi';
-/** Lịch tắt xe theo ngày: từ ngày – đến ngày, cả ngày hoặc một buổi (Sáng trước 12h, Chiều 12h–17h30, Tối từ 17h30: khớp ba khối giờ 7h30–11h, 13h–17h30, 18h–21h). */
+/** Lịch tắt xe theo ngày: từ ngày – đến ngày, cả ngày hoặc một buổi (Sáng trước 12h, Chiều 12h–17h30, Tối từ 17h30: khớp ba khối giờ 7h30–11h, 13h–17h, 17h30–20h30). */
 export interface OffRange { from: string; to: string; part: OffPart; reason?: string }
 const PART_TIME: Record<Exclude<OffPart, 'all'>, [string, string]> = { sang: ['00:00', '12:00'], chieu: ['12:00', '17:30'], toi: ['17:30', '24:00'] };
 export const OFF_PART_LABEL: Record<OffPart, string> = { all: 'cả ngày', sang: 'buổi sáng', chieu: 'buổi chiều', toi: 'buổi tối' };

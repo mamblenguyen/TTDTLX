@@ -40,7 +40,7 @@ describe('gợi ý giờ rảnh', () => {
   });
   it('cần giờ xe số tự động thì ưu tiên xe tự động; buổi tối được đánh dấu', () => {
     const s = suggestSlots({ ...base, days: ['2026-12-07'], startTimes: startTimesFor(true), perDay: 1, preferAuto: true, teachers: [teacher(1, 'A')], vehicles: [vehicle(3, 'Sàn'), vehicle(4, 'Tự động', { auto: true })] } as any);
-    expect(s[0]).toMatchObject({ start: '18:00', plate: 'Tự động', night: true, auto: true });
+    expect(s[0]).toMatchObject({ start: '17:30', plate: 'Tự động', night: true, auto: true });
     expect(isNight('07:00', '09:00')).toBe(false); expect(isNight('17:00', '19:00')).toBe(true);
   });
 });
@@ -67,9 +67,9 @@ describe('sân thô (tự chọn)', () => {
     expect(normalizePracticeConfig({ sanThoProposeDays: '' }).sanThoProposeDays).toBe(2);
   });
   it('cấu hình: mặc định 3 học viên / 90 phút; giá trị sai quay về mặc định', () => {
-    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false });
+    expect(normalizePracticeConfig(null)).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2 });
     expect(normalizePracticeConfig({ earlyDat: true }).earlyDat).toBe(true);   // cho học viên học sớm xếp DAT
-    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2 })).toEqual({ sanThoMax: 2, sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false });
-    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false });
+    expect(normalizePracticeConfig({ sanThoMax: '2', sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2 })).toEqual({ sanThoMax: 2, sanThoDuration: 60, sanThoAuto: true, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2 });
+    expect(normalizePracticeConfig({ sanThoMax: 0, sanThoDuration: 33 })).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2 });
   });
 });

@@ -1,0 +1,72 @@
+import { TEST_DB } from './test-db'; // phải import đầu tiên: đổi DATABASE_URL sang database _test
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.config';
+import { hashPassword } from '../src/auth/auth.service';
+import { addDays, dateToDb, nowVN } from '../src/common/time';
+import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import type { SheetsApi } from '../src/sheets/google-sheets.client';
+
+const PW = 'Mat-khau-test-1';
+const prisma = new PrismaClient();
+let app: INestApplication;
+const d = (n: number) => addDays(nowVN().date, n);
+const ids: Record<string, number> = {};
+async function truncateAll() {
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
+  if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
+  const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const { t } of tables) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); } finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
+}
+const ID = 'sheet-ho-so-thu-nghiem-000000';
+let admin: ReturnType<typeof request.agent>, sched: ReturnType<typeof request.agent>;
+beforeAll(async () => {
+  await truncateAll();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = configureApp(mod.createNestApplication());
+  await app.init(); await app.listen(0);
+  const mk = async (fullName: string, role: string, username: string) => {
+    const s = await prisma.staff.create({ data: { fullName, role, superAdmin: role === 'admin' } });
+    await prisma.account.create({ data: { username, passwordHash: hashPassword(PW), role, entityId: s.id } });
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/login').send({ username, password: PW }).expect(200);
+    return agent;
+  };
+  admin = await mk('Quản trị', 'admin', 'qt1'); sched = await mk('Sắp lịch', 'sap_lich', 'sl1');
+});
+afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
+
+describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
+  it('chỉ quản trị; xem trước không ghi; ghi đúng ô trống; chạy lại không ghi thêm; xem trước cũ bị từ chối', async () => {
+    const st = await prisma.student.create({ data: { fullName: 'Hồ Sơ Test', phone: '0352000009', status: 'Đang học', licenseClass: 'B' } });
+    await prisma.session.create({ data: { type: 'Lý thuyết', date: dateToDb(d(3)), startTime: '19:00', endTime: '21:00', participants: { create: [{ studentId: st.id, kind: 'guest' }] } } });
+    await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: st.id, date: dateToDb(d(5)), startTime: '07:30', endTime: '11:00' } });
+    const dmy = (x: string) => x.split('-').reverse().join('/');
+    const grids: Record<string, string[][]> = {
+      'CÁC HẠNG': [['STT', 'HỌ TÊN', 'SĐT', 'LT', '', 'SÂN THÔ', ''], ['', '', '', 'B1', 'B2', 'B1', 'B2'], ['1', 'Hồ Sơ Test', '352000009']],
+      'ĐỦ DAT': [['STT', 'HỌ TÊN', 'SĐT']],
+    };
+    let writes = 0;
+    const fake: SheetsApi = { configured: () => true, serviceEmail: () => '', tabs: async () => [], values: async (_i, tab) => grids[tab].map((r) => [...r]),
+      write: async (_i, tab, edits) => { writes++; for (const e of edits) (grids[tab][e.row] ??= [])[e.col] = e.value; } };
+    const svc = app.get(SheetSyncService), prev = svc.client; svc.client = fake;
+    try {
+      await sched.post('/api/profile-sheet/preview').expect(403);
+      await admin.post('/api/profile-sheet/preview').expect(400);   // chưa nhập sheet
+      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID }).expect(200);
+      const p = (await admin.post('/api/profile-sheet/preview').expect(201)).body;
+      expect(p.matched).toBe(1); expect(p.edits.map((e: any) => [e.field, e.value])).toEqual([['LT B1', dmy(d(3))], ['Sân thô B1', dmy(d(5))]]); expect(writes).toBe(0);
+      await admin.post('/api/profile-sheet/write').send({ revision: 'cu' }).expect(400); expect(writes).toBe(0);
+      expect((await admin.post('/api/profile-sheet/write').send({ revision: p.revision }).expect(201)).body.written).toBe(2);
+      expect(grids['CÁC HẠNG'][2].slice(3)).toEqual([dmy(d(3)), undefined, dmy(d(5))]);
+      expect((await admin.post('/api/profile-sheet/preview').expect(201)).body.edits).toEqual([]);
+      expect(await prisma.student.count()).toBe(1);   // không tạo học viên từ sheet
+    } finally { svc.client = prev; }
+  });
+});
