@@ -25,26 +25,33 @@ const LAST_COL = 'BZ';
 /** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": bấm tay (xem trước rồi ghi), hoặc bật "tự ghi" để chạy khi lịch đổi và mỗi 2 phút. */
 @Injectable()
 export class ProfileSheetService implements OnApplicationBootstrap, OnApplicationShutdown {
-  private writing = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null; private log = new Logger('ProfileSheet');
+  private writing = false; private dirty = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null; private log = new Logger('ProfileSheet');
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private progress: ProgressService, private sessions: SessionsService, private sync: SheetSyncService) {}
 
   onApplicationBootstrap() {
     if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
-    onProfileKick(() => { if (!this.kickT) this.kickT = setTimeout(() => { this.kickT = null; void this.runAuto(); }, 5_000); });
+    onProfileKick(() => this.kick());
     this.timers.push(setTimeout(() => void this.runAuto(), 60_000), setInterval(() => void this.runAuto(), 120_000));
   }
   onApplicationShutdown() { onProfileKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
 
+  /** Có thay đổi trong hệ thống: ghi ngay (chờ ~0,3 giây cho dữ liệu lưu xong, gom các thay đổi liên tiếp). Đang ghi thì chạy lại ngay sau đó. */
+  kick() {
+    if (this.writing) { this.dirty = true; return; }
+    if (!this.kickT) this.kickT = setTimeout(() => { this.kickT = null; void this.runAuto(); }, 300);
+  }
+  private afterWrite() { this.writing = false; if (this.dirty) { this.dirty = false; this.kick(); } }
+
   /** Tự ghi (không cần duyệt) khi đã bật: cùng quy tắc an toàn như bấm tay. Lỗi chỉ ghi lại để xem trên CMS, không ảnh hưởng nghiệp vụ. */
   async runAuto(): Promise<ProfileStatus | null> {
-    if (this.writing) return null;
+    if (this.writing) { this.dirty = true; return null; }
     const c = await this.config();
     if (!c.auto || !c.spreadsheetId) return null;
     this.writing = true;
     let status: ProfileStatus;
     try { status = { at: new Date().toISOString(), ok: true, written: await this.apply(SYSTEM, await this.build()), error: '' }; }
     catch (e: any) { status = { at: new Date().toISOString(), ok: false, written: 0, error: String(e?.message ?? e).slice(0, 300) }; this.log.warn(status.error); }
-    finally { this.writing = false; }
+    finally { this.afterWrite(); }
     await this.settings.set(null, STATUS_KEY, status).catch(() => undefined);
     return status;
   }
@@ -144,7 +151,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       if (x.revision !== String(revision ?? '')) throw new BadRequestException('Sheet hoặc dữ liệu đã thay đổi sau khi xem trước. Hãy bấm Xem trước lại.');
       const n = await this.apply(u, x);
       return { ...this.view(x), written: n };
-    } finally { this.writing = false; }
+    } finally { this.afterWrite(); }
   }
 }
 

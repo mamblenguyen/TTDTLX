@@ -79,6 +79,15 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       expect(grids['CÁC HẠNG'][2][6]).toBe(dmy(d(6))); expect(grids['CÁC HẠNG'][2][4]).toBe('người gõ');
       expect(await auto.runAuto()).toMatchObject({ ok: true, written: 0 });
       expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
+      // đổi lịch ĐÚNG LÚC đang ghi: không được bỏ qua, phải ghi tiếp ngay (không đợi lần quét 2 phút)
+      const read = fake.values; fake.values = async (i, tab) => { await new Promise((r) => setTimeout(r, 400)); return read(i, tab); };
+      grids['CÁC HẠNG'][1].push('B3'); grids['CÁC HẠNG'][0].push('');
+      const running = auto.runAuto(); await new Promise((r) => setTimeout(r, 100));
+      await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: st.id, date: dateToDb(d(8)), startTime: '07:30', endTime: '11:00' } });
+      auto.kick(); await running;
+      const has = () => grids['CÁC HẠNG'][2].includes(dmy(d(8)));
+      for (let i = 0; i < 80 && !has(); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(has()).toBe(true); fake.values = read;
     } finally { svc.client = prev; }
   });
 });
