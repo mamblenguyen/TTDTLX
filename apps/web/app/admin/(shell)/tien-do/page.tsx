@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
 type Bar = { pct: number | null; text: string } | null;
 interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean }
-interface Detail {
+interface Detail { treoGio?: { trang_thai: string; at: string } | null;
   name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
@@ -58,6 +58,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
           <Card className="mb-5">
             <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Học online {d.online.required} giờ tại trung tâm</h2>
             <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên học trên hệ thống học online của trung tâm. Học viên học xong thì báo cho người sắp lịch; người sắp lịch bấm tick bên dưới để ghi nhận hoàn thành. Có thể gửi lại link học và tài khoản đăng nhập cho học viên.</p>
+            {d.treoGio && !d.online.done ? <p role="status" className="my-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">{d.treoGio.trang_thai === 'da_xong' ? 'Học viên tự báo đã treo đủ giờ' : 'Học viên báo cần hỗ trợ học online'} ({new Date(d.treoGio.at).toLocaleString('vi-VN')}). {d.treoGio.trang_thai === 'da_xong' ? 'Kiểm tra rồi bấm tick hoàn thành.' : 'Hãy liên hệ học viên.'}</p> : null}
             <p className="my-2 text-sm"><Tag tone={d.online.done ? 'ok' : 'warn'}>{d.online.done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</Tag> <span className="ml-1.5">{Number(d.online.hours)}/{d.online.required} giờ</span></p>
             <div className="flex flex-wrap gap-2.5">
               {d.online.done ? <ConfirmForm action={onlineDoneAction} fields={{ id, on: 0 }} confirm="Bỏ ghi nhận hoàn thành học online?" label="Bỏ tick hoàn thành" variant="secondary" /> : <ConfirmForm action={onlineDoneAction} fields={{ id, on: 1 }} confirm={`Học viên đã học xong ${d.online.required} giờ online? Hệ thống sẽ ghi nhận hoàn thành.`} label={`Đã học xong ${d.online.required} giờ: tick hoàn thành`} variant="primary" />}

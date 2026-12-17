@@ -15,6 +15,7 @@ import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
 import { JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
+import { NotifyService } from '../common/notify.service';
 import { AuditService } from '../common/audit.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { Put } from '@nestjs/common';
@@ -57,7 +58,7 @@ export class N8nKeyGuard implements CanActivate {
 
 @Injectable()
 export class N8nApiService {
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService) {}
 
   async rules(): Promise<N8nRules> { return normalizeN8nRules(await this.settings.get('n8n_rules', null)); }
   async saveRules(u: AuthUser, body: any) {
@@ -153,6 +154,21 @@ export class N8nApiService {
     return { hinh_thuc: hinh, ...this.shape(plan) };
   }
 
+  /** API 5: học viên báo đã treo đủ giờ / cần hỗ trợ. Chỉ đánh dấu chờ nhân viên xác nhận, KHÔNG tự ghi nhận hoàn thành. */
+  async treoGio(body: any) {
+    const trangThai = String(body?.trang_thai ?? '');
+    if (trangThai !== 'da_xong' && trangThai !== 'can_ho_tro') throw err(400, 'du_lieu_sai', 'trang_thai chỉ nhận da_xong hoặc can_ho_tro.');
+    const st = await this.student(body?.hv_id, body?.sdt);
+    await this.prisma.student.update({ where: { id: st.id }, data: { data: { ...dataOf(st), treoGio: { trang_thai: trangThai, at: new Date().toISOString() } } as any } });
+    const title = trangThai === 'da_xong' ? 'Học viên báo đã treo đủ giờ' : 'Học viên cần hỗ trợ treo giờ';
+    const msg = `${st.fullName}: ${trangThai === 'da_xong' ? 'tự báo đã học đủ giờ online, cần kiểm tra và xác nhận ở trang Tiến độ.' : 'cần hỗ trợ học online, hãy liên hệ.'}`;
+    const key = `treo-${st.id}-${trangThai}-${nowVN().date}`;
+    await this.notify.send('admin', 0, 'schedule', title, msg, `${key}-admin`).catch(() => false);
+    if (st.ownerId) await this.notify.send('sap_lich', st.ownerId, 'schedule', title, msg, `${key}-owner`).catch(() => false);
+    await this.audit.log(SYSTEM, 'update', 'hoc-vien', st.id, title).catch(() => undefined);
+    return { ok: true };
+  }
+
   /** Ngày VN (YYYY-MM-DD) của một thời điểm. */
   private vnDate(d: Date) { return new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10); }
 
@@ -189,7 +205,7 @@ export class N8nApiService {
       const facts: StudentFacts = {
         paidFirst: Number(st.tuitionTotal) > 0 && firstInstallmentPaid(Number(st.tuitionTotal), paid, Array.isArray(st.feeSchedule) ? (st.feeSchedule as any) : []),
         theoryEligible: cfg.enabled && theoryLicenseOk(cfg, st.licenseClass), hasTheory: !!th?.mode, hasChoice: !!(d.theoryChoice as any)?.mode,
-        theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null,
+        theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, treoGioReported: !!(d.treoGio as any)?.trang_thai,
       };
       // Chỉ tra cứu tiến độ thực hành (nặng) khi có khả năng đến hạn nhắc: đã có lịch lý thuyết, đủ ngày và chưa vừa nhắc/đủ số lần.
       let link: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, datStats: Record<string, number> | null = null;
@@ -313,6 +329,11 @@ export class N8nApiController {
   @Get('viec-can-nhan') jobs(@Query('ngay') ngay: string) { return this.s.pendingJobs(ngay); }
   @Post('da-gui') async sent(@Body() b: any, @Res({ passthrough: true }) res: any) {
     const r = await this.s.once(b?.request_id, 'da-gui', () => this.s.markSent(b), 200);
+    res.status(r.status);
+    return r.body;
+  }
+  @Post('treo-gio') async treo(@Body() b: any, @Res({ passthrough: true }) res: any) {
+    const r = await this.s.once(b?.request_id, 'treo-gio', () => this.s.treoGio(b), 200);
     res.status(r.status);
     return r.body;
   }

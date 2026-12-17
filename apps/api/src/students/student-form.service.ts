@@ -320,7 +320,8 @@ export class StudentFormService {
         else if (r.changed) theoryNote = ` Đã xếp lại ${r.sessions.length} buổi lý thuyết (${String(r.modeLabel).toLowerCase()}).`;
       } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
     }
-    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + docWarn + theoryNote };
+    const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo.' : '';
+    return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote };
   }
 
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
@@ -382,7 +383,8 @@ export class StudentFormService {
     const row = (await this.progress.curriculumFor(s)).find((r) => r.loai === 'ly_thuyet_online');
     if (!row) fail('Khóa học của học viên không có nội dung học online.');
     const want = on === true || on === 'true' || on === '1' || on === 1, hours = want ? Number(row!.so_luong) : 0;
-    await this.prisma.student.update({ where: { id }, data: { onlineHours: hours } });
+    const extra: any = { ...((s.data as any) ?? {}) }; delete extra.treoGio;   // nhân viên đã xử lý: bỏ dấu 'học viên tự báo'
+    await this.prisma.student.update({ where: { id }, data: { onlineHours: hours, data: extra } });
     await this.audit.log(u, 'update', 'hoc-vien', id, want ? `Xác nhận học xong lý thuyết online ${hours} giờ` : 'Bỏ xác nhận học xong lý thuyết online', { before: Number(s.onlineHours), after: hours });
     return { message: want ? `Đã ghi nhận ${s.fullName} học xong ${hours} giờ lý thuyết online.` : `Đã bỏ ghi nhận học xong lý thuyết online của ${s.fullName}.`, done: want };
   }
