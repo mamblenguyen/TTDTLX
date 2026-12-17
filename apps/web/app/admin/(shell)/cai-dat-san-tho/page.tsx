@@ -17,8 +17,8 @@ import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
 export const metadata: Metadata = { title: 'Cấu hình sân thô' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 
-/** Cài đặt → Sân thô, chia tab: quy tắc xếp lịch, sheet lịch học (LLV), sheet hồ sơ, n8n. */
-const TABS = [['quy-tac', 'Quy tắc xếp lịch'], ['llv', 'Sheet lịch học'], ['ho-so', 'Sheet hồ sơ'], ['n8n', 'n8n']] as const;
+/** Cài đặt → Sân thô, chia tab: quy tắc xếp lịch, kết nối Google, sheet lịch học (LLV), sheet hồ sơ, n8n. */
+const TABS = [['quy-tac', 'Quy tắc xếp lịch'], ['google', 'Kết nối Google'], ['llv', 'Sheet lịch học'], ['ho-so', 'Sheet hồ sơ'], ['n8n', 'n8n']] as const;
 const group = 'rounded-lg border border-slate-200 p-3';
 const legend = 'px-1 text-[13px] font-extrabold uppercase text-brand';
 const check = 'flex items-start gap-2 font-bold text-slate-700';
@@ -28,7 +28,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
   const { me, shell } = await requirePage('cai-dat-san-tho');
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
   // Google trả về sau khi kết nối (?oauth=…) thì mở đúng tab sheet lịch học
-  const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'llv' : 'quy-tac');
+  const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'google' : 'quy-tac');
   const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
@@ -72,6 +72,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
           </form>
         </Card>
       ) : null}
+      {tab === 'google' ? <SheetSyncCard part="connect" /> : null}
       {tab === 'llv' ? <SheetSyncCard /> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
       {tab === 'n8n' ? <><N8nHookCard /><N8nRulesCard /></> : null}
