@@ -222,6 +222,14 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
     return { configured: this.client.configured(), method, hasScript: !!sc, hasOauth: !!(app && tok), oauth: { hasApp: !!app, clientId: app?.clientId ?? '', connected: !!(app && tok), email: tok?.email ?? '', redirectUri: oauthRedirectUri(), lastError: this.oauthErr }, delayMin: c.delayMin, autoMerge: c.autoMerge, autoLeave: c.autoLeave, readBusy: c.readBusy, detectChanges: c.detectChanges, pendingChanges: await this.changes.pendingCount(), hasKey: !!cms || !!envCredentials(), keySource: cms ? 'cms' : envCredentials() ? 'env' : '', source: method === 'script' && sc ? 'script' : method === 'oauth' ? 'oauth' : cms ? 'cms' : envCredentials() ? 'env' : '', scriptHost: sc ? new URL(sc.url).hostname : '', serviceEmail: method === 'script' ? this.google.serviceEmail() : this.client.serviceEmail(), enabled: c.enabled, spreadsheetId: c.spreadsheetId, last: this.last, tabPattern: tabTitle(12, 2026).replace('12', '{tháng}').replace('26', '{yy}') };
   }
 
+  /** Kết nối Google trực tiếp (OAuth / tài khoản dịch vụ) để làm việc với một sheet khác. Apps Script chỉ gắn với sheet LLV nên không dùng được. */
+  async directClient(): Promise<SheetsApi> {
+    await this.useCreds();
+    if (this.client === this.script) throw new BadRequestException('Sheet này cần kết nối bằng tài khoản Google (không dùng được Apps Script).');
+    if (!this.client.configured()) throw new BadRequestException('Chưa kết nối Google (Cài đặt → Cấu hình sân thô).');
+    return this.client;
+  }
+
   /** Kiểm tra kết nối: đọc được sheet và có những tab nào. */
   async check() {
     const c = await this.config(); await this.useCreds();

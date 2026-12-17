@@ -1,0 +1,121 @@
+import { BadRequestException, Body, Controller, Get, Injectable, Post, Put } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings.service';
+import { AuditService } from '../common/audit.service';
+import { ProgressService } from '../common/progress.service';
+import { SessionsService } from '../sessions/sessions.service';
+import { AdminOnly, CurrentUser } from '../auth/decorators';
+import { AuthUser } from '../auth/access';
+import { dbToDate } from '../common/time';
+import { parseHvId } from '../common/n8n-api';
+import { normName } from '../common/sheet-plan';
+import { ProfileEdit, ProfileFacts, num, phoneKey, planDone, planProfile, profileLayout } from '../common/profile-sheet';
+import { SheetSyncService } from './sheet-sync.service';
+
+const CFG_KEY = 'profile_sheet', STATE_KEY = 'profile_sheet_state';
+interface Cfg { spreadsheetId: string; tab: string; doneTab: string }
+const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ DAT' };
+const LAST_COL = 'BZ';
+
+/** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": chỉ khi quản trị bấm, sau khi xem trước. Không có lịch chạy tự động. */
+@Injectable()
+export class ProfileSheetService {
+  private writing = false;
+  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private progress: ProgressService, private sessions: SessionsService, private sync: SheetSyncService) {}
+
+  async config(): Promise<Cfg> { return { ...DEFAULTS, ...((await this.settings.get<Partial<Cfg>>(CFG_KEY, null)) ?? {}) }; }
+  async setConfig(u: AuthUser, b: any) {
+    const raw = String(b?.spreadsheetId ?? '').trim(), m = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(raw), id = m ? m[1] : raw;
+    if (id && !/^[A-Za-z0-9_-]{20,}$/.test(id)) throw new BadRequestException('ID Google Sheet không hợp lệ (dán đường dẫn hoặc đoạn mã giữa /d/ và /edit).');
+    const name = (v: unknown, d: string) => String(v ?? '').trim().slice(0, 100) || d;
+    const cfg: Cfg = { spreadsheetId: id, tab: name(b?.tab, DEFAULTS.tab), doneTab: name(b?.doneTab, DEFAULTS.doneTab) };
+    await this.settings.set(u, CFG_KEY, cfg);
+    await this.audit.log(u, 'config', 'sheet-ho-so', 0, 'Cấu hình sheet danh sách hồ sơ');
+    return cfg;
+  }
+
+  private async factsOf(ids: number[]): Promise<ProfileFacts[]> {
+    const students = await this.prisma.student.findMany({ where: { id: { in: ids } }, include: { course: { select: { title: true } } } as any }) as any[];
+    const out: ProfileFacts[] = [];
+    for (const st of students) {
+      const mine = { OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }] };
+      const rows = await this.prisma.session.findMany({
+        where: { OR: [{ type: { in: ['Lý thuyết', 'Thực hành'] }, ...mine }, ...(st.classId ? [{ type: 'Lý thuyết', classId: st.classId, studentId: null }] : [])] },
+        include: { attendance: { where: { studentId: st.id } }, participants: { where: { studentId: st.id } } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 500,
+      });
+      const lt: string[] = [], san: string[] = [], dat: { date: string; km: number }[] = [];
+      for (const s of rows) {
+        const att = s.attendance[0], date = dbToDate(s.date);
+        if (att?.attendanceStatus === 'vang' || s.participants.some((p) => p.kind === 'excluded')) continue;
+        if (s.type === 'Lý thuyết') lt.push(date);
+        else if (s.category === 'san_tho') san.push(date);
+        else if (s.category === 'duong_truong' && att?.attendanceStatus === 'co_mat') dat.push({ date, km: Number(att.distanceKm) });
+      }
+      const pr = await this.progress.forStudent(st.id), items = pr?.items ?? [];
+      const of = (loai: string) => items.find((x) => x.row.loai === loai), road = of('duong_truong'), night = of('ban_dem'), auto = of('xe_tu_dong');
+      const km = road?.row.don_vi === 'km' ? road.value : 0, hours = road?.hours ?? 0;
+      const ok = !!road?.ok && (!night || night.ok) && (!auto || auto.ok);
+      const gear = await this.sessions.gearOf(this.prisma, st.id);
+      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', lt: [...new Set(lt)], san: [...new Set(san)], dat,
+        summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
+        done: ok ? { course: st.course?.title ?? '', hang: `${st.licenseClass ?? ''}${gear === 'auto' ? ' số tự động' : gear === 'manual' ? ' số sàn' : ''}`.trim(), km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
+    }
+    return out;
+  }
+
+  private async build() {
+    const cfg = await this.config();
+    if (!cfg.spreadsheetId) throw new BadRequestException('Chưa nhập Google Sheet danh sách hồ sơ.');
+    const client = await this.sync.directClient();
+    const read = async (tab: string) => { try { return await client.values(cfg.spreadsheetId, tab, LAST_COL); } catch (e: any) { throw new BadRequestException(`Không đọc được tab "${tab}": ${String(e?.message ?? e)}`); } };
+    const grid = await read(cfg.tab), lay = profileLayout(grid);
+    if (typeof lay === 'string') throw new BadRequestException(lay);
+    // chỉ tính số liệu cho học viên có dòng trên sheet (khớp mã hoặc số điện thoại + tên)
+    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true } });
+    const keys = new Set<string>(), codes = new Set<number>();
+    for (let r = lay.data; r < grid.length; r++) {
+      keys.add(`${phoneKey(String(grid[r]?.[lay.phone] ?? ''))}|${normName(String(grid[r]?.[lay.name] ?? ''))}`);
+      if (lay.code >= 0) { const id = parseHvId(String(grid[r]?.[lay.code] ?? '').trim()); if (id) codes.add(id); }
+    }
+    const facts = await this.factsOf(all.filter((s) => codes.has(s.id) || keys.has(`${phoneKey(s.phone ?? '')}|${normName(s.fullName)}`)).map((s) => s.id));
+    const prev = ((await this.settings.get<Record<string, Record<string, string>>>(STATE_KEY, null)) ?? {}) as Record<string, Record<string, string>>;
+    const plan = planProfile(grid, lay, facts, prev[cfg.spreadsheetId] ?? {});
+    const matched = new Set(Object.keys(plan.state).map((k) => Number(k.split('|')[0])));
+    const done = planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id)));
+    if (done.issue) plan.issues.push(done.issue);
+    const revision = createHash('sha256').update(JSON.stringify([cfg, plan.edits, done.edits])).digest('hex').slice(0, 24);
+    return { cfg, client, prev, plan, done, revision };
+  }
+
+  private view(x: Awaited<ReturnType<ProfileSheetService['build']>>) {
+    const show = (e: ProfileEdit) => ({ row: e.row + 1, student: e.student, field: e.field, old: e.old, value: e.value });
+    return { revision: x.revision, matched: x.plan.matched, edits: [...x.plan.edits, ...x.done.edits].map(show), issues: x.plan.issues };
+  }
+  async preview() { return this.view(await this.build()); }
+
+  async write(u: AuthUser, revision: unknown) {
+    if (this.writing) throw new BadRequestException('Đang ghi, vui lòng chờ.');
+    this.writing = true;
+    try {
+      const x = await this.build();
+      if (x.revision !== String(revision ?? '')) throw new BadRequestException('Sheet hoặc dữ liệu đã thay đổi sau khi xem trước. Hãy bấm Xem trước lại.');
+      const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
+      await put(x.cfg.tab, x.plan.edits);
+      await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
+      await put(x.cfg.doneTab, x.done.edits);
+      const n = x.plan.edits.length + x.done.edits.length;
+      await this.audit.log(u, 'update', 'sheet-ho-so', 0, `Ghi ${n} ô sang sheet danh sách hồ sơ`);
+      return { ...this.view(x), written: n };
+    } finally { this.writing = false; }
+  }
+}
+
+@Controller('profile-sheet')
+export class ProfileSheetController {
+  constructor(private s: ProfileSheetService) {}
+  @AdminOnly() @Get() config() { return this.s.config(); }
+  @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b); }
+  @AdminOnly() @Post('preview') preview() { return this.s.preview(); }
+  @AdminOnly() @Post('write') write(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.write(u, b?.revision); }
+}
