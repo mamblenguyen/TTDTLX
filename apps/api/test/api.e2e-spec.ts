@@ -10,7 +10,9 @@ import { makeSanThoToken } from '../src/common/san-tho-link';
 import { addDays, nowVN } from '../src/common/time';
 import { JobsService } from '../src/jobs/jobs.service';
 import { PracticeService } from '../src/sessions/practice.service';
-import { BookingService } from '../src/booking/booking.service';
+import { BookingService, SETTINGS } from '../src/booking/booking.service';
+
+SETTINGS.linkHorizonDays = 30;   // các bài cũ đặt lịch xa hơn 10 ngày; giới hạn 10 ngày của link được kiểm riêng bên dưới
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { onSheetKick } from '../src/common/sheet-kick';
@@ -3156,7 +3158,7 @@ describe('Chờ xếp thực hành sau lý thuyết: danh sách, gợi ý giờ 
 
   it('gợi ý DAT khi còn thiếu giờ ban đêm: ưu tiên buổi tối', async () => {
     const g = await sched.get(`/api/practice/suggest/${sid}`).query({ loai: 'duong_truong', dur: 120 }).expect(200);
-    expect(g.body.suggestions[0]).toMatchObject({ start: '18:00', night: true });
+    expect(g.body.suggestions[0]).toMatchObject({ start: '17:30', night: true });
   });
 
   it('nhắc học viên phần còn thiếu: mỗi ngày một lần', async () => {
@@ -3440,12 +3442,12 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     await admin.put('/api/practice/config').send({ sanThoLinkAuto: false }).expect(200);
   });
 
-  it('MỘT BUỔI LÀ CẢ KHỐI: A, B, C cùng chọn sáng một ngày → chung một thầy, một xe, nguyên khối 7h30–11h; người thứ 4 sang thầy khác; chiều 13h–17h30, tối 18h–21h', async () => {
+  it('MỘT BUỔI LÀ CẢ KHỐI: A, B, C cùng chọn sáng một ngày → chung một thầy, một xe, nguyên khối 7h30–11h; người thứ 4 sang thầy khác; chiều 13h–17h, tối 17h30–20h30', async () => {
     const anon = () => request(app.getHttpServer()), mk = async (n: string) => { const st = await prisma.student.create({ data: { fullName: n, licenseClass: 'B', status: 'Đang học', curriculumSnapshot: { rows }, data: { theory: { mode: 'online', count: 6, startDate: d(-45), endDate: d(-3), endTime: '21:00', enrolledAt: '2026-10-02T01:00:00.000Z' } } } }); people.push(st.id); return st.id; };
     const ids4 = [await mk('Khối A'), await mk('Khối B'), await mk('Khối C'), await mk('Khối D')], toks = ids4.map((id) => makeSanThoToken(id, jwtSecret(), Date.now()).token);
     await admin.put('/api/practice/config').send({ sanThoLinkAuto: true, sanThoMax: 3 }).expect(200);
     const dd = (await anon().get(`/api/san-tho-public/${toks[0]}/days?cat=san_tho`).expect(200)).body.days as any[];
-    const blocks = dd.flatMap((x) => x.items.map((w: any) => w.start + '-' + w.end)); expect(blocks.every((b) => ['07:30-11:00', '13:00-17:30', '18:00-21:00'].includes(b))).toBe(true);   // chỉ ba khối chuẩn
+    const blocks = dd.flatMap((x) => x.items.map((w: any) => w.start + '-' + w.end)); expect(blocks.every((b) => ['07:30-11:00', '13:00-17:00', '17:30-20:30'].includes(b))).toBe(true);   // chỉ ba khối chuẩn
     const rich = [...dd].sort((x, y) => (y.items.find((w: any) => w.start === '07:30')?.options.length ?? 0) - (x.items.find((w: any) => w.start === '07:30')?.options.length ?? 0))[0], day = rich.date;
     const r: any[] = []; for (const t of toks) r.push((await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day}|sang`] }).expect(201)).body.results[0]);
     expect(r[0]).toMatchObject({ ok: true, official: true, start: '07:30', end: '11:00', members: 1 });
@@ -3467,6 +3469,14 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     expect(again.ok).toBe(false); expect(again.message).toContain('đã có lịch');   // A đã có buổi sáng này, không xếp thêm chồng lên
     const far = (await anon().post(`/api/san-tho-public/${toks[0]}/book-parts`).send({ cat: 'san_tho', parts: [`${d(40)}|sang`] }).expect(201)).body.results[0];
     expect(far.ok).toBe(false); expect(far.message).toContain('30 ngày');
+    SETTINGS.linkHorizonDays = 10;   // mặc định thật: link chỉ xếp trước 10 ngày (ứng dụng học viên vẫn 30 ngày)
+    try {
+      expect((await anon().get(`/api/san-tho-public/${toks[0]}?cat=san_tho`).expect(200)).body.until).toBe(d(10));
+      const near = (await anon().get(`/api/san-tho-public/${toks[0]}/days?cat=san_tho`).expect(200)).body.days as any[];
+      expect(near.length).toBeGreaterThan(0); expect(near.every((x) => x.date <= d(10))).toBe(true);
+      const out = (await anon().post(`/api/san-tho-public/${toks[0]}/book-parts`).send({ cat: 'san_tho', parts: [`${d(11)}|sang`] }).expect(201)).body.results[0];
+      expect(out.ok).toBe(false); expect(out.message).toContain('10 ngày');
+    } finally { SETTINGS.linkHorizonDays = 30; }
     const dayB = dd.find((x) => x.date !== day && x.items.some((w: any) => w.start === '13:00' && w.options.length >= 2));
     if (dayB) {
       const spy = jest.spyOn(BookingService.prototype, 'review').mockRejectedValueOnce(new Error('lỗi giả lập khi duyệt'));
@@ -3480,7 +3490,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       } finally { spy.mockRestore(); }
     }
     // chiều / tối: đúng khối của buổi đó (nếu còn thầy rảnh)
-    for (const [k, a, b] of [['chieu', '13:00', '17:30'], ['toi', '18:00', '21:00']] as const) {
+    for (const [k, a, b] of [['chieu', '13:00', '17:00'], ['toi', '17:30', '20:30']] as const) {
       const dday = dd.find((x) => x.items.some((w: any) => w.start === a && w.end === b)); if (!dday) continue;
       const out = (await anon().post(`/api/san-tho-public/${toks[0]}/book-parts`).send({ cat: 'san_tho', parts: [`${dday.date}|${k}`] }).expect(201)).body.results[0];
       expect(out).toMatchObject({ ok: true, start: a, end: b });
@@ -3639,15 +3649,15 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       expect(saved.ranges).toEqual([{ from: D, to: D, part: 'all', reason: 'xe hỏng' }]); expect(saved.affected.map((a: any) => a.id)).toEqual([onD]);   // chỉ buổi ngày D bị ảnh hưởng
       expect((await admin.get(`/api/vehicles/${v}/off`).expect(200)).body.ranges).toHaveLength(1); expect((await admin.get('/api/vehicles').expect(200)).body.find((x: any) => x.id === v).offCount).toBe(1);
       // cả ngày D bị chặn mọi buổi; ngày liền trước và liền sau vẫn xếp được
-      for (const [a, b] of [['07:30', '11:00'], ['13:00', '17:30'], ['18:00', '21:00']]) { const r = await chk(D, a, b); expect(r.ok).toBe(false); expect(r.message).toMatch(/tạm tắt/); }
-      expect((await chk(D1, '13:00', '17:30')).ok).toBe(true);
+      for (const [a, b] of [['07:30', '11:00'], ['13:00', '17:00'], ['17:30', '20:30']]) { const r = await chk(D, a, b); expect(r.ok).toBe(false); expect(r.message).toMatch(/tạm tắt/); }
+      expect((await chk(D1, '13:00', '17:00')).ok).toBe(true);
       // tắt theo buổi (chỉ chiều ngày D2): sáng ngày D2 vẫn xếp được ở mức xe (xe chỉ trùng buổi sáng đã có nên dùng giờ khác)
       await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [{ from: D2, to: D2, part: 'chieu' }] }).expect(200);
-      const rc = await chk(D2, '13:00', '17:30'); expect(rc.ok).toBe(false); expect(rc.message).toMatch(/buổi chiều/);
-      expect((await chk(D2, '18:00', '21:00')).ok).toBe(true);   // tối ngày D2 không bị tắt
-      expect((await chk(D, '13:00', '17:30')).ok).toBe(true);   // ngày D đã gỡ lịch tắt
+      const rc = await chk(D2, '13:00', '17:00'); expect(rc.ok).toBe(false); expect(rc.message).toMatch(/buổi chiều/);
+      expect((await chk(D2, '17:30', '20:30')).ok).toBe(true);   // tối ngày D2 không bị tắt
+      expect((await chk(D, '13:00', '17:00')).ok).toBe(true);   // ngày D đã gỡ lịch tắt
       // xóa hết lịch tắt: xếp lại bình thường
-      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [] }).expect(200); expect((await chk(D2, '13:00', '17:30')).ok).toBe(true);
+      await admin.patch(`/api/vehicles/${v}/off`).send({ ranges: [] }).expect(200); expect((await chk(D2, '13:00', '17:00')).ok).toBe(true);
     } finally { await prisma.session.deleteMany({ where: { vehicleId: v } }); await prisma.staff.deleteMany({ where: { id: t } }); await prisma.vehicle.deleteMany({ where: { id: v } }); }
   });
 
@@ -3716,7 +3726,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       expect(bad).toEqual([]);
       // 3) nhóm tối đa 3; thầy và xe đúng hạng của mọi học viên trong buổi; đúng khối giờ
       const licOf = new Map(pop.map((x) => [x.id, x.lic]));
-      for (const x of ss) { const m = membersOf(x); expect(m.length).toBeLessThanOrEqual(3); expect(['07:30-11:00', '13:00-17:30', '18:00-21:00']).toContain(`${x.startTime}-${x.endTime}`); for (const id of m) { const lic = licOf.get(id); if (!lic) continue; if (x.vehicle?.licenseClass) expect(x.vehicle.licenseClass).toBe(lic); if (x.teacher?.specialty) expect(String(x.teacher.specialty)).toMatch(new RegExp(`\\b${lic}\\b|tất cả`, 'i')); } }   // xe (nếu có khai hạng) và thầy phải đúng hạng của từng học viên trong buổi
+      for (const x of ss) { const m = membersOf(x); expect(m.length).toBeLessThanOrEqual(3); expect(['07:30-11:00', '13:00-17:00', '17:30-20:30']).toContain(`${x.startTime}-${x.endTime}`); for (const id of m) { const lic = licOf.get(id); if (!lic) continue; if (x.vehicle?.licenseClass) expect(x.vehicle.licenseClass).toBe(lic); if (x.teacher?.specialty) expect(String(x.teacher.specialty)).toMatch(new RegExp(`\\b${lic}\\b|tất cả`, 'i')); } }   // xe (nếu có khai hạng) và thầy phải đúng hạng của từng học viên trong buổi
       // 4) hạn mức: không ai vượt số buổi còn đăng ký được; người không đủ điều kiện không có buổi hay đề nghị nào
       const per = new Map<number, number>(); for (const r of okReq) per.set(r.studentId, (per.get(r.studentId) ?? 0) + 1);
       for (const x of pop) { expect(per.get(x.id) ?? 0).toBeLessThanOrEqual(x.quota); if (x.quota === 0) expect(reqs.filter((r) => r.studentId === x.id)).toEqual([]); }

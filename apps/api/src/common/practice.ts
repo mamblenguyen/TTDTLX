@@ -110,8 +110,8 @@ export const PRACTICE_CONFIG_KEY = 'practice_config';
 /** Link đăng ký sân thô của học viên: một BUỔI là cả khối giờ cố định, một thầy + một xe phụ trách, các học viên (tối đa sanThoMax) chia nhau học trong khối. */
 export const SAN_THO_BLOCKS = [
   { key: 'sang', label: 'Sáng', start: '07:30', end: '11:00', time: '7h30–11h' },
-  { key: 'chieu', label: 'Chiều', start: '13:00', end: '17:30', time: '13h–17h30' },
-  { key: 'toi', label: 'Tối', start: '18:00', end: '21:00', time: '18h–21h' },
+  { key: 'chieu', label: 'Chiều', start: '13:00', end: '17:00', time: '13h–17h' },
+  { key: 'toi', label: 'Tối', start: '17:30', end: '20:30', time: '17h30–20h30' },
 ] as const;
 export function normalizePracticeConfig(raw: unknown): PracticeConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {};
@@ -132,8 +132,8 @@ export function sanThoInfo(items: ProgressItem[]): SanThoInfo | null {
 export const sanThoOpen = (info: SanThoInfo | null, want: SanThoWant) => !!info && want !== 'no' && !info.complete;
 export const sanThoText = (info: SanThoInfo) => `Sân thô (tự chọn): đã học ${String(Math.round(info.done * 10) / 10).replace('.', ',')}/${info.min}${info.max > info.min ? '–' + info.max : ''} buổi`;
 
-/** Các giờ bắt đầu thử: ban ngày 07:00–17:00 mỗi giờ; cần chạy ban đêm thì thêm 18:00, 19:00 và ưu tiên trước. */
+/** Các giờ bắt đầu thử: ban ngày 07:00–17:00 mỗi giờ; cần chạy ban đêm thì thêm 17:30, 18:00, 19:00 và ưu tiên trước. */
 export function startTimesFor(night: boolean): string[] {
   const day = ['07:00', '08:00', '09:00', '10:00', '13:00', '14:00', '15:00', '16:00', '17:00'];
-  return night ? ['18:00', '19:00', ...day] : day;
+  return night ? ['17:30', '18:00', '19:00', ...day] : day;
 }

@@ -85,7 +85,7 @@ export class SanThoPublicService {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     if (token === DEMO_TOKEN) return demoInfo(CAT);
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
-    const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
+    const today = nowVN().date, until = addDays(today, SETTINGS.linkHorizonDays);
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
@@ -164,7 +164,7 @@ export class SanThoPublicService {
   async days(token: string, catIn: unknown, from: string, to?: string) {
     const CAT = this.catOf(catIn);
     if (token === DEMO_TOKEN) return demoDays(CAT, from, to);
-    const u = await this.userOf(token), today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
+    const u = await this.userOf(token), today = nowVN().date, until = addDays(today, SETTINGS.linkHorizonDays);
     const start = isDate(from) && from >= today ? from : today;
     const dates: string[] = [];
     const cap = isDate(to ?? '') && to! >= start ? MAX_DAYS_RANGE : DAYS_PER_PAGE, last = isDate(to ?? '') && to! >= start ? (to! < until ? to! : until) : until;
@@ -232,8 +232,8 @@ export class SanThoPublicService {
     const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date, CAT), row = raw.rows.find((x: any) => x.start === b?.start);
     const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
     if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException(`Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp ${LINK_CATS[CAT].label}. Vui lòng liên hệ trung tâm.`);
-    if (/ngày tới|30 ngày/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.horizonDays} ngày tới).`);
-    if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.horizonDays} ngày tới).`);
+    if (/ngày tới/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.linkHorizonDays} ngày tới).`);
+    if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.linkHorizonDays} ngày tới).`);
     const cells = Object.values(row.cells ?? {}) as any[];
     if (cells.length && cells.every((c) => c.reason === 'Bạn đã có lịch')) throw new BadRequestException(`Bạn đã có lịch học trùng với ${name.toLowerCase()} (đã đăng ký hoặc có buổi khác). Hãy chọn buổi khác.`);
   }

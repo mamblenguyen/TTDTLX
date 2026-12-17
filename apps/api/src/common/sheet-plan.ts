@@ -89,7 +89,7 @@ export const LEAVE_RANGE: Record<Period, [string, string]> = { sang: ['00:00', '
 export const isLeaveText = (cell: string): boolean => String(cell ?? '').split('\n').some((l) => l.trim().length > 0 && l.trim().length <= 40 && /^nghi(\s|$|[.,:;!-])/.test(normName(l)));
 export interface LeaveFound { teacher: string; date: string; from: string; to: string; periods: Period[] }
 /** Giờ làm việc của từng buổi (khối sân thô): khung nghỉ "phủ" buổi khi bao trọn khối này. */
-export const PERIOD_BLOCK: Record<Period, [string, string]> = { sang: ['07:30', '11:00'], chieu: ['13:00', '17:30'], toi: ['18:00', '21:00'] };
+export const PERIOD_BLOCK: Record<Period, [string, string]> = { sang: ['07:30', '11:00'], chieu: ['13:00', '17:00'], toi: ['17:30', '20:30'] };
 const PERIODS: Period[] = ['sang', 'chieu', 'toi'];
 const hmMin = (t: string): number => (+String(t).slice(0, 2)) * 60 + (+String(t).slice(3, 5));
 /** Khung giờ [from, to] có bao trọn khối làm việc của buổi p không. */

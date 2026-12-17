@@ -40,7 +40,7 @@ describe('gợi ý giờ rảnh', () => {
   });
   it('cần giờ xe số tự động thì ưu tiên xe tự động; buổi tối được đánh dấu', () => {
     const s = suggestSlots({ ...base, days: ['2026-12-07'], startTimes: startTimesFor(true), perDay: 1, preferAuto: true, teachers: [teacher(1, 'A')], vehicles: [vehicle(3, 'Sàn'), vehicle(4, 'Tự động', { auto: true })] } as any);
-    expect(s[0]).toMatchObject({ start: '18:00', plate: 'Tự động', night: true, auto: true });
+    expect(s[0]).toMatchObject({ start: '17:30', plate: 'Tự động', night: true, auto: true });
     expect(isNight('07:00', '09:00')).toBe(false); expect(isNight('17:00', '19:00')).toBe(true);
   });
 });
