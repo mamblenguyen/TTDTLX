@@ -268,4 +268,28 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
     const after = await prisma.session.findUniqueOrThrow({ where: { id: s.id } });
     expect(after.startTime).toBe('08:00'); expect(after.requestId).toBe(s.requestId); expect(after.requestId).toBeTruthy(); expect(await lines()).toBe(2);
   });
+
+  it('buổi DAT ghép: người đặt trước được báo; tách một người thì đơn đi theo, hủy không đụng buổi người còn lại', async () => {
+    const course = (await prisma.course.create({ data: { title: 'B số sàn (tách)', licenseClass: 'B', curriculum: [] } as any })).id;
+    const x = await hvWith('Tách Một', course), y = await hvWith('Tách Hai', course), day = d(5);
+    await app.get(SettingsService).set(null, 'practice_config', { sanThoLinkAuto: true, datMax: 2 });
+    for (const hv of [x, y]) await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day}|toi`] }).expect(201);
+    const s = await prisma.session.findFirstOrThrow({ where: { category: 'duong_truong', date: dateToDb(day), participants: { some: { studentId: x } } }, include: { participants: true } });
+    expect(await prisma.sessionParticipant.count({ where: { sessionId: s.id, kind: 'participant' } })).toBe(2);
+    const told = async (id: number) => prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: id, title: { contains: 'thêm bạn học ghép' } } });
+    expect(await told(x)).toBe(1); expect(await told(y)).toBe(0);
+    const rq = await prisma.request.findFirstOrThrow({ where: { studentId: y, status: 'approved', makeupSessionId: s.id } });
+    const rev = (await sched.get(`/api/calendar/event?id=${s.id}`).expect(200)).body;
+    await sched.post('/api/calendar/write').send({ calendar_action: 'move_student', id: s.id, student_id: y, revision: (rev.event ?? rev).revision, ngay: d(6), gio_bat_dau: '08:00', gio_ket_thuc: '11:00' }).expect(201);
+    const moved = await prisma.request.findUniqueOrThrow({ where: { id: rq.id } }); expect(moved.makeupSessionId).not.toBe(s.id);
+    await sched.post(`/api/booking/auto/${rq.id}/cancel`).expect(201);
+    expect(await prisma.session.findUnique({ where: { id: s.id } })).toBeTruthy(); expect(await prisma.session.findUnique({ where: { id: moved.makeupSessionId! } })).toBeNull();
+    // đơn cũ còn trỏ vào buổi mà học viên không còn (dữ liệu trước bản sửa): không được xóa buổi của người khác
+    await prisma.request.update({ where: { id: rq.id }, data: { status: 'approved', makeupSessionId: s.id } });
+    await sched.post(`/api/booking/auto/${rq.id}/cancel`).expect(400);
+    expect(await prisma.session.findUnique({ where: { id: s.id } })).toBeTruthy();
+    // liên kết trên buổi đã mất từ trước: sheet LLV vẫn ghi dòng nhờ đơn đăng ký
+    await prisma.session.update({ where: { id: s.id }, data: { requestId: null } });
+    expect((await app.get(SheetSyncService).desired(day, day)).filter((l) => l.id.startsWith(`${s.id}:`)).length).toBe(1);
+  });
 });

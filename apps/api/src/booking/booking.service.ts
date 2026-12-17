@@ -404,6 +404,7 @@ export class BookingService {
       const st = await tx.student.findUnique({ where: { id: r.studentId } });
       let sessionId = 0;
       const joinTo = p.kind === 'book' && joinsBooking(p.hang_muc) ? (await this.groupSlot(tx, slot, p.hang_muc, r.studentId, id)).group : null;
+      const datMates: number[] = joinTo && p.hang_muc === DAT ? joinTo.members : [];
       if (joinTo) {
         sessionId = await this.sessions.joinGroupTx(tx, u, joinTo.id, r.studentId);   // ghép vào buổi đã có
       } else if (p.kind === 'book') {
@@ -418,7 +419,7 @@ export class BookingService {
       }
       p.approval_stage = 'complete'; p.session_id = sessionId; p.history.push({ at: now, event: 'Đã cập nhật lịch chính thức' });
       await save('approved', { makeupSessionId: sessionId });
-      return { kind: 'done' as const, r, p, sessionId };
+      return { kind: 'done' as const, r, p, sessionId, datMates };
     });
     const { r, p } = result as { r: any; p: Proposal }; const label = p.to ? await this.slotLabel(p.to) : '';
     if (opts.silent && result.kind !== 'done') { /* tự xếp: nơi gọi tự xử lý, không gửi tin trung gian */ }
@@ -426,6 +427,7 @@ export class BookingService {
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
     else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
+    if (result.kind === 'done') for (const sid of result.datMates) await this.notify.send('hoc_vien', sid, 'schedule', 'Buổi DAT của bạn có thêm bạn học ghép', `${label}. Hai học viên chia nhau giờ chạy trong buổi.`, `bk-${id}-ghep-${sid}`).catch(() => false);
     if (result.kind === 'done') kickSheetSync();   // buổi mới thành chính thức → ghi sang Google Sheet (nếu đã bật)
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
     return { ok: true, result: result.kind, sessionId: (result as any).sessionId as number | undefined, errors: (result as any).errors as string[] | undefined };
@@ -464,7 +466,8 @@ export class BookingService {
     const sess = await this.prisma.session.findMany({ where: { id: { in: rows.map((r) => r.makeupSessionId ?? 0).filter(Boolean) as number[] } }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } }, attendance: { select: { id: true } } } });
     const byId = new Map(sess.map((x: any) => [x.id, x]));
     return rows.map((r) => {
-      const x: any = byId.get(r.makeupSessionId ?? 0), p: any = r.proposedData;
+      const found: any = byId.get(r.makeupSessionId ?? 0), p: any = r.proposedData;
+      const x: any = found && (found.studentId === r.studentId || membersOf(found).includes(r.studentId)) ? found : undefined;   // học viên không còn trong buổi = coi như buổi của họ đã hủy
       const date = x ? dbToDate(x.date) : p.to.ngay, start = x?.startTime ?? p.to.gio_bat_dau, end = x?.endTime ?? p.to.gio_ket_thuc;
       const members = x ? new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)]).size : 0;
       return { id: r.id, studentId: r.studentId, studentName: r.student?.fullName ?? '', sessionId: x?.id ?? null, cancelled: !x, date, start, end, teacherId: x?.teacherId ?? null, teacherName: x?.teacher?.fullName ?? '', vehicleId: x?.vehicleId ?? null, vehicle: x?.vehicle?.plateNumber ?? '', members, locked: !!x && (x.attendance.length > 0 || (ts(date, start) <= Date.now())), at: r.updatedAt };
@@ -477,6 +480,7 @@ export class BookingService {
     if (!r || r.requestType !== 'booking' || r.status !== 'approved' || p?.auto !== true || !r.makeupSessionId) throw new NotFoundException('Không tìm thấy buổi tự xếp này.');
     const s = await this.prisma.session.findUnique({ where: { id: r.makeupSessionId }, include: { participants: true, attendance: { select: { id: true } } } });
     if (!s) throw new BadRequestException('Buổi này đã bị hủy.');
+    if (!membersOf(s).includes(r.studentId)) throw new BadRequestException('Học viên không còn trong buổi này (đã được chuyển hoặc bỏ). Xem lại ở trang Lịch học.');
     const date = dbToDate(s.date);
     if (s.attendance.length || ts(date, s.startTime) <= Date.now()) throw new BadRequestException('Buổi đã diễn ra hoặc đã điểm danh, không đổi được.');
     return { r, p, s, date };
