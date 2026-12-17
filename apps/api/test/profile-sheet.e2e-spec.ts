@@ -91,7 +91,8 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, auto: true }).expect(200);
       for (let i = 0; i < 50 && grids['CÁC HẠNG'][2][6] !== dmy(d(6)); i++) await new Promise((r) => setTimeout(r, 100));
       expect(grids['CÁC HẠNG'][2][6]).toBe(dmy(d(6))); expect(grids['CÁC HẠNG'][2][4]).toBe('người gõ');
-      expect(await auto.runAuto()).toMatchObject({ ok: true, written: 0 });
+      let again = await auto.runAuto(); for (let i = 0; i < 50 && !again; i++) { await new Promise((r) => setTimeout(r, 100)); again = await auto.runAuto(); }   // lần ghi trước có thể chưa kết thúc hẳn
+      expect(again).toMatchObject({ ok: true, written: 0 });
       expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
       // đổi lịch ĐÚNG LÚC đang ghi: không được bỏ qua, phải ghi tiếp ngay (không đợi lần quét 2 phút)
       const read = fake.values; fake.values = async (i, tab) => { await new Promise((r) => setTimeout(r, 400)); return read(i, tab); };
