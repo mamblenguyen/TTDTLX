@@ -102,7 +102,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const khoa = st.class?.name ?? (st.licenseClass === 'B' && gear ? (gear === 'auto' ? 'Bstd' : 'Bss') : st.licenseClass ?? '');
       out.push({ id: st.id, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
-        done: ok ? { course: st.course?.title ?? '', hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
+        done: ok ? { course: khoa, hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
     return out;
   }
