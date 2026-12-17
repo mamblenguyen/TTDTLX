@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Injectable, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown, Post, Put } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings.service';
@@ -11,18 +11,44 @@ import { dbToDate } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
 import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, planDone, planProfile, profileLayout } from '../common/profile-sheet';
+import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
 const CFG_KEY = 'profile_sheet', STATE_KEY = 'profile_sheet_state';
-interface Cfg { spreadsheetId: string; tab: string; doneTab: string; columns: string[] }
-const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ DAT', columns: DEFAULT_COLUMNS };
+interface Cfg { spreadsheetId: string; tab: string; doneTab: string; columns: string[]; auto: boolean }
+export interface ProfileStatus { at: string; ok: boolean; written: number; error: string }
+const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ DAT', columns: DEFAULT_COLUMNS, auto: false };
+const STATUS_KEY = 'profile_sheet_status';
+const SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (tự ghi sheet hồ sơ)', username: 'sheet-ho-so', superAdmin: false, modulePermissions: null };
 const LAST_COL = 'BZ';
 
-/** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": chỉ khi quản trị bấm, sau khi xem trước. Không có lịch chạy tự động. */
+/** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": bấm tay (xem trước rồi ghi), hoặc bật "tự ghi" để chạy khi lịch đổi và mỗi 2 phút. */
 @Injectable()
-export class ProfileSheetService {
-  private writing = false;
+export class ProfileSheetService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private writing = false; private timers: NodeJS.Timeout[] = []; private kickT: NodeJS.Timeout | null = null; private log = new Logger('ProfileSheet');
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private progress: ProgressService, private sessions: SessionsService, private sync: SheetSyncService) {}
+
+  onApplicationBootstrap() {
+    if (process.env.JOBS_DISABLED === '1' || process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID) return;
+    onProfileKick(() => { if (!this.kickT) this.kickT = setTimeout(() => { this.kickT = null; void this.runAuto(); }, 5_000); });
+    this.timers.push(setTimeout(() => void this.runAuto(), 60_000), setInterval(() => void this.runAuto(), 120_000));
+  }
+  onApplicationShutdown() { onProfileKick(null); for (const t of this.timers) clearTimeout(t); if (this.kickT) clearTimeout(this.kickT); }
+
+  /** Tự ghi (không cần duyệt) khi đã bật: cùng quy tắc an toàn như bấm tay. Lỗi chỉ ghi lại để xem trên CMS, không ảnh hưởng nghiệp vụ. */
+  async runAuto(): Promise<ProfileStatus | null> {
+    if (this.writing) return null;
+    const c = await this.config();
+    if (!c.auto || !c.spreadsheetId) return null;
+    this.writing = true;
+    let status: ProfileStatus;
+    try { status = { at: new Date().toISOString(), ok: true, written: await this.apply(SYSTEM, await this.build()), error: '' }; }
+    catch (e: any) { status = { at: new Date().toISOString(), ok: false, written: 0, error: String(e?.message ?? e).slice(0, 300) }; this.log.warn(status.error); }
+    finally { this.writing = false; }
+    await this.settings.set(null, STATUS_KEY, status).catch(() => undefined);
+    return status;
+  }
+  async overview() { return { ...(await this.config()), last: await this.settings.get<ProfileStatus>(STATUS_KEY, null) }; }
 
   async config(): Promise<Cfg> { return { ...DEFAULTS, ...((await this.settings.get<Partial<Cfg>>(CFG_KEY, null)) ?? {}) }; }
   async setConfig(u: AuthUser, b: any) {
@@ -31,9 +57,11 @@ export class ProfileSheetService {
     const name = (v: unknown, d: string) => String(v ?? '').trim().slice(0, 100) || d;
     const prev = await this.config();
     const columns = Array.isArray(b?.columns) ? PROFILE_COLUMNS.map((c) => c.key as string).filter((k) => b.columns.includes(k)) : prev.columns;
-    const cfg: Cfg = { spreadsheetId: id, tab: name(b?.tab, prev.tab), doneTab: name(b?.doneTab, prev.doneTab), columns };
+    const auto = b?.auto === undefined ? prev.auto : b.auto === true || b.auto === 'true';
+    const cfg: Cfg = { spreadsheetId: id, tab: name(b?.tab, prev.tab), doneTab: name(b?.doneTab, prev.doneTab), columns, auto };
     await this.settings.set(u, CFG_KEY, cfg);
     await this.audit.log(u, 'config', 'sheet-ho-so', 0, 'Cấu hình sheet danh sách hồ sơ');
+    if (cfg.auto) void this.runAuto();
     return cfg;
   }
 
@@ -98,18 +126,23 @@ export class ProfileSheetService {
   }
   async preview() { return this.view(await this.build()); }
 
+  private async apply(u: AuthUser, x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<number> {
+    const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
+    await put(x.cfg.tab, x.plan.edits);
+    if (x.plan.edits.length) await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
+    await put(x.cfg.doneTab, x.done.edits);
+    const n = x.plan.edits.length + x.done.edits.length;
+    if (n) await this.audit.log(u, 'update', 'sheet-ho-so', 0, `Ghi ${n} ô sang sheet danh sách hồ sơ`);
+    return n;
+  }
+
   async write(u: AuthUser, revision: unknown) {
     if (this.writing) throw new BadRequestException('Đang ghi, vui lòng chờ.');
     this.writing = true;
     try {
       const x = await this.build();
       if (x.revision !== String(revision ?? '')) throw new BadRequestException('Sheet hoặc dữ liệu đã thay đổi sau khi xem trước. Hãy bấm Xem trước lại.');
-      const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
-      await put(x.cfg.tab, x.plan.edits);
-      await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
-      await put(x.cfg.doneTab, x.done.edits);
-      const n = x.plan.edits.length + x.done.edits.length;
-      await this.audit.log(u, 'update', 'sheet-ho-so', 0, `Ghi ${n} ô sang sheet danh sách hồ sơ`);
+      const n = await this.apply(u, x);
       return { ...this.view(x), written: n };
     } finally { this.writing = false; }
   }
@@ -118,7 +151,7 @@ export class ProfileSheetService {
 @Controller('profile-sheet')
 export class ProfileSheetController {
   constructor(private s: ProfileSheetService) {}
-  @AdminOnly() @Get() config() { return this.s.config(); }
+  @AdminOnly() @Get() config() { return this.s.overview(); }
   @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b); }
   @AdminOnly() @Post('preview') preview() { return this.s.preview(); }
   @AdminOnly() @Post('write') write(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.write(u, b?.revision); }
