@@ -15,7 +15,7 @@ import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kind
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
 import { kickSheetSync } from '../common/sheet-kick';
-export const SETTINGS = { leadMinutes: 120, horizonDays: 30, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
+export const SETTINGS = { leadMinutes: 120, horizonDays: 30, linkHorizonDays: 10, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
 const PRACTICE = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'];
 const SAN_THO = 'san_tho';
 const ts = (date: string, time: string) => new Date(`${date}T${time}:00+07:00`).getTime();
@@ -141,8 +141,8 @@ export class BookingService {
   /** Bảng giờ theo giáo viên cho 1 ngày: mỗi ô còn trống hoặc lý do không chọn được. source > 0: đổi giờ buổi đó. */
   async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string; blocks?: { start: string; end: string }[] }) {
     const studentId = u.entityId; const source = Number(q.source ?? 0);
-    const today = nowVN().date, until = addDays(today, SETTINGS.horizonDays);
-    if (!isDate(q.date) || q.date < today || q.date > until) return { teachers: [], rows: [], slots: [], message: `Chỉ chọn được trong ${SETTINGS.horizonDays} ngày tới.` };
+    const today = nowVN().date, days = q.blocks ? SETTINGS.linkHorizonDays : SETTINGS.horizonDays, until = addDays(today, days);   // blocks = link riêng: xếp trước ít ngày hơn ứng dụng
+    if (!isDate(q.date) || q.date < today || q.date > until) return { teachers: [], rows: [], slots: [], message: `Chỉ chọn được trong ${days} ngày tới.` };
     let duration = Number(q.duration ?? 0); let cur: any = null;
     if (source) {
       cur = await this.prisma.session.findUnique({ where: { id: source } });

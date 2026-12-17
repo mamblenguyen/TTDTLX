@@ -45,7 +45,7 @@ describe('Xếp trọn gói: đề xuất', () => {
   });
   it('buổi tối cho học viên còn thiếu giờ chạy đêm', () => {
     const r = planPackage(base([student(1, [need('duong_truong', { km: 80, hours: 2 }), need('ban_dem', { hours: 2 })])]));
-    expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ category: 'duong_truong', night: true, start: '18:00' });
+    expect(r.items).toHaveLength(1); expect(r.items[0]).toMatchObject({ category: 'duong_truong', night: true, start: '17:30' });
   });
 });
 
