@@ -73,7 +73,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
   }
 
   private async factsOf(ids: number[]): Promise<ProfileFacts[]> {
-    const students = await this.prisma.student.findMany({ where: { id: { in: ids } }, include: { course: { select: { title: true } } } as any }) as any[];
+    const students = await this.prisma.student.findMany({ where: { id: { in: ids } }, include: { course: { select: { title: true } }, class: { select: { name: true } } } as any }) as any[];
     const out: ProfileFacts[] = [];
     for (const st of students) {
       const mine = { OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }] };
@@ -98,9 +98,11 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const theory = (st.data as any)?.theory?.mode, mode = theory === 'online' ? 'Online' : theory === 'offline' ? 'Trực tiếp' : '';
       const pays = await this.prisma.payment.findMany({ where: { studentId: st.id }, select: { receiptCode: true, amount: true, paidDate: true, data: true }, orderBy: { id: 'asc' } });
       const hp = tuitionCells(pays.map((p) => ({ code: p.receiptCode, amount: Number(p.amount), date: dbToDate(p.paidDate), note: String((p.data as any)?.note ?? ''), original: String((p.data as any)?.original_receipt ?? '') })), (st.data as any)?.openingPaid, (st.data as any)?.paidLegacy);
-      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      const paidBefore = Number((st.data as any)?.openingPaid) > 0 || Number((st.data as any)?.paidLegacy) > 0;
+      const khoa = st.class?.name ?? (st.licenseClass === 'B' && gear ? (gear === 'auto' ? 'Bstd' : 'Bss') : st.licenseClass ?? '');
+      out.push({ id: st.id, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
-        done: ok ? { course: st.course?.title ?? '', hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
+        done: ok ? { course: khoa, hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
     return out;
   }
@@ -113,14 +115,27 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const grid = await read(cfg.tab), lay = profileLayout(grid);
     if (typeof lay === 'string') throw new BadRequestException(lay);
     // chỉ tính số liệu cho học viên có dòng trên sheet (khớp mã hoặc số điện thoại + tên)
-    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true } });
+    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, status: true, data: true } });
     const keys = new Set<string>(), codes = new Set<number>();
     for (let r = lay.data; r < grid.length; r++) {
       keys.add(`${phoneKey(String(grid[r]?.[lay.phone] ?? ''))}|${normName(String(grid[r]?.[lay.name] ?? ''))}`);
       if (lay.code >= 0) { const id = parseHvId(String(grid[r]?.[lay.code] ?? '').trim()); if (id) codes.add(id); }
     }
-    const facts = await this.factsOf(all.filter((s) => codes.has(s.id) || keys.has(`${phoneKey(s.phone ?? '')}|${normName(s.fullName)}`)).map((s) => s.id));
     const prev = ((await this.settings.get<Record<string, Record<string, string>>>(STATE_KEY, null)) ?? {}) as Record<string, Record<string, string>>;
+    // chỉ tính số liệu cho người đã có dòng trên sheet và (khi bật tự thêm dòng) người đang học có lịch/đã đóng tiền mà sheet chưa có
+    const onSheet = (s: { id: number; fullName: string; phone: string | null }) => codes.has(s.id) || keys.has(`${phoneKey(s.phone ?? '')}|${normName(s.fullName)}`);
+    const wanted = new Set(all.filter(onSheet).map((s) => s.id));
+    if (cfg.columns.includes('row')) {
+      const fresh = all.filter((s) => s.status === 'Đang học' && !onSheet(s) && !(prev[cfg.spreadsheetId] ?? {})[`${s.id}|row`]), ids = fresh.map((s) => s.id);
+      const active = new Set<number>([
+        ...(await this.prisma.sessionParticipant.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId),
+        ...(await this.prisma.session.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId!),
+        ...(await this.prisma.payment.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId),
+      ]);
+      const before = (s: any) => Number(s.data?.openingPaid) > 0 || Number(s.data?.paidLegacy) > 0;
+      for (const x of fresh) if (active.has(x.id) || before(x)) wanted.add(x.id);
+    }
+    const facts = await this.factsOf([...wanted]);
     const plan = planProfile(grid, lay, facts, prev[cfg.spreadsheetId] ?? {}, cfg.columns);
     const matched = new Set(plan.ids);
     const done = cfg.columns.includes('done') ? planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id))) : { edits: [] as ProfileEdit[], issue: '' };
