@@ -10,7 +10,7 @@ import { AuthUser } from '../auth/access';
 import { dbToDate } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
-import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, planDone, planProfile, profileLayout } from '../common/profile-sheet';
+import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout } from '../common/profile-sheet';
 import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
@@ -78,7 +78,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     for (const st of students) {
       const mine = { OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }] };
       const rows = await this.prisma.session.findMany({
-        where: { OR: [{ type: { in: ['Lý thuyết', 'Thực hành'] }, ...mine }, ...(st.classId ? [{ type: 'Lý thuyết', classId: st.classId, studentId: null }] : [])] },
+        where: { OR: [{ type: { in: ['Lý thuyết', 'Thực hành'] }, ...mine }, ...(st.classId ? [{ type: 'Lý thuyết', classId: st.classId, studentId: null, ...(st.classJoinedAt ? { date: { gte: st.classJoinedAt } } : {}) }] : [])] },
         include: { attendance: { where: { studentId: st.id } }, participants: { where: { studentId: st.id } } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 500,
       });
       const lt: string[] = [], san: string[] = [], dat: { date: string; km: number }[] = [];
@@ -96,7 +96,9 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const gear = await this.sessions.gearOf(this.prisma, st.id);
       const hang = `${st.licenseClass ?? ''}${gear === 'auto' ? ' số tự động' : gear === 'manual' ? ' số sàn' : ''}`.trim();
       const theory = (st.data as any)?.theory?.mode, mode = theory === 'online' ? 'Online' : theory === 'offline' ? 'Trực tiếp' : '';
-      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      const pays = await this.prisma.payment.findMany({ where: { studentId: st.id }, select: { receiptCode: true, amount: true, paidDate: true, data: true }, orderBy: { id: 'asc' } });
+      const hp = tuitionCells(pays.map((p) => ({ code: p.receiptCode, amount: Number(p.amount), date: dbToDate(p.paidDate), note: String((p.data as any)?.note ?? ''), original: String((p.data as any)?.original_receipt ?? '') })), (st.data as any)?.openingPaid, (st.data as any)?.paidLegacy);
+      out.push({ id: st.id, name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
         done: ok ? { course: st.course?.title ?? '', hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
