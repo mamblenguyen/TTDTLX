@@ -195,3 +195,44 @@ describe('Tự mở sân thô sau N ngày: chỉ cho học viên tự đăng ký
     await sched.post('/api/practice/schedule').send({ studentId: mid, category: 'san_tho', date: d(9), start: '08:00', end: '10:00', teacherId: ids.t1, vehicleId: ids.v1 }).expect(400);
   });
 });
+
+describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ thống TỰ chọn', () => {
+  const hvWith = async (name: string, courseId: number) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', courseId, curriculumSnapshot: { rows: [row('san_tho', 6, 'buoi'), row('duong_truong', 20, 'gio')] } as any } })).id;
+  const evening = async (t: string, cat: string) => ((await anon().get(`/api/san-tho-public/${t}/days?cat=${cat}`).expect(200)).body.days as any[]).flatMap((x) => x.items.filter((i: any) => i.start >= '17:00').map((i: any) => ({ date: x.date, start: i.start, options: i.options as any[] })));
+
+  it('thầy bỏ tick "dạy buổi tối": không hiện và không được xếp buổi tối; buổi ngày vẫn như cũ; người sắp lịch vẫn xếp tay được', async () => {
+    await prisma.staff.update({ where: { id: ids.t1 }, data: { data: { day_toi: false } } });
+    const course = (await prisma.course.create({ data: { title: 'Khóa chưa rõ loại số', licenseClass: 'B', curriculum: [] } as any })).id;
+    const hv = await hvWith('HV Buổi Tối', course), t = await tokenOf(hv, 'san_tho');
+    const eve = await evening(t, 'san_tho'); expect(eve.length).toBeGreaterThan(0);
+    for (const e of eve) expect(e.options.map((o: any) => o.teacher)).not.toContain('Thầy Một');
+    const days = (await anon().get(`/api/san-tho-public/${t}/days?cat=san_tho`).expect(200)).body.days as any[];
+    expect(days.flatMap((x) => x.items.filter((i: any) => i.start < '17:00').flatMap((i: any) => i.options.map((o: any) => o.teacher)))).toContain('Thầy Một');   // ban ngày vẫn có
+    const last = eve[eve.length - 1];
+    const r = (await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${last.date}|toi`] }).expect(201)).body.results[0];
+    expect(r.ok).toBe(true); expect(r.teacher).not.toBe('Thầy Một');
+    await sched.post('/api/practice/schedule').send({ studentId: hv, category: 'san_tho', date: d(25), start: '18:00', end: '21:00', teacherId: ids.t1, vehicleId: ids.v3 }).expect(201);   // xếp tay không bị chặn
+    await prisma.staff.update({ where: { id: ids.t1 }, data: { data: {} } });
+  });
+
+  it('học viên số sàn không tự xếp xe số tự động; học viên số tự động chỉ xe tự động (sân thô và DAT)', async () => {
+    const auto = (await prisma.vehicle.create({ data: { plateNumber: '65C-999.99', licenseClass: 'B', vehicleType: 'VinFast VF5 · Xe điện · Số tự động' } })).id;
+    const course = async (title: string) => (await prisma.course.create({ data: { title, licenseClass: 'B', curriculum: [] } as any })).id;
+    const manual = await hvWith('HV Số Sàn', await course('Học và thi sát hạch B số sàn')), at = await hvWith('HV Số Tự Động', await course('Học và thi sát hạch B số tự động'));
+    for (const cat of ['san_tho', 'duong_truong'] as const) {
+      for (const [hv, want] of [[manual, false], [at, true]] as const) {
+        const t = await tokenOf(hv, cat), days = (await anon().get(`/api/san-tho-public/${t}/days?cat=${cat}`).expect(200)).body.days as any[];
+        const used = days.flatMap((x) => x.items.flatMap((i: any) => i.options.map((o: any) => Number(o.slot.split('|')[1]))));
+        expect(used.length).toBeGreaterThan(0);
+        expect(used.every((v) => (v === auto) === want)).toBe(true);
+        const day = days[days.length - (cat === 'san_tho' ? 1 : 3)], start = day.items[0].start, part = start < '12:00' ? 'sang' : start < '17:00' ? 'chieu' : 'toi';
+        const r = (await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat, parts: [`${day.date}|${part}`] }).expect(201)).body.results[0];
+        expect(r.ok).toBe(true); expect(r.vehicle === '65C-999.99').toBe(want);
+      }
+    }
+    // gửi khung giờ dựng tay với xe sai loại: bị từ chối
+    const t = await tokenOf(manual, 'san_tho'), days = (await anon().get(`/api/san-tho-public/${t}/days?cat=san_tho`).expect(200)).body.days as any[];
+    const [teacher, , date, a, b] = days[0].items[0].options[0].slot.split('|');
+    await anon().post(`/api/san-tho-public/${t}/book`).send({ cat: 'san_tho', slot: `${teacher}|${auto}|${date}|${a}|${b}` }).expect(400);
+  });
+});

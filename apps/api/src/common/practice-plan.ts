@@ -3,6 +3,7 @@
  * Hàm thuần, không đụng CSDL. Chỉ ĐỀ XUẤT: khi lưu, từng buổi vẫn được kiểm tra lại đầy đủ quy tắc (thầy, xe, trùng lịch…).
  */
 import { RowSession, SlotLite, StudentCtx, TeacherLite, VehicleLite, sessionConflicts, teacherIssues, vehicleErrors } from './rules';
+import { Gear, gearOk, isAutomatic } from './auto-limits';
 import { Need, SAN_THO, Suggestion, groupMax, isGroupCategory, startTimesFor, suggestSlots } from './practice';
 
 export type PlanCategory = 'san_tho' | 'sa_hinh' | 'duong_truong' | 'thi_thu';
@@ -16,6 +17,8 @@ export interface PlanStudent {
   needs: Need[]; sanThoRemaining: number;                 // số buổi sân thô nên xếp thêm (0 = không học sân thô)
   teachers: (TeacherLite & { name: string })[];            // thầy của lớp (ưu tiên) hoặc mọi thầy thực hành
   preferAuto: boolean;
+  /** Loại số đăng ký học: xe phải hợp loại số (số sàn chỉ đi xe tự động ở buổi DAT khi còn thiếu giờ tự động). */
+  gear?: Gear;
   /** Học viên ở tỉnh (cần rước): sân thô ưu tiên xếp vào ngày đã có buổi DAT để ghép rước. */
   needsRide?: boolean;
 }
@@ -112,14 +115,14 @@ export function planPackage(i: PlanInput): PlanResult {
         if (i.startTime && g.start !== i.startTime) continue;
         const t = s.teachers.find((x) => x.id === g.teacherId) ?? null;
         if (t && teacherIssues(t, 'Thực hành', s.classHang, g.date).length) continue;
-        { const gv = i.vehicles.find((v) => v.id === g.vehicleId); if (gv && vehicleErrors(gv, s.classHang, g.date, g.start, g.end).length) continue; }   // xe của buổi nhóm phải hợp hạng của học viên ghép thêm
+        { const gv = i.vehicles.find((v) => v.id === g.vehicleId); if (gv && (vehicleErrors(gv, s.classHang, g.date, g.start, g.end).length || !gearOk(s.gear ?? null, isAutomatic(gv.auto, gv.licenseClass), cat, s.preferAuto))) continue; }   // xe của buổi nhóm phải hợp hạng và loại số của học viên ghép thêm
         if (!free(s, g.date, g.start, g.end, g.rowId)) continue;
         g.members.push(s.id); rowOf(g.date, g.rowId)?.participants.push(s.id); mark(s.id, g.date); cursor.set(`${s.id}|${cat}`, addDay(g.date, 1));
         return { key: '', studentId: s.id, category: cat, date: g.date, start: g.start, end: g.end, teacherId: g.teacherId, teacherName: g.teacherName, vehicleId: g.vehicleId, plate: g.plate, night: false, ...(g.virtual ? { group: g.virtual } : { joinSessionId: g.id }), seats: g.members.length };
       }
     }
     // 2) mở buổi mới theo giờ rảnh của thầy và xe
-    const found: Suggestion | undefined = suggestSlots({ vehicleOptional: cat === 'thi_thu', days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles, rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
+    const found: Suggestion | undefined = suggestSlots({ vehicleOptional: cat === 'thi_thu', days, durationMin: dur, startTimes: i.startTime ? [i.startTime] : startTimesFor(nightFirst), classId: s.classId, classHang: s.classHang, student: ctx(s), teachers: i.teacherId ? s.teachers.filter((t) => t.id === i.teacherId) : s.teachers, vehicles: i.vehicles.filter((v) => gearOk(s.gear ?? null, isAutomatic(v.auto, v.licenseClass), cat, s.preferAuto)), rowsByDay, slotsByTeacherDay: i.slotsByTeacherDay, preferAuto: s.preferAuto, limit: 1, perDay: 1 })[0];
     if (!found) return null;
     const rowId = addRow(s, found.date, found.start, found.end, found.teacherId, found.vehicleId);
     mark(s.id, found.date); cursor.set(`${s.id}|${cat}`, addDay(found.date, 1));

@@ -56,7 +56,7 @@ export class StaffFormService {
       docs: s ? await this.docs.listTeacher(this.prisma, id, m as any) : await this.docs.listTeacher(this.prisma, 0, {} as any),
       v: { name: s?.fullName ?? '', role: s?.role ?? 'giao_vien', phone: s?.phone ?? '', email: s?.email ?? '', teacherType: s?.teacherType ?? '', license: s?.licenseClasses ?? '', username: s ? await this.username(id) : '', specialty: s?.specialty ?? '', permitNo: s?.permitNo ?? '', permitExpiry: dbToDate(s?.permitExpiry),
         level: d.trinh_do ?? '', major: d.chuyen_nganh ?? '', pedagogy: d.su_pham ?? '', staffCode: s?.staffCode ?? '', department: s?.department ?? '', jobTitle: s?.jobTitle ?? '', start: dbToDate(s?.employmentStart), end: dbToDate(s?.employmentEnd), licenseNo: d.license_no ?? '', licenseExpiry: d.license_expiry ?? '', work: s?.workStatus ?? 'Đang làm việc',
-        superAdmin: !!s?.superAdmin, perms: Array.isArray(s?.modulePermissions) ? (s!.modulePermissions as string[]) : null },
+        eveningOk: d.day_toi !== false, superAdmin: !!s?.superAdmin, perms: Array.isArray(s?.modulePermissions) ? (s!.modulePermissions as string[]) : null },
     };
   }
 
@@ -98,6 +98,8 @@ export class StaffFormService {
         if (code && (await tx.staff.findFirst({ where: { staffCode: code, ...(id ? { id: { not: id } } : {}) }, select: { id: true } }))) fail('Mã nhân sự đã tồn tại.');
         // Trường hồ sơ phụ lưu trong data theo tên gốc
         const data = { ...bd, trinh_do: LEVELS.includes(String(b.trinh_do)) ? String(b.trinh_do) : '', chuyen_nganh: sanitizeText(b.chuyen_nganh), su_pham: sanitizeText(b.su_pham), license_no: sanitizeText(b.license_no), license_expiry: sanitizeText(b.license_expiry) } as Record<string, any>;
+        // Ô tick "nhận dạy buổi tối": biểu mẫu gửi kèm cờ để biết ô bỏ tick; gọi không kèm cờ thì giữ giá trị cũ.
+        if (b.day_toi_submitted !== undefined) data.day_toi = !!b.day_toi && String(b.day_toi) !== '0';
         const events = Array.isArray(bd.staff_events) ? bd.staff_events : [];
         const row: any = {
           fullName: name.slice(0, 255), role, phone: sanitizeText(b.sdt) || null, email: email ? email.slice(0, 190) : null, teacherType: TEACHER_TYPES.includes(String(b.loai_giao_vien)) ? String(b.loai_giao_vien) : null,
