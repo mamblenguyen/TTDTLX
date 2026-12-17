@@ -238,7 +238,7 @@ export class SessionsService {
       }
       const v = await this.validate(tx, u, input, id, relax);
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
-      await tx.session.update({ where: { id }, data: { ...v.data, participants: { create: v.participants } } });
+      await tx.session.update({ where: { id }, data: { ...v.data, requestId: v.data.requestId ?? cur.requestId, participants: { create: v.participants } } });   // sửa/kéo lịch không làm mất liên kết với đơn đăng ký (sheet LLV dựa vào đó)
     });
     await this.audit.log(u, 'update', 'lich-hoc', id);
     return this.get(u, id);

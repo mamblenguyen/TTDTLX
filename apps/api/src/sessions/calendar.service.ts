@@ -280,7 +280,7 @@ export class CalendarService {
     let created = 0;
     try {
       await this.sessions.update(u, id, { ...base, participantIds: stayP, guestIds: stayG });
-      const ev = await this.sessions.create(u, { ...base, teacherId, vehicleId, date, startTime: start, endTime: end, participantIds: [studentId], guestIds: isGuest ? [studentId] : [] }, { quiet: true });
+      const ev = await this.sessions.create(u, { ...base, teacherId, vehicleId, date, startTime: start, endTime: end, participantIds: [studentId], guestIds: isGuest ? [studentId] : [], requestId: r!.requestId }, { quiet: true });
       created = ev.id;
     } catch (e: any) {
       await this.sessions.update(u, id, { ...base, participantIds: p.p, guestIds: p.g }).catch(() => undefined);   // trả học viên về buổi cũ

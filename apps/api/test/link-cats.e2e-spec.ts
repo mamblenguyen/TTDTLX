@@ -254,4 +254,18 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
     const one = async (hv: number) => (await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day2}|chieu`] }).expect(201)).body.results[0];
     const s1 = await one(n1), s2 = await one(n2); expect(s1).toMatchObject({ ok: true, members: 1 }); if (s2.ok) expect(s2.members).toBe(1);
   });
+
+  it('người sắp lịch kéo đổi giờ buổi DAT đăng ký bằng link: vẫn ghi lên sheet LLV, giữ đủ học viên', async () => {
+    const course = (await prisma.course.create({ data: { title: 'B số sàn (kéo lịch)', licenseClass: 'B', curriculum: [] } as any })).id;
+    const x = await hvWith('Kéo Lịch 1', course), y = await hvWith('Kéo Lịch 2', course), day = d(7);
+    await app.get(SettingsService).set(null, 'practice_config', { sanThoLinkAuto: true, datMax: 2 });
+    for (const hv of [x, y]) await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day}|sang`] }).expect(201);
+    const s = await prisma.session.findFirstOrThrow({ where: { category: 'duong_truong', date: dateToDb(day), participants: { some: { studentId: x } } } });
+    const lines = async () => (await app.get(SheetSyncService).desired(day, day)).filter((l) => l.id.startsWith(`${s.id}:`)).length;
+    expect(await lines()).toBe(2);
+    const rev = (await sched.get(`/api/calendar/event?id=${s.id}`).expect(200)).body;
+    await sched.post('/api/calendar/write').send({ calendar_action: 'move', id: s.id, revision: (rev.event ?? rev).revision, ngay: day, gio_bat_dau: '08:00', gio_ket_thuc: '11:00' }).expect(201);
+    const after = await prisma.session.findUniqueOrThrow({ where: { id: s.id } });
+    expect(after.startTime).toBe('08:00'); expect(after.requestId).toBe(s.requestId); expect(after.requestId).toBeTruthy(); expect(await lines()).toBe(2);
+  });
 });
