@@ -19,7 +19,7 @@ const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-
 export default async function SanThoSettingsPage() {
   const { me, shell } = await requirePage('cai-dat-san-tho');
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
-  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean }>('/practice/config');
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
@@ -34,6 +34,7 @@ export default async function SanThoSettingsPage() {
           <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className="size-4 accent-brand" />Tự đề xuất sân thô khi học viên xong lý thuyết</label>
           <label className="grid gap-1 font-bold text-slate-700">Bắt đầu sau khi xong lý thuyết<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
           <label className="flex items-center gap-2 font-bold text-slate-700"><input type="checkbox" name="sanThoLinkAuto" value="1" defaultChecked={!!c.sanThoLinkAuto} disabled={!admin} className="size-4 accent-brand" />Link đăng ký sân thô: tự xếp luôn, không cần duyệt</label>
+          <label className="grid gap-1 font-bold text-slate-700">Buổi DAT học viên tự đặt<select name="datMax" defaultValue={c.datMax ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n === 1 ? '1 người (không ghép)' : `Ghép tối đa ${n} người cùng hạng`}</option>)}</select></label>
           {admin ? <Button type="submit" variant="secondary">Lưu</Button> : null}
         </form>
         <p className="mb-0 mt-3 text-[13px] text-slate-500">Đề xuất tự động: mỗi ngày hệ thống quét học viên đã xong lý thuyết, chọn sẵn giờ, thầy, xe cho sân thô rồi gửi cho Sắp lịch duyệt ở trang Chờ xếp. Chưa duyệt thì chưa báo học viên. Không xếp được thì báo Sắp lịch.</p>

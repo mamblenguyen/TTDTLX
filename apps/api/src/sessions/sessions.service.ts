@@ -6,7 +6,7 @@ import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { SettingsService } from '../common/settings.service';
-import { PRACTICE_CONFIG_KEY, PracticeConfig, SAN_THO, isGroupCategory, normalizePracticeConfig } from '../common/practice';
+import { PRACTICE_CONFIG_KEY, PracticeConfig, SAN_THO, canJoinSession, normalizePracticeConfig } from '../common/practice';
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { withNamedLock } from '../common/lock';
 import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, PRACTICE_CATEGORIES, SESSION_CATEGORIES, SESSION_LOCK, SESSION_TYPES } from '../common/constants';
@@ -43,7 +43,7 @@ export class SessionsService {
    */
   async joinGroupTx(tx: Db, u: AuthUser, sessionId: number, studentId: number) {
     const cur = await tx.session.findUnique({ where: { id: sessionId }, include: { participants: true } });
-    if (!cur || cur.type !== 'Thực hành' || !isGroupCategory(cur.category)) throw new BadRequestException('Không tìm thấy buổi học nhóm.');
+    if (!cur || cur.type !== 'Thực hành' || !canJoinSession(cur.category)) throw new BadRequestException('Không tìm thấy buổi học nhóm.');
     if (await tx.attendance.count({ where: { sessionId } })) throw new BadRequestException('Buổi đã điểm danh, không ghép thêm được.');
     if (this.isPast(dbToDate(cur.date), cur.startTime)) throw new BadRequestException('Buổi học nhóm đã bắt đầu hoặc đã qua.');
     const by = (k: string) => cur.participants.filter((p: any) => p.kind === k).map((p: any) => p.studentId as number);
@@ -69,6 +69,13 @@ export class SessionsService {
 
   /** Như slotsOf, kèm các khung thầy BẬN theo Google Sheet: chỉ dùng cho việc TỰ XẾP (đặt giờ, link đăng ký, xếp trọn gói), không dùng khi người sắp lịch xếp tay. */
   async slotsOfAuto(db: Db, teacherId: number, date: string): Promise<SlotLite[]> { return [...(await this.slotsOf(db, teacherId, date)), ...sheetBusySlots(teacherId, date)]; }
+
+  /** Khóa ghép DAT: chỉ học viên cùng hạng VÀ cùng loại số mới học chung một buổi. */
+  async datKeyOf(db: Db, studentId: number): Promise<string> {
+    const st = await db.student.findUnique({ where: { id: studentId }, select: { licenseClass: true, classId: true } });
+    const cls = st?.classId ? await db.class.findUnique({ where: { id: st.classId }, select: { licenseClass: true } }) : null;
+    return `${cls?.licenseClass ?? st?.licenseClass ?? ''}|${(await this.gearOf(db, studentId)) ?? ''}`;
+  }
 
   /** Loại số học viên đăng ký học: theo khóa học của hồ sơ (không có thì khóa của lớp) và hạng. */
   async gearOf(db: Db, studentId: number): Promise<Gear> {
