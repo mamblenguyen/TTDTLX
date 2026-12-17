@@ -69,6 +69,13 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       expect(grids['CÁC HẠNG'][2].slice(3)).toEqual([dmy(d(3)), undefined, dmy(d(5))]);
       expect((await admin.post('/api/profile-sheet/preview').expect(201)).body.edits).toEqual([]);
       expect(await prisma.student.count()).toBe(1);   // không tạo học viên từ sheet
+      // học phí đi từ phiếu thu thật trong CSDL tới đúng cột HP
+      grids['CÁC HẠNG'][0].push('HP L1'); grids['CÁC HẠNG'][1].push('');
+      await prisma.payment.create({ data: { receiptCode: 'PT-TEST-1', studentId: st.id, amount: 2600000, paidDate: dateToDb(d(0)) } });
+      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, columns: ['lt', 'san', 'hp'] }).expect(200);
+      const hpv = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field === 'HP L1');
+      expect(hpv.map((x: any) => x.value)).toEqual([`2tr6 (${Number(d(0).slice(8))}/${Number(d(0).slice(5, 7))})`]);
+      grids['CÁC HẠNG'][0].pop(); grids['CÁC HẠNG'][1].pop();
       // tự ghi: tắt thì không làm gì; bật thì ghi ngay không cần duyệt, vẫn không đụng ô người khác nhập
       const auto = app.get(ProfileSheetService);
       expect(await auto.runAuto()).toBeNull();

@@ -39,12 +39,25 @@ export const money = (n: number) => {
   if (tr) return `${tr}tr${rest ? String(rest).padStart(6, '0').replace(/0+$/, '') : ''}`;
   return rest % 1000 === 0 ? `${rest / 1000}k` : String(rest);
 };
-/** Ba lần đóng đầu (đã trừ phần hoàn / điều chỉnh của từng phiếu): "2tr6 (1/12)". */
-export function tuitionCells(rows: { code: string; amount: number; date: string; note?: string; original?: string }[]): string[] {
-  const back = rows.filter((x) => x.amount < 0);
-  return rows.filter((x) => x.amount > 0).sort((a, b) => a.date.localeCompare(b.date) || a.code.localeCompare(b.code))
-    .map((x) => ({ ...x, amount: x.amount + back.filter((y) => y.original === x.code || (y.note ?? '').includes(x.code)).reduce((s, y) => s + y.amount, 0) }))
-    .filter((x) => x.amount > 0).slice(0, 3).map((x) => `${money(x.amount)}${x.date ? ` (${Number(x.date.slice(8, 10))}/${Number(x.date.slice(5, 7))})` : ''}`);
+/**
+ * Các lần đóng học phí theo thứ tự, dạng "2tr6 (1/12)". Tổng các lần luôn bằng số "đã thu" của hệ thống:
+ * tiền đã đóng từ trước (không có phiếu, không ngày) đứng đầu; phiếu âm (hoàn / điều chỉnh) trừ vào phiếu nó ghi mã,
+ * không ghi mã thì trừ từ lần đóng gần nhất ngược về trước.
+ */
+export function tuitionCells(rows: { code: string; amount: number; date: string; note?: string; original?: string }[], opening?: unknown, legacy?: unknown): string[] {
+  const list = rows.map((x, i) => ({ ...x, i })).filter((x) => x.amount > 0).sort((a, b) => a.date.localeCompare(b.date) || a.i - b.i).map((x) => ({ code: x.code, amount: x.amount, date: x.date }));
+  const hasOpening = opening !== undefined && opening !== null && opening !== '';
+  const before = hasOpening ? Number(opening) || 0 : rows.length ? 0 : Number(legacy) || 0;
+  if (before > 0) list.unshift({ code: '', amount: before, date: '' });
+  let unlinked = hasOpening && Number(opening) < 0 ? -Number(opening) : 0;
+  for (const y of rows.filter((x) => x.amount < 0)) {
+    const own = list.find((x) => x.code && (y.original === x.code || (y.note ?? '').includes(x.code)));
+    const take = own ? Math.min(own.amount, -y.amount) : 0;
+    if (own) own.amount -= take;
+    unlinked += -y.amount - take;
+  }
+  for (let i = list.length - 1; i >= 0 && unlinked > 0; i--) { const take = Math.min(list[i].amount, unlinked); list[i].amount -= take; unlinked -= take; }
+  return list.filter((x) => x.amount > 0).map((x) => `${money(x.amount)}${x.date ? ` (${Number(x.date.slice(8, 10))}/${Number(x.date.slice(5, 7))})` : ''}`);
 }
 export const dmy = (iso: string) => iso.split('-').reverse().join('/');
 export const num = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
@@ -129,6 +142,7 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
       if (value && cur && cur !== value && !free(`hp${i}`, c)) plan.issues.push(`${at}: HP L${i + 1} trên sheet ghi "${cur}" còn hệ thống là "${value}" (giữ nguyên).`);
       put(`hp${i}`, c, value, `HP L${i + 1}`);
     });
+    if (on.has('hp') && lay.hp.length && (st.hp?.length ?? 0) > lay.hp.length) plan.issues.push(`${at}: còn ${st.hp!.length - lay.hp.length} lần đóng học phí không đủ ô để ghi.`);
     if (on.has('gio') && lay.hours >= 0) put('gio', lay.hours, st.summary, 'Giờ DAT');
     if (on.has('hang') && lay.hang >= 0) put('hang', lay.hang, st.hang ?? '', 'Hạng');
     if (on.has('mode') && lay.mode >= 0) put('mode', lay.mode, st.mode ?? '', 'Hình thức LT');

@@ -1,3 +1,4 @@
+import { paidAmount } from './student-rules';
 import { ProfileFacts, ProfileLayout, money, planDone, planProfile, profileLayout, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
@@ -76,5 +77,22 @@ describe('ghi sheet danh sách hồ sơ', () => {
     expect(planProfile(g, l, [facts({ hp })], {}).edits.map((e) => e.col)).not.toContain(3);   // mặc định tắt
     const p = planProfile(g, l, [facts({ hp })], {}, ['hp']);
     expect(p.edits.map((e) => [e.col, e.value])).toEqual([[3, '3tr (9/12)']]); expect(p.issues.join()).toContain('đóng tay');
+  });
+
+  it('tổng các ô học phí luôn bằng số "đã thu" của hệ thống (tiền đóng trước, hoàn không gắn phiếu, điều chỉnh)', () => {
+    const vnd = (t: string) => { const v = t.split(' ')[0]; if (v.endsWith('k')) return Number(v.slice(0, -1)) * 1000; const [tr, rest] = v.split('tr'); return Number(tr) * 1_000_000 + (rest ? Number(rest.padEnd(6, '0')) : 0); };
+    const p = (code: string, amount: number, date: string, o = {}) => ({ code, amount, date, ...o });
+    const cases: [ReturnType<typeof p>[], unknown, unknown, string[]][] = [
+      [[p('A', 2_600_000, '2026-12-01')], 3_000_000, 0, ['3tr', '2tr6 (1/12)']],
+      [[], undefined, 4_000_000, ['4tr']],
+      [[p('A', 2_000_000, '2026-12-01'), p('B', 3_000_000, '2026-12-02'), p('HT', -3_500_000, '2026-12-03', { note: 'nghỉ học; CK123' })], 0, 0, ['1tr5 (1/12)']],
+      [[p('A', 2_000_000, '2026-12-01'), p('HT', -2_000_000, '2026-12-02')], 0, 0, []],
+      [[p('A', 1_000_000, '2026-12-01'), p('B', 1_000_000, '2026-12-02'), p('C', 1_000_000, '2026-12-03'), p('D', 1_000_000, '2026-12-04')], 0, 0, ['1tr (1/12)', '1tr (2/12)', '1tr (3/12)', '1tr (4/12)']],
+    ];
+    for (const [rows, opening, legacy, want] of cases) {
+      const got = tuitionCells(rows, opening, legacy);
+      expect(got).toEqual(want);
+      expect(got.reduce((a, t) => a + vnd(t), 0)).toBe(paidAmount(opening as number, rows.reduce((a, r) => a + r.amount, 0), rows.length, legacy as number));
+    }
   });
 });
