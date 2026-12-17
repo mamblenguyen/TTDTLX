@@ -8,6 +8,7 @@ import { isAdmin } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { sanThoConfigAction } from './actions';
+import { ProfileSheetCard } from '@/components/schedule/ProfileSheetCard';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
@@ -42,6 +43,7 @@ export default async function SanThoSettingsPage() {
         <p className="mb-0 mt-2 text-[13px] text-slate-500">Sân thô là nội dung tự chọn (không tính vào điều kiện thi). Mặc định chỉ xếp cho người đã chọn học (học viên tự chọn ở trang Sân thô, hoặc tích "Kèm sân thô" khi xem trước Xếp trọn gói). Bật "Tự xếp sân thô cho mọi học viên" thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho tất cả học viên còn thiếu, trừ người đã ghi rõ không học.</p>
       </Card>
       <SheetSyncCard />
+      <ProfileSheetCard />
       <N8nHookCard />
       <N8nRulesCard />
     </>
