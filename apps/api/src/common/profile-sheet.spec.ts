@@ -1,4 +1,4 @@
-import { ProfileFacts, ProfileLayout, planDone, planProfile, profileLayout } from './profile-sheet';
+import { ProfileFacts, ProfileLayout, money, planDone, planProfile, profileLayout, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
 const sub = ['', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'TỔNG', 'Km', 'ngày', 'Km', 'ngày', 'MÃ LINK', 'GIỜ DAT (tổng / đêm / STĐ)'];
@@ -48,7 +48,7 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const b = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
     const bottom = [...Array(14).fill(''), ...b, ...b, 'NGÀY HỌC', 'TIẾN ĐỘ', 'TỔNG', ...Array(5).fill(['Km', 'ngày']).flat(), 'HẠNG', 'ZALO ID', 'HÌNH THỨC LT', 'TRẠNG THÁI', 'MÃ LINK', 'NHẬT KÝ HỆ THỐNG', 'HẠN GIẤY TỜ HV', 'GIỜ DAT (tổng / đêm / STĐ)'];
     expect(bottom).toHaveLength(47);
-    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41 });
+    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, hp: [8, 9, 10] });
   });
 
   it('chỉ ghi cột được bật; HẠNG và HÌNH THỨC LT chỉ khi bật; cột tắt không bị sửa hay xoá', () => {
@@ -61,5 +61,20 @@ describe('ghi sheet danh sách hồ sơ', () => {
     expect(new Set(all.edits.map((e) => e.col))).toEqual(new Set([3, 4, 6])); expect(all.ids).toEqual([7]);
     const off = planProfile(apply(g, all.edits), l, [facts({ lt: [], san: [] })], all.state, []);
     expect(off.edits).toEqual([]); expect(off.state).toEqual(all.state);
+  });
+
+  it('học phí ghi kiểu "2tr6 (1/12)"; trừ phiếu hoàn; ô người gõ khác thì giữ và báo', () => {
+    expect([2_600_000, 15_500_000, 3_000_000, 2_050_000, 500_000, 1000].map(money)).toEqual(['2tr6', '15tr5', '3tr', '2tr05', '500k', '1k']);
+    const hp = tuitionCells([
+      { code: 'PT2', amount: 3_000_000, date: '2026-12-09' }, { code: 'PT1', amount: 2_600_000, date: '2026-12-01' },
+      { code: 'PT3', amount: 1_000_000, date: '2026-12-10' }, { code: 'HT1', amount: -1_000_000, date: '2026-12-11', original: 'PT3' },
+      { code: 'PT4', amount: 4_000_000, date: '2027-01-05' }, { code: 'HT2', amount: -500_000, date: '2027-01-06', note: 'giảm PT4' },
+    ]);
+    expect(hp).toEqual(['2tr6 (1/12)', '3tr (9/12)', '3tr5 (5/1)']);
+    const top = ['HỌ TÊN', 'SĐT', 'HP L1', 'HP L2', 'LT', 'SÂN THÔ'], bottom = ['', '', '', '', 'B1', 'B1'];
+    const l = profileLayout([top, bottom]) as ProfileLayout, g = [top, bottom, ['Võ Văn Test', '0352000001', 'đóng tay']];
+    expect(planProfile(g, l, [facts({ hp })], {}).edits.map((e) => e.col)).not.toContain(3);   // mặc định tắt
+    const p = planProfile(g, l, [facts({ hp })], {}, ['hp']);
+    expect(p.edits.map((e) => [e.col, e.value])).toEqual([[3, '3tr (9/12)']]); expect(p.issues.join()).toContain('đóng tay');
   });
 });

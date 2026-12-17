@@ -11,6 +11,7 @@ export interface ProfileFacts {
   lt: string[]; san: string[];                       // ngày ISO, tăng dần
   dat: { date: string; km: number }[];
   summary: string;                                   // "giờ / giờ đêm / giờ xe số tự động", rỗng nếu chưa chạy DAT
+  hp?: string[];                                      // các lần đóng học phí, dạng "2tr6 (1/12)"
   hang?: string; mode?: string;                      // "B số sàn"; hình thức lý thuyết "Online" / "Trực tiếp"
   done: { course: string; hang: string; km: number; hours: number; night: number; date: string } | null;   // đủ DAT
 }
@@ -21,16 +22,30 @@ export const PROFILE_COLUMNS = [
   { key: 'dat', label: 'Các phiên DAT (Km, ngày)' },
   { key: 'gio', label: 'Giờ DAT (tổng / đêm / số tự động)' },
   { key: 'done', label: 'Tab ĐỦ DAT (thêm học viên đã đủ)' },
+  { key: 'hp', label: 'Học phí (HP L1–L3)' },
   { key: 'hang', label: 'HẠNG' },
   { key: 'mode', label: 'HÌNH THỨC LT' },
 ] as const;
 export const DEFAULT_COLUMNS: string[] = ['lt', 'san', 'dat', 'gio', 'done'];
 export interface ProfileEdit { row: number; col: number; value: string; old: string; student: string; field: string }
 export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number; ids: number[] }
-export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number }
+export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number; hp: number[] }
 
 const cell = (g: string[][], r: number, c: number) => String(g[r]?.[c] ?? '').trim();
 export const phoneKey = (v: string) => { let d = v.replace(/\D/g, ''); if (d.startsWith('84') && d.length >= 11) d = d.slice(2); return d.replace(/^0+/, ''); };
+/** Số tiền theo cách ghi trên sheet: 2.600.000 → "2tr6", 15.500.000 → "15tr5", 500.000 → "500k". */
+export const money = (n: number) => {
+  const tr = Math.floor(n / 1_000_000), rest = Math.round(n % 1_000_000);
+  if (tr) return `${tr}tr${rest ? String(rest).padStart(6, '0').replace(/0+$/, '') : ''}`;
+  return rest % 1000 === 0 ? `${rest / 1000}k` : String(rest);
+};
+/** Ba lần đóng đầu (đã trừ phần hoàn / điều chỉnh của từng phiếu): "2tr6 (1/12)". */
+export function tuitionCells(rows: { code: string; amount: number; date: string; note?: string; original?: string }[]): string[] {
+  const back = rows.filter((x) => x.amount < 0);
+  return rows.filter((x) => x.amount > 0).sort((a, b) => a.date.localeCompare(b.date) || a.code.localeCompare(b.code))
+    .map((x) => ({ ...x, amount: x.amount + back.filter((y) => y.original === x.code || (y.note ?? '').includes(x.code)).reduce((s, y) => s + y.amount, 0) }))
+    .filter((x) => x.amount > 0).slice(0, 3).map((x) => `${money(x.amount)}${x.date ? ` (${Number(x.date.slice(8, 10))}/${Number(x.date.slice(5, 7))})` : ''}`);
+}
 export const dmy = (iso: string) => iso.split('-').reverse().join('/');
 export const num = (n: number) => String(Math.round(n * 100) / 100).replace('.', ',');
 /** Ô ngày trên sheet (d/m hoặc d/m/yyyy) có cùng ngày với ngày ISO không. */
@@ -43,7 +58,7 @@ const sameDay = (text: string, iso: string) => {
 export function profileLayout(grid: string[][]): ProfileLayout | string {
   const top = grid.findIndex((r) => (r ?? []).some((x) => normName(String(x ?? '')) === 'ho ten'));
   if (top < 0 || !grid[top + 1]) return 'Không tìm thấy dòng tiêu đề có cột "HỌ TÊN".';
-  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1, hang: -1, mode: -1 };
+  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1, hang: -1, mode: -1, hp: [] };
   let group = '', km = -1;
   for (let c = 0; c < width; c++) {
     const head = normName(cell(grid, top, c)), sub = normName(cell(grid, top + 1, c));
@@ -58,6 +73,7 @@ export function profileLayout(grid: string[][]): ProfileLayout | string {
     if (sub.startsWith('gio dat')) out.hours = c;
     if (group === 'he thong' && sub === 'hang') out.hang = c;
     if (sub === 'hinh thuc lt') out.mode = c;
+    if (/^hp l[1-3]$/.test(head)) out.hp.push(c);
   }
   if (out.name < 0 || out.phone < 0 || !out.lt.length || !out.san.length) return 'Tab không đúng mẫu danh sách hồ sơ (cần HỌ TÊN, SĐT, nhóm LT và SÂN THÔ với cột B1…B6).';
   return out;
@@ -108,6 +124,11 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
       put(`km${i}`, p[0], x ? num(x.km) : '', `DAT ${i + 1} km`); put(`ngay${i}`, p[1], x ? dmy(x.date) : '', `DAT ${i + 1} ngày`);
     });
     if (on.has('dat') && lay.dat.length && restDat.length > n) plan.issues.push(`${at}: còn ${restDat.length - n} phiên DAT không đủ ô để ghi.`);
+    if (on.has('hp')) lay.hp.forEach((c, i) => {
+      const value = st!.hp?.[i] ?? '', cur = cell(grid, r, c);
+      if (value && cur && cur !== value && !free(`hp${i}`, c)) plan.issues.push(`${at}: HP L${i + 1} trên sheet ghi "${cur}" còn hệ thống là "${value}" (giữ nguyên).`);
+      put(`hp${i}`, c, value, `HP L${i + 1}`);
+    });
     if (on.has('gio') && lay.hours >= 0) put('gio', lay.hours, st.summary, 'Giờ DAT');
     if (on.has('hang') && lay.hang >= 0) put('hang', lay.hang, st.hang ?? '', 'Hạng');
     if (on.has('mode') && lay.mode >= 0) put('mode', lay.mode, st.mode ?? '', 'Hình thức LT');
