@@ -76,6 +76,13 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       const hpv = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field === 'HP L1');
       expect(hpv.map((x: any) => x.value)).toEqual([`2tr6 (${Number(d(0).slice(8))}/${Number(d(0).slice(5, 7))})`]);
       grids['CÁC HẠNG'][0].pop(); grids['CÁC HẠNG'][1].pop();
+      // tự thêm dòng: học viên đang học có lịch mà sheet chưa có được thêm xuống cuối; chưa có lịch thì không
+      const moi = await prisma.student.create({ data: { fullName: 'Mới Thêm Test', phone: '0352000010', status: 'Đang học', licenseClass: 'B' } });
+      await prisma.student.create({ data: { fullName: 'Chưa Lịch Test', phone: '0352000011', status: 'Đang học', licenseClass: 'B' } });
+      await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: moi.id, date: dateToDb(d(9)), startTime: '07:30', endTime: '11:00' } });
+      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, columns: ['row', 'san'] }).expect(200);
+      const add = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field.startsWith('Dòng mới'));
+      expect(new Set(add.map((x: any) => x.student))).toEqual(new Set(['Mới Thêm Test'])); expect(add.map((x: any) => x.value)).toContain('0352000010');
       // tự ghi: tắt thì không làm gì; bật thì ghi ngay không cần duyệt, vẫn không đụng ô người khác nhập
       const auto = app.get(ProfileSheetService);
       expect(await auto.runAuto()).toBeNull();
@@ -84,7 +91,8 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, auto: true }).expect(200);
       for (let i = 0; i < 50 && grids['CÁC HẠNG'][2][6] !== dmy(d(6)); i++) await new Promise((r) => setTimeout(r, 100));
       expect(grids['CÁC HẠNG'][2][6]).toBe(dmy(d(6))); expect(grids['CÁC HẠNG'][2][4]).toBe('người gõ');
-      expect(await auto.runAuto()).toMatchObject({ ok: true, written: 0 });
+      let again = await auto.runAuto(); for (let i = 0; i < 50 && !again; i++) { await new Promise((r) => setTimeout(r, 100)); again = await auto.runAuto(); }   // lần ghi trước có thể chưa kết thúc hẳn
+      expect(again).toMatchObject({ ok: true, written: 0 });
       expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
       // đổi lịch ĐÚNG LÚC đang ghi: không được bỏ qua, phải ghi tiếp ngay (không đợi lần quét 2 phút)
       const read = fake.values; fake.values = async (i, tab) => { await new Promise((r) => setTimeout(r, 400)); return read(i, tab); };
