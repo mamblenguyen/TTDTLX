@@ -36,7 +36,8 @@
     ".next/types/**/*.ts",
     ".next-ui/types/**/*.ts",
     ".next-prod/types/**/*.ts",
-    ".next-demo/types/**/*.ts"
+    ".next-demo/types/**/*.ts",
+    ".next-check/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

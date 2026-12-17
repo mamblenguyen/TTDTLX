@@ -107,4 +107,9 @@ describe('ghi sheet danh sách hồ sơ', () => {
     expect(planProfile(g2, lay(), list, p.state, ['row', 'san']).edits).toEqual([]);                    // chạy lại không thêm nữa
     expect(planProfile(g, lay(), list, p.state, ['row', 'san']).edits.filter((e) => e.row > 2)).toEqual([]);   // người dùng xoá dòng: không thêm lại
   });
+
+  it('hai hồ sơ trùng tên và số điện thoại: không thêm dòng trơ, báo để gộp hồ sơ', () => {
+    const p = planProfile([head, sub], lay(), [facts({ addable: true }), facts({ id: 8, addable: true })], {}, ['row', 'san']);
+    expect(p.edits).toEqual([]); expect(p.issues).toHaveLength(1); expect(p.issues[0]).toContain('nhiều hồ sơ');
+  });
 });

@@ -170,11 +170,14 @@ function addRows(grid: string[][], lay: ProfileLayout, students: ProfileFacts[],
     if (lay.code >= 0) codes.add(parseHvId(cell(grid, r, lay.code)));
   }
   let added = 0;
+  const key = (s: ProfileFacts) => `${phoneKey(s.phone)}|${normName(s.name)}`, count = new Map<string, number>();
+  for (const s of students) count.set(key(s), (count.get(key(s)) ?? 0) + 1);
   for (const s of [...students].sort((a, b) => a.id - b.id)) {
     if (!s.addable || codes.has(s.id)) continue;
     const name = normName(s.name), phone = phoneKey(s.phone);
     if (names.has(name) && phones.has(phone)) continue;   // đã có trên sheet (khớp ở bước sau)
     if (prev[`${s.id}|row`]) continue;                     // đã thêm trước đây, người dùng xoá / sửa: tôn trọng
+    if ((count.get(key(s)) ?? 0) > 1) { const msg = `${s.name}: có nhiều hồ sơ cùng tên và số điện thoại, không tự thêm (gộp hồ sơ trùng trước).`; if (!plan.issues.includes(msg)) plan.issues.push(msg); continue; }
     if (!phone) { plan.issues.push(`${s.name}: chưa có số điện thoại nên không tự thêm vào sheet.`); continue; }
     if (names.has(name) || phones.has(phone)) { plan.issues.push(`${s.name}: sheet đã có dòng trùng ${names.has(name) ? 'tên' : 'số điện thoại'}, không tự thêm (kiểm tra lại họ tên và SĐT).`); continue; }
     if (added >= 100) { plan.issues.push('Còn học viên chưa thêm: mỗi lượt thêm tối đa 100 dòng.'); break; }
