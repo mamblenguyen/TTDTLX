@@ -52,3 +52,28 @@ describe('học viên đã tự báo treo giờ', () => {
     expect(pickStudentJob({ ...f, treoGioReported: true }, '2026-12-17', {}, rules)).toBeNull();
   });
 });
+
+import { BUOI_CODE_RE, buoiCode, buoiLoai, buoiText } from './n8n-jobs';
+describe('API buổi học (nhắc trước buổi học)', () => {
+  it('phân loại buổi: lý thuyết online / trực tiếp, sân thô, DAT; loại khác chưa trả', () => {
+    expect(buoiLoai({ type: 'Lý thuyết', category: null, classId: null }, true)).toBe('lt_online');
+    expect(buoiLoai({ type: 'Lý thuyết', category: null, classId: 3 }, false)).toBe('lt_truc_tiep');
+    expect(buoiLoai({ type: 'Thực hành', category: 'san_tho', classId: null }, false)).toBe('san_tho');
+    expect(buoiLoai({ type: 'Thực hành', category: 'duong_truong', classId: null }, false)).toBe('dat');
+    expect(buoiLoai({ type: 'Thực hành', category: 'sa_hinh', classId: null }, false)).toBeNull();
+    expect(buoiLoai({ type: 'Thi', category: null, classId: null }, false)).toBeNull();
+  });
+  it('mã buổi cố định theo loại/học viên/ngày/giờ và đọc lại được', () => {
+    expect(buoiCode('lt_online', '4t35', '2026-12-24', '19:00')).toBe('lt-4t35-20261224-1900');
+    expect(buoiCode('lt_truc_tiep', '4t35', '2026-12-27', '09:30')).toBe('lt-4t35-20261227-0930');
+    expect(buoiCode('san_tho', '4t35', '2026-12-24', '08:00')).toBe('st-4t35-20261224-0800');
+    expect(buoiCode('dat', '4t35', '2026-12-24', '14:00')).toBe('dat-4t35-20261224-1400');
+    const m = BUOI_CODE_RE.exec('st-4t35-20261224-0800'); expect(m?.slice(1)).toEqual(['st', '4t35', '20261224', '0800']);
+    expect(BUOI_CODE_RE.test('xx-4t35-20261224-0800')).toBe(false); expect(BUOI_CODE_RE.test('moi_dat:4t35:1')).toBe(false);
+  });
+  it('câu nhắc: có giờ, địa điểm/điểm đón, link, giáo viên, xe, link xác nhận khi có', () => {
+    const t = buoiText('Đan', 'ngày mai', { ngay: '2026-12-24', loai: 'dat', bat_dau: '14:00', ket_thuc: '16:00', dia_diem: '12 Lê Lợi', giao_vien: 'Thầy A', xe: '51A-1', link_hoc: '' });
+    expect(t).toContain('ngày mai (24/12/2026)'); expect(t).toContain('14:00–16:00'); expect(t).toContain('Điểm đón: 12 Lê Lợi'); expect(t).toContain('Xe: 51A-1'); expect(t).not.toContain('Link học');
+    expect(buoiText('', 'hôm nay', { ngay: '2026-12-24', loai: 'lt_online', bat_dau: '19:00', ket_thuc: '21:00', dia_diem: '', giao_vien: '', xe: '', link_hoc: 'https://z', link_xac_nhan: 'https://x' })).toContain('Bấm vào link này');
+  });
+});
