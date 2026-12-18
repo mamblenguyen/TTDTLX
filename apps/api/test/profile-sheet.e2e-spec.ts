@@ -8,6 +8,8 @@ import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, nowVN } from '../src/common/time';
 import { SheetSyncService } from '../src/sheets/sheet-sync.service';
+import { onProfileKick } from '../src/common/sheet-kick';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { ProfileSheetService } from '../src/sheets/profile-sheet.service';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
 
@@ -100,6 +102,16 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       let again = await auto.runAuto(); for (let i = 0; i < 50 && !again; i++) { await new Promise((r) => setTimeout(r, 100)); again = await auto.runAuto(); }   // lần ghi trước có thể chưa kết thúc hẳn
       expect(again).toMatchObject({ ok: true, written: 0 });
       expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
+      // lưu hồ sơ học viên (thêm số điện thoại) cũng kích hoạt ghi ngay, không đợi lần quét 2 phút
+      onProfileKick(() => auto.kick());   // môi trường test không tự đăng ký như khi chạy thật
+      const sau = await prisma.student.create({ data: { fullName: 'Thêm SĐT Sau Test', status: 'Đang học', licenseClass: 'B' } });
+      await prisma.payment.create({ data: { receiptCode: 'PT-SDT-1', studentId: sau.id, amount: 1000000, paidDate: dateToDb(d(0)) } });
+      await new Promise((r) => setTimeout(r, 1200));
+      const hasRow = () => grids['CÁC HẠNG'].some((r) => r[1] === 'Thêm SĐT Sau Test');
+      expect(hasRow()).toBe(false);   // chưa có SĐT nên chưa thêm
+      await app.get(PrismaService).student.update({ where: { id: sau.id }, data: { phone: '0352000077' } });   // qua PrismaService của ứng dụng (có bộ kích hoạt)
+      for (let i = 0; i < 60 && !hasRow(); i++) await new Promise((r) => setTimeout(r, 100));
+      expect(hasRow()).toBe(true);
       // đổi lịch ĐÚNG LÚC đang ghi: không được bỏ qua, phải ghi tiếp ngay (không đợi lần quét 2 phút)
       const read = fake.values; fake.values = async (i, tab) => { await new Promise((r) => setTimeout(r, 400)); return read(i, tab); };
       grids['CÁC HẠNG'][1].push('B3'); grids['CÁC HẠNG'][0].push('');
@@ -109,6 +121,6 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       const has = () => grids['CÁC HẠNG'][2].includes(dmy(d(8)));
       for (let i = 0; i < 80 && !has(); i++) await new Promise((r) => setTimeout(r, 100));
       expect(has()).toBe(true); fake.values = read;
-    } finally { svc.client = prev; }
+    } finally { onProfileKick(null); svc.client = prev; }
   });
 });

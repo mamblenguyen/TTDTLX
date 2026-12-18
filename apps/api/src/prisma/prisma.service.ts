@@ -52,7 +52,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     this.$use(async (params, next) => {
       const res = await next(params);
       if (KICK_MODELS.has(params.model as string) && SESSION_WRITES.has(params.action)) kickSheetSync();
-      else if ((params.model === 'Attendance' || params.model === 'Payment') && SESSION_WRITES.has(params.action)) kickProfileSheet();
+      else if ((params.model === 'Attendance' || params.model === 'Payment' || params.model === 'Student') && SESSION_WRITES.has(params.action)) kickProfileSheet();
       return res;
     });
     this.$use(async (params, next) => {
