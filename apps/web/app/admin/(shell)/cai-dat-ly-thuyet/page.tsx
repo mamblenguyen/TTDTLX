@@ -49,7 +49,7 @@ export default async function TheoryConfigPage() {
             <div className="grid gap-x-5 sm:grid-cols-3">
               <BizField name="sessions" f={{ label: 'Số buổi mỗi học viên', type: 'number', value: g.sessions }} />
               <BizField name="leadHours" f={{ label: 'Đăng ký sát giờ: cần trước giờ học tối thiểu (giờ)', type: 'number', value: g.leadHours }} />
-              <BizField name="earlyAfterDays" f={{ label: 'Tự mở học sân thô/sa hình sau (ngày kể từ buổi lý thuyết đầu, 0 = tắt)', type: 'number', value: g.earlyAfterDays ?? 7 }} />
+              <div className="mb-4"><div className={lab}>Tự mở học sân thô/sa hình</div><p className="m-0 mt-1 text-[13px] text-slate-600">{g.earlyAfterDays ? `Sau ${g.earlyAfterDays} ngày kể từ buổi lý thuyết đầu.` : 'Chỉ sau khi xong lý thuyết.'} Chỉnh ở <strong>Cài đặt → Sân thô → Mốc nhắc việc cho n8n</strong> (một nơi duy nhất, dùng chung với việc mời học viên).</p></div>
               <div className="mb-4"><label htmlFor="teacherId" className={lab}>Giáo viên lý thuyết</label><select id="teacherId" name="teacherId" defaultValue={g.teacherId} className={select}><option value={0}>Tự chọn giáo viên lý thuyết đang làm việc{teacher && !g.teacherId ? ` (hiện: ${teacher.name})` : ''}</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.name}{t.type ? ` · ${t.type}` : ''}</option>)}</select></div>
             </div>
             <p className="-mt-2 mb-3 text-xs text-slate-500">Ít hơn mức “cần trước giờ học” thì buổi đầu lùi sang tuần sau.</p>
