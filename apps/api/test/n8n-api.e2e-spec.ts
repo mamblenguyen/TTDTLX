@@ -6,7 +6,7 @@ import { PrismaClient } from '@prisma/client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
-import { addDays, nowVN } from '../src/common/time';
+import { addDays, dateToDb, nowVN } from '../src/common/time';
 import { DEFAULT_THEORY, theoryDates } from '../src/common/theory';
 import { N8nApiService, KEY_FAIL_PER_IP } from '../src/n8n/n8n-api.service';
 
@@ -304,5 +304,86 @@ describe('Chặn dò khóa, dọn bảng chống trùng, độ dài khóa', () =
     const after = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
     expect((after.data as any).treoGio.trang_thai).toBe('da_xong'); expect(Number(after.onlineHours)).toBe(Number(before.onlineHours));
     expect(await prisma.notification.count({ where: { title: 'Học viên báo đã treo đủ giờ' } })).toBe(1);
+  });
+});
+
+describe('API 6: buổi học của một ngày (nhắc học viên) và việc thong_bao', () => {
+  const today = () => nowVN().date, tomorrow = () => addDays(today(), 1);
+  const jobs = async () => (await get('/api/n8n/viec-can-nhan').expect(200)).body as { viec: any[] };
+  const buoi = async (ngay?: string) => (await get(`/api/n8n/buoi-hoc${ngay ? '?ngay=' + ngay : ''}`).expect(200)).body as { ngay: string; buoi: any[] };
+  const mine = (b: { viec: any[] }, id: number, loai: string) => b.viec.filter((v) => v.hv_id === id.toString(36) && v.loai === loai);
+  const mkStudent = async (name: string, phone: string) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone } })).id;
+  const mkSession = (studentId: number, date: string, start = '08:00', extra: Record<string, any> = {}) => prisma.session.create({ data: { studentId, date: dateToDb(date), startTime: start, endTime: '10:00', type: 'Thực hành', category: 'san_tho', location: 'Sân thô A', ...extra } });
+  const ack = (code: string, ok = true) => post('/api/n8n/da-gui', { ma_viec: code, kenh: 'oa', ok, request_id: newRid() }).expect(200);
+
+  it('xác thực, ngày sai → 400, mặc định là ngày mai', async () => {
+    await get('/api/n8n/buoi-hoc', null).expect(401);
+    expect((await get('/api/n8n/buoi-hoc?ngay=24-12-2026').expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await buoi()).ngay).toBe(tomorrow());
+    expect((await buoi('2030-01-01')).buoi).toEqual([]);
+  });
+
+  it('trả đủ 4 loại buổi, đúng trường theo đặc tả; buổi loại khác (sa hình) chưa trả; mã buổi cố định; báo đã gửi thì không trả lại; dời giờ thì mã mới', async () => {
+    const th = await mkStudent('HV Buổi Lý Thuyết', '0933222111'), st = await mkStudent('HV Buổi Sân Thô', '0933222222'), dat = await mkStudent('HV Buổi DAT', '0933222333'), sh = await mkStudent('HV Buổi Sa Hình', '0933222444');
+    const teacher = await prisma.staff.create({ data: { fullName: 'Thầy Thử Buổi', role: 'giao_vien' } }), veh = await prisma.vehicle.create({ data: { plateNumber: '51A-123.45' } });
+    const d = tomorrow(), ngay = d.replace(/-/g, '');
+    const lt = await mkSession(th, d, '19:00', { type: 'Lý thuyết', category: null, location: null, data: { mode: 'online', joinUrl: 'https://zoom.example/phong-hoc' } });
+    const s1 = await mkSession(st, d, '08:00', { teacherId: teacher.id, vehicleId: veh.id });
+    const s2 = await mkSession(dat, d, '14:00', { category: 'duong_truong', location: 'Điểm hẹn DAT' });
+    await prisma.pickupRequest.create({ data: { studentId: dat, kind: 'san_tho', sourceId: s1.id, date: dateToDb(d), label: 'rước', datSessionId: s2.id, address: '12 Lê Lợi, Huế' } });
+    await mkSession(sh, d, '09:00', { category: 'sa_hinh' });
+    const b = await buoi(d), by = (id: number) => b.buoi.filter((x) => x.hv_id === id.toString(36));
+    expect(b.ngay).toBe(d); expect(by(sh)).toHaveLength(0);
+    expect(by(th)).toHaveLength(1); expect(by(th)[0]).toMatchObject({ ma_buoi: `lt-${th.toString(36)}-${ngay}-1900`, loai: 'lt_online', bat_dau: '19:00', ket_thuc: '10:00', dia_diem: '', link_hoc: 'https://zoom.example/phong-hoc', hang: expect.any(String), sdt: '0933222111' });
+    expect(by(st)[0]).toMatchObject({ ma_buoi: `st-${st.toString(36)}-${ngay}-0800`, loai: 'san_tho', dia_diem: 'Sân thô A', giao_vien: 'Thầy Thử Buổi', xe: '51A-123.45', link_hoc: '' });
+    expect(by(dat)[0]).toMatchObject({ loai: 'dat', dia_diem: '12 Lê Lợi, Huế' });   // DAT: điểm đón học viên đã khai
+    expect(by(st)[0].tin_nhan).toContain('ngày mai'); expect(by(st)[0].tin_nhan).toContain('08:00');
+    const code = by(st)[0].ma_buoi;
+    await ack(code, false);
+    expect((await buoi(d)).buoi.some((x) => x.ma_buoi === code)).toBe(true);    // gửi lỗi: còn để thử lại
+    await ack(code);
+    expect((await buoi(d)).buoi.some((x) => x.ma_buoi === code)).toBe(false);
+    await prisma.session.update({ where: { id: s1.id }, data: { startTime: '09:30' } });
+    expect(by(st)).toBeDefined(); expect((await buoi(d)).buoi.filter((x) => x.hv_id === st.toString(36))[0].ma_buoi).toBe(`st-${st.toString(36)}-${ngay}-0930`);
+    expect((await post('/api/n8n/da-gui', { ma_viec: 'st-zzzz-20261224-0800', kenh: 'oa', ok: true, request_id: newRid() }).expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await post('/api/n8n/da-gui', { ma_viec: 'xx-' + st.toString(36) + '-20261224-0800', kenh: 'oa', ok: true, request_id: newRid() }).expect(400)).body.code).toBe('du_lieu_sai');
+    await prisma.session.delete({ where: { id: s2.id } });
+    expect((await buoi(d)).buoi.filter((x) => x.hv_id === dat.toString(36))).toHaveLength(0);   // buổi đã hủy thì không trả
+  });
+
+  it('học viên bảo lưu / không còn học thì không có buổi; nhắc buổi không lọt vào việc của API 1', async () => {
+    const hv = await mkStudent('HV Tạm Nghỉ', '0933222555'); await mkSession(hv, tomorrow(), '11:00');
+    await prisma.student.update({ where: { id: hv }, data: { status: 'Bảo lưu' } });
+    expect((await buoi()).buoi.filter((x) => x.hv_id === hv.toString(36))).toHaveLength(0);
+    expect((await jobs()).viec.filter((v) => v.loai === 'nhac_buoi_hoc')).toHaveLength(0);
+  });
+
+  it('tin trong hàng đợi "Cần báo Zalo": gộp thành một việc thong_bao (bỏ tin nhắc buổi học và tin quá cũ); báo đã gửi thì hàng đợi đóng', async () => {
+    const hv = await mkStudent('HV Tin Chờ', '0933111555'), old = await mkStudent('HV Tin Cũ', '0933111666');
+    const now = new Date().toISOString(), older = new Date(Date.now() - 3 * 86400e3).toISOString();
+    const t = await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'schedule', title: 'Đổi giờ học', message: 'Chuyển sang 9h', at: now, key: 'k-1' }, { type: 'reminder', title: 'Nhắc lịch học', message: 'x', at: now, key: 'reminder-999-abc-hv-1' }] as any } });
+    await prisma.zaloTask.create({ data: { studentId: old, reason: 'no_push', items: [{ type: 'schedule', title: 'Cũ', message: '', at: older, key: 'k-old' }] as any } });
+    const b = await jobs(), j = mine(b, hv, 'thong_bao');
+    expect(j).toHaveLength(1); expect(mine(b, old, 'thong_bao')).toHaveLength(0);
+    expect(j[0].du_lieu.cac_tin).toHaveLength(1); expect(j[0].du_lieu.tin_nhan).toContain('Đổi giờ học'); expect(j[0].du_lieu.tin_nhan).not.toContain('Nhắc lịch học');
+    await ack(j[0].ma_viec);
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('done');
+    expect(mine(await jobs(), hv, 'thong_bao')).toHaveLength(0);
+  });
+
+  it('tin mới gộp vào sau lúc n8n lấy việc thì hàng đợi KHÔNG bị đóng nhầm; báo đã gửi nhắc buổi học thì gỡ tin nhắc trùng khỏi hàng đợi', async () => {
+    const hv = await mkStudent('HV Tin Gộp', '0933111777'), now = new Date().toISOString();
+    const t = await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'debt', title: 'Nhắc học phí', message: 'a', at: now, key: 'k-a' }] as any } });
+    const first = mine(await jobs(), hv, 'thong_bao')[0];
+    await prisma.zaloTask.update({ where: { id: t.id }, data: { items: [{ type: 'debt', title: 'Nhắc học phí', message: 'a', at: now, key: 'k-a' }, { type: 'schedule', title: 'Hủy buổi', message: 'b', at: now, key: 'k-b' }] as any } });
+    await ack(first.ma_viec);
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('pending');
+    const second = mine(await jobs(), hv, 'thong_bao'); expect(second).toHaveLength(1); expect(second[0].ma_viec).not.toBe(first.ma_viec);
+    await prisma.zaloTask.update({ where: { id: t.id }, data: { status: 'skipped' } });
+    const s = await mkSession(hv, tomorrow(), '07:00');
+    const r = await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'reminder', title: 'Nhắc lịch học ngày mai', message: 'x', at: now, key: `reminder-${s.id}-zz-hv-${hv}` }] as any } });
+    const j = (await buoi()).buoi.find((x) => x.hv_id === hv.toString(36) && x.bat_dau === '07:00')!;
+    await ack(j.ma_buoi);
+    expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('done');
   });
 });
