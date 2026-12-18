@@ -22,12 +22,39 @@ crontab -e
 
 Biến môi trường tùy chọn (đặt trước lệnh trong cron): `KEEP_DAYS=30` (số ngày giữ), `BACKUP_DIR=/duong/dan`.
 
-## 2. Bắt buộc: lưu một bản ở NƠI KHÁC
+## 2. Bắt buộc: lưu một bản ở NƠI KHÁC (Google Drive)
 
-Sao lưu chỉ nằm trên cùng máy chủ thì máy hỏng là mất cả hai. Chọn một cách:
+Sao lưu chỉ nằm trên cùng máy chủ thì máy hỏng là mất cả hai. Trung tâm chọn **Google Drive** qua `rclone`.
 
-- **rsync sang máy khác** (đã có khóa SSH không mật khẩu): `BACKUP_REMOTE=user@maychu2:/backup/ttdtlx` trước lệnh cron. Script tự đẩy hai file mới sau mỗi lần sao lưu.
-- Hoặc dùng snapshot của nhà cung cấp máy chủ, hoặc `rclone` sang Google Drive / ổ mạng công ty (tự cấu hình, chạy sau `backup-daily.sh`).
+### 2.1 Cài rclone và nối với Google Drive (làm một lần)
+
+Nên dùng một tài khoản Google riêng của trung tâm, một thư mục riêng, và **không chia sẻ công khai**.
+
+1. Trên server: `curl https://rclone.org/install.sh | sudo bash` (hoặc cài bằng trình quản lý gói), kiểm tra `rclone version`.
+2. Server không có trình duyệt nên lấy mã cấp quyền ở **máy tính có trình duyệt**: cài rclone ở đó, chạy `rclone authorize "drive" --drive-scope drive.file`, đăng nhập đúng tài khoản Google, chép đoạn mã JSON kết quả. `drive.file` chỉ cho rclone chạm vào tệp do chính nó tạo.
+3. Trên server chạy `rclone config`:
+   - `n` (new remote) → tên `gdrive` → loại `drive` → bỏ trống client id/secret → scope `drive.file` → khi hỏi "Use web browser to automatically authenticate" chọn **n**, dán mã JSON ở bước 2.
+   - Tạo thêm remote **mã hoá**: `n` → tên `gdrive-ma-hoa` → loại `crypt` → remote `gdrive:ttdtlx-backup` → mã hoá tên tệp và thư mục (`standard`) → đặt mật khẩu mã hoá (tạo mật khẩu ngẫu nhiên).
+4. **Ghi lại mật khẩu mã hoá ở nơi an toàn khác** (trình quản lý mật khẩu của trung tâm). Mất mật khẩu thì bản trên Drive không giải mã được.
+5. Thử: `echo thu > /tmp/t.txt && rclone copyto /tmp/t.txt gdrive-ma-hoa:thu.txt && rclone ls gdrive-ma-hoa:` rồi `rclone delete gdrive-ma-hoa:thu.txt`.
+
+### 2.2 Bật đẩy lên Drive trong cron
+
+```
+0 2 * * * cd <DEPLOY_PATH> && RCLONE_REMOTE=gdrive-ma-hoa: ./backup-daily.sh >> backups/backup.log 2>&1
+```
+Script đẩy hai file mới lên Drive sau khi sao lưu xong, kiểm tra file đã có trên Drive, và xoá bản trên Drive cũ hơn 60 ngày (đổi bằng `RCLONE_KEEP_DAYS`). Nếu đẩy lỗi thì `LAST_ERROR` được ghi và lệnh trả mã lỗi.
+
+### 2.3 Khôi phục từ Drive
+
+`rclone copy gdrive-ma-hoa: ./backups/tu-drive --include 'daily-db-<ngày>*'` rồi làm theo mục 5.
+
+### Các cách khác
+
+Dung lượng Drive miễn phí 15 GB dùng chung cho cả tài khoản: theo dõi dung lượng định kỳ. Có thể thay bằng rsync sang máy khác:
+
+- **rsync sang máy khác** (đã có khóa SSH không mật khẩu): `BACKUP_REMOTE=user@maychu2:/backup/ttdtlx` trước lệnh cron.
+- Hoặc snapshot của nhà cung cấp máy chủ.
 
 ## 3. Kiểm tra hằng tuần (2 phút)
 

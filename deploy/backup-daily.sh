@@ -9,6 +9,8 @@ BACKUP_DIR="${BACKUP_DIR:-$PWD/backups}"
 KEEP_DAYS="${KEEP_DAYS:-30}"          # số ngày giữ bản hằng ngày
 MIN_DB_BYTES="${MIN_DB_BYTES:-2048}"   # nhỏ hơn mức này coi là hỏng
 BACKUP_REMOTE="${BACKUP_REMOTE:-}"     # tùy chọn: đích rsync, ví dụ user@maychu2:/duong/dan/ttdtlx (cần khóa SSH sẵn)
+RCLONE_REMOTE="${RCLONE_REMOTE:-}"     # tùy chọn: đích rclone, ví dụ gdrive-ma-hoa:ttdtlx (Google Drive, xem docs/SAO-LUU.md)
+RCLONE_KEEP_DAYS="${RCLONE_KEEP_DAYS:-60}"  # số ngày giữ trên Drive
 DC="docker compose"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$BACKUP_DIR"
@@ -49,6 +51,15 @@ if [ -n "$BACKUP_REMOTE" ]; then
   log "Đẩy sang nơi khác: $BACKUP_REMOTE"
   rsync -a --partial -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$DB" "$BACKUP_REMOTE/" || fail "Không đẩy được file CSDL sang $BACKUP_REMOTE."
   [ -f "$FILES" ] && { rsync -a --partial -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$FILES" "$BACKUP_REMOTE/" || fail "Không đẩy được tệp tải lên sang $BACKUP_REMOTE."; }
+fi
+
+if [ -n "$RCLONE_REMOTE" ]; then
+  command -v rclone >/dev/null || fail "Chưa cài rclone nhưng đã đặt RCLONE_REMOTE."
+  log "Đẩy lên Google Drive: $RCLONE_REMOTE"
+  rclone copyto "$DB" "$RCLONE_REMOTE/$(basename "$DB")" --retries 3 --low-level-retries 5 || fail "Không đẩy được file CSDL lên $RCLONE_REMOTE."
+  [ -f "$FILES" ] && { rclone copyto "$FILES" "$RCLONE_REMOTE/$(basename "$FILES")" --retries 3 --low-level-retries 5 || fail "Không đẩy được tệp tải lên lên $RCLONE_REMOTE."; }
+  rclone size "$RCLONE_REMOTE/$(basename "$DB")" >/dev/null 2>&1 || fail "Đẩy xong nhưng không thấy file trên $RCLONE_REMOTE."
+  rclone delete "$RCLONE_REMOTE" --min-age "${RCLONE_KEEP_DAYS}d" --include 'daily-*' >/dev/null 2>&1 || log "Cảnh báo: chưa dọn được bản cũ trên Drive."
 fi
 
 rm -f "$BACKUP_DIR/LAST_ERROR"
