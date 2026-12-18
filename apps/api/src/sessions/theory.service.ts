@@ -58,6 +58,13 @@ export class TheoryService {
     return { config: cfg, teacher: await this.teacherFor(cfg), teachers: teachers.map((t) => ({ id: t.id, name: t.fullName, type: t.teacherType ?? '' })) };
   }
 
+  /** Mốc "tự mở học sân thô/sa hình sau N ngày": chỉnh từ thẻ "Mốc nhắc việc cho n8n" (một nơi duy nhất cho mốc mở và mốc mời sân thô). */
+  async setEarlyAfterDays(u: AuthUser, days: number) {
+    const cfg = normalizeTheoryConfig({ ...(await this.config()), earlyAfterDays: days });
+    await this.settings.set(u, THEORY_KEY, cfg);
+    return cfg.earlyAfterDays;
+  }
+
   async saveConfig(u: AuthUser, body: any) {
     if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được đổi lịch lý thuyết.');
     const errs = theoryConfigErrors(body);

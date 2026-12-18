@@ -4,14 +4,24 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number }
-const FIELDS: { k: keyof Rules; label: string; hint: string; min: number; max: number }[] = [
-  { k: 'sanThoAfterTheoryDays', label: 'Mời sân thô sau buổi lý thuyết đầu (ngày)', hint: 'Nên bằng số ngày "Tự mở học sân thô" ở Lịch lý thuyết, nếu không link còn đóng thì chưa có việc mời.', min: 0, max: 120 },
-  { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
-  { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
-  { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
-  { k: 'docWarnDays', label: 'Báo giấy tờ sắp hết hạn trước (ngày)', hint: 'Báo nhóm quản lý một lần cho mỗi giấy tờ.', min: 1, max: 180 },
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number }
+type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
+const GROUPS: { title: string; note: string; fields: Field[] }[] = [
+  { title: 'Mời học viên theo tiến độ', note: 'Việc mời lý thuyết, sân thô, treo giờ, DAT.', fields: [
+    { k: 'sanThoAfterTheoryDays', label: 'Mở đăng ký và mời sân thô sau buổi lý thuyết đầu (ngày)', hint: 'Một ô duy nhất: cũng là lúc học viên tự đăng ký được sân thô, sa hình bằng link. 7 = từ tuần thứ 2. 0 = chỉ mở sau khi xong lý thuyết.', min: 0, max: 60 },
+    { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
+    { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
+    { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
+  ] },
+  { title: 'Nhắc buổi học', note: 'Việc nhắc trước buổi lý thuyết, sân thô, DAT (n8n tự chọn giờ gửi, ví dụ 19h).', fields: [
+    { k: 'nhacLichTruocNgay', label: 'Nhắc trước buổi học (ngày)', hint: '1 = nhắc ngày mai, 0 = nhắc ngay hôm học. Cũng là số ngày báo trước của thông báo trong ứng dụng (Cài đặt → Lịch gửi thông báo).', min: 0, max: 14 },
+  ] },
+  { title: 'Tin thông báo khác và giấy tờ', note: 'Đổi/hủy lịch, nhắc học phí, nhắc hạn đóng đợt, giấy tờ sắp hết hạn.', fields: [
+    { k: 'noticeMaxAgeHours', label: 'Chỉ gửi Zalo tin thông báo trong (giờ) gần nhất', hint: 'Tin cũ hơn thì không đưa cho n8n, nhân viên vẫn báo tay ở hàng đợi "Cần báo Zalo".', min: 1, max: 168 },
+    { k: 'docWarnDays', label: 'Báo giấy tờ sắp hết hạn trước (ngày)', hint: 'Báo nhóm quản lý một lần cho mỗi giấy tờ.', min: 1, max: 180 },
+  ] },
 ];
+const FIELDS: Field[] = GROUPS.flatMap((g) => g.fields);
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
@@ -30,15 +40,21 @@ export function N8nRulesCard() {
   return (
     <Card className="mt-4">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Mốc nhắc việc cho n8n</h2>
-      <p className="mb-3 mt-0 text-[13px] text-slate-500">n8n mỗi sáng hỏi hệ thống danh sách tin cần nhắn học viên (mời lý thuyết, mời sân thô, hỏi treo giờ) và nhóm quản lý (giấy tờ sắp hết hạn). Các mốc dưới đây quyết định khi nào một tin được đưa vào danh sách.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {FIELDS.map((f) => (
-          <label key={f.k} className="block text-[13px] font-bold text-slate-700">{f.label}
-            <input type="number" inputMode="numeric" min={f.min} max={f.max} value={v[f.k]} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} className={`${input} mt-1 font-normal`} />
-            {f.hint ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{f.hint}</span> : null}
-          </label>
-        ))}
-      </div>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Tất cả mốc ngày và giờ của việc nhắn Zalo qua n8n chỉnh ở đây, một nơi duy nhất; lưu xong có hiệu lực ngay ở lần n8n gọi sau. Chỉ quản trị sửa được. Giá trị ngoài khoảng cho phép được đưa về mặc định.</p>
+      {GROUPS.map((g) => (
+        <fieldset key={g.title} className="mb-4 min-w-0 border-0 p-0">
+          <legend className="mb-0.5 p-0 text-[14px] font-bold text-slate-800">{g.title}</legend>
+          <p className="mb-2 mt-0 text-xs text-slate-500">{g.note}</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {g.fields.map((f) => (
+              <label key={f.k} className="block text-[13px] font-bold text-slate-700">{f.label}
+                <input type="number" inputMode="numeric" min={f.min} max={f.max} value={v[f.k]} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} className={`${input} mt-1 font-normal`} />
+                {f.hint ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{f.hint}</span> : null}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
       <div className="mt-3"><Button size="sm" onClick={save} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</Button></div>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
     </Card>

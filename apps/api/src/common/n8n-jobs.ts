@@ -10,6 +10,8 @@ export const N8N_RULES = {
   maxReminders: 5,
   /** Cảnh báo giấy tờ sắp hết hạn trong bấy nhiêu ngày. */
   docWarnDays: 30,
+  /** Tin thông báo (đổi lịch, học phí…) trong hàng đợi "Cần báo Zalo" cũ hơn bấy nhiêu giờ thì không đưa cho n8n. */
+  noticeMaxAgeHours: 36,
 };
 
 export type N8nRules = typeof N8N_RULES;
@@ -19,7 +21,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = N8N_RULES;
   return {
     remindEveryDays: clampInt(r.remindEveryDays, d.remindEveryDays, 1, 60), sanThoAfterTheoryDays: clampInt(r.sanThoAfterTheoryDays, d.sanThoAfterTheoryDays, 0, 120),
-    treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180),
+    treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
   };
 }
 
@@ -27,8 +29,6 @@ export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio'
 /** Việc một lần cho từng tin: tin thông báo khác (đổi lịch, học phí…) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo". */
 export const NOTICE_JOB_KINDS = ['thong_bao'] as const;
 export const JOB_KINDS = [...STUDENT_JOB_KINDS, 'het_han_giay_to', ...NOTICE_JOB_KINDS] as const;
-/** Tin trong hàng đợi "Cần báo Zalo" cũ hơn số giờ này không đưa cho n8n nữa (tránh nhắn lại tin đã cũ; nhân viên vẫn xử lý tay). */
-export const NOTICE_MAX_AGE_HOURS = 36;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 

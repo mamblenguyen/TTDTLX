@@ -21,3 +21,6 @@ graphify-out/
 docs/backup-db/
 backups/
 *.sql.gz
+
+# thư mục build thử
+apps/web/.next-check/
