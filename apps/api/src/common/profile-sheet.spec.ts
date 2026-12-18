@@ -1,5 +1,5 @@
 import { paidAmount } from './student-rules';
-import { ProfileFacts, ProfileLayout, money, planDone, planProfile, profileLayout, tuitionCells } from './profile-sheet';
+import { ProfileFacts, ProfileLayout, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
 const sub = ['', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'TỔNG', 'Km', 'ngày', 'Km', 'ngày', 'MÃ LINK', 'GIỜ DAT (tổng / đêm / STĐ)'];
@@ -49,7 +49,7 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const b = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
     const bottom = [...Array(14).fill(''), ...b, ...b, 'NGÀY HỌC', 'TIẾN ĐỘ', 'TỔNG', ...Array(5).fill(['Km', 'ngày']).flat(), 'HẠNG', 'ZALO ID', 'HÌNH THỨC LT', 'TRẠNG THÁI', 'MÃ LINK', 'NHẬT KÝ HỆ THỐNG', 'HẠN GIẤY TỜ HV', 'GIỜ DAT (tổng / đêm / STĐ)'];
     expect(bottom).toHaveLength(47);
-    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, hp: [8, 9, 10], stt: 0, dob: 2, cccd: 3, course: 4 });
+    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, status: 42, hp: [8, 9, 10], stt: 0, dob: 2, cccd: 3, course: 4 });
   });
 
   it('chỉ ghi cột được bật; HẠNG và HÌNH THỨC LT chỉ khi bật; cột tắt không bị sửa hay xoá', () => {
@@ -111,5 +111,23 @@ describe('ghi sheet danh sách hồ sơ', () => {
   it('hai hồ sơ trùng tên và số điện thoại: không thêm dòng trơ, báo để gộp hồ sơ', () => {
     const p = planProfile([head, sub], lay(), [facts({ addable: true }), facts({ id: 8, addable: true })], {}, ['row', 'san']);
     expect(p.edits).toEqual([]); expect(p.issues).toHaveLength(1); expect(p.issues[0]).toContain('nhiều hồ sơ');
+  });
+
+  it('trạng thái học và hình thức LT tự cập nhật ô do hệ thống ghi, giữ ô người gõ', () => {
+    const today = '2026-12-18', lt = ['2026-12-10', '2026-12-17', '2026-12-24', '2026-12-31', '2027-01-07', '2027-01-14'];
+    expect(statusText({ lt: [], hasMode: false, done: false }, today)).toBe('Chưa đăng ký LT');
+    expect(statusText({ lt, hasMode: true, done: false }, today)).toBe('Đang học LT (2/6)');
+    expect(statusText({ lt, hasMode: true, done: false }, '2027-01-14')).toBe('Đủ LT');
+    expect(statusText({ lt, hasMode: true, done: true }, today)).toBe('Đủ DAT');
+    const h = [...head, '', ''], b = [...sub, 'HÌNH THỨC LT', 'TRẠNG THÁI'], g = [h, b, [...blank('Võ Văn Test', '0352000001'), '', '']];
+    const l = profileLayout(g) as ProfileLayout, cols = ['status', 'mode'];
+    expect(l.status).toBe(16);
+    const p1 = planProfile(g, l, [facts({ mode: 'Online', status: 'Đang học LT (2/6)' })], {}, cols);
+    expect(p1.edits.map((e) => [e.col, e.value])).toEqual([[16, 'Đang học LT (2/6)'], [15, 'Online']]);
+    const g2 = apply(g, p1.edits);
+    const p2 = planProfile(g2, l, [facts({ mode: 'Trực tiếp', status: 'Đang học LT (3/6)' })], p1.state, cols);
+    expect(p2.edits.map((e) => e.value)).toEqual(['Đang học LT (3/6)', 'Trực tiếp']);
+    g2[2][16] = 'gõ tay';
+    expect(planProfile(g2, l, [facts({ status: 'Đủ LT' })], p1.state, ['status']).edits).toEqual([]);
   });
 });

@@ -7,10 +7,10 @@ import { ProgressService } from '../common/progress.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
-import { dbToDate } from '../common/time';
+import { dbToDate, nowVN } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
-import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout } from '../common/profile-sheet';
+import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
 import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
@@ -100,7 +100,8 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const hp = tuitionCells(pays.map((p) => ({ code: p.receiptCode, amount: Number(p.amount), date: dbToDate(p.paidDate), note: String((p.data as any)?.note ?? ''), original: String((p.data as any)?.original_receipt ?? '') })), (st.data as any)?.openingPaid, (st.data as any)?.paidLegacy);
       const paidBefore = Number((st.data as any)?.openingPaid) > 0 || Number((st.data as any)?.paidLegacy) > 0;
       const khoa = st.class?.name ?? (st.licenseClass === 'B' && gear ? (gear === 'auto' ? 'Bstd' : 'Bss') : st.licenseClass ?? '');
-      out.push({ id: st.id, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      const ltDates = [...new Set(lt)], status = statusText({ lt: ltDates, hasMode: !!mode, done: ok }, nowVN().date);
+      out.push({ id: st.id, status, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
         done: ok ? { course: khoa, hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
