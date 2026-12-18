@@ -21,6 +21,8 @@ Mỗi lần deploy trên server (`deploy/deploy.sh`): kéo image → **sao lưu 
 
 Các tệp: `Dockerfile` (hai target `api`, `web`), `deploy/docker-compose.yml`, `deploy/deploy.sh`, `deploy/.env.server.example`, `deploy/Caddyfile` (chỉ dùng khi server không có Nginx/Apache sẵn).
 
+> **Sao lưu hằng ngày + khôi phục: xem [SAO-LUU.md](SAO-LUU.md).**
+
 ## Ghi chú kỹ thuật
 - Image: `ghcr.io/<owner>/ttdtlx-{api,web}` gắn tag `sha-<7 ký tự>` và `<nhánh>-latest`; kiến trúc x86_64.
 - Web proxy `/api/*` sang `http://api:4000` (và `API_URL` cũng đặt lúc chạy) nên chỉ cần mở một cổng ra ngoài (`WEB_BIND:WEB_PORT`, tunnel của công ty trỏ vào đó).
