@@ -13,12 +13,14 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { NOTICE_JOB_KINDS, NOTICE_MAX_AGE_HOURS, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob } from '../common/n8n-jobs';
+import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
 import { QueueItem, composeZaloText } from '../common/zalo-queue';
 import { createHash } from 'crypto';
+import { JobsService } from '../jobs/jobs.service';
+import { DEFAULT_THEORY } from '../common/theory';
 import { AuditService } from '../common/audit.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { Put } from '@nestjs/common';
@@ -61,14 +63,26 @@ export class N8nKeyGuard implements CanActivate {
 
 @Injectable()
 export class N8nApiService {
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService) {}
 
-  async rules(): Promise<N8nRules> { return normalizeN8nRules(await this.settings.get('n8n_rules', null)); }
+  /** Mốc đang dùng. Mốc mời sân thô lấy từ cài đặt "tự mở học sân thô sau N ngày" (một nơi duy nhất; 0 = chỉ sau khi xong lý thuyết nên dùng mốc mặc định). */
+  async rules(): Promise<N8nRules> {
+    const r = normalizeN8nRules(await this.settings.get('n8n_rules', null)), early = (await this.theory.config()).earlyAfterDays;
+    return { ...r, sanThoAfterTheoryDays: early > 0 ? early : N8N_RULES.sanThoAfterTheoryDays };
+  }
+  /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
+  async rulesView() {
+    const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore };
+  }
   async saveRules(u: AuthUser, body: any) {
-    const r = normalizeN8nRules(body);
+    const r = normalizeN8nRules(body), num = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return v === undefined || v === null || String(v).trim() === '' || !Number.isFinite(n) || n < min || n > max ? def : n; };
     await this.settings.set(u, 'n8n_rules', r);
+    await this.theory.setEarlyAfterDays(u, num(body?.sanThoAfterTheoryDays, DEFAULT_THEORY.earlyAfterDays, 0, 60));
+    const sch = await this.jobs.scheduleConfig(), days = num(body?.nhacLichTruocNgay, 1, 0, 14);
+    if (sch.classReminder.daysBefore !== days) await this.jobs.saveSchedule(u, { ...sch, classReminder: { ...sch.classReminder, daysBefore: days } });
     await this.audit.log(u, 'config', 'bao-n8n', 0, 'Mốc nhắc việc cho n8n').catch(() => undefined);
-    return r;
+    return this.rulesView();
   }
 
   /** Tìm học viên theo hv_id (ưu tiên) hoặc số điện thoại. */
@@ -262,13 +276,13 @@ export class N8nApiService {
       if (sent.has(codeOf(g))) continue;
       viec.push({ ma_viec: codeOf(g), loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hvIdOf(g.st.id), ho_ten: g.st.fullName, sdt: g.st.phone ?? '', du_lieu: { giay_to: g.names.join(', '), han: g.han } });
     }
-    viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf)));
+    viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf, rules.noticeMaxAgeHours)));
     return { ngay, viec };
   }
 
   /** API 6: các buổi học của một ngày (mặc định ngày mai) để n8n nhắc học viên: lý thuyết online / trực tiếp, sân thô, DAT. Buổi đã báo gửi thành công thì không trả lại. */
   async buoiHoc(ngayIn: unknown) {
-    const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? addDays(today, 1) : String(ngayIn);
+    const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? addDays(today, (await this.jobs.scheduleConfig()).classReminder.daysBefore) : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const sessions = await this.prisma.session.findMany({ where: { date: dateToDb(ngay), type: { in: ['Lý thuyết', 'Thực hành'] } }, include: { class: { select: { name: true, location: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, pickups: { select: { studentId: true, address: true } } }, orderBy: [{ startTime: 'asc' }, { id: 'asc' }] });
     const cfg = await this.theory.config(), when = ngay === today ? 'hôm nay' : ngay === addDays(today, 1) ? 'ngày mai' : 'ngày ' + ngay.split('-').reverse().join('/');
@@ -296,18 +310,18 @@ export class N8nApiService {
   }
 
   /** Tin thông báo khác (đổi/hủy lịch, nhắc học phí, nhắc hạn đóng đợt) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo": gộp thành một tin cho mỗi học viên. */
-  private noticeItems(raw: unknown): QueueItem[] {
-    const since = Date.now() - NOTICE_MAX_AGE_HOURS * 3600e3;
+  private noticeItems(raw: unknown, maxAgeHours: number): QueueItem[] {
+    const since = Date.now() - maxAgeHours * 3600e3;
     return (Array.isArray(raw) ? (raw as QueueItem[]) : []).filter((x) => x && !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
   }
   private noticeHash(items: QueueItem[]) { return createHash('md5').update(items.map((x) => x.key).join('|')).digest('hex').slice(0, 8); }
-  private async noticeJobs(byStudent: Map<number, any>, zaloBy: Map<number, string>, hangOf: (s: any) => string): Promise<any[]> {
-    const tasks = await this.prisma.zaloTask.findMany({ where: { status: 'pending', studentId: { in: [...byStudent.keys()] }, updatedAt: { gte: new Date(Date.now() - NOTICE_MAX_AGE_HOURS * 3600e3) } }, orderBy: { id: 'asc' } });
+  private async noticeJobs(byStudent: Map<number, any>, zaloBy: Map<number, string>, hangOf: (s: any) => string, maxAge: number): Promise<any[]> {
+    const tasks = await this.prisma.zaloTask.findMany({ where: { status: 'pending', studentId: { in: [...byStudent.keys()] }, updatedAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
     if (!tasks.length) return [];
     const center = String(((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings', {})) ?? {}).contact_center_name ?? '').trim();
     const out: any[] = [];
     for (const t of tasks) {
-      const items = this.noticeItems(t.items), st = byStudent.get(t.studentId);
+      const items = this.noticeItems(t.items, maxAge), st = byStudent.get(t.studentId);
       if (!items.length || !st) continue;
       const code = `thong_bao:${hvIdOf(st.id)}:${t.id}-${this.noticeHash(items)}`;
       if (await this.prisma.n8nJob.findFirst({ where: { jobCode: code, ok: true }, select: { id: true } })) continue;
@@ -319,6 +333,7 @@ export class N8nApiService {
 
   /** n8n đã báo xong: dọn hàng đợi "Cần báo Zalo" để nhân viên không phải báo tay lại. */
   private async closeNotice(code: string, studentId: number) {
+    const maxAge = (await this.rules()).noticeMaxAgeHours;
     const bm = BUOI_CODE_RE.exec(code);
     if (bm) {   // đã nhắc buổi học: gỡ tin nhắc trùng buổi đó khỏi hàng đợi để nhân viên không báo tay lại
       const date = `${bm[3].slice(0, 4)}-${bm[3].slice(4, 6)}-${bm[3].slice(6)}`, start = `${bm[4].slice(0, 2)}:${bm[4].slice(2)}`;
@@ -332,7 +347,7 @@ export class N8nApiService {
     }
     const m = /^thong_bao:[0-9a-z]{1,10}:(\d+)-([0-9a-f]{8})$/.exec(code); if (!m) return;
     const task = await this.prisma.zaloTask.findFirst({ where: { id: Number(m[1]), studentId, status: 'pending' } });
-    if (!task || this.noticeHash(this.noticeItems(task.items)) !== m[2]) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
+    if (!task || this.noticeHash(this.noticeItems(task.items, maxAge)) !== m[2]) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
     await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { status: 'done', doneBy: 0, doneAt: new Date(), note: 'n8n đã báo khách qua Zalo' } });
     await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, 'n8n đã báo khách qua Zalo').catch(() => undefined);
   }
@@ -390,7 +405,7 @@ export class N8nApiService {
 @Controller('n8n-rules')
 export class N8nRulesController {
   constructor(private s: N8nApiService) {}
-  @AdminOnly() @Get() get() { return this.s.rules(); }
+  @AdminOnly() @Get() get() { return this.s.rulesView(); }
   @AdminOnly() @Put() put(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveRules(u, b); }
 }
 

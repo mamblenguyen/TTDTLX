@@ -237,7 +237,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const admin = request.agent(app.getHttpServer());
     await n8n().get('/api/n8n-rules').expect(401);
     await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
-    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1 });
     const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
@@ -245,7 +245,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
     const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
-    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30 });
+    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1 });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
     await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
@@ -385,5 +385,49 @@ describe('API 6: buổi học của một ngày (nhắc học viên) và việc 
     const j = (await buoi()).buoi.find((x) => x.hv_id === hv.toString(36) && x.bat_dau === '07:00')!;
     await ack(j.ma_buoi);
     expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('done');
+  });
+});
+
+describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ với cài đặt gốc', () => {
+  const login = async () => { const a = request.agent(app.getHttpServer()); await a.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200); return a; };
+  const today = () => nowVN().date;
+
+  it('mốc sân thô là MỘT giá trị: đổi ở thẻ n8n thì cài đặt lý thuyết đổi theo (và ngược lại); 0 = chỉ sau khi xong lý thuyết', async () => {
+    const admin = await login();
+    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 9 }).expect(200);
+    expect((await admin.get('/api/theory/config').expect(200)).body.config.earlyAfterDays).toBe(9);
+    await admin.put('/api/theory/config').send({ earlyAfterDays: 5 }).expect(200);   // chỉnh từ trang lý thuyết (hoặc bản cũ) vẫn đồng bộ
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoAfterTheoryDays).toBe(5);
+    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 0 }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoAfterTheoryDays).toBe(0);
+    expect((await admin.get('/api/theory/config').expect(200)).body.config.earlyAfterDays).toBe(0);
+    await admin.put('/api/n8n-rules').send({}).expect(200);
+    expect((await admin.get('/api/theory/config').expect(200)).body.config.earlyAfterDays).toBe(7);
+  });
+
+  it('số ngày nhắc buổi học: một giá trị chung với thông báo trong ứng dụng; API buoi-hoc mặc định theo đó', async () => {
+    const admin = await login();
+    expect((await get('/api/n8n/buoi-hoc').expect(200)).body.ngay).toBe(addDays(today(), 1));
+    expect((await admin.put('/api/n8n-rules').send({ nhacLichTruocNgay: 0 }).expect(200)).body.nhacLichTruocNgay).toBe(0);
+    expect((await admin.get('/api/notify-schedule').expect(200)).body.config.classReminder.daysBefore).toBe(0);
+    expect((await get('/api/n8n/buoi-hoc').expect(200)).body.ngay).toBe(today());
+    expect((await get('/api/n8n/buoi-hoc?ngay=2030-01-01').expect(200)).body.ngay).toBe('2030-01-01');   // n8n vẫn tự chọn ngày được
+    await admin.put('/api/notify-schedule').send({ ...(await admin.get('/api/notify-schedule')).body.config, classReminder: { enabled: true, time: '18:00', daysBefore: 3 } }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.nhacLichTruocNgay).toBe(3);   // chỉnh ở Lịch gửi thông báo cũng đồng bộ
+    await admin.put('/api/n8n-rules').send({ nhacLichTruocNgay: 'abc' }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.nhacLichTruocNgay).toBe(1);   // sai → mặc định
+  });
+
+  it('chỉ lấy tin thông báo trong N giờ: đổi ở CMS thì việc thong_bao đổi theo', async () => {
+    const admin = await login();
+    const hv = (await prisma.student.create({ data: { fullName: 'HV Tin Hai Ngày', status: 'Đang học', licenseClass: 'B', phone: '0933999111' } })).id;
+    const at = new Date(Date.now() - 48 * 3600e3).toISOString();
+    await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'schedule', title: 'Đổi giờ', message: '', at, key: 'k-48' }] as any } });
+    const mine = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.hv_id === hv.toString(36) && v.loai === 'thong_bao');
+    expect(await mine()).toHaveLength(0);                       // 48 giờ > 36 giờ mặc định
+    await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 72 }).expect(200);
+    expect(await mine()).toHaveLength(1);
+    await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 9999 }).expect(200);   // ngoài khoảng → 36
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.noticeMaxAgeHours).toBe(36);
   });
 });
