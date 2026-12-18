@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 
 interface Edit { row: number; student: string; field: string; old: string; value: string }
 interface View { revision: string; matched: number; edits: Edit[]; issues: string[]; written?: number }
-const COLUMNS: [string, string][] = [['row', 'Tự thêm dòng học viên đang học đã có lịch hoặc đã đóng tiền'], ['lt', 'Ngày lý thuyết (LT B1–B6)'], ['san', 'Ngày sân thô (B1–B6)'], ['dat', 'Các phiên DAT (Km, ngày)'], ['gio', 'Giờ DAT (tổng / đêm / số tự động)'], ['done', 'Tab ĐỦ DAT (thêm học viên đã đủ)'], ['hp', 'Học phí (HP L1–L3)'], ['hang', 'HẠNG'], ['mode', 'HÌNH THỨC LT']];
+const COLUMNS: [string, string][] = [['row', 'Tự thêm dòng học viên đang học đã có lịch hoặc đã đóng tiền'], ['lt', 'Ngày lý thuyết (LT B1–B6)'], ['san', 'Ngày sân thô (B1–B6)'], ['dat', 'Các phiên DAT (Km, ngày)'], ['gio', 'Giờ DAT (tổng / đêm / số tự động)'], ['done', 'Tab ĐỦ DAT (thêm học viên đã đủ)'], ['hp', 'Học phí (HP L1–L3)'], ['hang', 'HẠNG'], ['mode', 'HÌNH THỨC LT'], ['status', 'TRẠNG THÁI']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: ghi một chiều sang sheet "DANH SÁCH HỒ SƠ" (xem trước rồi mới ghi; không chạy tự động). */
