@@ -123,7 +123,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
       </form>
       <HangFilter url param="license" resetParams={['n']} className="mb-4" />
 
-      <StudentTable items={items} canEdit={isOffice(me)} admin={isAdmin(me)} showFees={!isScheduler(me)} showExam={isOffice(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
+      <StudentTable items={items} canEdit={isOffice(me)} admin={isAdmin(me)} showFees={!isScheduler(me)} showExam={isOffice(me)} selectable={isOffice(me)} bulk={isAdmin(me) && owners.length ? owners : undefined} />
 
       {items.length ? (
         <div className="mt-4 flex flex-col items-center gap-2 print:hidden">

@@ -2,6 +2,8 @@ import { ageAt, docDefaults, docRequirements, documentList, examReasons, intakeR
 
 const T = '2026-10-30';
 const full = { quoc_tich: '', cccd: '079198000111', cccd_ngay_cap: '2021-01-01', cccd_noi_cap: 'Cục', tuoc_gplx: 'khong', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', gks_so: 'K1', gks_han: '2027-03-01', intake_date: '2026-10-20' };
+// Quy tắc cũ (chưa tick đã nhận bản giấy): phải nhập số CCCD / giấy khám. Các test về dữ liệu nhập thiếu dùng noTick.
+const noTick = { submitted: (t: string) => !['CCCD', 'Giấy khám sức khỏe'].includes(t) };
 const run = (m: any, o: any = {}) => studentItems(m, { today: T, cfg: docDefaults(), submitted: () => true, ...o });
 
 describe('quy tắc cơ bản (port legal-rules.php)', () => {
@@ -35,8 +37,9 @@ describe('studentItems – điều kiện theo quy định', () => {
   it('hồ sơ B mới đủ thông tin và giấy tờ → không có mục chặn', () => { const it = run(full); expect(it.every((i) => i.ok)).toBe(true); expect(intakeReasons(it)).toEqual([]); expect(examReasons(it)).toEqual([]); });
   it('thiếu thông tin trên đơn → chặn với hồ sơ mới, chỉ cảnh báo với hồ sơ cũ', () => {
     const miss = { ...full, cccd_noi_cap: '', tuoc_gplx: '' };
-    expect(intakeReasons(run(miss))).toEqual(['CCCD: số, ngày cấp, nơi cấp', 'Khai báo bị tước quyền sử dụng GPLX (có/không)']);
-    const old = run({ ...miss, intake_date: '2026-10-01' }); expect(intakeReasons(old)).toEqual([]); expect(old.some((i) => !i.ok && !i.blocking)).toBe(true);
+    expect(intakeReasons(run(miss, noTick))).toEqual(['CCCD: số, ngày cấp, nơi cấp', 'Khai báo bị tước quyền sử dụng GPLX (có/không)', 'Đã nộp: Bản photo CCCD']);   // chưa tick nhận bản giấy: phải nhập số, ngày cấp, nơi cấp
+    expect(intakeReasons(run(miss))).toEqual(['Khai báo bị tước quyền sử dụng GPLX (có/không)']);   // đã tick nhận CCCD: không bắt nhập thêm
+    const old = run({ ...miss, intake_date: '2026-10-01' }, noTick); expect(intakeReasons(old)).toEqual([]); expect(old.some((i) => !i.ok && !i.blocking)).toBe(true);
   });
   it('bị tước GPLX → thêm mục nhắc kiểm tra (không chặn); ảnh quá 6 tháng → chặn cả hồ sơ cũ', () => {
     const it = run({ ...full, tuoc_gplx: 'co' }); const c = it.find((i) => i.label.startsWith('Đang/đã bị tước'))!; expect([c.ok, c.blocking]).toEqual([false, false]);
@@ -67,7 +70,41 @@ describe('studentItems – điều kiện theo quy định', () => {
     const young = run({ ...full, ngay_sinh: '2012-01-01' }); const age = young.find((i) => i.group === 'thi' && i.label.startsWith('Đủ 18 tuổi'))!; expect(age.label).toBe('Đủ 18 tuổi tại ngày sát hạch (tính đến hôm nay)'); expect([age.ok, age.blocking]).toEqual([false, false]); // chưa có ngày thi → mục không bắt buộc nên không chặn (đúng bản gốc)
     expect(run({ ...full, ngay_sinh: '2012-01-01' }, { examDate: '2027-01-01' }).find((i) => i.label === 'Đủ 18 tuổi tại ngày sát hạch')!.blocking).toBe(true);
     const gks = run({ ...full, gks_han: '2026-01-01' }).find((i) => i.label.startsWith('Giấy khám sức khỏe'))!; expect([gks.ok, gks.blocking]).toEqual([false, true]);
-    const none = run({ ...full, gks_so: '', gks_han: '' }).find((i) => i.label.startsWith('Giấy khám sức khỏe'))!; expect([none.ok, none.blocking]).toEqual([false, true]); // hồ sơ mới thiếu → chặn
-    expect(run({ ...full, gks_so: '', gks_han: '', intake_date: '2026-10-01' }).find((i) => i.label.startsWith('Giấy khám sức khỏe'))!.blocking).toBe(false); // hồ sơ cũ thiếu → chỉ cảnh báo
+    const none = run({ ...full, gks_so: '', gks_han: '' }, noTick).find((i) => i.label.startsWith('Giấy khám sức khỏe'))!; expect([none.ok, none.blocking]).toEqual([false, true]); // hồ sơ mới thiếu → chặn
+    expect(run({ ...full, gks_so: '', gks_han: '', intake_date: '2026-10-01' }, noTick).find((i) => i.label.startsWith('Giấy khám sức khỏe'))!.blocking).toBe(false); // hồ sơ cũ thiếu → chỉ cảnh báo
+  });
+});
+
+import { profileReady } from './eligibility';
+const isD = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+const bare = { quoc_tich: '', hang_dang_ky: 'B', ngay_sinh: '1998-03-04', intake_date: '2026-10-20' };   // hồ sơ mới, chưa nhập CCCD, giấy khám
+const itemOf = (items: any[], label: string) => items.find((x) => x.label === label);
+describe('tick đã nhận bản giấy / nút "Đủ giấy tờ" thay cho nhập số, hạn', () => {
+  it('chưa tick: thiếu CCCD, giấy khám, các mục đã nộp (như trước)', () => {
+    const it = studentItems(bare, { today: T, cfg: docDefaults(), submitted: () => false });
+    expect(itemOf(it, 'CCCD: số, ngày cấp, nơi cấp').ok).toBe(false); expect(itemOf(it, 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch').ok).toBe(false); expect(itemOf(it, 'Đã nộp: Giấy khám sức khỏe').ok).toBe(false);
+  });
+  it('tick CCCD và giấy khám: đạt dù chưa nhập số, ngày cấp, hạn', () => {
+    const it = studentItems(bare, { today: T, cfg: docDefaults(), submitted: (t) => ['CCCD', 'Giấy khám sức khỏe'].includes(t) });
+    expect(itemOf(it, 'CCCD: số, ngày cấp, nơi cấp').ok).toBe(true); expect(itemOf(it, 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch').ok).toBe(true);
+  });
+  it('có nhập hạn giấy khám mà đã hết hạn thì tick cũng không đạt (và chặn)', () => {
+    const it = studentItems({ ...bare, gks_so: 'K1', gks_han: '2026-09-01' }, { today: T, cfg: docDefaults(), submitted: () => true });
+    const g = itemOf(it, 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch'); expect(g.ok).toBe(false); expect(g.blocking).toBe(true);
+    expect(studentItems({ ...bare, gks_so: 'K1', gks_han: '2026-09-01' }, { today: T, cfg: docDefaults(), submitted: () => true, docsComplete: true }).find((x) => x.label.startsWith('Giấy khám'))!.ok).toBe(false);
+  });
+  it('"Đủ giấy tờ": mọi mục giấy tờ coi như đã nhận, nhưng vi phạm thật (chưa đủ tuổi) vẫn chặn', () => {
+    const it = studentItems({ ...bare, ngay_sinh: '2012-01-01' }, { today: T, examDate: '2026-12-01', cfg: docDefaults(), submitted: () => false, docsComplete: true });
+    expect(it.filter((x) => /^Đã nộp:|^CCCD|^Khai báo|^Giấy khám/.test(x.label)).every((x) => x.ok)).toBe(true);
+    expect(it.find((x) => x.label.startsWith('Đủ 18 tuổi'))!.ok).toBe(false);
+  });
+  it('profileReady: tick hoặc "Đủ giấy tờ" thay cho số CCCD, ảnh, số và hạn giấy khám; hạn đã nhập mà hết thì không đạt; không tick như cũ', () => {
+    const base = { foreign: false, cccd: '', hasPhoto: false };
+    expect(profileReady(base, isD, T)).toBe(false);
+    expect(profileReady({ ...base, hasPhoto: true, identityTick: true, gksTick: true }, isD, T)).toBe(true);
+    expect(profileReady({ ...base, docsComplete: true }, isD, T)).toBe(true);
+    expect(profileReady({ ...base, docsComplete: true, gks_so: 'K', gks_han: '2026-01-01' }, isD, T)).toBe(false);
+    expect(profileReady({ foreign: false, cccd: '079198000111', hasPhoto: true, gks_so: 'K', gks_han: '2027-01-01' }, isD, T)).toBe(true);   // cách cũ vẫn đạt
+    expect(profileReady({ foreign: false, cccd: '079198000111', hasPhoto: true, gks_so: 'K', gks_han: '2026-01-01' }, isD, T)).toBe(false);
   });
 });

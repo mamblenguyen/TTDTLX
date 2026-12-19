@@ -92,16 +92,17 @@ export interface LegalItem { group: 'hoc' | 'thi'; label: string; ok: boolean; n
  * legal_student_items: điều kiện theo quy định của 1 hồ sơ. `blocking` chỉ true khi mục bắt buộc và hồ sơ phải áp dụng
  * (hồ sơ mới, hoặc hồ sơ cũ đã có dữ liệu nhưng vi phạm). `submitted(type)` cho biết giấy tờ đã nộp chưa.
  */
-export function studentItems(m: Meta, o: { today: string; createdDate?: string; examDate?: string | null; cfg: Record<string, string[]>; submitted: (type: string) => boolean }): LegalItem[] {
-  const { today, examDate } = o;
+export function studentItems(m: Meta, o: { today: string; createdDate?: string; examDate?: string | null; cfg: Record<string, string[]>; submitted: (type: string) => boolean; /** nhân viên đã bấm "Đủ giấy tờ": các mục giấy tờ coi như đã nhận */ docsComplete?: boolean }): LegalItem[] {
+  const { today, examDate } = o, dc = !!o.docsComplete;
   const fresh = isNew(m, o.createdDate);
   const hang = String(m.hang_dang_ky ?? ''), foreign = isForeign(m);
   const items: LegalItem[] = [];
   const add = (group: 'hoc' | 'thi', label: string, ok: boolean, note: string, required = true, violation = false) => items.push({ group, label, ok: !!ok, note, blocking: !ok && required && (fresh || violation) });
 
-  if (foreign) add('hoc', 'Số giấy tờ cư trú (người nước ngoài)', String(m.cu_tru_so ?? '').trim() !== '', 'Điểm b khoản 1 Điều 14 TT 14/2025.');
-  else add('hoc', 'CCCD: số, ngày cấp, nơi cấp', /^[0-9]{12}$/.test(String(m.cccd ?? '')) && !!m.cccd_ngay_cap && !!m.cccd_noi_cap, 'Thông tin bắt buộc trên đơn Phụ lục X.');
-  add('hoc', 'Khai báo bị tước quyền sử dụng GPLX (có/không)', ['co', 'khong'].includes(m.tuoc_gplx ?? ''), 'Mục bắt buộc trên mẫu đơn.');
+  // Đã nhận bản giấy (tick) hoặc "Đủ giấy tờ" thì không bắt nhập số, ngày cấp, nơi cấp vào máy (giống GPLX đang có).
+  if (foreign) add('hoc', 'Số giấy tờ cư trú (người nước ngoài)', String(m.cu_tru_so ?? '').trim() !== '' || dc || o.submitted('Giấy tờ cư trú (người nước ngoài)'), 'Điểm b khoản 1 Điều 14 TT 14/2025.');
+  else add('hoc', 'CCCD: số, ngày cấp, nơi cấp', (/^[0-9]{12}$/.test(String(m.cccd ?? '')) && !!m.cccd_ngay_cap && !!m.cccd_noi_cap) || dc || o.submitted('CCCD'), 'Thông tin bắt buộc trên đơn Phụ lục X. Tick đã nhận bản giấy thì không bắt nhập.');
+  add('hoc', 'Khai báo bị tước quyền sử dụng GPLX (có/không)', ['co', 'khong'].includes(m.tuoc_gplx ?? '') || dc, 'Mục bắt buộc trên mẫu đơn.');
   if (m.tuoc_gplx === 'co') add('hoc', 'Đang/đã bị tước GPLX — cần kiểm tra thời hạn tước', false, 'Đối chiếu quyết định xử phạt trước khi nhận hồ sơ.', false);
   const photoDate = String(m.anh_ngay_chup ?? '');
   const ref = String(m.don_ngay ?? '') || today;
@@ -110,7 +111,7 @@ export function studentItems(m: Meta, o: { today: string; createdDate?: string; 
 
   for (const doc of documentList(m, o.cfg)) {
     if (!doc.required) continue;
-    add(doc.group as 'hoc' | 'thi', 'Đã nộp: ' + doc.label, o.submitted(doc.type), doc.note + ' (Cài đặt → Giấy tờ theo hạng)');
+    add(doc.group as 'hoc' | 'thi', 'Đã nộp: ' + doc.label, o.submitted(doc.type) || dc, doc.note + ' (Cài đặt → Giấy tờ theo hạng)');
   }
 
   const need = upgradeNeed(m);
@@ -137,7 +138,9 @@ export function studentItems(m: Meta, o: { today: string; createdDate?: string; 
   const age = ageAt(String(m.ngay_sinh ?? ''), at), min = minAge(hang);
   add('thi', `Đủ ${min} tuổi tại ngày sát hạch${examDate ? '' : ' (tính đến hôm nay)'}`, age !== null && age >= min, 'Điều 59 Luật TTATGT đường bộ 2024.', !!examDate, age !== null && age < min);
   const gks = String(m.gks_han ?? ''), gksDated = !!m.gks_so && isDate(gks);
-  add('thi', 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch', gksDated && gks >= at, 'Nhập số giấy và hạn sử dụng; bắt buộc trong hồ sơ dự sát hạch.', true, gksDated && gks < at);
+  // Có nhập hạn thì phải còn hạn tại ngày sát hạch; không nhập hạn thì tick đã nhận bản giấy (hoặc "Đủ giấy tờ") là đạt, nhân viên tự theo dõi hạn.
+  const gksExpired = isDate(gks) && gks < at;
+  add('thi', 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch', (gksDated && gks >= at) || ((o.submitted('Giấy khám sức khỏe') || dc) && !gksExpired), 'Tick đã nhận bản giấy hoặc nhập số giấy và hạn sử dụng; nếu nhập hạn thì phải còn hạn tại ngày sát hạch.', true, gksExpired);
   return items;
 }
 /** Lý do chặn khi duyệt hồ sơ học (chỉ mục nhóm 'hoc'). */

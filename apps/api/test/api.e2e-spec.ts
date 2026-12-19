@@ -1944,6 +1944,36 @@ describe('Sát hạch chính thức (sat-hach)', () => {
     expect((await student.get(`/api/students/${ids.studentA}/detail`)).status).toBe(403);   // học viên không vào được chi tiết nên không thể thấy điều kiện thi
   });
 
+  it('nút "Đủ giấy tờ" và tick đã nhận bản giấy: chỉ quản lý dùng, ghi nhận ai và khi nào, bảng điều kiện đổi theo, bỏ đánh dấu thì quay lại; hàng loạt bỏ qua hồ sơ không có', async () => {
+    const er = async (id: number) => (await admin.get(`/api/students/${id}/detail`).expect(200)).body.examReadiness;
+    const group = (e: any, g: string) => e.checks.filter((c: any) => c.group === g);
+    const before = await er(s1); expect(before.docsComplete).toBeNull(); expect(group(before, 'Hồ sơ')[0].ok).toBe(false);
+    expect((await teacher.post(`/api/students/${s1}/du-giay-to`).send({ on: true })).status).toBe(403);
+    expect((await student.post(`/api/students/${s1}/du-giay-to`).send({ on: true })).status).toBe(403);
+    const on = await admin.post(`/api/students/${s1}/du-giay-to`).send({ on: true }).expect(201); expect(on.body).toMatchObject({ changed: true }); expect(on.body.message).toContain('đủ giấy tờ');
+    expect((await admin.post(`/api/students/${s1}/du-giay-to`).send({ on: true }).expect(201)).body.changed).toBe(false);   // bấm lại không đổi gì
+    const after = await er(s1); expect(after.docsComplete).toMatchObject({ by: expect.any(Number) }); expect(after.docsComplete.at).toMatch(/^\d{4}-/);
+    expect(group(after, 'Hồ sơ')[0].ok).toBe(true); expect(group(after, 'Giấy tờ theo quy định').every((c: any) => c.ok)).toBe(true);
+    expect(await prisma.auditLog.count({ where: { actionName: 'update', moduleName: 'hoc-vien', entityId: s1, entityTitle: 'Đánh dấu đủ giấy tờ' } })).toBeGreaterThan(0);
+    await admin.post(`/api/students/${s1}/du-giay-to`).send({ on: false }).expect(201);
+    const off = await er(s1); expect(off.docsComplete).toBeNull(); expect(group(off, 'Hồ sơ')[0].ok).toBe(false);
+    // hàng loạt: người quản lý (cả sắp lịch) dùng được, hồ sơ không tồn tại bị bỏ qua
+    const many = await sched.post('/api/students/du-giay-to').send({ ids: [s1, s2, 99999999], on: true }).expect(201); expect(many.body).toMatchObject({ changed: 2, skipped: 1 });
+    expect((await teacher.post('/api/students/du-giay-to').send({ ids: [s1], on: true })).status).toBe(403);
+    expect((await admin.post('/api/students/du-giay-to').send({ ids: [], on: true })).status).toBe(400);
+    await admin.post('/api/students/du-giay-to').send({ ids: [s1, s2], on: false }).expect(201);
+    // tick đã nhận bản giấy (không nhập số/hạn) thay cho nhập: CCCD, ảnh, giấy khám
+    const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: s2 } })).data ?? {};
+    const ticks = { 'CCCD': { received: true }, 'Ảnh 3×4': { received: true }, 'Giấy khám sức khỏe': { received: true } };
+    await prisma.student.update({ where: { id: s2 }, data: { data: { ...cur, nhan_truc_tiep: { ...(cur.nhan_truc_tiep ?? {}), ...ticks } } } });
+    const t = await er(s2); expect(group(t, 'Hồ sơ')[0].ok).toBe(true);
+    expect(t.checks.find((c: any) => c.label === 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch')?.ok).toBe(true);
+    // có nhập hạn giấy khám mà đã hết hạn thì tick cũng không đạt
+    await prisma.student.update({ where: { id: s2 }, data: { data: { ...cur, gks_so: 'K9', gks_han: d(-30), nhan_truc_tiep: { ...(cur.nhan_truc_tiep ?? {}), ...ticks } } } });
+    const x = await er(s2); expect(group(x, 'Hồ sơ')[0].ok).toBe(false); expect(x.checks.find((c: any) => c.label === 'Giấy khám sức khỏe còn hiệu lực tại ngày sát hạch')?.ok).toBe(false);
+    await prisma.student.update({ where: { id: s2 }, data: { data: cur } });
+  });
+
   it('danh sách đợt thi và biểu mẫu kết quả theo phần thi của đợt; học viên bị chặn', async () => {
     expect((await admin.get('/api/sat-hach').expect(200)).body.some((e: any) => e.id === ex && e.title === `Sát hạch ${d(-1)} - Bãi thi`)).toBe(true);
     const f = (await admin.get(`/api/sat-hach/results-form/${ex}`).expect(200)).body; expect(f.parts).toEqual([['ly_thuyet', 'Lý thuyết'], ['sa_hinh', 'Sa hình']]); expect(f.students.map((s: any) => s.id).sort()).toEqual([s1, s2].sort());

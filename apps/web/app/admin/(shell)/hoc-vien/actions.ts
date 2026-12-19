@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { encodeAccountNote } from '@/lib/account-message';
 import { FAIL_MSG } from '@/lib/biz';
-import { isAdmin } from '@/lib/permissions';
+import { isAdmin, isOffice } from '@/lib/permissions';
 import { api, apiForm, getMe } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
@@ -12,14 +12,30 @@ import type { FormState } from '@/types/auth';
 /** Gán người phụ trách cho các học viên đã chọn (chỉ quản trị viên). */
 export async function bulkOwnerAction(_prev: FormState, form: FormData): Promise<FormState> {
   const me = await getMe();
+  const ids = [...new Set(form.getAll('bulk_ids').map((x) => parseInt(String(x), 10)).filter((n) => n > 0))].slice(0, 500), kind = String(form.get('bulk_action') ?? 'owner');
+  if (kind === 'docs-on' || kind === 'docs-off') {   // Đủ giấy tờ hàng loạt: quản trị và sắp lịch
+    if (!isOffice(me)) return { error: 'Bạn không có quyền thực hiện thao tác này.' };
+    if (!ids.length) return { error: 'Chọn ít nhất một học viên.' };
+    const d = await api<{ message?: string }>('/students/du-giay-to', { body: { ids, on: kind === 'docs-on' } });
+    if (d.status >= 400) return { error: (d.data as any)?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại.' };
+    revalidatePath('/admin/hoc-vien');
+    return { ok: d.data.message || 'Đã cập nhật.' };
+  }
   if (!isAdmin(me)) return { error: 'Bạn không có quyền thực hiện thao tác này.' };
-  const ids = [...new Set(form.getAll('bulk_ids').map((x) => parseInt(String(x), 10)).filter((n) => n > 0))].slice(0, 500);
   if (!ids.length) return { error: 'Chọn ít nhất một học viên.' };
   const owner = parseInt(String(form.get('bulk_owner') ?? '0'), 10) || 0;
   const r = await api<{ updated: number; message?: string }>('/students/bulk-owner', { body: { ids, ownerId: owner || null } });
   if (r.status >= 400) return { error: (r.data as any)?.message || 'Chưa thực hiện được. Hãy kiểm tra lại thông tin rồi thử lại.' };
   revalidatePath('/admin/hoc-vien');
   return { ok: `Đã cập nhật người phụ trách cho ${r.data.updated} học viên.` };
+}
+
+/** Nút "Đủ giấy tờ" / "Bỏ đánh dấu" ở hồ sơ học viên. */
+export async function docsCompleteAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0, on = form.get('on') === '1';
+  const r = await api<{ message?: string }>(`/students/${id}/du-giay-to`, { body: { on } });
+  redirect(adminUrl('hoc-vien', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || 'Chưa thực hiện được.', type: r.status < 400 ? 'success' : 'error' }));
 }
 
 const back = (id: number, msg: string, ok: boolean, anchor: string) => adminUrl('hoc-vien', { action: 'xem', id, msg, type: ok ? 'success' : 'error' }) + anchor;
