@@ -42,8 +42,12 @@ export class StudentsService {
     return { AND: and };
   }
 
-  async list(u: AuthUser, q: any) {
+  /** Bộ lọc danh sách (dùng chung cho các màn hình thống kê của quản lý). */
+  whereFor(u: AuthUser, q: any) { return this.where(u, q); }
+
+  async list(u: AuthUser, q: any, only?: number[]) {
     const where = await this.where(u, q); const { skip, take, page: pg, limit } = page(q);
+    if (only) where.AND.push({ id: { in: only.length ? only : [0] } });
     const [total, rows] = await Promise.all([this.prisma.student.count({ where }), this.prisma.student.findMany({ where, orderBy: { id: 'desc' }, skip, take, include: { class: { select: { id: true, name: true } }, owner: { select: { id: true, fullName: true } } } })]);
     const bnames = new Map((await this.branches.all()).map((b) => [b.id, b.name])), defBranch = await this.branches.defaultId();
     const showFees = !isScheduler(u);

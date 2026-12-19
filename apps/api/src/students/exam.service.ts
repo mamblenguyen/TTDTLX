@@ -13,6 +13,11 @@ import { sanitizeText } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
 import { EXAM_PARTS } from '../common/class-rules';
 import { StudentFormService } from './student-form.service';
+import { SettingsService } from '../common/settings.service';
+import { paidAmount } from '../common/student-rules';
+import { EXAM_EXCLUDED_STATUSES, EXAM_POLICY_KEY, ExamPolicy, debtOf, examIssues, normalizeExamPolicy } from '../common/exam-policy';
+import { AdminOnly } from '../auth/decorators';
+import { Put } from '@nestjs/common';
 
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
@@ -21,7 +26,7 @@ const RESULT = ['dat', 'khong_dat', 'vang'];
 
 @Injectable()
 export class ExamService {
-  constructor(private prisma: PrismaService, private audit: AuditService, private scope: ScopeService, private files: PrivateFilesService, private form: StudentFormService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private scope: ScopeService, private files: PrivateFilesService, private form: StudentFormService, private settings: SettingsService) {}
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'exam', accountId: u.accountId } }); return token; }
   private async consume(tx: any, tok: string) { if (!/^[a-f0-9]{32}$/.test(tok) || (await tx.businessToken.deleteMany({ where: { token: tok } })).count === 0) fail('Biểu mẫu đã xử lý hoặc hết hạn.'); }
   private async visibleStudents(u: AuthUser) { const vis = await this.scope.visibleClassIds(u); return this.prisma.student.findMany({ where: vis === null ? {} : { classId: { in: vis.length ? vis : [0] } }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }); }
@@ -46,9 +51,37 @@ export class ExamService {
     return out;
   }
 
-  async createForm(u: AuthUser) { return { token: await this.token(u), students: (await this.visibleStudents(u)).map((s) => ({ id: s.id, name: s.fullName })) }; }
+  /** Điều kiện học phí khi lập đợt thi (cài đặt ở trang Sát hạch): không xét / cảnh báo / chặn. */
+  async policy(): Promise<ExamPolicy> { return normalizeExamPolicy(await this.settings.get(EXAM_POLICY_KEY, null)); }
+  async savePolicy(u: AuthUser, body: any) {
+    const p = normalizeExamPolicy(body);
+    await this.settings.set(u, EXAM_POLICY_KEY, p);
+    await this.audit.log(u, 'config', 'sat-hach', 0, 'Điều kiện dự thi: học phí còn nợ ' + p.debt).catch(() => undefined);
+    return p;
+  }
+  /** Học phí còn nợ của học viên (tổng học phí trừ số đã thu). */
+  private async debtOfStudent(s: any): Promise<number> {
+    const a = await this.prisma.payment.aggregate({ where: { studentId: s.id }, _sum: { amount: true }, _count: { _all: true } }), d = dataOf(s);
+    return debtOf(Number(s.tuitionTotal), paidAmount(d.openingPaid, Number(a._sum.amount ?? 0), a._count._all, d.paidLegacy));
+  }
+
+  /** Danh sách chọn dự thi: mỗi học viên kèm đủ điều kiện hay chưa, lý do thiếu và lưu ý học phí. */
+  async createForm(u: AuthUser) {
+    const vis = await this.scope.visibleClassIds(u), policy = await this.policy();
+    const students = await this.prisma.student.findMany({ where: { ...(vis === null ? {} : { classId: { in: vis.length ? vis : [0] } }), status: { notIn: EXAM_EXCLUDED_STATUSES } }, orderBy: { fullName: 'asc' }, include: { class: { select: { name: true } } } });
+    const out: any[] = [];
+    for (let i = 0; i < students.length; i += 8) {
+      out.push(...(await Promise.all(students.slice(i, i + 8).map(async (s) => {
+        const e = await this.form.eligibilityOf(s), debt = await this.debtOfStudent(s), iss = examIssues(policy, e, debt);
+        return { id: s.id, name: s.fullName, code: s.profileCode ?? '', license: s.licenseClass ?? '', className: s.class?.name ?? '', status: s.status, ready: iss.blockers.length === 0, reasons: iss.blockers, warnings: iss.warnings };
+      }))));
+    }
+    out.sort((a, b) => Number(b.ready) - Number(a.ready) || a.name.localeCompare(b.name, 'vi'));
+    return { token: await this.token(u), policy, students: out };
+  }
 
   async create(u: AuthUser, b: Record<string, any>) {
+    const policy = await this.policy();
     const date = String(b.ngay_thi ?? ''), place = sanitizeText(b.dia_diem).slice(0, 255);
     if (!isDate(date)) fail('Ngày không hợp lệ: ngay_thi.');
     if (!place) fail('Vui lòng kiểm tra dia_diem.');
@@ -58,17 +91,21 @@ export class ExamService {
     const id = await withNamedLock(this.prisma, 'student-save', async (tx) => {
       await this.consume(tx, String(b.operation_token ?? ''));
       let parts: string[] | null = null;
+      const problems: string[] = [], warns: string[] = [];
       for (const sid of ids) {
         const s = await tx.student.findUnique({ where: { id: sid } });
         if (!s || !(await this.scope.canSeeClass(u, s.classId))) fail('Học viên không hợp lệ hoặc ngoài phạm vi phụ trách.');
-        const e = await this.form.eligibilityOf(s); if (!e.ready) fail(`${s!.fullName}: ${e.reasons.join('; ')}`);
+        const iss = examIssues(policy, await this.form.eligibilityOf(s), await this.debtOfStudent(s));   // gom lỗi của TẤT CẢ học viên rồi báo một lượt
+        if (iss.blockers.length) problems.push(`${s!.fullName}: ${iss.blockers.join('; ')}`);
+        if (iss.warnings.length) warns.push(`${s!.fullName}: ${iss.warnings.join('; ')}`);
         const p = await this.partsOf(tx, s); if (parts === null) parts = p; if (p.join() !== parts.join()) fail('Tạo các đợt riêng cho chương trình có phần thi khác nhau.');
       }
+      if (problems.length) fail(problems.join('\n'));
       const ex = await tx.examSession.create({ data: { examDate: dateToDb(date), location: place, data: { hoc_vien_ids: ids, exam_parts: parts } } });
       await this.audit.log(u, 'create', 'sat-hach', ex.id, `Sát hạch ${date} - ${place}`);
-      return ex.id;
+      return { id: ex.id, warns };
     });
-    return { id, message: 'Đã lưu nghiệp vụ.' };
+    return { id: id.id, message: 'Đã lưu nghiệp vụ.' + (id.warns.length ? ' Lưu ý học phí: ' + id.warns.join(' | ') : '') };
   }
 
   async resultsForm(u: AuthUser, id: number) {
@@ -128,6 +165,8 @@ export class ExamController {
   constructor(private s: ExamService) {}
   @Get() list(@CurrentUser() u: AuthUser) { return this.s.list(u); }
   @Get('form') form(@CurrentUser() u: AuthUser) { return this.s.createForm(u); }
+  @Get('policy') policy() { return this.s.policy(); }
+  @Put('policy') @AdminOnly() savePolicy(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.savePolicy(u, b); }
   @Post('create') create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.create(u, b); }
   @Get('results-form/:id') resultsForm(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.resultsForm(u, id); }
   @Post('results') @UseInterceptors(AnyFilesInterceptor({ limits: { fileSize: 15 * 1024 * 1024 } })) results(@CurrentUser() u: AuthUser, @Body() b: any, @UploadedFiles() f: Express.Multer.File[]) { return this.s.saveResults(u, b, f ?? []); }
