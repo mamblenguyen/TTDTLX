@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: 'Đăng ký học lái xe' };
 export const dynamic = 'force-dynamic';
 
 const LICENSES = ['A1', 'A', 'B1', 'B', 'C1', 'C', 'D1', 'D2', 'D', 'BE', 'C1E', 'CE', 'D1E', 'D2E', 'DE'];
-const control = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-[15px] text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand-ring/60';
+const control = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand-ring/60';
 
 /** Biểu mẫu công khai để học viên tự đăng ký (không cần đăng nhập). ?cn=<chi nhánh>&hang=<hạng> điền sẵn. */
 export default function RegisterPage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
