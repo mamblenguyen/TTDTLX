@@ -5,6 +5,7 @@ import { Alert } from '@/components/ui/Alert';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
 import { dmy, weekdayOf } from '@/lib/format';
 import { api } from '@/lib/server-api';
+import { linkError } from '@/lib/link-error';
 
 export const metadata: Metadata = { title: 'Xác nhận tham gia buổi học', referrer: 'no-referrer' };
 export const dynamic = 'force-dynamic';
@@ -24,7 +25,7 @@ export default async function ConfirmTheoryPage({ searchParams }: { searchParams
   const t = String(searchParams.t ?? '').slice(0, 60);
   const r = await api<Info>(`/theory/c/${encodeURIComponent(t)}`);
   const title = process.env.SITE_NAME || 'Trung tâm đào tạo lái xe';
-  if (r.status >= 400) return <AuthShell title={title}><Alert>{r.data?.message || 'Liên kết không hợp lệ hoặc đã hết hạn.'}</Alert><p className="text-center text-sm text-slate-600">Nếu cần hỗ trợ, vui lòng liên hệ trung tâm.</p></AuthShell>;
+  if (r.status >= 400) return <AuthShell title={title}><Alert>{linkError(r.data)}</Alert><p className="text-center text-sm text-slate-600">Nếu cần hỗ trợ, vui lòng liên hệ trung tâm.</p></AuthShell>;
   const d = r.data, s = d.session;
   return (
     <AuthShell title={title}>
