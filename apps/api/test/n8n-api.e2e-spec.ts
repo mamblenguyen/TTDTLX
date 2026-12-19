@@ -316,6 +316,19 @@ describe('API 6: buổi học của một ngày (nhắc học viên) và việc 
   const mkSession = (studentId: number, date: string, start = '08:00', extra: Record<string, any> = {}) => prisma.session.create({ data: { studentId, date: dateToDb(date), startTime: start, endTime: '10:00', type: 'Thực hành', category: 'san_tho', location: 'Sân thô A', ...extra } });
   const ack = (code: string, ok = true) => post('/api/n8n/da-gui', { ma_viec: code, kenh: 'oa', ok, request_id: newRid() }).expect(200);
 
+  it('buổi lý thuyết DÙNG CHUNG do hệ thống xếp (học viên là người tham gia, không phải buổi cá nhân): đúng loại online / trực tiếp, giờ, link xác nhận', async () => {
+    for (const mode of ['online', 'offline']) {
+      const rows = await prisma.session.findMany({ where: { type: 'Lý thuyết', classId: null, participants: { some: { kind: 'guest' } } }, include: { participants: true } });
+      const sess = rows.find((r) => (r.data as any)?.mode === mode); expect(sess).toBeDefined();
+      const sid = sess!.participants.find((x) => x.kind === 'guest')!.studentId, date = sess!.date.toISOString().slice(0, 10);
+      const mineRows = (await buoi(date)).buoi.filter((x) => x.hv_id === sid.toString(36) && x.bat_dau === sess!.startTime);
+      expect(mineRows).toHaveLength(1);
+      expect(mineRows[0]).toMatchObject({ loai: mode === 'online' ? 'lt_online' : 'lt_truc_tiep', ket_thuc: sess!.endTime, ma_buoi: expect.stringMatching(/^lt-/) });
+      expect(mineRows[0].link_xac_nhan).toContain('http');
+      expect(mineRows[0].tin_nhan).toContain(mode === 'online' ? 'Lý thuyết online' : 'Lý thuyết trực tiếp');
+    }
+  });
+
   it('xác thực, ngày sai → 400, mặc định là ngày mai', async () => {
     await get('/api/n8n/buoi-hoc', null).expect(401);
     expect((await get('/api/n8n/buoi-hoc?ngay=24-12-2026').expect(400)).body.code).toBe('du_lieu_sai');

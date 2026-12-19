@@ -21,7 +21,7 @@ import { HangFilter } from '@/components/ui/HangFilter';
 export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
 type Bar = { pct: number | null; text: string } | null;
-interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean }
+interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean; status?: string }
 interface Detail { treoGio?: { trang_thai: string; at: string } | null;
   name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
@@ -89,14 +89,20 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
 
   const r = await api<{ rows: Row[] }>('/tien-do');
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
+  const CAND = ['Đang học', 'Chờ thi', 'Đã duyệt hồ sơ'], dk = searchParams.dk === 'du' ? 'du' : searchParams.dk === 'chua' ? 'chua' : '';
+  const all = r.data.rows, du = all.filter((s) => s.ready && CAND.includes(s.status ?? '')), chua = all.filter((s) => !s.ready && CAND.includes(s.status ?? ''));
+  const rowsShown = dk === 'du' ? du : dk === 'chua' ? chua : all;
   return (
     <>
       {head('Theo dõi tiến độ học')}
       <Alert tone="success"><strong>Điều kiện dự thi:</strong> hệ thống cộng giờ từ các buổi đã điểm danh “Có mặt”, rồi so sánh với chỉ tiêu cấu hình của lớp. Hồ sơ và giấy khám sức khỏe còn hạn cũng phải đầy đủ.</Alert>
+      <p className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">Điều kiện dự thi:</span>
+        <LinkButton href={adminUrl('tien-do')}>{`Tất cả (${all.length})`}</LinkButton><LinkButton primary={dk === 'du'} href={adminUrl('tien-do', { dk: 'du' })}>{`Đủ điều kiện thi (${du.length})`}</LinkButton><LinkButton primary={dk === 'chua'} href={adminUrl('tien-do', { dk: 'chua' })}>{`Chưa đủ (${chua.length})`}</LinkButton>
+        {du.length ? <LinkButton href={adminUrl('sat-hach', { action: 'them-dot' })}>+ Tạo đợt sát hạch</LinkButton> : null}</p>
       <HangFilter scope="#hang-tien-do" className="mb-3" />
       <div id="hang-tien-do">
-      <DataTable hang={r.data.rows.map((s) => s.license)} empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
-        rows={r.data.rows.map((s) => [
+      <DataTable hang={rowsShown.map((s) => s.license)} empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
+        rows={rowsShown.map((s) => [
           <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small></span>,
           <span key="l">{s.license}<small className="block text-slate-500">{s.className}</small></span>,
           <div key="o"><Progress percent={s.overall} />{s.badge ? <a href={adminUrl('hoc-vien', { action: 'xem', id: s.id }) + '#noi-dung-hoc'}><Tag tone={s.badge.need && s.badge.done >= s.badge.need ? 'ok' : 'neutral'}>{s.badge.done}/{s.badge.need} mục</Tag></a> : <Tag>Chưa cấu hình</Tag>}</div>,

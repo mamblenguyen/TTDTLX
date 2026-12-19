@@ -13,7 +13,8 @@ import { planFeeSchedule, allocationLabel, scheduleBalance, isEmail, normalizePh
 import { cleanProvince } from '../common/pickup';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
-import { curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
+import { curriculumChecks, curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
+import { EXAM_POLICY_KEY, debtOf, examChecks, normalizeExamPolicy } from '../common/exam-policy';
 import { identityChanged } from '../common/person';
 import { withNamedLock } from '../common/lock';
 import { BranchService } from '../common/branch.service';
@@ -427,7 +428,16 @@ export class StudentFormService {
     const prog = await this.progress.forStudent(s.id);
     const profileOk = profileReady({ foreign: m.quoc_tich === 'Nước ngoài', cu_tru_so: m.cu_tru_so, cccd: s.cccd ?? '', hasPhoto: photo, gks_so: String(m.gks_so ?? ''), gks_han: String(m.gks_han ?? '') }, isDate, today);
     const e = eligibility({ classId: s.classId ?? 0, status: s.status, legalBlocking: items.filter((x: any) => x.blocking).map((x: any) => x.label), profileOk, curriculum: curriculumReasons(prog?.items ?? [], !!prog?.rows.length) });
-    return { ...e, profileOk, prog };
+    return { ...e, profileOk, prog, legal: items };
+  }
+
+  /** Điều kiện dự thi chi tiết (đã đủ / chưa đủ) cho người quản lý. Chỉ đọc. */
+  async examReadiness(s: any) {
+    const e = await this.eligibilityOf(s), a = await this.prisma.payment.aggregate({ where: { studentId: s.id }, _sum: { amount: true }, _count: { _all: true } }), d = dataOf(s);
+    const debt = debtOf(Number(s.tuitionTotal), paidAmount(d.openingPaid, Number(a._sum.amount ?? 0), a._count._all, d.paidLegacy));
+    const policy = normalizeExamPolicy(await this.settings.get(EXAM_POLICY_KEY, null));
+    const r = examChecks({ profileOk: e.profileOk, status: s.status, legal: (e.legal ?? []).map((x: any) => ({ label: x.label, ok: !!x.ok, blocking: !!x.blocking })), curriculum: curriculumChecks(e.prog?.items ?? []), hasCurriculum: !!e.prog?.rows.length, debt, policy });
+    return { ready: r.ready, checks: r.checks, missing: r.checks.filter((c) => !c.ok).length, policy: policy.debt };
   }
 
   async detail(u: AuthUser, id: number) {
@@ -458,6 +468,7 @@ export class StudentFormService {
     const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
     const defBranch = await this.branches.defaultId();
     return {
+      examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,

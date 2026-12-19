@@ -34,6 +34,7 @@ import { TrainingOpsController, TrainingOpsService } from './students/training-o
 import { HocPhiController, HocPhiService } from './finance/hoc-phi.service';
 import { TienDoController, TienDoService } from './students/tien-do.service';
 import { ExamController, ExamService } from './students/exam.service';
+import { ExamReadinessService } from './students/exam-readiness.service';
 import { LedgerController, LedgerService } from './finance/ledger.service';
 import { AccountingController, AccountingService } from './finance/accounting.service';
 import { ContractController, ContractService } from './students/contract.service';
@@ -45,6 +46,6 @@ import { PortalController, PortalService } from './students/portal.service';
 @Module({
   imports: [PrismaModule, CommonModule, SheetsModule, N8nModule, N8nApiModule, AuthModule, ClassesModule, CoursesModule, StaffModule, VehiclesModule, SessionsModule, BookingModule, SlotsModule, BoardModule, MiscModule, JobsModule],
   controllers: [DocScanController, StudentImportController, PublicRegisterController, PortalController, RequestsController, ReportsController, TeacherHubController, ContractController, AccountingController, LedgerController, ExamController, TienDoController, HocPhiController, TrainingOpsController, EnrollmentController, StaffFormController, CourseFormController, ClassFormController, DocSettingsController, DocumentsHubController, StudentFormController, StudentDeleteController, StudentsController, StudentExtraController, PrivateFilesController],
-  providers: [DocScanService, StudentImportService, PublicRegisterService, StudentDeleteService, PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
+  providers: [DocScanService, StudentImportService, PublicRegisterService, StudentDeleteService, PortalService, RequestsService, ReportsService, TeacherHubService, ContractService, AccountingService, LedgerService, ExamService, ExamReadinessService, TienDoService, HocPhiService, TrainingOpsService, EnrollmentService, StaffFormService, CourseFormService, ClassFormService, DocSettingsService, DocumentsHubService, StudentsService, StudentExtraService, StudentFormService, StudentDocsService],
 })
 export class AppModule {}

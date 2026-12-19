@@ -18,6 +18,8 @@ const LEGAL_RULES_SINCE = '2026-10-17';
 export interface StudentDetailData {
   id: number; name: string; code: string; status: string; approver?: string; approvedAt?: string; className: string; isNew: boolean; upgrade: boolean;
   meta: Record<string, string>; checklist: Record<string, boolean>;
+  /** Chỉ người quản lý (quản trị, sắp lịch); chỉ để xem. */
+  examReadiness?: { ready: boolean; missing: number; policy: string; checks: { group: string; label: string; ok: boolean; note?: string; warn?: boolean }[] } | null;
   items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[];
   events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: (DocItem & { group?: string })[]; operationToken: string;
   fees: Fees; curriculum: Curriculum;
@@ -47,6 +49,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
   const lacking = d.items.filter((it) => !it.ok), blocking = lacking.filter((it) => it.blocking).length;
   const debt = showFees ? Math.max(0, f.total - f.paid) : 0, overdue = showFees ? f.schedule.reduce((a, r) => a + (r.overdue ? r.remaining : 0), 0) : 0;
   const tone = d.status === 'Đang học' ? 'info' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(d.status) ? 'ok' : 'neutral';
+  const er = office ? d.examReadiness : null, erGroups = er ? [...new Set(er.checks.map((c) => c.group))] : [];
   return (
     <>
       <Card className="mb-4">
@@ -57,6 +60,18 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
           <div className="flex flex-wrap gap-2"><LinkButton href={adminUrl('hoc-vien')}>← Danh sách học viên</LinkButton>{office ? <LinkButton primary href={adminUrl('hoc-vien', { action: 'sua', id })}>Sửa hồ sơ</LinkButton> : null}</div>
         </div>
       </Card>
+      {er ? (
+        <Card className="mb-4">
+          <div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="m-0 text-[15px] font-bold text-slate-800">Điều kiện dự thi sát hạch</h3><Tag tone={er.ready ? 'ok' : 'neutral'}>{er.ready ? 'Đủ điều kiện' : `Chưa đủ (${er.missing} mục)`}</Tag><span className="text-xs text-slate-500">Chỉ người quản lý xem; không gửi thông báo cho học viên.</span></div>
+          <div className="grid gap-3 sm:grid-cols-2">{erGroups.map((g) => (
+            <div key={g}><div className="mb-1 text-[13px] font-bold text-slate-600">{g}</div>
+              <ul className="m-0 list-none space-y-1 p-0 text-sm">{er.checks.filter((c) => c.group === g).map((c) => (
+                <li key={g + c.label} className="flex items-start gap-2"><span aria-hidden="true" className={c.ok ? (c.warn ? 'text-amber-600' : 'text-emerald-600') : 'text-red-600'}>{c.ok ? (c.warn ? '⚠' : '✓') : '✗'}</span><span className={c.ok && !c.warn ? 'text-slate-700' : c.warn ? 'text-amber-800' : 'text-red-700'}><span className="sr-only">{c.ok ? (c.warn ? 'Cảnh báo: ' : 'Đã đủ: ') : 'Chưa đủ: '}</span>{c.label}{c.note ? <small className="ml-1 text-slate-500">({c.note})</small> : null}</span></li>
+              ))}</ul></div>
+          ))}</div>
+          {d.status === 'Đang học' && er.ready ? <p className="mb-0 mt-3 text-[13px] text-slate-600">Học viên đã đủ điều kiện. Chuyển sang <strong>Chờ thi</strong> hoặc lập đợt sát hạch ở trang Sát hạch.</p> : null}
+        </Card>
+      ) : null}
       <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-3">
         <Stat k="Hồ sơ tiếp nhận" v={`${checkOk}/${checkAll} đạt`} /><Stat k="Theo quy định" v={lacking.length ? `${lacking.length} mục cần bổ sung` : 'Đủ'} />
         {showFees ? <><Stat k="Tổng học phí" v={vnd(f.total)} /><Stat k="Đã đóng" v={vnd(f.paid)} /><Stat k="Còn phải đóng" v={vnd(debt)} sub={overdue > 0 ? <span className="text-xs font-semibold text-danger">Quá hạn {vnd(overdue)}</span> : null} /></> : null}
