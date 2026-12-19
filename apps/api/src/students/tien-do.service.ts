@@ -26,7 +26,7 @@ export class TienDoService {
     const rows = [];
     for (const s of students) {
       const e = await this.form.eligibilityOf(s), items = e.prog?.items ?? [], hasRows = !!e.prog?.rows.length;
-      rows.push({ id: s.id, name: s.fullName, code: s.profileCode ?? '', license: s.licenseClass ?? '', className: s.class?.name ?? 'Chưa xếp lớp', overall: overallPercent(items), badge: hasRows ? mandatoryCount(items) : null, lt: bar(findItem(items, 'ly_thuyet')), dat: bar(findItem(items, 'duong_truong')), profileOk: e.profileOk, ready: e.ready });
+      rows.push({ id: s.id, name: s.fullName, code: s.profileCode ?? '', license: s.licenseClass ?? '', className: s.class?.name ?? 'Chưa xếp lớp', overall: overallPercent(items), badge: hasRows ? mandatoryCount(items) : null, lt: bar(findItem(items, 'ly_thuyet')), dat: bar(findItem(items, 'duong_truong')), profileOk: e.profileOk, ready: e.ready, status: s.status });
     }
     return { rows };
   }

@@ -19,6 +19,7 @@ import { onSheetKick } from '../src/common/sheet-kick';
 import { availabilityErrors } from '../src/common/rules';
 import { getSheetBusy, setSheetBusy } from '../src/common/sheet-busy';
 import { SessionsService } from '../src/sessions/sessions.service';
+import { StudentFormService } from '../src/students/student-form.service';
 import { AppsScriptClient } from '../src/sheets/apps-script.client';
 import { FakeSheet, OLD_SCRIPT_CODE, SECRET as SCRIPT_SECRET, startAppsScript } from './apps-script-sandbox';
 import type { SheetsApi } from '../src/sheets/google-sheets.client';
@@ -1886,6 +1887,42 @@ describe('Sát hạch chính thức (sat-hach)', () => {
     const r = await admin.post('/api/sat-hach/create').send({ ...(await t()), ngay_thi: d(10), dia_diem: 'A', hoc_vien_ids: [s1] }); expect(r.status).toBe(400); expect(r.body.message).toMatch(/^Thi A: Thiếu giấy tờ/);
     expect((await admin.post('/api/sat-hach/create').send({ ngay_thi: d(10), dia_diem: 'A', hoc_vien_ids: [s1] })).body.message).toBe('Biểu mẫu đã xử lý hoặc hết hạn.');
   });
+  it('danh sách chọn dự thi: kèm đủ điều kiện, lý do thiếu; đủ điều kiện xếp trước; người đã nghỉ, đã thi đạt không liệt kê', async () => {
+    const mk = (n: string, status: string) => prisma.student.create({ data: { fullName: n, licenseClass: 'B', classId: ids.class, status } });
+    const gone = await mk('Thi Đã Nghỉ', 'Nghỉ'), passed = await mk('Thi Đã Đạt', 'Đã thi đạt');
+    const sf = app.get(StudentFormService), spy = jest.spyOn(sf, 'eligibilityOf').mockImplementation(async (st: any) => (st.id === s2 ? ({ ready: true, reasons: [], profileOk: true, prog: null } as any) : ({ ready: false, reasons: ['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn', 'Chưa hoàn thành nội dung học: DAT (0/810 km)'], profileOk: false, prog: null } as any)));
+    try {
+      const f = (await admin.get('/api/sat-hach/form').expect(200)).body as { policy: any; students: any[] };
+      expect(f.policy).toEqual({ debt: 'warn' });
+      expect(f.students.some((x) => x.id === gone.id || x.id === passed.id)).toBe(false);
+      const a = f.students.find((x) => x.id === s1), b = f.students.find((x) => x.id === s2);
+      expect(a).toMatchObject({ name: 'Thi A', ready: false, status: 'Chờ thi' }); expect(a.reasons).toHaveLength(2);
+      expect(b).toMatchObject({ name: 'Thi B', ready: true, reasons: [] });
+      const flags = f.students.map((x) => x.ready); expect(flags).toEqual([...flags].sort((p, q) => Number(q) - Number(p)));
+    } finally { spy.mockRestore(); }
+  });
+
+  it('điều kiện học phí khi lập đợt: chỉ quản trị đổi; cảnh báo vẫn lập được; chặn thì báo đủ mọi học viên một lượt; tắt thì bỏ qua', async () => {
+    expect((await sched.get('/api/sat-hach/policy')).status).not.toBe(500);
+    expect((await sched.put('/api/sat-hach/policy').send({ debt: 'block' })).status).toBe(403);
+    expect((await student.get('/api/sat-hach/policy')).status).toBe(403);
+    expect((await admin.get('/api/sat-hach/policy').expect(200)).body).toEqual({ debt: 'warn' });
+    await prisma.student.update({ where: { id: s1 }, data: { tuitionTotal: 5_000_000 } }); await prisma.student.update({ where: { id: s2 }, data: { tuitionTotal: 3_000_000 } });
+    const sf = app.get(StudentFormService), spy = jest.spyOn(sf, 'eligibilityOf').mockResolvedValue({ ready: true, reasons: [], profileOk: true, prog: null } as any);
+    const create = async (ids2: number[]) => admin.post('/api/sat-hach/create').send({ operation_token: await tok(), ngay_thi: d(20), dia_diem: 'Bãi thi mới', hoc_vien_ids: ids2 });
+    try {
+      const w = await create([s1]); expect(w.status).toBe(201); expect(w.body.message).toContain('Lưu ý học phí: Thi A: Còn nợ học phí 5,000,000 VNĐ');   // cảnh báo: vẫn lập
+      expect((await admin.put('/api/sat-hach/policy').send({ debt: 'block' }).expect(200)).body).toEqual({ debt: 'block' });
+      const f = (await admin.get('/api/sat-hach/form').expect(200)).body.students; expect(f.find((x: any) => x.id === s1)).toMatchObject({ ready: false, reasons: ['Còn nợ học phí 5,000,000 VNĐ'] });
+      const bl = await create([s1, s2]); expect(bl.status).toBe(400);
+      expect(bl.body.message.split('\n')).toEqual(['Thi A: Còn nợ học phí 5,000,000 VNĐ', 'Thi B: Còn nợ học phí 3,000,000 VNĐ']);   // báo cả hai người, không dừng ở người đầu
+      await admin.put('/api/sat-hach/policy').send({ debt: 'off' }).expect(200);
+      const off = await create([s1, s2]); expect(off.status).toBe(201); expect(off.body.message).toBe('Đã lưu nghiệp vụ.');
+      await admin.put('/api/sat-hach/policy').send({ debt: 'bậy' }).expect(200);
+      expect((await admin.get('/api/sat-hach/policy').expect(200)).body).toEqual({ debt: 'warn' });   // sai → mặc định
+    } finally { spy.mockRestore(); await admin.put('/api/sat-hach/policy').send({}); }
+  });
+
   it('danh sách đợt thi và biểu mẫu kết quả theo phần thi của đợt; học viên bị chặn', async () => {
     expect((await admin.get('/api/sat-hach').expect(200)).body.some((e: any) => e.id === ex && e.title === `Sát hạch ${d(-1)} - Bãi thi`)).toBe(true);
     const f = (await admin.get(`/api/sat-hach/results-form/${ex}`).expect(200)).body; expect(f.parts).toEqual([['ly_thuyet', 'Lý thuyết'], ['sa_hinh', 'Sa hình']]); expect(f.students.map((s: any) => s.id).sort()).toEqual([s1, s2].sort());
