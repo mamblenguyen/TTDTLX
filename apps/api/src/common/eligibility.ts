@@ -11,9 +11,12 @@ export function viNumber(v: number): string {
 }
 
 /** profile_ready: giấy tờ tối thiểu để dự sát hạch. */
-export function profileReady(m: { foreign: boolean; cu_tru_so?: string; cccd?: string; hasPhoto: boolean; gks_so?: string; gks_han?: string }, isDate: (s: string) => boolean, today: string): boolean {
-  const identity = m.foreign ? String(m.cu_tru_so ?? '').trim() !== '' : !!m.cccd;
-  return identity && m.hasPhoto && !!m.gks_so && isDate(String(m.gks_han ?? '')) && String(m.gks_han) >= today;
+export function profileReady(m: { foreign: boolean; cu_tru_so?: string; cccd?: string; hasPhoto: boolean; gks_so?: string; gks_han?: string; /** đã tick nhận bản giấy / có scan hợp lệ */ identityTick?: boolean; gksTick?: boolean; /** nhân viên đã bấm "Đủ giấy tờ" */ docsComplete?: boolean }, isDate: (s: string) => boolean, today: string): boolean {
+  // Tick "đã nhận bản giấy" (hoặc "Đủ giấy tờ") thay cho việc nhập số CCCD, số và hạn giấy khám. Nếu CÓ nhập hạn giấy khám mà đã hết hạn thì vẫn không đạt.
+  const identity = (m.foreign ? String(m.cu_tru_so ?? '').trim() !== '' : !!m.cccd) || !!m.identityTick || !!m.docsComplete;
+  const han = String(m.gks_han ?? ''), expired = isDate(han) && han < today;
+  const gks = (!!m.gks_so && isDate(han) && han >= today) || ((!!m.gksTick || !!m.docsComplete) && !expired);
+  return identity && (m.hasPhoto || !!m.docsComplete) && gks;
 }
 
 export function curriculumReasons(items: ProgressItem[], hasRows: boolean): string[] {
