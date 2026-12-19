@@ -230,7 +230,8 @@ export class StudentFormService {
           curriculum: curriculumReasons(prog?.items ?? [], rows.length > 0),
         });
         if (!elig.ready) fail(elig.reasons.join('; '));
-        const missing = [...items.filter((x) => x.blocking).map((x) => x.label), ...(profileReady({ foreign: meta.quoc_tich === 'Nước ngoài', cu_tru_so: meta.cu_tru_so, cccd, hasPhoto: photo, gks_so: String(meta.gks_so ?? ''), gks_han: String(meta.gks_han ?? '') }, isDate, today) ? [] : ['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn'])];
+        const tick = await this.submittedMap(tx, id ?? 0, meta, ['CCCD', 'Giấy tờ cư trú (người nước ngoài)', 'Giấy khám sức khỏe']);
+        const missing = [...items.filter((x) => x.blocking).map((x) => x.label), ...(profileReady({ foreign: meta.quoc_tich === 'Nước ngoài', cu_tru_so: meta.cu_tru_so, cccd, hasPhoto: photo, gks_so: String(meta.gks_so ?? ''), gks_han: String(meta.gks_han ?? ''), identityTick: !!(meta.quoc_tich === 'Nước ngoài' ? tick['Giấy tờ cư trú (người nước ngoài)'] : tick['CCCD']), gksTick: !!tick['Giấy khám sức khỏe'], docsComplete: meta.giay_to_du?.on === true }, isDate, today) ? [] : ['Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn'])];
         if (missing.length) docWarn = ' Lưu ý hồ sơ còn thiếu: ' + [...new Set(missing)].join('; ') + '.';
       }
       if (['Đã thi đạt', 'Đã cấp GPLX'].includes(status) && status !== from && !(await tx.examResult.findFirst({ where: { studentId: id ?? 0, overallResult: 'dat' }, select: { id: true } }))) fail('Chưa có kết quả sát hạch đạt.');
@@ -353,7 +354,7 @@ export class StudentFormService {
     const cfg = docRequirements(await this.settings.get<Record<string, string[]>>('dtlx_qldt_document_requirements'));
     const required = documentList(m, cfg).filter((d) => d.required).map((d) => d.type);
     const sub = await this.submittedMap(db, id, m, required);
-    return studentItems(m, { today: nowVN().date, createdDate, examDate, cfg, submitted: (t) => !!sub[t] });
+    return studentItems(m, { today: nowVN().date, createdDate, examDate, cfg, submitted: (t) => !!sub[t], docsComplete: m.giay_to_du?.on === true });
   }
 
   /** Chuyển "Đang học" → "Chờ thi" bằng một nút khi đã đủ nội dung học bắt buộc (cùng điều kiện với lưu hồ sơ). */
@@ -377,6 +378,30 @@ export class StudentFormService {
   }
 
   /** Học online 120 giờ tại trung tâm: người sắp lịch tick "đã học xong" (ghi đủ giờ yêu cầu) hoặc bỏ tick. */
+  /** Nút "Đủ giấy tờ": ghi nhận nhân viên đã nhận và đối chiếu đủ giấy tờ bản giấy (không bắt nhập số/ngày cấp từng giấy). Bỏ đánh dấu để quay lại kiểm tra từng mục. */
+  async setDocsComplete(u: AuthUser, id: number, onRaw: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const on = onRaw === true || onRaw === 'true' || onRaw === '1' || onRaw === 1, cur = (dataOf(s) as any).giay_to_du?.on === true;
+    if (on === cur) return { message: on ? 'Hồ sơ đã được đánh dấu đủ giấy tờ từ trước.' : 'Hồ sơ chưa đánh dấu đủ giấy tờ.', changed: false };
+    const data: any = { ...dataOf(s) };
+    if (on) data.giay_to_du = { on: true, at: new Date().toISOString(), by: u.entityId }; else delete data.giay_to_du;
+    await this.prisma.student.update({ where: { id }, data: { data } });
+    await this.audit.log(u, 'update', 'hoc-vien', id, on ? 'Đánh dấu đủ giấy tờ' : 'Bỏ đánh dấu đủ giấy tờ').catch(() => undefined);
+    return { message: on ? `Đã đánh dấu ${s.fullName} đủ giấy tờ.` : `Đã bỏ đánh dấu đủ giấy tờ của ${s.fullName}.`, changed: true };
+  }
+
+  /** Đánh dấu hàng loạt (tối đa 500 hồ sơ); hồ sơ ngoài phạm vi hoặc không tồn tại bị bỏ qua. */
+  async setDocsCompleteMany(u: AuthUser, idsIn: unknown, on: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const ids = [...new Set((Array.isArray(idsIn) ? idsIn : []).map((x) => Math.trunc(Number(x))).filter((n) => n > 0))].slice(0, 500);
+    if (!ids.length) fail('Chọn ít nhất một học viên.');
+    let changed = 0, skipped = 0;
+    for (const id of ids) { try { const r = await this.setDocsComplete(u, id, on); if (r.changed) changed++; } catch { skipped++; } }
+    return { changed, skipped, message: `Đã ${on === true || on === 'true' || on === '1' || on === 1 ? 'đánh dấu đủ giấy tờ' : 'bỏ đánh dấu đủ giấy tờ'} cho ${changed} học viên${skipped ? `, bỏ qua ${skipped} hồ sơ ngoài phạm vi` : ''}.` };
+  }
+
   async markOnlineDone(u: AuthUser, id: number, on: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const s = await this.prisma.student.findUnique({ where: { id } });
@@ -426,7 +451,8 @@ export class StudentFormService {
     const items = await this.itemsOf(this.prisma, s.id, m, dbToDate(s.createdAt as any));
     const photo = !!s.photoFileId || !!d.anh_the_private || !!(d.nhan_truc_tiep?.['Ảnh 3×4'] && (!('verified' in d.nhan_truc_tiep['Ảnh 3×4']) || d.nhan_truc_tiep['Ảnh 3×4'].verified));
     const prog = await this.progress.forStudent(s.id);
-    const profileOk = profileReady({ foreign: m.quoc_tich === 'Nước ngoài', cu_tru_so: m.cu_tru_so, cccd: s.cccd ?? '', hasPhoto: photo, gks_so: String(m.gks_so ?? ''), gks_han: String(m.gks_han ?? '') }, isDate, today);
+    const tick = await this.submittedMap(this.prisma, s.id, m, ['CCCD', 'Giấy tờ cư trú (người nước ngoài)', 'Giấy khám sức khỏe']);
+    const profileOk = profileReady({ foreign: m.quoc_tich === 'Nước ngoài', cu_tru_so: m.cu_tru_so, cccd: s.cccd ?? '', hasPhoto: photo, gks_so: String(m.gks_so ?? ''), gks_han: String(m.gks_han ?? ''), identityTick: !!(m.quoc_tich === 'Nước ngoài' ? tick['Giấy tờ cư trú (người nước ngoài)'] : tick['CCCD']), gksTick: !!tick['Giấy khám sức khỏe'], docsComplete: m.giay_to_du?.on === true }, isDate, today);
     const e = eligibility({ classId: s.classId ?? 0, status: s.status, legalBlocking: items.filter((x: any) => x.blocking).map((x: any) => x.label), profileOk, curriculum: curriculumReasons(prog?.items ?? [], !!prog?.rows.length) });
     return { ...e, profileOk, prog, legal: items };
   }
@@ -437,7 +463,8 @@ export class StudentFormService {
     const debt = debtOf(Number(s.tuitionTotal), paidAmount(d.openingPaid, Number(a._sum.amount ?? 0), a._count._all, d.paidLegacy));
     const policy = normalizeExamPolicy(await this.settings.get(EXAM_POLICY_KEY, null));
     const r = examChecks({ profileOk: e.profileOk, status: s.status, legal: (e.legal ?? []).map((x: any) => ({ label: x.label, ok: !!x.ok, blocking: !!x.blocking })), curriculum: curriculumChecks(e.prog?.items ?? []), hasCurriculum: !!e.prog?.rows.length, debt, policy });
-    return { ready: r.ready, checks: r.checks, missing: r.checks.filter((c) => !c.ok).length, policy: policy.debt };
+    const dcDoc = (this.metaOf(s) as any).giay_to_du;
+    return { ready: r.ready, checks: r.checks, missing: r.checks.filter((c) => !c.ok).length, policy: policy.debt, docsComplete: dcDoc?.on === true ? { at: String(dcDoc.at ?? ''), by: Number(dcDoc.by) || 0 } : null };
   }
 
   async detail(u: AuthUser, id: number) {

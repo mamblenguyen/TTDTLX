@@ -16,13 +16,13 @@ import { RowActionMenu } from '@/components/ui/RowActionMenu';
 const examTag = (s: StudentItem) => (s.exam ? <Tag tone={s.exam.ready ? 'ok' : 'neutral'}>{s.exam.ready ? 'Đủ điều kiện' : `Chưa đủ (${s.exam.missing})`}</Tag> : <span className="text-slate-400">—</span>);
 const tone = (s: string) => (s === 'Đang học' ? 'info' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(s) ? 'ok' : 'neutral') as 'info' | 'ok' | 'neutral';
 
-function Submit() {
+function Submit({ label, value }: { label: string; value: string }) {
   const { pending } = useFormStatus();
-  return <Button type="submit" variant="secondary" disabled={pending}>{pending ? 'Đang gán…' : 'Gán'}</Button>;
+  return <Button type="submit" name="bulk_action" value={value} variant="secondary" disabled={pending}>{pending ? 'Đang xử lý…' : label}</Button>;
 }
 
 /** Danh sách học viên: bảng trên máy tính, thẻ trên điện thoại; quản trị viên tick để gán người phụ trách hàng loạt. */
-export function StudentTable({ items, canEdit, admin, showFees, showExam, bulk }: { items: StudentItem[]; canEdit: boolean; admin?: boolean; showFees: boolean; showExam?: boolean; bulk?: { id: number; fullName: string }[] }) {
+export function StudentTable({ items, canEdit, admin, showFees, showExam, selectable, bulk }: { items: StudentItem[]; canEdit: boolean; admin?: boolean; showFees: boolean; showExam?: boolean; /** quản lý: tick chọn nhiều hồ sơ (đánh dấu đủ giấy tờ hàng loạt) */ selectable?: boolean; bulk?: { id: number; fullName: string }[] }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [state, action] = useFormState<FormState, FormData>(bulkOwnerAction, {});
   const allOn = useMemo(() => items.length > 0 && items.every((s) => picked.has(s.id)), [items, picked]);
@@ -32,20 +32,22 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, bulk }
     <RowActionMenu items={[{ href: adminUrl('hoc-vien', { action: 'xoa', id: s.id }), label: 'Lưu trữ' }, { href: adminUrl('hoc-vien', { action: 'xoa-han', id: s.id }), label: 'Xóa học viên', tone: 'danger' }]} />
   ) : null;
   const view = (s: StudentItem) => adminUrl('hoc-vien', { action: 'xem', id: s.id }), edit = (s: StudentItem) => adminUrl('hoc-vien', { action: 'sua', id: s.id });
-  const box = (s: StudentItem) => bulk ? <input type="checkbox" name="bulk_ids" value={s.id} form="bulk-owner" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.fullName}`} className="h-4 w-4 accent-brand" /> : null;
+  const picking = !!(bulk || selectable);
+  const box = (s: StudentItem) => picking ? <input type="checkbox" name="bulk_ids" value={s.id} form="bulk-owner" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Chọn ${s.fullName}`} className="h-4 w-4 accent-brand" /> : null;
 
   return (
     <div>
-      {bulk ? (
+      {picking ? (
         <form id="bulk-owner" action={action} className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm">
           <strong aria-live="polite">Đã chọn {picked.size} học viên</strong>
-          <label className="flex items-center gap-2">Gán cho
+          {bulk ? <><label className="flex items-center gap-2">Gán cho
             <select name="bulk_owner" defaultValue="0" className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm">
               <option value="0">— Bỏ người phụ trách —</option>
               {bulk.map((b) => <option key={b.id} value={b.id}>{b.fullName}</option>)}
             </select>
           </label>
-          <Submit />
+          <Submit label="Gán" value="owner" /></> : null}
+          {selectable ? <span className="flex flex-wrap items-center gap-2 border-slate-200 sm:border-l sm:pl-3"><span>Giấy tờ:</span><Submit label="✓ Đủ giấy tờ" value="docs-on" /><Submit label="Bỏ đánh dấu" value="docs-off" /></span> : null}
         </form>
       ) : null}
       {state?.error ? <Alert>{state?.error}</Alert> : state?.ok ? <Alert tone="success">{state?.ok}</Alert> : null}
@@ -56,7 +58,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, bulk }
             <table className="w-full border-collapse text-left text-sm">
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                 <tr>
-                  {bulk ? <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Chọn tất cả trên trang" className="h-4 w-4 accent-brand" /></th> : null}
+                  {picking ? <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Chọn tất cả trên trang" className="h-4 w-4 accent-brand" /></th> : null}
                   <th className="px-3 py-2.5">Mã hồ sơ / Họ tên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">SĐT</th><th className="px-3 py-2.5">Ghi chú</th><th className="px-3 py-2.5">Trạng thái</th>{showExam ? <th className="px-3 py-2.5">Điều kiện thi</th> : null}<th className="px-3 py-2.5">Phụ trách</th>
                   {showFees ? <th className="px-3 py-2.5">Học phí</th> : null}<th className="px-3 py-2.5"><span className="sr-only">Thao tác</span></th>
                 </tr>
@@ -64,7 +66,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, bulk }
               <tbody>
                 {items.map((s) => (
                   <tr key={s.id} className="border-t border-slate-100 align-middle hover:bg-slate-50">
-                    {bulk ? <td className="px-3 py-2.5">{box(s)}</td> : null}
+                    {picking ? <td className="px-3 py-2.5">{box(s)}</td> : null}
                     <td className="min-w-[170px] px-3 py-2.5"><div className="font-semibold text-slate-800">{s.fullName}</div><div className="text-xs text-slate-500">{s.profileCode || '—'}</div></td>
                     <td className="px-3 py-2.5">{s.licenseClass}</td><td className="whitespace-nowrap px-3 py-2.5">{s.phone}</td><td className="max-w-[260px] px-3 py-2.5 text-slate-600">{s.note ? <span className="line-clamp-2 break-words" title={s.note}>{s.note}</span> : <span className="text-slate-400">—</span>}</td>
                     <td className="px-3 py-2.5"><Tag tone={tone(s.status || 'Đang học')}>{s.status || 'Đang học'}</Tag></td>
@@ -82,7 +84,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, bulk }
             {items.map((s) => (
               <li key={s.id} className="rounded-xl border border-slate-200 bg-white p-3.5">
                 <div className="flex items-start gap-3">
-                  {bulk ? <div className="pt-1">{box(s)}</div> : null}
+                  {picking ? <div className="pt-1">{box(s)}</div> : null}
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-slate-800">{s.fullName}</div>
                     <div className="text-xs text-slate-500">{s.profileCode || '—'}{s.licenseClass ? ` · Hạng ${s.licenseClass}` : ''}{s.phone ? ` · ${s.phone}` : ''}</div>
