@@ -1923,6 +1923,27 @@ describe('Sát hạch chính thức (sat-hach)', () => {
     } finally { spy.mockRestore(); await admin.put('/api/sat-hach/policy').send({}); }
   });
 
+  it('điều kiện dự thi chỉ cho người quản lý xem: cột và bộ lọc ở danh sách, bảng đủ/chưa đủ ở hồ sơ; học viên, giáo viên không thấy', async () => {
+    const sf = app.get(StudentFormService), spy = jest.spyOn(sf, 'examReadiness').mockImplementation(async (st: any) => (st.id === s2 ? ({ ready: true, missing: 0, checks: [], policy: 'warn' } as any) : ({ ready: false, missing: 3, checks: [], policy: 'warn' } as any)));
+    try {
+      const ids2 = async (path: string, a: Agent = admin) => ((await a.get(path).expect(200)).body.items as any[]);
+      const all = await ids2('/api/students?status=tat-ca&limit=200');
+      expect(all.find((x) => x.id === s1)?.exam).toEqual({ ready: false, missing: 3 }); expect(all.find((x) => x.id === s2)?.exam).toEqual({ ready: true, missing: 0 });
+      const du = (await ids2('/api/students?status=tat-ca&limit=200&dk=du')).map((x) => x.id), chua = (await ids2('/api/students?status=tat-ca&limit=200&dk=chua')).map((x) => x.id);
+      expect(du).toContain(s2); expect(du).not.toContain(s1); expect(chua).toContain(s1); expect(chua).not.toContain(s2);
+      expect((await ids2('/api/students?status=tat-ca&limit=200&dk=du', sched)).map((x) => x.id)).toContain(s2);   // sắp lịch cũng là người quản lý
+      const t = await ids2('/api/students?status=tat-ca&dk=du', teacher); expect(t.every((x) => !('exam' in x))).toBe(true);   // giáo viên: không thấy cột, bộ lọc bị bỏ qua
+      const gone = await prisma.student.create({ data: { fullName: 'Thi Đã Nghỉ 2', licenseClass: 'B', classId: ids.class, status: 'Nghỉ' } });
+      expect((await ids2('/api/students?status=tat-ca&limit=200')).find((x) => x.id === gone.id)?.exam).toBeNull();   // trạng thái khác: không áp dụng
+    } finally { spy.mockRestore(); }
+    const d1 = (await admin.get(`/api/students/${s1}/detail`).expect(200)).body;
+    expect(d1.examReadiness).toMatchObject({ ready: false, policy: 'warn' }); expect(d1.examReadiness.missing).toBeGreaterThan(0);
+    const groups = [...new Set(d1.examReadiness.checks.map((c: any) => c.group))]; expect(groups).toEqual(expect.arrayContaining(['Hồ sơ', 'Học phí']));
+    expect(d1.examReadiness.checks.every((c: any) => typeof c.ok === 'boolean' && typeof c.label === 'string')).toBe(true);
+    expect((await sched.get(`/api/students/${s1}/detail`).expect(200)).body.examReadiness).not.toBeNull();
+    expect((await student.get(`/api/students/${ids.studentA}/detail`)).status).toBe(403);   // học viên không vào được chi tiết nên không thể thấy điều kiện thi
+  });
+
   it('danh sách đợt thi và biểu mẫu kết quả theo phần thi của đợt; học viên bị chặn', async () => {
     expect((await admin.get('/api/sat-hach').expect(200)).body.some((e: any) => e.id === ex && e.title === `Sát hạch ${d(-1)} - Bãi thi`)).toBe(true);
     const f = (await admin.get(`/api/sat-hach/results-form/${ex}`).expect(200)).body; expect(f.parts).toEqual([['ly_thuyet', 'Lý thuyết'], ['sa_hinh', 'Sa hình']]); expect(f.students.map((s: any) => s.id).sort()).toEqual([s1, s2].sort());

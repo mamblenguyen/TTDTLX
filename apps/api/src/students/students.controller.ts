@@ -4,6 +4,7 @@ import { Response } from 'express';
 import { StudentsService } from './students.service';
 import { StudentFormService } from './student-form.service';
 import { StudentDocsService } from './student-docs.service';
+import { ExamReadinessService } from './exam-readiness.service';
 import { PrivateFilesService } from '../common/private-files.service';
 import { CurrentUser, OfficeOnly, StaffOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -28,8 +29,8 @@ export class StudentFormController {
 @Controller('students')
 @StaffOnly()
 export class StudentsController {
-  constructor(private s: StudentsService) {}
-  @Get() list(@CurrentUser() u: AuthUser, @Query() q: any) { return this.s.list(u, q); }
+  constructor(private s: StudentsService, private ready: ExamReadinessService) {}
+  @Get() list(@CurrentUser() u: AuthUser, @Query() q: any) { return this.ready.list(u, q); }
   @Get('options') @OfficeOnly() options(@CurrentUser() u: AuthUser) { return this.s.options(u); }
   @Get(':id') get(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.get(u, id); }
   @Post() create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.create(u, b); }

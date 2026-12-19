@@ -21,6 +21,11 @@ export function curriculumReasons(items: ProgressItem[], hasRows: boolean): stri
   return items.filter((p) => p.row.bat_buoc && !p.ok).map((p) => `Chưa hoàn thành nội dung học: ${p.row.ten} (${viNumber(p.value)}/${viNumber(Number(p.row.so_luong))} ${UNITS[p.row.don_vi] ?? p.row.don_vi})`);
 }
 
+/** Các nội dung học BẮT BUỘC kèm số đã học so với số cần (để hiển thị cho người quản lý). */
+export function curriculumChecks(items: ProgressItem[]): { name: string; ok: boolean; text: string }[] {
+  return items.filter((p) => p.row.bat_buoc).map((p) => ({ name: p.row.ten, ok: !!p.ok, text: `${viNumber(p.value)}/${viNumber(Number(p.row.so_luong))} ${UNITS[p.row.don_vi] ?? p.row.don_vi}` }));
+}
+
 export function eligibility(i: { classId: number; profileOk: boolean; status: string; legalBlocking: string[]; curriculum: string[] }) {
   const reasons: string[] = [];
   if (!i.profileOk) reasons.push('Thiếu giấy tờ hoặc giấy khám sức khỏe thiếu hạn/hết hạn');
