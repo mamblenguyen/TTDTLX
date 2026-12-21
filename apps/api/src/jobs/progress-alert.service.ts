@@ -5,7 +5,7 @@ import { NotifyService } from '../common/notify.service';
 import { SettingsService } from '../common/settings.service';
 import { ProgressService } from '../common/progress.service';
 import { TheoryService } from '../sessions/theory.service';
-import { ProgressAlertConfig } from '../common/notify-schedule';
+import { ProgressAlertConfig, parseHvIds } from '../common/notify-schedule';
 import { AlertFacts, AlertIssue, alertBucket, alertSignature, evaluateAlerts, remainText, staffDigestText, studentAlertText } from '../common/progress-alert';
 import { practiceNeeds } from '../common/practice';
 import { theoryFinished } from '../common/theory';
@@ -30,7 +30,8 @@ export class ProgressAlertService {
   /** Học viên đang học và vấn đề tiến độ của từng người hôm nay (chỉ đọc). */
   async collect(today: string, c: ProgressAlertConfig): Promise<AlertRow[]> {
     const now = nowVN(), soon = dateToDb(addDays(today, 3)), from = dateToDb(today);
-    const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, orderBy: { id: 'asc' }, select: { id: true, fullName: true, profileCode: true, status: true, ownerId: true, classId: true, classJoinedAt: true, onlineHours: true, data: true, owner: { select: { fullName: true } } } });
+    const only = parseHvIds(c.chiHoSo).map((x) => parseInt(x, 36)).filter((n) => Number.isFinite(n) && n > 0);   // thử riêng một số hồ sơ
+    const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING }, ...(c.chiHoSo.trim() ? { id: { in: only.length ? only : [0] } } : {}) }, orderBy: { id: 'asc' }, select: { id: true, fullName: true, profileCode: true, status: true, ownerId: true, classId: true, classJoinedAt: true, onlineHours: true, data: true, owner: { select: { fullName: true } } } });
     const classIds = [...new Set(students.map((s) => s.classId).filter((x): x is number => !!x))];
     const classEnd = new Map((classIds.length ? await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, endDate: true } }) : []).map((k) => [k.id, k.endDate ? dbToDate(k.endDate) : null]));
     const rows: AlertRow[] = [];
@@ -77,7 +78,7 @@ export class ProgressAlertService {
   /** Xem trước (không gửi gì): danh sách học viên đang chậm tiến độ và ai đã được báo trong đợt hiện tại. */
   async preview(c: ProgressAlertConfig, today = nowVN().date) {
     const list = await this.collect(today, c), state = await this.state(), bucket = alertBucket(today, c.lapLaiDays);
-    return { today, enabled: c.enabled, total: list.length, items: list.map((x) => ({ id: x.id, name: x.name, code: x.code, owner: x.ownerName, issues: x.issues.map((i) => i.staff), thieu: x.thieu, daBao: this.sent(state, x, bucket) })) };
+    return { today, enabled: c.enabled, chiHoSo: c.chiHoSo, total: list.length, items: list.map((x) => ({ id: x.id, name: x.name, code: x.code, owner: x.ownerName, issues: x.issues.map((i) => i.staff), thieu: x.thieu, daBao: this.sent(state, x, bucket) })) };
   }
 
   private async state(): Promise<Record<string, { sig: string; b: number }>> {
