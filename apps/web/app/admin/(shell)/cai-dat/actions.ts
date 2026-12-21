@@ -31,6 +31,7 @@ export async function saveScheduleAction(_p: FormState, form: FormData): Promise
     debt: { enabled: on('debt_enabled'), time: f(form, 'debt_time'), weekday: f(form, 'debt_weekday') },
     installment: { enabled: on('installment_enabled'), time: f(form, 'installment_time'), marks: f(form, 'installment_marks') },
     expiry: { enabled: on('expiry_enabled'), time: f(form, 'expiry_time'), withinDays: f(form, 'expiry_withinDays') },
+    progressAlert: { enabled: on('progressAlert_enabled'), time: f(form, 'progressAlert_time'), vangLienTiep: f(form, 'progressAlert_vangLienTiep'), choThucHanhDays: f(form, 'progressAlert_choThucHanhDays'), lauKhongHocDays: f(form, 'progressAlert_lauKhongHocDays'), treoGioDays: f(form, 'progressAlert_treoGioDays'), hetKhoaDays: f(form, 'progressAlert_hetKhoaDays'), lapLaiDays: f(form, 'progressAlert_lapLaiDays'), baoHocVien: on('progressAlert_baoHocVien'), baoNhanVien: on('progressAlert_baoNhanVien') },
   };
   const r = await api<{ message?: string }>('/notify-schedule', { method: 'PUT', body });
   if (r.status >= 400) return { error: r.data?.message || 'Không lưu được lịch gửi.' };

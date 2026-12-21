@@ -1,0 +1,83 @@
+/** Cảnh báo học viên học thiếu / chậm tiến độ: quy tắc và câu chữ. Hàm thuần, không đụng CSDL. */
+import { ProgressAlertConfig } from './notify-schedule';
+
+export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa';
+
+export interface AlertFacts {
+  /** Số buổi lý thuyết đã qua mà học viên được GHI vắng (lý thuyết mặc định không điểm danh, không ghi thì không tính), liên tiếp từ buổi gần nhất. */
+  vangLienTiep: number;
+  /** Ngày buổi lý thuyết đầu và ngày kết thúc chuỗi lý thuyết (null = chưa có lịch). */
+  theoryStart: string | null;
+  theoryEnd: string | null;
+  /** Đã xong chuỗi lý thuyết. */
+  theoryDone: boolean;
+  /** Còn thiếu nội dung thực hành bắt buộc, và số buổi thực hành đã xếp sắp tới. */
+  hasNeeds: boolean;
+  needsText: string;
+  practiceUpcoming: number;
+  /** Ngày gần nhất có buổi học (điểm danh có mặt, xác nhận lý thuyết, sân thô đã kết thúc); null nếu chưa có. */
+  lastActive: string | null;
+  /** Mốc tính khi chưa có buổi học nào được ghi nhận: ngày kết thúc lý thuyết (nếu đã xong) hoặc ngày vào lớp (học viên không có lịch lý thuyết). null = chưa đủ dữ liệu để kết luận, không báo. */
+  baseline: string | null;
+  /** Có buổi học đã xếp trong vài ngày tới. */
+  upcomingSoon: boolean;
+  /** Chương trình có mục lý thuyết online (treo giờ) và chưa đủ giờ. */
+  onlineOpen: boolean;
+  onlineNeed: number;
+  onlineHours: number;
+  /** Ngày kết thúc khóa học của lớp (null = không có) và các nội dung bắt buộc còn thiếu. */
+  classEnd: string | null;
+  missing: string[];
+  /** Học viên đã báo "chưa có tài khoản" treo giờ. */
+  tkChuaCo: boolean;
+}
+
+export interface AlertIssue { kind: AlertKind; student: string; staff: string }
+
+export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
+const dmy = (d: string) => d.split('-').reverse().join('/');
+
+/** Các vấn đề tiến độ của một học viên hôm nay (rỗng = đúng tiến độ). */
+export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertConfig): AlertIssue[] {
+  const out: AlertIssue[] = [];
+  if (f.vangLienTiep >= c.vangLienTiep) {
+    out.push({ kind: 'ly_thuyet_vang', student: `Bạn đã vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp.`, staff: `được ghi vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp` });
+  }
+  if (f.theoryDone && f.theoryEnd && f.hasNeeds && f.practiceUpcoming === 0) {
+    const d = daysBetween(f.theoryEnd, today);
+    if (d >= c.choThucHanhDays) out.push({ kind: 'cho_thuc_hanh', student: `Bạn đã xong lý thuyết ${d} ngày nhưng chưa có lịch thực hành${f.needsText ? ` (còn thiếu: ${f.needsText})` : ''}. Hãy đăng ký lịch thực hành.`, staff: `xong lý thuyết ${d} ngày, chưa có lịch thực hành` });
+  }
+  const ref = f.lastActive ?? f.baseline;
+  if (ref && !f.upcomingSoon) {
+    const d = daysBetween(ref, today);
+    if (d >= c.lauKhongHocDays) out.push({ kind: 'lau_khong_hoc', student: `Đã ${d} ngày bạn chưa tham gia buổi học nào.`, staff: `${d} ngày chưa tham gia buổi học nào` });
+  }
+  if (f.onlineOpen && f.theoryStart) {
+    const d = daysBetween(f.theoryStart, today);
+    if (d >= c.treoGioDays) out.push({ kind: 'treo_gio', student: `Đã ${d} ngày kể từ buổi lý thuyết đầu nhưng bạn chưa học đủ ${f.onlineNeed} giờ lý thuyết online (hiện ${f.onlineHours} giờ).`, staff: `chưa đủ giờ treo giờ (${f.onlineHours}/${f.onlineNeed}) sau ${d} ngày${f.tkChuaCo ? ', báo chưa có tài khoản: cần cấp' : ''}` });
+  }
+  if (f.classEnd && f.missing.length) {
+    const d = daysBetween(today, f.classEnd);
+    if (d >= 0 && d <= c.hetKhoaDays) out.push({ kind: 'sap_het_khoa', student: `Khóa học kết thúc ngày ${dmy(f.classEnd)} (còn ${d} ngày) nhưng bạn còn thiếu: ${f.missing.slice(0, 4).join(', ')}${f.missing.length > 4 ? '…' : ''}.`, staff: `khóa kết thúc ${dmy(f.classEnd)} (còn ${d} ngày), còn thiếu ${f.missing.length} nội dung bắt buộc` });
+  }
+  return out;
+}
+
+/** Chữ ký nhóm vấn đề (không phụ thuộc thứ tự): đổi nhóm vấn đề thì được báo lại ngay. */
+export const alertSignature = (issues: { kind: AlertKind }[]) => issues.map((i) => i.kind).sort().join(',');
+
+/** Số thứ tự "đợt báo": cùng học viên, cùng nhóm vấn đề chỉ báo một lần trong mỗi `lapLaiDays` ngày. */
+export const alertBucket = (today: string, lapLaiDays: number) => Math.floor(Date.parse(today + 'T00:00:00Z') / 86400000 / Math.max(1, lapLaiDays));
+
+/** Tin gửi học viên. */
+export function studentAlertText(name: string, issues: AlertIssue[]): string {
+  return [`Chào ${name || 'bạn'}, trung tâm nhận thấy tiến độ học của bạn đang chậm:`, ...issues.map((i) => `• ${i.student}`), 'Bạn vui lòng sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
+}
+
+export interface DigestItem { name: string; code: string; issues: AlertIssue[] }
+/** Tin gộp gửi người phụ trách: mỗi học viên một dòng, tối đa `max` dòng. */
+export function staffDigestText(items: DigestItem[], max = 30): string {
+  const shown = items.slice(0, max).map((x) => `• ${x.name}${x.code ? ` (${x.code})` : ''}: ${x.issues.map((i) => i.staff).join('; ')}`);
+  if (items.length > max) shown.push(`… và ${items.length - max} học viên khác (xem Cài đặt → Lịch gửi thông báo → Xem trước).`);
+  return shown.join('\n');
+}
