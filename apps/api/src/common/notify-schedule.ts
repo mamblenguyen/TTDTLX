@@ -37,10 +37,16 @@ export interface ProgressAlertConfig {
   baoHocVien: boolean; baoNhanVien: boolean;
   /** Báo nhân viên thêm qua Zalo (n8n đăng vào nhóm): 'tat' = chỉ trong ứng dụng; 'tung_nguoi' = mỗi người phụ trách một tin; 'tong' = một tin tổng hợp mỗi ngày. Cần bật báo người phụ trách. */
   zaloNhanVien: ZaloNhanVien;
+  /** Tên hoặc mã nhóm Zalo nhân viên: chỉ để ghi nhớ và gửi kèm cho n8n (du_lieu.nhom); việc đăng vào nhóm nào do n8n quyết. */
+  zaloNhom: string;
+  /** Chỉ áp cho các hv_id này (cách nhau dấu phẩy); để trống = mọi học viên. Dùng để thử. */
+  chiHoSo: string;
 }
+/** "4T35, 4t3h; zz!!" → danh sách hv_id hợp lệ (chữ thường, không trùng). */
+export const parseHvIds = (v: unknown): string[] => [...new Set(String(v ?? '').toLowerCase().split(/[\s,;]+/).filter((x) => /^[0-9a-z]{1,10}$/.test(x)))];
 export type ZaloNhanVien = 'tat' | 'tung_nguoi' | 'tong';
 export const ZALO_NHAN_VIEN: ZaloNhanVien[] = ['tat', 'tung_nguoi', 'tong'];
-export const DEFAULT_PROGRESS_ALERT: ProgressAlertConfig = { enabled: false, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 14, treoGioDays: 30, hetKhoaDays: 14, lapLaiDays: 7, baoHocVien: true, baoNhanVien: true, zaloNhanVien: 'tat' };
+export const DEFAULT_PROGRESS_ALERT: ProgressAlertConfig = { enabled: false, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 14, treoGioDays: 30, hetKhoaDays: 14, lapLaiDays: 7, baoHocVien: true, baoNhanVien: true, zaloNhanVien: 'tat', zaloNhom: '', chiHoSo: '' };
 
 export const DEFAULT_SCHEDULE: ScheduleConfig = {
   classReminder: { enabled: true, time: '18:00', daysBefore: 1 },
@@ -84,6 +90,7 @@ export function normalizeSchedule(raw: unknown, defaults: ScheduleConfig = DEFAU
       lauKhongHocDays: int(pa.lauKhongHocDays, dp.lauKhongHocDays, 3, 180), treoGioDays: int(pa.treoGioDays, dp.treoGioDays, 1, 365), hetKhoaDays: int(pa.hetKhoaDays, dp.hetKhoaDays, 1, 90),
       lapLaiDays: int(pa.lapLaiDays, dp.lapLaiDays, 1, 60), baoHocVien: bool(pa.baoHocVien, dp.baoHocVien), baoNhanVien: bool(pa.baoNhanVien, dp.baoNhanVien),
       zaloNhanVien: (ZALO_NHAN_VIEN as string[]).includes(pa.zaloNhanVien) ? pa.zaloNhanVien : dp.zaloNhanVien,
+      zaloNhom: pa.zaloNhom === undefined ? dp.zaloNhom : String(pa.zaloNhom ?? '').trim().slice(0, 100), chiHoSo: pa.chiHoSo === undefined ? dp.chiHoSo : parseHvIds(pa.chiHoSo).join(','),
     },
   };
 }

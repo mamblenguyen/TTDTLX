@@ -666,11 +666,11 @@ describe('Việc canh_bao_tien_do: báo nhóm nhân viên về học viên chậ
   });
 
   it('mỗi người phụ trách một việc: đúng dạng, tin nhắn soạn sẵn, tin quá 36 giờ không đưa; báo đã gửi thì không trả lại, báo lỗi thì còn', async () => {
-    expect((await setMode('tung_nguoi')).status).toBe(200);
+    expect((await setMode('tung_nguoi', { zaloNhom: 'Nhóm Zalo Test' })).status).toBe(200);
     const j = await jobs();
     expect(j).toHaveLength(2);
     const one = j.find((x) => x.ma_viec.startsWith(`canh_bao_tien_do:nv${owner.toString(36)}:`))!, adm = j.find((x) => x.ma_viec.startsWith('canh_bao_tien_do:ad:'))!;
-    expect(one).toMatchObject({ loai: 'canh_bao_tien_do', doi_tuong: 'nhom', hv_id: '', ho_ten: 'Sắp lịch Zalo Test', du_lieu: { che_do: 'tung_nguoi', so_hoc_vien: 2 } });
+    expect(one).toMatchObject({ loai: 'canh_bao_tien_do', doi_tuong: 'nhom', hv_id: '', ho_ten: 'Sắp lịch Zalo Test', du_lieu: { che_do: 'tung_nguoi', nhom: 'Nhóm Zalo Test', so_hoc_vien: 2 } });
     expect(one.du_lieu.tin_nhan).toBe('Người phụ trách: Sắp lịch Zalo Test\nHọc viên chậm tiến độ (2)\n• HV Một Test: vắng\n• HV Hai Test: chậm');
     expect(one.du_lieu.cac_tin).toEqual([{ nguoi_phu_trach: 'Sắp lịch Zalo Test', tieu_de: 'Học viên chậm tiến độ (2)', noi_dung: '• HV Một Test: vắng\n• HV Hai Test: chậm' }]);
     expect(adm.ho_ten).toBe('Quản trị'); expect(adm.du_lieu.so_hoc_vien).toBe(1);
