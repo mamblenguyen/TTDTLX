@@ -19,6 +19,7 @@ export class StudentFormController {
   @Post(':id/cho-thi') @OfficeOnly() choThi(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.markReadyForExam(u, id); }
   @Post('du-giay-to') @OfficeOnly() docsMany(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.setDocsCompleteMany(u, b?.ids, b?.on); }
   @Post(':id/du-giay-to') @OfficeOnly() docsOne(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setDocsComplete(u, id, b?.on); }
+  @Post(':id/tk-treo-gio') @OfficeOnly() tkTreoGio(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setTkTreoGio(u, id, b?.on); }
   @Post(':id/online-done') @OfficeOnly() onlineDone(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.markOnlineDone(u, id, b?.on); }
   @Post(':id/online-info') @OfficeOnly() onlineInfo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.sendOnlineInfo(u, id); }
   @Post(':id/online-hours') @OfficeOnly() online(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setOnlineHours(u, id, b); }

@@ -3,7 +3,7 @@ import { ActionForm } from '@/components/forms/ActionForm';
 import { Field } from '@/components/ui/Field';
 import { isOffice } from '@/lib/permissions';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
-import { onlineDoneAction, onlineHoursAction, onlineInfoAction, readyForExamAction } from './actions';
+import { onlineDoneAction, onlineHoursAction, onlineInfoAction, readyForExamAction, tkTreoGioAction } from './actions';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -21,8 +21,8 @@ import { HangFilter } from '@/components/ui/HangFilter';
 export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
 type Bar = { pct: number | null; text: string } | null;
-interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean; status?: string }
-interface Detail { treoGio?: { trang_thai: string; at: string } | null;
+interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean; status?: string; tk?: string }
+interface Detail { treoGio?: { trang_thai: string; at: string } | null; tk?: { trang_thai: string; at: string; nguon?: string } | null;
   name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
@@ -59,6 +59,13 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
             <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Học online {d.online.required} giờ tại trung tâm</h2>
             <p className="mb-3 mt-0 text-[13px] text-slate-500">Học viên học trên hệ thống học online của trung tâm. Học viên học xong thì báo cho người sắp lịch; người sắp lịch bấm tick bên dưới để ghi nhận hoàn thành. Có thể gửi lại link học và tài khoản đăng nhập cho học viên.</p>
             {d.treoGio && !d.online.done ? <p role="status" className="my-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">{d.treoGio.trang_thai === 'da_xong' ? 'Học viên tự báo đã treo đủ giờ' : 'Học viên báo cần hỗ trợ học online'} ({new Date(d.treoGio.at).toLocaleString('vi-VN')}). {d.treoGio.trang_thai === 'da_xong' ? 'Kiểm tra rồi bấm tick hoàn thành.' : 'Hãy liên hệ học viên.'}</p> : null}
+            <div className="my-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-sm">
+              <strong>Tài khoản học treo giờ (website do Bộ cấp):</strong>{' '}
+              {d.tk?.trang_thai === 'chua_co' ? <Tag tone="bad">Học viên báo CHƯA có tài khoản: cần cấp</Tag> : d.tk?.trang_thai === 'da_cap' ? <Tag tone="ok">Nhân viên đã cấp tài khoản</Tag> : d.tk?.trang_thai === 'da_co' ? <Tag tone="ok">Học viên báo đã có tài khoản</Tag> : <Tag>Chưa có trả lời</Tag>}
+              {d.tk?.at ? <span className="ml-1.5 text-xs text-slate-500">({new Date(d.tk.at).toLocaleDateString('vi-VN')})</span> : null}
+              {!d.online.done && d.tk?.trang_thai !== 'da_cap' && d.tk?.trang_thai !== 'da_co' ? <div className="mt-2"><ConfirmForm action={tkTreoGioAction} fields={{ id, on: 1 }} label="✓ Đã cấp tài khoản" variant="primary" confirm="Xác nhận đã cấp tài khoản học treo giờ cho học viên này? Hệ thống sẽ ngừng hỏi học viên về tài khoản." /></div> : null}
+              {d.tk?.trang_thai === 'da_cap' ? <div className="mt-2"><ConfirmForm action={tkTreoGioAction} fields={{ id, on: 0 }} label="Bỏ đánh dấu đã cấp" variant="secondary" confirm="Bỏ đánh dấu đã cấp tài khoản? Hệ thống có thể hỏi lại học viên khi đến hạn." /></div> : null}
+            </div>
             <p className="my-2 text-sm"><Tag tone={d.online.done ? 'ok' : 'warn'}>{d.online.done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</Tag> <span className="ml-1.5">{Number(d.online.hours)}/{d.online.required} giờ</span></p>
             <div className="flex flex-wrap gap-2.5">
               {d.online.done ? <ConfirmForm action={onlineDoneAction} fields={{ id, on: 0 }} confirm="Bỏ ghi nhận hoàn thành học online?" label="Bỏ tick hoàn thành" variant="secondary" /> : <ConfirmForm action={onlineDoneAction} fields={{ id, on: 1 }} confirm={`Học viên đã học xong ${d.online.required} giờ online? Hệ thống sẽ ghi nhận hoàn thành.`} label={`Đã học xong ${d.online.required} giờ: tick hoàn thành`} variant="primary" />}
@@ -89,21 +96,22 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
 
   const r = await api<{ rows: Row[] }>('/tien-do');
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
-  const CAND = ['Đang học', 'Chờ thi', 'Đã duyệt hồ sơ'], dk = searchParams.dk === 'du' ? 'du' : searchParams.dk === 'chua' ? 'chua' : '';
+  const CAND = ['Đang học', 'Chờ thi', 'Đã duyệt hồ sơ'], dk = searchParams.dk === 'du' ? 'du' : searchParams.dk === 'chua' ? 'chua' : searchParams.dk === 'tk' ? 'tk' : '';
   const all = r.data.rows, du = all.filter((s) => s.ready && CAND.includes(s.status ?? '')), chua = all.filter((s) => !s.ready && CAND.includes(s.status ?? ''));
-  const rowsShown = dk === 'du' ? du : dk === 'chua' ? chua : all;
+  const canCap = all.filter((s) => s.tk === 'chua_co' && CAND.includes(s.status ?? '')), rowsShown = dk === 'du' ? du : dk === 'chua' ? chua : dk === 'tk' ? canCap : all;
   return (
     <>
       {head('Theo dõi tiến độ học')}
       <Alert tone="success"><strong>Điều kiện dự thi:</strong> hệ thống cộng giờ từ các buổi đã điểm danh “Có mặt”, rồi so sánh với chỉ tiêu cấu hình của lớp. Hồ sơ và giấy khám sức khỏe còn hạn cũng phải đầy đủ.</Alert>
       <p className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">Điều kiện dự thi:</span>
         <LinkButton href={adminUrl('tien-do')}>{`Tất cả (${all.length})`}</LinkButton><LinkButton primary={dk === 'du'} href={adminUrl('tien-do', { dk: 'du' })}>{`Đủ điều kiện thi (${du.length})`}</LinkButton><LinkButton primary={dk === 'chua'} href={adminUrl('tien-do', { dk: 'chua' })}>{`Chưa đủ (${chua.length})`}</LinkButton>
+        <LinkButton primary={dk === 'tk'} href={adminUrl('tien-do', { dk: 'tk' })}>{`Cần cấp tài khoản treo giờ (${canCap.length})`}</LinkButton>
         {du.length ? <LinkButton href={adminUrl('sat-hach', { action: 'them-dot' })}>+ Tạo đợt sát hạch</LinkButton> : null}</p>
       <HangFilter scope="#hang-tien-do" className="mb-3" />
       <div id="hang-tien-do">
       <DataTable hang={rowsShown.map((s) => s.license)} empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
         rows={rowsShown.map((s) => [
-          <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small></span>,
+          <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small>{s.tk === 'chua_co' ? <Tag tone="bad">Cần cấp tài khoản treo giờ</Tag> : null}</span>,
           <span key="l">{s.license}<small className="block text-slate-500">{s.className}</small></span>,
           <div key="o"><Progress percent={s.overall} />{s.badge ? <a href={adminUrl('hoc-vien', { action: 'xem', id: s.id }) + '#noi-dung-hoc'}><Tag tone={s.badge.need && s.badge.done >= s.badge.need ? 'ok' : 'neutral'}>{s.badge.done}/{s.badge.need} mục</Tag></a> : <Tag>Chưa cấu hình</Tag>}</div>,
           bar(s.lt), bar(s.dat),
