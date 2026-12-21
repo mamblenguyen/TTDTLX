@@ -1,4 +1,4 @@
-import { StudentFacts, pickStudentJob } from './n8n-jobs';
+import { StudentFacts, TkFacts, dueTk, normalizeTkConfig, pickStudentJob } from './n8n-jobs';
 
 const base: StudentFacts = { paidFirst: true, theoryEligible: true, hasTheory: false, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: false };
 const T = '2026-12-15';
@@ -75,5 +75,51 @@ describe('API buổi học (nhắc trước buổi học)', () => {
     const t = buoiText('Đan', 'ngày mai', { ngay: '2026-12-24', loai: 'dat', bat_dau: '14:00', ket_thuc: '16:00', dia_diem: '12 Lê Lợi', giao_vien: 'Thầy A', xe: '51A-1', link_hoc: '' });
     expect(t).toContain('ngày mai (24/12/2026)'); expect(t).toContain('14:00–16:00'); expect(t).toContain('Điểm đón: 12 Lê Lợi'); expect(t).toContain('Xe: 51A-1'); expect(t).not.toContain('Link học');
     expect(buoiText('', 'hôm nay', { ngay: '2026-12-24', loai: 'lt_online', bat_dau: '19:00', ket_thuc: '21:00', dia_diem: '', giao_vien: '', xe: '', link_hoc: 'https://z', link_xac_nhan: 'https://x' })).toContain('Bấm vào link này');
+  });
+});
+
+describe('hỏi tài khoản học treo giờ', () => {
+  const R = N8N_RULES, T2 = '2026-12-21';
+  const f = (o: Partial<TkFacts> = {}): TkFacts => ({ theoryStart: '2026-12-14', treoGioDone: false, state: '', answerDate: null, cycle: { count: 0, lastOk: null }, total: 0, ...o });
+  it('mặc định 7 ngày sau buổi lý thuyết đầu; chưa có lịch lý thuyết hoặc không có mục treo giờ hoặc đã đủ giờ thì không hỏi', () => {
+    expect(dueTk(f(), T2, R)).toBe(1);
+    expect(dueTk(f({ theoryStart: '2026-12-15' }), T2, R)).toBe(0);
+    expect(dueTk(f({ theoryStart: null }), T2, R)).toBe(0);
+    expect(dueTk(f({ treoGioDone: null }), T2, R)).toBe(0);
+    expect(dueTk(f({ treoGioDone: true }), T2, R)).toBe(0);
+    expect(dueTk(f({ theoryStart: T2 }), T2, { ...R, hoiTkTreoGioDays: 0 })).toBe(1);
+  });
+  it('chưa trả lời: nhắc lại theo remindEveryDays và dừng ở maxReminders', () => {
+    expect(dueTk(f({ cycle: { count: 1, lastOk: '2026-12-19' }, total: 1 }), T2, R)).toBe(0);
+    expect(dueTk(f({ cycle: { count: 1, lastOk: '2026-12-18' }, total: 1 }), T2, R)).toBe(2);
+    expect(dueTk(f({ cycle: { count: 5, lastOk: '2026-01-01' }, total: 5 }), T2, R)).toBe(0);
+  });
+  it('đã có hoặc nhân viên đã cấp: ngừng hỏi', () => {
+    expect(dueTk(f({ state: 'da_co', total: 1 }), T2, R)).toBe(0);
+    expect(dueTk(f({ state: 'da_cap', total: 1 }), T2, R)).toBe(0);
+  });
+  it('chưa có: hỏi lại sau hoiLaiTkDays ngày kể từ lúc trả lời, không bị maxReminders chặn, mỗi lượt mã một khác', () => {
+    const ans = { state: 'chua_co', answerDate: '2026-12-19', total: 5 };   // đã hỏi 5 lần (đủ maxReminders) nhưng mỗi lần trả lời mở chu kỳ mới
+    expect(dueTk(f(ans), T2, R)).toBe(0);                                  // mới 2 ngày
+    expect(dueTk(f({ ...ans, answerDate: '2026-12-18' }), T2, R)).toBe(6);   // đủ 3 ngày: lượt thứ 6
+    expect(dueTk(f(ans), T2, { ...R, hoiLaiTkDays: 0 })).toBe(6);
+    // đã hỏi lại mà chưa trả lời: nhắc theo remindEveryDays trong chu kỳ mới
+    expect(dueTk(f({ ...ans, answerDate: '2026-12-10', cycle: { count: 1, lastOk: '2026-12-20' }, total: 6 }), T2, R)).toBe(0);
+    expect(dueTk(f({ ...ans, answerDate: '2026-12-10', cycle: { count: 1, lastOk: '2026-12-17' }, total: 6 }), T2, R)).toBe(7);
+  });
+  it('ưu tiên: mời sân thô trước, sau đó hỏi tài khoản; còn chờ cấp tài khoản thì chưa hỏi tiến độ treo giờ', () => {
+    const g: StudentFacts = { ...base, hasTheory: true, theoryStart: '2026-12-08', sanTho: { open: true, daHoc: 0, daXep: 0, can: 6 }, tkLan: 1 };
+    expect(pickStudentJob(g, T, {})).toEqual({ loai: 'moi_san_tho', lan: 1 });
+    expect(pickStudentJob({ ...g, sanTho: null }, T, {})).toEqual({ loai: 'hoi_tk_treo_gio', lan: 1 });
+    const h: StudentFacts = { ...base, hasTheory: true, theoryStart: '2026-10-01', sanThoDone: true, sanThoDoneDate: '2026-11-30', sanTho: { open: false, daHoc: 6, daXep: 0, can: 6 } };
+    expect(pickStudentJob(h, T, {})).toEqual({ loai: 'hoi_treo_gio', lan: 1 });
+    expect(pickStudentJob({ ...h, tkChuaCo: true }, T, {})).toBeNull();
+  });
+  it('cấu hình: mặc định tắt, mật khẩu 123456, link phải http(s), hồ sơ thử gọn lại; mốc ngoài khoảng về mặc định', () => {
+    expect(normalizeTkConfig(null)).toEqual({ enabled: false, link: '', matKhau: '123456', chiHoSo: '' });
+    expect(normalizeTkConfig({ enabled: true, link: 'ftp://x.vn/a' }).link).toBe('');
+    expect(normalizeTkConfig({ enabled: true, link: 'http://x.gov.vn/a' }).link).toBe('http://x.gov.vn/a');
+    expect(normalizeTkConfig({ enabled: true, link: ' https://hoc.example.vn/treo ', matKhau: 'abc999', chiHoSo: '4T35, 4t35; zz!!  1a' })).toEqual({ enabled: true, link: 'https://hoc.example.vn/treo', matKhau: 'abc999', chiHoSo: '4t35,1a' });
+    expect(normalizeN8nRules({ hoiTkTreoGioDays: 0, hoiLaiTkDays: 99 })).toMatchObject({ hoiTkTreoGioDays: 0, hoiLaiTkDays: 3 });
   });
 });

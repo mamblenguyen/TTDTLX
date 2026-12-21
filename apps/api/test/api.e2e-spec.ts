@@ -4147,6 +4147,8 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
     const mkS = (start: string, end: string, studentId: number) => prisma.session.create({ data: { teacherId: tch.id, date: dateToDbUtc(day), startTime: start, endTime: end, type: 'Thực hành', category: 'san_tho', studentId } });
     const r0 = rowsG.findIndex((r) => String(r[0]).includes(`(${dd}/${mo})`)), mine = () => sheet.merged.filter((m) => m.c === col + 1 && m.r >= r0 + 1 && m.r <= r0 + 3), run = async () => (await admin.post('/api/sheet-sync/run').expect(201)).body, cell = (r: number) => sheet.grid[r][col] ?? '';
     const made: number[] = [];
+    // Trạng thái "đã ghi" do test khác để lại (vd. test hai chiều dùng hôm nay + 12 ngày, cùng tháng với ngày này khi chạy gần cuối tháng) không được lẫn vào tab của test này.
+    await app.get(SettingsService).set(null, 'sheet_sync_state', { entries: {} });
     try {
       svc.client = sc; await admin.put('/api/sheet-sync').send({ enabled: true, spreadsheetId: SID, delayMin: 0, autoMerge: true }).expect(200);
       // một buổi đơn lẻ: nằm riêng ở dòng Sáng, không gộp
