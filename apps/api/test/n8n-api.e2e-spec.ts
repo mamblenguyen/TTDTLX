@@ -237,7 +237,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const admin = request.agent(app.getHttpServer());
     await n8n().get('/api/n8n-rules').expect(401);
     await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
-    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1 });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', matKhau: '123456', chiHoSo: '' } });
     const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
@@ -245,7 +245,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
     const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
-    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1 });
+    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', matKhau: '123456', chiHoSo: '' } });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
     await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
@@ -442,5 +442,130 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
     expect(await mine()).toHaveLength(1);
     await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 9999 }).expect(200);   // ngoài khoảng → 36
     expect((await admin.get('/api/n8n-rules').expect(200)).body.noticeMaxAgeHours).toBe(36);
+  });
+});
+
+describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
+  const today = () => nowVN().date;
+  const TK_OFF = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
+  const LINK = 'https://hoc.example.vn/treo-gio';
+  const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
+  const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio');
+  const mineTk = async (id: number) => (await jobs()).filter((v) => v.hv_id === id.toString(36));
+  let ag: ReturnType<typeof request.agent>;
+  const rules = async () => (await ag.get('/api/n8n-rules').expect(200)).body;
+  const save = (patch: Record<string, any>, tk?: Record<string, any>) => rules().then((r) => ag.put('/api/n8n-rules').send({ ...r, ...patch, tkTreoGio: { ...r.tkTreoGio, ...(tk ?? {}) } }));
+  let s1 = 0, s2 = 0, s3 = 0;
+  const mk = async (name: string, cccd: string, curriculum: any[], startAgo: number | null) => {
+    const st = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone: '09' + cccd.slice(-8), cccd, curriculumSnapshot: { rows: curriculum } } });
+    if (startAgo !== null) await prisma.student.update({ where: { id: st.id }, data: { data: { theory: { mode: 'online', startDate: addDays(today(), -startAgo), endDate: addDays(today(), 30), count: 6 } } } });
+    return st.id;
+  };
+
+  beforeAll(async () => {
+    ag = request.agent(app.getHttpServer());
+    await ag.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    s1 = await mk('HV Treo Giờ Test Một', '079300000001', [row('ly_thuyet_online', 120, 'gio')], 8);
+    s2 = await mk('HV Treo Giờ Test Hai', '079300000002', [row('ly_thuyet_online', 120, 'gio')], 8);
+    s3 = await mk('HV Không Treo Giờ Test', '079300000003', [row('san_tho', 2, 'buoi')], 8);   // chương trình không có mục treo giờ
+  });
+
+  it('mặc định TẮT: có học viên đủ điều kiện nhưng API 1 không trả việc; chỉ quản trị đổi cấu hình', async () => {
+    expect((await rules()).tkTreoGio).toEqual(TK_OFF);
+    expect((await rules())).toMatchObject({ hoiTkTreoGioDays: 7, hoiLaiTkDays: 3 });
+    expect(await jobs()).toHaveLength(0);
+    await n8n().put('/api/n8n-rules').send({}).expect(401);
+  });
+
+  it('lưu cấu hình: link phải http(s), không trùng link Zoom lý thuyết, bật thì phải có link; lỗi thì không đổi gì', async () => {
+    const bad = async (tk: any) => expect((await save({}, tk)).status).toBe(400);
+    await bad({ enabled: true, link: '' });
+    await bad({ enabled: false, link: 'ftp://hoc.example.vn/x' });
+    await bad({ enabled: false, link: 'hoc.example.vn' });
+    const on0 = (await ag.get('/api/theory/config').expect(200)).body.config.online;
+    await ag.put('/api/theory/config').send({ online: { ...on0, joinUrl: 'https://zoom.us/j/123456789' } }).expect(200);
+    const z = await save({}, { enabled: false, link: 'https://zoom.us/j/123456789/' });
+    expect(z.status).toBe(400); expect(String(z.body.message)).toContain('Zoom');
+    await ag.put('/api/theory/config').send({ online: on0 }).expect(200);
+    expect((await rules()).tkTreoGio).toEqual(TK_OFF);
+    const ok = await save({}, { enabled: true, link: LINK, matKhau: '  123456 ', chiHoSo: ` ${s1.toString(36).toUpperCase()}, zz!! ` });
+    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, matKhau: '123456', chiHoSo: s1.toString(36) });
+    expect(ok.body).toMatchObject({ sanThoAfterTheoryDays: 7, remindEveryDays: 3 });   // các mốc khác giữ nguyên khi chỉ đổi phần này
+  });
+
+  it('chỉ hồ sơ thử được hỏi; việc có link, tên đăng nhập là CCCD, mật khẩu; bỏ qua hạng không có mục treo giờ', async () => {
+    const j = await jobs();
+    expect(j.map((v) => v.hv_id)).toEqual([s1.toString(36)]);   // s2 đủ điều kiện nhưng nằm ngoài danh sách thử
+    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', lan: 1, du_lieu: { link: LINK, ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
+    // bỏ danh sách thử → mọi học viên đủ điều kiện; học viên không có mục treo giờ vẫn không bị hỏi
+    await save({}, { chiHoSo: '' });
+    const all = (await jobs()).map((v) => v.hv_id);
+    expect(all).toEqual(expect.arrayContaining([s1.toString(36), s2.toString(36)])); expect(all).not.toContain(s3.toString(36));
+    await save({}, { chiHoSo: s1.toString(36) });
+  });
+
+  it('chưa đến mốc (7 ngày sau buổi lý thuyết đầu): chưa hỏi; chỉnh mốc ở CMS thì việc đổi theo', async () => {
+    const early = await mk('HV Treo Giờ Test Sớm', '079300000004', [row('ly_thuyet_online', 120, 'gio')], 3);
+    await save({}, { chiHoSo: `${s1.toString(36)},${early.toString(36)}` });
+    expect(await mineTk(early)).toHaveLength(0);
+    await save({ hoiTkTreoGioDays: 3 });
+    expect(await mineTk(early)).toHaveLength(1);
+    await save({ hoiTkTreoGioDays: 7 }); await save({}, { chiHoSo: s1.toString(36) });
+    expect(await mineTk(early)).toHaveLength(0);
+  });
+
+  it('luồng đầy đủ: gửi → báo đã gửi → "chưa có" (cần cấp, chống trùng request_id) → hỏi lại sau mốc → "đã có" thì ngừng', async () => {
+    const hv = s1.toString(36), sent = (code: string) => post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: code, hv_id: hv, kenh: 'oa', ok: true }).expect(200);
+    await sent(`hoi_tk_treo_gio:${hv}:1`);
+    expect(await mineTk(s1)).toHaveLength(0);                       // vừa gửi xong
+    const ans = (body: any) => post('/api/n8n/tk-treo-gio', body);
+    // kiểm tra dữ liệu
+    expect((await ans({ request_id: newRid(), hv_id: hv, trang_thai: 'khac' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await ans({ request_id: newRid(), hv_id: 'zzzzzz', trang_thai: 'da_co' }).expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await ans({ hv_id: hv, trang_thai: 'da_co' }).expect(400)).body.code).toBe('thieu_request_id');
+    await get('/api/n8n/viec-can-nhan', null).expect(401); await n8n().post('/api/n8n/tk-treo-gio').send({ request_id: newRid(), hv_id: hv, trang_thai: 'da_co' }).expect(401);
+    // chưa có
+    const rq = `tk-${hv}-chua_co-${Date.now()}`;
+    expect((await ans({ request_id: rq, hv_id: hv, trang_thai: 'chua_co' }).expect(200)).body).toEqual({ ok: true });
+    expect((await ans({ request_id: rq, hv_id: hv, trang_thai: 'chua_co' }).expect(200)).body).toEqual({ ok: true });   // gọi lại cùng request_id
+    expect(((await prisma.student.findUniqueOrThrow({ where: { id: s1 } })).data as any).tkTreoGio).toMatchObject({ trang_thai: 'chua_co', nguon: 'n8n' });
+    const at1 = ((await prisma.student.findUniqueOrThrow({ where: { id: s1 } })).data as any).tkTreoGio.at;
+    await ans({ request_id: newRid(), hv_id: hv, trang_thai: 'chua_co' }).expect(200);   // bấm lại trong ngày: giữ mốc cũ
+    expect(((await prisma.student.findUniqueOrThrow({ where: { id: s1 } })).data as any).tkTreoGio.at).toBe(at1);
+    expect(await mineTk(s1)).toHaveLength(0);                       // mới trả lời: chưa hỏi lại ngay (mặc định 3 ngày)
+    await save({ hoiLaiTkDays: 0 });
+    const again = await mineTk(s1);
+    expect(again).toHaveLength(1); expect(again[0]).toMatchObject({ ma_viec: `hoi_tk_treo_gio:${hv}:2`, lan: 2, du_lieu: { tra_loi_truoc: 'chua_co', link: LINK } });
+    await sent(again[0].ma_viec);
+    // đã hỏi lại, chưa trả lời: nhắc theo remindEveryDays (3 ngày) chứ không hỏi liên tục
+    expect(await mineTk(s1)).toHaveLength(0);
+    const later = ((await get(`/api/n8n/viec-can-nhan?ngay=${addDays(today(), 3)}`).expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio' && v.hv_id === hv);
+    expect(later).toHaveLength(1); expect(later[0].ma_viec).toBe(`hoi_tk_treo_gio:${hv}:3`);
+    // đã có → ngừng hẳn
+    await ans({ request_id: newRid(), hv_id: hv, trang_thai: 'da_co' }).expect(200);
+    expect(((await prisma.student.findUniqueOrThrow({ where: { id: s1 } })).data as any).tkTreoGio.trang_thai).toBe('da_co');
+    expect(await mineTk(s1)).toHaveLength(0);
+    expect(((await get(`/api/n8n/viec-can-nhan?ngay=${addDays(today(), 30)}`).expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio' && v.hv_id === hv)).toHaveLength(0);
+    await save({ hoiLaiTkDays: 3 });
+  });
+
+  it('nhân viên đánh dấu đã cấp (da_cap) thì ngừng hỏi; đủ giờ treo cũng ngừng; học viên nghỉ không bị hỏi; tắt công tắc thì hết việc', async () => {
+    await save({}, { chiHoSo: '' });
+    expect((await mineTk(s2)).length).toBe(1);
+    const d: any = (await prisma.student.findUniqueOrThrow({ where: { id: s2 } })).data;
+    await prisma.student.update({ where: { id: s2 }, data: { data: { ...d, tkTreoGio: { trang_thai: 'da_cap', at: new Date().toISOString() } } } });
+    expect(await mineTk(s2)).toHaveLength(0);
+    await prisma.student.update({ where: { id: s2 }, data: { data: d } });
+    expect((await mineTk(s2)).length).toBe(1);
+    await prisma.student.update({ where: { id: s2 }, data: { onlineHours: 120 } });   // đủ giờ treo
+    expect(await mineTk(s2)).toHaveLength(0);
+    await prisma.student.update({ where: { id: s2 }, data: { onlineHours: 0 } });
+    expect((await mineTk(s2)).length).toBe(1);
+    await prisma.student.update({ where: { id: s2 }, data: { status: 'Bảo lưu' } });
+    expect(await mineTk(s2)).toHaveLength(0);
+    await prisma.student.update({ where: { id: s2 }, data: { status: 'Đang học' } });
+    await save({}, { enabled: false });
+    expect(await jobs()).toHaveLength(0);
+    expect((await rules()).tkTreoGio).toMatchObject({ enabled: false, link: LINK });   // tắt nhưng giữ link
   });
 });

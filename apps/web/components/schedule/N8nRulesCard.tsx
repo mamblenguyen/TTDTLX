@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; tkTreoGio?: Tk }
+interface Tk { enabled: boolean; link: string; matKhau: string; chiHoSo: string }
+const TK0: Tk = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
 const GROUPS: { title: string; note: string; fields: Field[] }[] = [
   { title: 'Mời học viên theo tiến độ', note: 'Việc mời lý thuyết, sân thô, treo giờ, DAT.', fields: [
@@ -12,6 +14,10 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
     { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
     { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
     { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
+  ] },
+  { title: 'Hỏi tài khoản học online treo giờ', note: 'Việc hỏi học viên đã có tài khoản trên website học TREO GIỜ do Bộ cấp chưa (khác lý thuyết online với giáo viên qua Zoom). Bật và nhập link ở khối bên dưới.', fields: [
+    { k: 'hoiTkTreoGioDays', label: 'Hỏi lần đầu sau buổi đầu của lịch lý thuyết 6 buổi (ngày)', hint: 'Mốc tính từ buổi đầu trong lịch lý thuyết 6 buổi với giáo viên; 7 = từ tuần thứ 2. Việc hỏi chỉ dành cho học viên học lý thuyết treo giờ (có mục lý thuyết online) và chưa đủ giờ. Lý thuyết 6 buổi không đổi. Sau khi mời sân thô thì hỏi tài khoản ở lượt sau.', min: 0, max: 60 },
+    { k: 'hoiLaiTkDays', label: 'Học viên trả lời "chưa có" thì hỏi lại sau (ngày)', hint: 'Tính từ lúc trả lời; không tính vào số lần nhắc tối đa và không giới hạn số lần cho tới khi có tài khoản.', min: 0, max: 30 },
   ] },
   { title: 'Nhắc buổi học', note: 'Việc nhắc trước buổi lý thuyết, sân thô, DAT (n8n tự chọn giờ gửi, ví dụ 19h).', fields: [
     { k: 'nhacLichTruocNgay', label: 'Nhắc trước buổi học (ngày)', hint: '1 = nhắc ngày mai, 0 = nhắc ngay hôm học. Cũng là số ngày báo trước của thông báo trong ứng dụng (Cài đặt → Lịch gửi thông báo).', min: 0, max: 14 },
@@ -26,15 +32,15 @@ const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white p
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); }, []);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? '']))) }), j = await r.json().catch(() => ({}));
+    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
   }
   if (!v) return null;
   return (
@@ -55,6 +61,22 @@ export function N8nRulesCard() {
           </div>
         </fieldset>
       ))}
+      <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
+        <legend className="px-1 text-[14px] font-bold text-slate-800">Tài khoản học online treo giờ</legend>
+        <label className="mb-3 flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={tk.enabled} onChange={(e) => setTk({ ...tk, enabled: e.target.checked })} className="mt-0.5 size-4" />
+          <span>Bật hỏi tài khoản treo giờ qua n8n<span className="block text-xs font-normal text-slate-500">Mặc định tắt. Bật xong, n8n sẽ nhắn học viên đủ điều kiện từ lần gọi sau. Muốn thử trước thì điền "Chỉ áp cho hồ sơ" bên dưới.</span></span></label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-[13px] font-bold text-slate-700 sm:col-span-2">Link website học online treo giờ do Bộ cấp
+            <input type="url" inputMode="url" placeholder="https://…" value={tk.link} onChange={(e) => setTk({ ...tk, link: e.target.value })} className={`${input} mt-1 font-normal`} />
+            <span className="mt-0.5 block text-xs font-normal text-slate-500">Một link chung cho mọi học viên. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên (hệ thống không cho nhập trùng link Zoom).</span></label>
+          <label className="block text-[13px] font-bold text-slate-700">Mật khẩu mặc định gửi kèm tin
+            <input type="text" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} className={`${input} mt-1 font-normal`} />
+            <span className="mt-0.5 block text-xs font-normal text-slate-500">Tên đăng nhập trên website của Bộ là số CCCD trong hồ sơ học viên (hồ sơ chưa có CCCD thì tin không có tên đăng nhập).</span></label>
+          <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)
+            <input type="text" value={tk.chiHoSo} onChange={(e) => setTk({ ...tk, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên đủ điều kiện" className={`${input} mt-1 font-normal`} />
+            <span className="mt-0.5 block text-xs font-normal text-slate-500">Dùng để thử với học viên "… Test" trước khi áp cho tất cả.</span></label>
+        </div>
+      </fieldset>
       <div className="mt-3"><Button size="sm" onClick={save} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</Button></div>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
     </Card>
