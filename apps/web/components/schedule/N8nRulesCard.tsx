@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
 interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; tkTreoGio?: Tk }
-interface Tk { enabled: boolean; link: string; matKhau: string; chiHoSo: string }
-const TK0: Tk = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
+interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
+const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
 const GROUPS: { title: string; note: string; fields: Field[] }[] = [
   { title: 'Mời học viên theo tiến độ', note: 'Việc mời lý thuyết, sân thô, treo giờ, DAT.', fields: [
@@ -66,9 +66,17 @@ export function N8nRulesCard() {
         <label className="mb-3 flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={tk.enabled} onChange={(e) => setTk({ ...tk, enabled: e.target.checked })} className="mt-0.5 size-4" />
           <span>Bật hỏi tài khoản treo giờ qua n8n<span className="block text-xs font-normal text-slate-500">Mặc định tắt. Bật xong, n8n sẽ nhắn học viên đủ điều kiện từ lần gọi sau. Muốn thử trước thì điền "Chỉ áp cho hồ sơ" bên dưới.</span></span></label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block text-[13px] font-bold text-slate-700 sm:col-span-2">Link website học online treo giờ do Bộ cấp
-            <input type="url" inputMode="url" placeholder="https://…" value={tk.link} onChange={(e) => setTk({ ...tk, link: e.target.value })} className={`${input} mt-1 font-normal`} />
-            <span className="mt-0.5 block text-xs font-normal text-slate-500">Một link chung cho mọi học viên. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên (hệ thống không cho nhập trùng link Zoom).</span></label>
+          <div className="block text-[13px] font-bold text-slate-700 sm:col-span-2">
+            <div className="flex items-center justify-between gap-2"><label htmlFor="tk-link">Link 1 của website học treo giờ do Bộ cấp</label>
+              <label className="flex items-center gap-1.5 text-[13px] font-semibold text-brand"><input type="radio" name="tk-dang-dung" checked={tk.dangDung === 1} onChange={() => setTk({ ...tk, dangDung: 1 })} className="size-4" />Đang dùng</label></div>
+            <input id="tk-link" type="url" inputMode="url" placeholder="https://…" value={tk.link} onChange={(e) => setTk({ ...tk, link: e.target.value })} className={`${input} mt-1 font-normal${tk.dangDung === 1 ? ' border-brand' : ''}`} />
+          </div>
+          <div className="block text-[13px] font-bold text-slate-700 sm:col-span-2">
+            <div className="flex items-center justify-between gap-2"><label htmlFor="tk-link2">Link 2 của website học treo giờ do Bộ cấp</label>
+              <label className="flex items-center gap-1.5 text-[13px] font-semibold text-brand"><input type="radio" name="tk-dang-dung" checked={tk.dangDung === 2} onChange={() => setTk({ ...tk, dangDung: 2 })} className="size-4" />Đang dùng</label></div>
+            <input id="tk-link2" type="url" inputMode="url" placeholder="https://…" value={tk.link2} onChange={(e) => setTk({ ...tk, link2: e.target.value })} className={`${input} mt-1 font-normal${tk.dangDung === 2 ? ' border-brand' : ''}`} />
+          </div>
+          <p className="-mt-1 mb-0 text-xs font-normal text-slate-500 sm:col-span-2">Chọn link đang dùng: tin gửi học viên dùng link này, link còn lại gửi kèm cho n8n để ghi thêm nếu cần. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên. Nhập đủ <b>http://</b> hoặc <b>https://</b>. Tin đã gửi không tự đổi link khi anh đổi lựa chọn.</p>
           <label className="block text-[13px] font-bold text-slate-700">Mật khẩu mặc định gửi kèm tin
             <input type="text" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} className={`${input} mt-1 font-normal`} />
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Tên đăng nhập trên website của Bộ là số CCCD trong hồ sơ học viên (hồ sơ chưa có CCCD thì tin không có tên đăng nhập).</span></label>

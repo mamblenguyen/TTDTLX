@@ -237,7 +237,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const admin = request.agent(app.getHttpServer());
     await n8n().get('/api/n8n-rules').expect(401);
     await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
-    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', matKhau: '123456', chiHoSo: '' } });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
     const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
@@ -245,7 +245,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
     const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
-    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', matKhau: '123456', chiHoSo: '' } });
+    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
     await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
@@ -447,7 +447,7 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
 
 describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   const today = () => nowVN().date;
-  const TK_OFF = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
+  const TK_OFF = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
   const LINK = 'https://hoc.example.vn/treo-gio';
   const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
   const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio');
@@ -489,19 +489,37 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
     await ag.put('/api/theory/config').send({ online: on0 }).expect(200);
     expect((await rules()).tkTreoGio).toEqual(TK_OFF);
     const ok = await save({}, { enabled: true, link: LINK, matKhau: '  123456 ', chiHoSo: ` ${s1.toString(36).toUpperCase()}, zz!! ` });
-    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, matKhau: '123456', chiHoSo: s1.toString(36) });
+    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, link2: '', dangDung: 1, matKhau: '123456', chiHoSo: s1.toString(36) });
     expect(ok.body).toMatchObject({ sanThoAfterTheoryDays: 7, remindEveryDays: 3 });   // các mốc khác giữ nguyên khi chỉ đổi phần này
   });
 
   it('chỉ hồ sơ thử được hỏi; việc có link, tên đăng nhập là CCCD, mật khẩu; bỏ qua hạng không có mục treo giờ', async () => {
     const j = await jobs();
     expect(j.map((v) => v.hv_id)).toEqual([s1.toString(36)]);   // s2 đủ điều kiện nhưng nằm ngoài danh sách thử
-    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', lan: 1, du_lieu: { link: LINK, ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
+    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', lan: 1, du_lieu: { link: LINK, link_khac: '', ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
     // bỏ danh sách thử → mọi học viên đủ điều kiện; học viên không có mục treo giờ vẫn không bị hỏi
     await save({}, { chiHoSo: '' });
     const all = (await jobs()).map((v) => v.hv_id);
     expect(all).toEqual(expect.arrayContaining([s1.toString(36), s2.toString(36)])); expect(all).not.toContain(s3.toString(36));
     await save({}, { chiHoSo: s1.toString(36) });
+  });
+
+it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn lại ở link_khac; đổi lựa chọn thì đổi ngay; kiểm tra nhập sai', async () => {
+    const A = 'https://shlxcgdbtaydo.huelms.com', B = 'https://shlxcgdbcantho.huelms.com';
+    await save({}, { enabled: true, link: LINK, link2: '', dangDung: 1, chiHoSo: s1.toString(36) });
+    const bad = async (tk: any, hint: string) => { const r = await save({}, tk); expect(r.status).toBe(400); expect(String(r.body.message)).toContain(hint); };
+    await bad({ link: A, link2: A + '/', dangDung: 1 }, 'trùng nhau');
+    await bad({ link: A, link2: 'ftp://x.vn/y', dangDung: 1 }, 'Link 2');
+    await bad({ link: '', link2: B, dangDung: 1 }, 'chưa nhập');                 // đang dùng link 1 nhưng link 1 trống, link 2 có
+    await bad({ link: '', link2: '', dangDung: 2, enabled: true }, 'trước khi bật');
+    expect((await rules()).tkTreoGio).toMatchObject({ link: LINK, link2: '', dangDung: 1 });   // lỗi thì không đổi gì
+    const r1 = await save({}, { link: A, link2: B, dangDung: 1 });
+    expect(r1.status).toBe(200); expect(r1.body.tkTreoGio).toMatchObject({ link: A, link2: B, dangDung: 1 });
+    expect((await jobs())[0].du_lieu).toMatchObject({ link: A, link_khac: B });
+    const r2 = await save({}, { dangDung: 2 });
+    expect(r2.status).toBe(200); expect(r2.body.tkTreoGio.dangDung).toBe(2);
+    expect((await jobs())[0].du_lieu).toMatchObject({ link: B, link_khac: A });   // đổi lựa chọn có hiệu lực ngay
+    await save({}, { link: LINK, link2: '', dangDung: 1 });
   });
 
   it('chưa đến mốc (7 ngày sau buổi lý thuyết đầu): chưa hỏi; chỉnh mốc ở CMS thì việc đổi theo', async () => {
