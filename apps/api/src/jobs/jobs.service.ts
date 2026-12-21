@@ -65,6 +65,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     const errs = scheduleErrors(body);
     if (errs.length) throw new BadRequestException(errs.join(' '));
     const cfg = normalizeSchedule(body, await this.scheduleConfig());
+    if (cfg.progressAlert.zaloNhanVien !== 'tat' && !cfg.progressAlert.baoNhanVien) throw new BadRequestException('Muốn báo nhân viên qua Zalo thì phải bật "báo người phụ trách" (tin Zalo được lấy từ tin gộp gửi người phụ trách).');
     await this.settings.set(u, SCHEDULE_KEY, cfg);
     return cfg;
   }

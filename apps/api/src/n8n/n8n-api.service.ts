@@ -13,11 +13,12 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink } from '../common/n8n-jobs';
+import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
 import { QueueItem, composeZaloText } from '../common/zalo-queue';
+import { staffZaloAll, staffZaloOne } from '../common/progress-alert';
 import { createHash } from 'crypto';
 import { JobsService } from '../jobs/jobs.service';
 import { DEFAULT_THEORY } from '../common/theory';
@@ -319,6 +320,7 @@ export class N8nApiService {
       viec.push({ ma_viec: codeOf(g), loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hvIdOf(g.st.id), ho_ten: g.st.fullName, sdt: g.st.phone ?? '', du_lieu: { giay_to: g.names.join(', '), han: g.han } });
     }
     viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf, rules.noticeMaxAgeHours)));
+    viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours)));
     return { ngay, viec };
   }
 
@@ -349,6 +351,29 @@ export class N8nApiService {
     }
     const sent = rows.length ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>();
     return { ngay, buoi: rows.filter((r) => !sent.has(r.ma_buoi)) };
+  }
+
+  /**
+   * Việc nhắn NHÓM nhân viên về học viên chậm tiến độ (khi quản trị chọn báo nhân viên qua Zalo ở CMS). Lấy từ tin gộp đã gửi người phụ trách
+   * (tin quá `maxAge` giờ không đưa cho n8n). 'tung_nguoi': mỗi người phụ trách một việc; 'tong': một việc mỗi ngày gộp mọi người. Báo đã gửi qua API 2 thì không trả lại.
+   */
+  private async progressStaffJobs(maxAge: number): Promise<any[]> {
+    const mode = (await this.jobs.scheduleConfig()).progressAlert.zaloNhanVien;
+    if (mode === 'tat') return [];
+    const rows = await this.prisma.notification.findMany({ where: { notificationType: 'progress_alert', recipientRole: { in: ['sap_lich', 'admin'] }, createdAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
+    if (!rows.length) return [];
+    const names = new Map((await this.prisma.staff.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.recipientId))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
+    const item = (r: (typeof rows)[number]) => ({ r, owner: r.recipientRole === 'admin' || !r.recipientId ? 'Quản trị' : names.get(r.recipientId) ?? 'Người phụ trách', key: r.recipientRole === 'admin' || !r.recipientId ? 'ad' : 'nv' + r.recipientId.toString(36) });
+    const jobs: { code: string; ho_ten: string; text: string; so: number; ds: { nguoi_phu_trach: string; tieu_de: string; noi_dung: string }[] }[] = [];
+    const items = rows.map(item), count = (t: string) => Number(/\((\d+)\)\s*$/.exec(t)?.[1]) || 0;
+    if (mode === 'tung_nguoi') for (const x of items) jobs.push({ code: `${PROGRESS_STAFF_JOB}:${x.key}:${x.r.id}`, ho_ten: x.owner, text: staffZaloOne({ owner: x.owner, title: x.r.title, message: (x.r.message ?? '') }), so: count(x.r.title), ds: [{ nguoi_phu_trach: x.owner, tieu_de: x.r.title, noi_dung: (x.r.message ?? '') }] });
+    else {
+      const byDay = new Map<string, typeof items>();
+      for (const x of items) { const d = this.vnDate(x.r.createdAt); byDay.set(d, [...(byDay.get(d) ?? []), x]); }
+      for (const [d, xs] of byDay) jobs.push({ code: `${PROGRESS_STAFF_JOB}:all:${d.replace(/-/g, '')}-${xs[xs.length - 1].r.id}`, ho_ten: 'Nhóm nhân viên', text: staffZaloAll(xs.map((x) => ({ owner: x.owner, title: x.r.title, message: (x.r.message ?? '') }))), so: xs.reduce((n, x) => n + count(x.r.title), 0), ds: xs.map((x) => ({ nguoi_phu_trach: x.owner, tieu_de: x.r.title, noi_dung: (x.r.message ?? '') })) });
+    }
+    const done = new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: jobs.map((j) => j.code) } }, select: { jobCode: true } })).map((j) => j.jobCode));
+    return jobs.filter((j) => !done.has(j.code)).map((j) => ({ ma_viec: j.code, loai: PROGRESS_STAFF_JOB, doi_tuong: 'nhom', hv_id: '', ho_ten: j.ho_ten, sdt: '', du_lieu: { che_do: mode, so_hoc_vien: j.so, tin_nhan: j.text, cac_tin: j.ds } }));
   }
 
   /** Tin thông báo khác (đổi/hủy lịch, nhắc học phí, nhắc hạn đóng đợt) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo": gộp thành một tin cho mỗi học viên. */
@@ -403,17 +428,20 @@ export class N8nApiService {
     const kenh = String(b?.kenh ?? '');
     if (!['oa', 'zbs', 'gui_tay', 'nhom'].includes(kenh)) throw err(400, 'du_lieu_sai', 'kenh chỉ nhận oa, zbs, gui_tay hoặc nhom.');
     if (typeof b?.ok !== 'boolean') throw err(400, 'du_lieu_sai', 'ok phải là true hoặc false.');
-    const studentId = parseHvId(m[2]);
-    if (b?.hv_id !== undefined && b.hv_id !== '' && parseHvId(b.hv_id) !== studentId) throw err(400, 'du_lieu_sai', 'hv_id không khớp với ma_viec.');
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true } });
-    if (!st) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên của việc này.');
+    const staffJob = m[1] === PROGRESS_STAFF_JOB;   // việc nhắn nhóm nhân viên: không gắn học viên nào
+    const studentId = staffJob ? 0 : parseHvId(m[2]);
+    if (!staffJob) {
+      if (b?.hv_id !== undefined && b.hv_id !== '' && parseHvId(b.hv_id) !== studentId) throw err(400, 'du_lieu_sai', 'hv_id không khớp với ma_viec.');
+      const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true } });
+      if (!st) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên của việc này.');
+    }
     const zalo = String(b?.zalo_id ?? '').trim();
     if (zalo && !/^\d{5,30}$/.test(zalo)) throw err(400, 'du_lieu_sai', 'zalo_id phải là dãy số.');
     const at = b?.luc ? new Date(String(b.luc)) : new Date(), sentAt = Number.isNaN(at.getTime()) ? new Date() : at;
     const old = await this.prisma.n8nJob.findUnique({ where: { jobCode: code } });
     const data = { studentId, kind: m[1], channel: kenh, ok: b.ok || !!old?.ok, error: b.ok ? '' : String(b?.loi ?? '').slice(0, 300), sentAt };
     await this.prisma.n8nJob.upsert({ where: { jobCode: code }, create: { jobCode: code, ...data }, update: old?.ok && !b.ok ? {} : data });   // đã gửi được thì không bị báo lỗi đè lại
-    if (zalo && b.ok) {
+    if (zalo && b.ok && !staffJob) {
       const c = await this.prisma.zaloContact.findUnique({ where: { userId: zalo } });
       // lastInteractAt để TRỐNG: đây chỉ là Zalo ID n8n tìm được, không phải lần học viên nhắn cho OA (mốc này quyết định còn trong cửa sổ được nhắn hay không)
       if (!c) await this.prisma.zaloContact.create({ data: { userId: zalo, studentId, following: true, lastInteractAt: null } });

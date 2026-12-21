@@ -35,7 +35,9 @@ export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio'
 export const NOTICE_JOB_KINDS = ['thong_bao'] as const;
 /** Việc hỏi học viên đã có tài khoản học online treo giờ chưa. Đếm lượt theo chu kỳ trả lời nên tách khỏi STUDENT_JOB_KINDS. */
 export const TK_JOB = 'hoi_tk_treo_gio' as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, TK_JOB, 'het_han_giay_to', ...NOTICE_JOB_KINDS] as const;
+/** Việc nhắn NHÓM nhân viên về học viên chậm tiến độ (không gắn một học viên cụ thể). */
+export const PROGRESS_STAFF_JOB = 'canh_bao_tien_do' as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, TK_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, ...NOTICE_JOB_KINDS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 

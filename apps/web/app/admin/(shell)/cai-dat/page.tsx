@@ -155,6 +155,7 @@ export default async function SettingsPage() {
                   <span className="block">Báo lại sau {num('progressAlert_lapLaiDays', g.progressAlert.lapLaiDays, 1, 60)} ngày nếu vẫn chậm. Báo:
                     <label className="ml-2 inline-flex items-center gap-1"><input type="checkbox" name="progressAlert_baoHocVien" value="1" defaultChecked={!!g.progressAlert.baoHocVien} className="size-4 accent-brand" />học viên</label>
                     <label className="ml-2 inline-flex items-center gap-1"><input type="checkbox" name="progressAlert_baoNhanVien" value="1" defaultChecked={!!g.progressAlert.baoNhanVien} className="size-4 accent-brand" />người phụ trách (chưa có thì báo quản trị)</label></span>
+                  <span className="block">Báo nhân viên thêm qua Zalo: <select name="progressAlert_zaloNhanVien" defaultValue={g.progressAlert.zaloNhanVien} className={sel}><option value="tat">Tắt (chỉ trong ứng dụng)</option><option value="tung_nguoi">Nhóm Zalo: mỗi người phụ trách một tin</option><option value="tong">Nhóm Zalo: một tin tổng hợp mỗi ngày</option></select> <small className="text-slate-500">(n8n đăng vào nhóm; cần bật "người phụ trách" ở trên)</small></span>
                   <small className="block text-slate-500">Mặc định TẮT. Nên bấm "Xem trước" bên dưới để biết sẽ báo cho ai trước khi bật.</small></span>) : null}
               </tbody>
             </table></div>
