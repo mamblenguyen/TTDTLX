@@ -81,3 +81,12 @@ export function staffDigestText(items: DigestItem[], max = 30): string {
   if (items.length > max) shown.push(`… và ${items.length - max} học viên khác (xem Cài đặt → Lịch gửi thông báo → Xem trước).`);
   return shown.join('\n');
 }
+
+export interface StaffDigestRow { owner: string; title: string; message: string }
+/** Tin Zalo gửi nhóm nhân viên cho một người phụ trách. */
+export const staffZaloOne = (r: StaffDigestRow) => `Người phụ trách: ${r.owner}\n${r.title}\n${r.message}`;
+/** Một tin tổng hợp: mọi người phụ trách trong ngày, mỗi người một đoạn. */
+export function staffZaloAll(rows: StaffDigestRow[]): string {
+  const total = rows.reduce((n, r) => n + (Number(/\((\d+)\)\s*$/.exec(r.title)?.[1]) || 0), 0);
+  return [`Học viên chậm tiến độ (${total})`, ...rows.map((r) => `\nNgười phụ trách: ${r.owner}\n${r.message}`)].join('\n');
+}

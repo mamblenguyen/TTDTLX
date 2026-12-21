@@ -638,3 +638,73 @@ describe('CMS: nhân viên đánh dấu "đã cấp tài khoản" học treo gi�
     await stu.post(`/api/students/${id}/tk-treo-gio`).send({ on: true }).expect(403);
   });
 });
+
+describe('Việc canh_bao_tien_do: báo nhóm nhân viên về học viên chậm tiến độ', () => {
+  let ag: ReturnType<typeof request.agent>, owner = 0;
+  const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'canh_bao_tien_do');
+  const setMode = (mode: string, extra: Record<string, any> = {}) => ag.get('/api/notify-schedule').then((r) => ag.put('/api/notify-schedule').send({ ...r.body.config, progressAlert: { ...r.body.config.progressAlert, zaloNhanVien: mode, ...extra } }));
+  const mkNote = (role: string, rid: number, title: string, message: string, key: string, createdAt?: Date) => prisma.notification.create({ data: { recipientRole: role, recipientId: rid, notificationType: 'progress_alert', title, message, sourceKey: key, ...(createdAt ? { createdAt } : {}) } });
+  const sent = (code: string, ok = true) => post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: code, kenh: 'nhom', ok });
+
+  beforeAll(async () => {
+    ag = request.agent(app.getHttpServer());
+    await ag.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    owner = (await prisma.staff.create({ data: { fullName: 'Sắp lịch Zalo Test', role: 'sap_lich' } })).id;
+    await mkNote('sap_lich', owner, 'Học viên chậm tiến độ (2)', '• HV Một Test: vắng\n• HV Hai Test: chậm', 'prog-nv-zalo-1');
+    await mkNote('admin', 0, 'Học viên chậm tiến độ (1)', '• HV Ba Test: chậm', 'prog-nv-zalo-2');
+    await mkNote('sap_lich', owner, 'Học viên chậm tiến độ (9)', '• HV Cũ Test', 'prog-nv-zalo-old', new Date(Date.now() - 3 * 86400e3));   // quá 36 giờ
+  });
+  afterAll(async () => { await setMode('tat'); });
+
+  it('mặc định tắt: n8n không nhận việc; cấu hình sai bị chặn; chỉ quản trị đổi', async () => {
+    expect(await jobs()).toHaveLength(0);
+    const bad = await setMode('tung_nguoi', { baoNhanVien: false });
+    expect(bad.status).toBe(400); expect(String(bad.body.message)).toContain('báo người phụ trách');
+    expect((await ag.get('/api/notify-schedule').expect(200)).body.config.progressAlert.zaloNhanVien).toBe('tat');
+    expect((await setMode('khong_hop_le')).body.config.progressAlert.zaloNhanVien).toBe('tat');
+    await n8n().put('/api/notify-schedule').send({}).expect(401);
+  });
+
+  it('mỗi người phụ trách một việc: đúng dạng, tin nhắn soạn sẵn, tin quá 36 giờ không đưa; báo đã gửi thì không trả lại, báo lỗi thì còn', async () => {
+    expect((await setMode('tung_nguoi')).status).toBe(200);
+    const j = await jobs();
+    expect(j).toHaveLength(2);
+    const one = j.find((x) => x.ma_viec.startsWith(`canh_bao_tien_do:nv${owner.toString(36)}:`))!, adm = j.find((x) => x.ma_viec.startsWith('canh_bao_tien_do:ad:'))!;
+    expect(one).toMatchObject({ loai: 'canh_bao_tien_do', doi_tuong: 'nhom', hv_id: '', ho_ten: 'Sắp lịch Zalo Test', du_lieu: { che_do: 'tung_nguoi', so_hoc_vien: 2 } });
+    expect(one.du_lieu.tin_nhan).toBe('Người phụ trách: Sắp lịch Zalo Test\nHọc viên chậm tiến độ (2)\n• HV Một Test: vắng\n• HV Hai Test: chậm');
+    expect(one.du_lieu.cac_tin).toEqual([{ nguoi_phu_trach: 'Sắp lịch Zalo Test', tieu_de: 'Học viên chậm tiến độ (2)', noi_dung: '• HV Một Test: vắng\n• HV Hai Test: chậm' }]);
+    expect(adm.ho_ten).toBe('Quản trị'); expect(adm.du_lieu.so_hoc_vien).toBe(1);
+    expect(JSON.stringify(j)).not.toContain('HV Cũ Test');
+    expect((await sent(one.ma_viec, false).expect(200)).body).toEqual({ ok: true });
+    expect(await jobs()).toHaveLength(2);                                        // báo lỗi: còn để thử lại
+    expect((await sent(one.ma_viec).expect(200)).body).toEqual({ ok: true });
+    expect((await jobs()).map((x) => x.ma_viec)).toEqual([adm.ma_viec]);         // đã gửi: không trả lại
+    expect(await prisma.n8nJob.findUniqueOrThrow({ where: { jobCode: one.ma_viec } })).toMatchObject({ ok: true, kind: 'canh_bao_tien_do', studentId: 0, channel: 'nhom' });
+    expect((await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: 'canh_bao_tien_do:nvzz:1', kenh: 'nhom', ok: 'true' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/da-gui', { request_id: newRid(), ma_viec: 'canh_bao_tien_do:@@:1', kenh: 'nhom', ok: true }).expect(400)).body.code).toBe('du_lieu_sai');
+  });
+
+  it('một tin tổng hợp mỗi ngày: gộp mọi người phụ trách; báo đã gửi thì không trả lại; có tin mới trong ngày thì việc mới', async () => {
+    await prisma.n8nJob.deleteMany({ where: { kind: 'canh_bao_tien_do' } });
+    expect((await setMode('tong')).status).toBe(200);
+    const j = await jobs();
+    expect(j).toHaveLength(1);
+    expect(j[0]).toMatchObject({ doi_tuong: 'nhom', ho_ten: 'Nhóm nhân viên', du_lieu: { che_do: 'tong', so_hoc_vien: 3 } });
+    expect(j[0].ma_viec).toMatch(/^canh_bao_tien_do:all:\d{8}-\d+$/);
+    expect(j[0].du_lieu.tin_nhan.split('\n')[0]).toBe('Học viên chậm tiến độ (3)');
+    for (const t of ['Sắp lịch Zalo Test', 'Quản trị', 'HV Một Test', 'HV Ba Test']) expect(j[0].du_lieu.tin_nhan).toContain(t);
+    expect(j[0].du_lieu.cac_tin).toHaveLength(2);
+    await sent(j[0].ma_viec).expect(200);
+    expect(await jobs()).toHaveLength(0);
+    await mkNote('sap_lich', owner, 'Học viên chậm tiến độ (1)', '• HV Bốn Test: chậm', 'prog-nv-zalo-3');
+    const j2 = await jobs();
+    expect(j2).toHaveLength(1); expect(j2[0].ma_viec).not.toBe(j[0].ma_viec); expect(j2[0].du_lieu.so_hoc_vien).toBe(4);
+  });
+
+  it('tắt lại thì không còn việc; không ảnh hưởng việc của học viên', async () => {
+    await setMode('tat');
+    expect(await jobs()).toHaveLength(0);
+    const all = ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]);
+    expect(all.every((v) => v.loai !== 'canh_bao_tien_do')).toBe(true);
+  });
+});

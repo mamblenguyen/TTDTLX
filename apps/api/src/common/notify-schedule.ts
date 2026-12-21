@@ -35,8 +35,12 @@ export interface ProgressAlertConfig {
   /** Cùng một học viên, cùng nhóm vấn đề: báo lại sau bấy nhiêu ngày nếu vẫn chưa khắc phục. */
   lapLaiDays: number;
   baoHocVien: boolean; baoNhanVien: boolean;
+  /** Báo nhân viên thêm qua Zalo (n8n đăng vào nhóm): 'tat' = chỉ trong ứng dụng; 'tung_nguoi' = mỗi người phụ trách một tin; 'tong' = một tin tổng hợp mỗi ngày. Cần bật báo người phụ trách. */
+  zaloNhanVien: ZaloNhanVien;
 }
-export const DEFAULT_PROGRESS_ALERT: ProgressAlertConfig = { enabled: false, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 14, treoGioDays: 30, hetKhoaDays: 14, lapLaiDays: 7, baoHocVien: true, baoNhanVien: true };
+export type ZaloNhanVien = 'tat' | 'tung_nguoi' | 'tong';
+export const ZALO_NHAN_VIEN: ZaloNhanVien[] = ['tat', 'tung_nguoi', 'tong'];
+export const DEFAULT_PROGRESS_ALERT: ProgressAlertConfig = { enabled: false, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 14, treoGioDays: 30, hetKhoaDays: 14, lapLaiDays: 7, baoHocVien: true, baoNhanVien: true, zaloNhanVien: 'tat' };
 
 export const DEFAULT_SCHEDULE: ScheduleConfig = {
   classReminder: { enabled: true, time: '18:00', daysBefore: 1 },
@@ -79,6 +83,7 @@ export function normalizeSchedule(raw: unknown, defaults: ScheduleConfig = DEFAU
       enabled: bool(pa.enabled, dp.enabled), time: time(pa.time, dp.time), vangLienTiep: int(pa.vangLienTiep, dp.vangLienTiep, 1, 6), choThucHanhDays: int(pa.choThucHanhDays, dp.choThucHanhDays, 1, 90),
       lauKhongHocDays: int(pa.lauKhongHocDays, dp.lauKhongHocDays, 3, 180), treoGioDays: int(pa.treoGioDays, dp.treoGioDays, 1, 365), hetKhoaDays: int(pa.hetKhoaDays, dp.hetKhoaDays, 1, 90),
       lapLaiDays: int(pa.lapLaiDays, dp.lapLaiDays, 1, 60), baoHocVien: bool(pa.baoHocVien, dp.baoHocVien), baoNhanVien: bool(pa.baoNhanVien, dp.baoNhanVien),
+      zaloNhanVien: (ZALO_NHAN_VIEN as string[]).includes(pa.zaloNhanVien) ? pa.zaloNhanVien : dp.zaloNhanVien,
     },
   };
 }
