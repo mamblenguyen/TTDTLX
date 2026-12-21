@@ -10,6 +10,7 @@ import { AttendanceService } from '../sessions/attendance.service';
 import { SessionsModule } from '../sessions/sessions.module';
 import { TheoryService } from '../sessions/theory.service';
 import { PracticeService } from '../sessions/practice.service';
+import { ProgressAlertService } from './progress-alert.service';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { INSTALLMENT_MARKS, daysUntil, isoWeekKey, isoWeekday, studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 import { scheduleBalance } from '../common/fee-schedule';
@@ -49,7 +50,7 @@ export const catchUpAllowed = (now: number) => { const h = new Date(now + 7 * 36
 export class JobsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private log = new Logger('Jobs');
   private timers: NodeJS.Timeout[] = [];
-  constructor(private prisma: PrismaService, private notify: NotifyService, private attendance: AttendanceService, private theory: TheoryService, private settings: SettingsService, private practice: PracticeService) {}
+  constructor(private prisma: PrismaService, private notify: NotifyService, private attendance: AttendanceService, private theory: TheoryService, private settings: SettingsService, private practice: PracticeService, private progressAlert: ProgressAlertService) {}
 
   /** Cấu hình lịch gửi: giá trị đã lưu ở Cài đặt; chưa lưu thì dùng mặc định (giờ nhắc lịch theo biến môi trường JOBS_DAILY_AT / JOBS_MORNING_AT như trước). */
   async scheduleConfig(): Promise<ScheduleConfig> {
@@ -102,13 +103,14 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
       case 'debt': return this.debtReminders(today, cfg.debt.weekday);
       case 'installment': return this.installmentReminders(today, cfg.installment.marks);
       case 'expiry': return this.expiryScan(today, cfg.expiry.withinDays);
+      case 'progressAlert': return this.progressAlert.run(today, cfg.progressAlert);
     }
   }
 
   /** Chạy tất cả các việc ngay (không xét giờ / ngày trong tuần đã đặt ở việc tuần). Dùng cho chạy tay. */
   async runDaily(today = nowVN().date) {
     // Giữ tên kết quả như trước (classReminders, debtReminders, …) để nơi gọi / kiểm thử cũ không đổi.
-    const NAME: Record<JobKey, string> = { classReminder: 'classReminders', debt: 'debtReminders', installment: 'installmentReminders', expiry: 'expiryScan', theoryApproval: 'theoryApproval', practiceReady: 'practiceReady' };
+    const NAME: Record<JobKey, string> = { classReminder: 'classReminders', debt: 'debtReminders', installment: 'installmentReminders', expiry: 'expiryScan', theoryApproval: 'theoryApproval', practiceReady: 'practiceReady', progressAlert: 'progressAlert' };
     const cfg = await this.scheduleConfig(), out: Record<string, number> = {};
     for (const key of JOB_KEYS) { try { out[NAME[key]] = await this.runJob(key, cfg, today); } catch (e: any) { this.log.error(`${key}: ${e?.message ?? e}`); out[NAME[key]] = -1; } }
     this.log.log('Chạy tất cả việc nhắc: ' + JSON.stringify(out));
@@ -207,7 +209,9 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 
 @Controller('notify-schedule')
 export class NotifyScheduleController {
-  constructor(private jobs: JobsService, private audit: AuditService) {}
+  constructor(private jobs: JobsService, private audit: AuditService, private alerts: ProgressAlertService) {}
+  /** Xem trước (chỉ đọc): học viên đang chậm tiến độ theo các ngưỡng đã lưu, để biết sẽ báo cho ai trước khi bật. */
+  @Get('progress-preview') @StaffOnly() @Access('cai-dat') async progressPreview() { return this.alerts.preview((await this.jobs.scheduleConfig()).progressAlert); }
   @Get() @StaffOnly() @Access('cai-dat') async get() { return { config: await this.jobs.scheduleConfig(), labels: JOB_LABEL }; }
   @Put() @StaffOnly() @Access('cai-dat') async save(@CurrentUser() u: AuthUser, @Body() b: any) {
     const config = await this.jobs.saveSchedule(u, b);
@@ -216,5 +220,5 @@ export class NotifyScheduleController {
   }
 }
 
-@Module({ imports: [SessionsModule], controllers: [NotifyScheduleController], providers: [JobsService], exports: [JobsService] })
+@Module({ imports: [SessionsModule], controllers: [NotifyScheduleController], providers: [JobsService, ProgressAlertService], exports: [JobsService] })
 export class JobsModule {}

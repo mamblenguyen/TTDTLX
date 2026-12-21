@@ -1,8 +1,8 @@
 /** Lịch gửi thông báo tự động: giờ gửi và thời gian báo của từng loại, chỉnh ở Cài đặt. Hàm thuần, không đụng CSDL. */
 import { isHM, toMinutes } from './time';
 
-export type JobKey = 'classReminder' | 'theoryApproval' | 'practiceReady' | 'debt' | 'installment' | 'expiry';
-export const JOB_KEYS: JobKey[] = ['classReminder', 'theoryApproval', 'practiceReady', 'debt', 'installment', 'expiry'];
+export type JobKey = 'classReminder' | 'theoryApproval' | 'practiceReady' | 'debt' | 'installment' | 'expiry' | 'progressAlert';
+export const JOB_KEYS: JobKey[] = ['classReminder', 'theoryApproval', 'practiceReady', 'debt', 'installment', 'expiry', 'progressAlert'];
 
 export interface ScheduleConfig {
   /** Nhắc lịch học (buổi của lớp và buổi lý thuyết) cho học viên và giáo viên: gửi trước `daysBefore` ngày (0 = ngay sáng hôm học). */
@@ -17,7 +17,26 @@ export interface ScheduleConfig {
   installment: { enabled: boolean; time: string; marks: number[] };
   /** Quét giấy tờ / giấy phép sắp hết hạn trong `withinDays` ngày tới. */
   expiry: { enabled: boolean; time: string; withinDays: number };
+  /** Cảnh báo học viên học thiếu / chậm tiến độ: báo học viên và người phụ trách. Mặc định TẮT. Các ngưỡng tính theo ngày (riêng `vangLienTiep` tính theo buổi). */
+  progressAlert: ProgressAlertConfig;
 }
+export interface ProgressAlertConfig {
+  enabled: boolean; time: string;
+  /** Vắng từ bấy nhiêu buổi lý thuyết liên tiếp. */
+  vangLienTiep: number;
+  /** Xong lý thuyết quá bấy nhiêu ngày mà chưa có lịch thực hành. */
+  choThucHanhDays: number;
+  /** Quá bấy nhiêu ngày không có buổi học nào. */
+  lauKhongHocDays: number;
+  /** Quá bấy nhiêu ngày kể từ buổi lý thuyết đầu mà chưa đủ giờ treo giờ. */
+  treoGioDays: number;
+  /** Khóa học kết thúc trong bấy nhiêu ngày tới mà học viên còn thiếu nội dung bắt buộc. */
+  hetKhoaDays: number;
+  /** Cùng một học viên, cùng nhóm vấn đề: báo lại sau bấy nhiêu ngày nếu vẫn chưa khắc phục. */
+  lapLaiDays: number;
+  baoHocVien: boolean; baoNhanVien: boolean;
+}
+export const DEFAULT_PROGRESS_ALERT: ProgressAlertConfig = { enabled: false, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 14, treoGioDays: 30, hetKhoaDays: 14, lapLaiDays: 7, baoHocVien: true, baoNhanVien: true };
 
 export const DEFAULT_SCHEDULE: ScheduleConfig = {
   classReminder: { enabled: true, time: '18:00', daysBefore: 1 },
@@ -26,11 +45,12 @@ export const DEFAULT_SCHEDULE: ScheduleConfig = {
   debt: { enabled: true, time: '18:00', weekday: 1 },
   installment: { enabled: true, time: '18:00', marks: [3, 0, -1, -7] },
   expiry: { enabled: true, time: '18:00', withinDays: 30 },
+  progressAlert: DEFAULT_PROGRESS_ALERT,
 };
 
 export const JOB_LABEL: Record<JobKey, string> = {
   classReminder: 'Nhắc lịch học (học viên và giáo viên)', theoryApproval: 'Nhắc văn phòng duyệt lịch lý thuyết', practiceReady: 'Xong lý thuyết → báo chờ xếp thực hành',
-  debt: 'Nhắc học phí còn nợ', installment: 'Nhắc hạn đóng từng đợt', expiry: 'Cảnh báo giấy tờ sắp hết hạn',
+  debt: 'Nhắc học phí còn nợ', installment: 'Nhắc hạn đóng từng đợt', expiry: 'Cảnh báo giấy tờ sắp hết hạn', progressAlert: 'Cảnh báo học viên chậm tiến độ (báo học viên và nhân viên)',
 };
 
 const bool = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 1 || v === '1' || v === 'on' || v === 'true');
@@ -47,7 +67,7 @@ export function parseMarks(v: unknown, def: number[]): number[] {
 /** Chuẩn hóa cấu hình đọc từ CSDL / form; giá trị sai quay về mặc định (`defaults` cho phép giữ giờ theo biến môi trường cũ). */
 export function normalizeSchedule(raw: unknown, defaults: ScheduleConfig = DEFAULT_SCHEDULE): ScheduleConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = defaults;
-  const c = r.classReminder ?? {}, t = r.theoryApproval ?? {}, pr = r.practiceReady ?? {}, b = r.debt ?? {}, i = r.installment ?? {}, e = r.expiry ?? {};
+  const c = r.classReminder ?? {}, t = r.theoryApproval ?? {}, pr = r.practiceReady ?? {}, b = r.debt ?? {}, i = r.installment ?? {}, e = r.expiry ?? {}, pa = r.progressAlert ?? {}, dp = d.progressAlert;
   return {
     classReminder: { enabled: bool(c.enabled, d.classReminder.enabled), time: time(c.time, d.classReminder.time), daysBefore: int(c.daysBefore, d.classReminder.daysBefore, 0, 14) },
     theoryApproval: { enabled: bool(t.enabled, d.theoryApproval.enabled), time: time(t.time, d.theoryApproval.time), weekday: int(t.weekday, d.theoryApproval.weekday, 1, 7) },
@@ -55,6 +75,11 @@ export function normalizeSchedule(raw: unknown, defaults: ScheduleConfig = DEFAU
     debt: { enabled: bool(b.enabled, d.debt.enabled), time: time(b.time, d.debt.time), weekday: int(b.weekday, d.debt.weekday, 1, 7) },
     installment: { enabled: bool(i.enabled, d.installment.enabled), time: time(i.time, d.installment.time), marks: parseMarks(i.marks, d.installment.marks) },
     expiry: { enabled: bool(e.enabled, d.expiry.enabled), time: time(e.time, d.expiry.time), withinDays: int(e.withinDays, d.expiry.withinDays, 1, 365) },
+    progressAlert: {
+      enabled: bool(pa.enabled, dp.enabled), time: time(pa.time, dp.time), vangLienTiep: int(pa.vangLienTiep, dp.vangLienTiep, 1, 6), choThucHanhDays: int(pa.choThucHanhDays, dp.choThucHanhDays, 1, 90),
+      lauKhongHocDays: int(pa.lauKhongHocDays, dp.lauKhongHocDays, 3, 180), treoGioDays: int(pa.treoGioDays, dp.treoGioDays, 1, 365), hetKhoaDays: int(pa.hetKhoaDays, dp.hetKhoaDays, 1, 90),
+      lapLaiDays: int(pa.lapLaiDays, dp.lapLaiDays, 1, 60), baoHocVien: bool(pa.baoHocVien, dp.baoHocVien), baoNhanVien: bool(pa.baoNhanVien, dp.baoNhanVien),
+    },
   };
 }
 
