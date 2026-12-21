@@ -51,9 +51,13 @@ beforeAll(async () => {
   const T = today();
   const mk = async (name: string, extra: Record<string, any>) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone: '0900000000', ownerId: ids.owner, ...extra } })).id;
   const th = (start: number, end: number, extra: Record<string, any> = {}) => ({ theory: { mode: 'online', startDate: addDays(T, start), endDate: addDays(T, end), endTime: '21:00', count: 6, ...extra } });
-  // A: vắng 2 buổi lý thuyết liên tiếp (còn 1 buổi sắp tới)
+  // A: được GHI vắng 2 buổi lý thuyết liên tiếp (còn 1 buổi sắp tới)
   ids.a = await mk('HV Vắng Test', { data: th(-10, 20), curriculumSnapshot: { rows: [] } });
-  await theorySession(ids.a, addDays(T, -8)); await theorySession(ids.a, addDays(T, -3)); await theorySession(ids.a, addDays(T, 10));
+  for (const d of [-8, -3]) { const s = await theorySession(ids.a, addDays(T, d)); await prisma.attendance.create({ data: { sessionId: s.id, studentId: ids.a, attendanceStatus: 'vang' } }); }
+  await theorySession(ids.a, addDays(T, 10));
+  // H: không bấm xác nhận và không có điểm danh (lý thuyết mặc định không điểm danh) → KHÔNG được coi là vắng
+  ids.h = await mk('HV Không Xác Nhận Test', { data: th(-10, 20), curriculumSnapshot: { rows: [] } });
+  await theorySession(ids.h, addDays(T, -8)); await theorySession(ids.h, addDays(T, -3)); await theorySession(ids.h, addDays(T, 10));
   // B: xong lý thuyết 10 ngày, chưa có lịch thực hành, còn thiếu DAT
   ids.b = await mk('HV Chờ Thực Hành Test', { data: th(-20, -10), curriculumSnapshot: { rows: [row('duong_truong', 10, 'gio')] } });
   // C: đúng tiến độ (vừa xác nhận học, có buổi sắp tới)
@@ -78,7 +82,7 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     expect(by.get(ids.b)).toEqual(expect.arrayContaining(['cho_thuc_hanh']));
     expect(by.get(ids.d)).toEqual(expect.arrayContaining(['treo_gio']));
     expect(by.get(ids.e)).toEqual(['sap_het_khoa']);
-    for (const k of ['c', 'f', 'g']) expect(by.has(ids[k])).toBe(false);
+    for (const k of ['c', 'f', 'g', 'h']) expect(by.has(ids[k])).toBe(false);   // H: học theo lịch nhưng không bấm xác nhận, không bị coi là vắng
     expect(list.every((x) => x.name.endsWith('Test'))).toBe(true);
   });
 
@@ -122,17 +126,17 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
   it('học viên khắc phục xong thì hết khỏi danh sách; chậm lại trong cùng đợt không báo lại, nhưng thêm vấn đề mới thì báo ngay', async () => {
     await resetState(); await clearNotes();
     await svc.run(today(), CFG);
-    // A đi học bù: xác nhận hai buổi vắng → hết vấn đề
-    const sessions = await prisma.sessionParticipant.findMany({ where: { studentId: ids.a, kind: 'guest', session: { date: { lt: dateToDb(today()) } } } });
-    for (const p of sessions) await prisma.sessionParticipant.create({ data: { sessionId: p.sessionId, studentId: ids.a, kind: 'confirmed' } });
+    // A đi học bù: buổi gần nhất được ghi có mặt → hết chuỗi vắng
+    await prisma.attendance.updateMany({ where: { studentId: ids.a }, data: { attendanceStatus: 'co_mat' } });
     expect((await svc.collect(today(), CFG)).some((x) => x.id === ids.a)).toBe(false);
     expect(await svc.run(today(), CFG)).toBe(0);
-    await prisma.sessionParticipant.deleteMany({ where: { studentId: ids.a, kind: 'confirmed' } });   // vắng lại trong cùng đợt → KHÔNG báo lại (cả học viên lẫn nhân viên)
+    await prisma.attendance.updateMany({ where: { studentId: ids.a }, data: { attendanceStatus: 'vang' } });   // vắng lại trong cùng đợt → KHÔNG báo lại (cả học viên lẫn nhân viên)
     expect(await svc.run(today(), CFG)).toBe(0);
     expect(await notes('hoc_vien', ids.a)).toHaveLength(1);
-    // thêm vấn đề mới (lâu không học, hạ ngưỡng xuống 3 ngày) → đổi nhóm vấn đề nên báo ngay
+    // thêm vấn đề mới cho B (hạ ngưỡng "lâu không học" xuống 3 ngày: B xong lý thuyết 10 ngày trước) → đổi nhóm vấn đề nên báo ngay
     expect(await svc.run(today(), { ...CFG, lauKhongHocDays: 3 })).toBeGreaterThanOrEqual(2);
-    const aMsgs = await notes('hoc_vien', ids.a); expect(aMsgs).toHaveLength(2); expect(aMsgs[1].message).toMatch(/vắng 2 buổi[\s\S]*ngày bạn chưa tham gia/);
+    const bMsgs = await notes('hoc_vien', ids.b); expect(bMsgs).toHaveLength(2); expect(bMsgs[1].message).toMatch(/chưa có lịch thực hành[\s\S]*ngày bạn chưa tham gia/);
+    expect(await notes('hoc_vien', ids.h)).toHaveLength(0);
   });
 
   it('công tắc riêng: chỉ báo nhân viên / chỉ báo học viên', async () => {
@@ -156,7 +160,7 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     for (const k of ['classReminder', 'theoryApproval', 'practiceReady', 'debt', 'installment', 'expiry']) expect(saved[k]).toEqual(before[k]);
     await resetState(); await clearNotes();
     const pv = (await admin.get('/api/notify-schedule/progress-preview').expect(200)).body;
-    expect(pv.total).toBe(4); expect(pv.items.every((x: any) => x.daBao === false)).toBe(true);
+    expect(pv.total).toBe(4); expect(pv.items.some((x: any) => x.name === 'HV Không Xác Nhận Test')).toBe(false); expect(pv.items.every((x: any) => x.daBao === false)).toBe(true);
     expect(await prisma.notification.count({ where: { sourceKey: { startsWith: 'prog-' } } })).toBe(0);   // xem trước không gửi gì
     await svc.run(today(), { ...CFG, lauKhongHocDays: 21 });
     expect(((await admin.get('/api/notify-schedule/progress-preview').expect(200)).body.items as any[]).every((x) => x.daBao === true)).toBe(true);

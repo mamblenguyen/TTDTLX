@@ -37,11 +37,14 @@ export class ProgressAlertService {
     const one = async (s: (typeof students)[number]): Promise<AlertRow | null> => {
       if (!studentCanBeReminded(s.status)) return null;
       const d = dataOf(s), th = d.theory as { mode?: string; startDate?: string; endDate?: string; endTime?: string } | undefined;
-      // lý thuyết: số buổi đã qua mà vắng, liên tiếp từ buổi gần nhất
+      // Lý thuyết mặc định KHÔNG điểm danh (học viên có thể không bấm xác nhận dù vẫn học), nên chỉ tính "vắng" khi giáo viên/văn phòng
+      // đã GHI vắng cho buổi đó. Đếm liên tiếp từ buổi gần nhất; buổi không có điểm danh hoặc có mặt thì ngắt chuỗi.
       let vang = 0;
       if (th?.mode) {
         const plan = await this.theory.planOf(s.id).catch(() => null), past = (plan?.sessions ?? []).filter((x: any) => x.state === 'closed');
-        for (let i = past.length - 1; i >= 0 && (past[i] as any).absent; i--) vang++;
+        const rec = past.length ? await this.prisma.attendance.findMany({ where: { studentId: s.id, sessionId: { in: past.map((x: any) => x.id) } }, select: { sessionId: true, attendanceStatus: true } }) : [];
+        const st = new Map(rec.map((r) => [r.sessionId, r.attendanceStatus]));
+        for (let i = past.length - 1; i >= 0 && st.get((past[i] as any).id) === 'vang'; i--) vang++;
       }
       const pr = await this.progress.forStudent(s.id), items = pr?.items ?? [];
       const needs = practiceNeeds(items), online = items.find((p) => p.row.loai === 'ly_thuyet_online');
@@ -51,11 +54,14 @@ export class ProgressAlertService {
         this.prisma.session.count({ where: { date: { gte: from, lte: soon }, ...mine } }),
         this.prisma.session.count({ where: { type: 'Thực hành', date: { gte: from }, OR: [{ studentId: s.id }, { participants: { some: { studentId: s.id, kind: 'participant' } } }] } }),
       ]);
-      const started = th?.startDate && isDate(th.startDate) && th.startDate <= today ? th.startDate : null, joined = s.classJoinedAt ? dbToDate(s.classJoinedAt) : null;
+      // Mốc "chưa từng học": đang trong chuỗi lý thuyết (không điểm danh) thì chưa có dữ liệu để kết luận → không tính; xong lý thuyết thì tính từ ngày kết thúc lý thuyết;
+      // học viên không có lịch lý thuyết thì tính từ ngày vào lớp.
+      const theoryDone = theoryFinished(th, now), joined = s.classJoinedAt ? dbToDate(s.classJoinedAt) : null;
+      const baseline = th?.mode ? (theoryDone && th.endDate && isDate(th.endDate) ? th.endDate : null) : (joined && joined <= today ? joined : null);
       const facts: AlertFacts = {
-        vangLienTiep: vang, theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, theoryEnd: th?.endDate && isDate(th.endDate) ? th.endDate : null, theoryDone: theoryFinished(th, now),
+        vangLienTiep: vang, theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, theoryEnd: th?.endDate && isDate(th.endDate) ? th.endDate : null, theoryDone,
         hasNeeds: needs.length > 0, needsText: needs.map((n) => n.label).join(', '), practiceUpcoming,
-        lastActive: last ? dbToDate(last.date) : null, baseline: started ?? (joined && joined <= today ? joined : null), upcomingSoon: upcoming > 0,
+        lastActive: last ? dbToDate(last.date) : null, baseline, upcomingSoon: upcoming > 0,
         onlineOpen: !!online && !online.ok, onlineNeed: online ? Number(online.row.so_luong) : 0, onlineHours: online ? Number(online.value) : 0,
         classEnd: s.classId ? classEnd.get(s.classId) ?? null : null, missing: items.filter((p) => p.row.bat_buoc && !p.ok).map((p) => p.row.ten),
         tkChuaCo: (d.tkTreoGio as any)?.trang_thai === 'chua_co',

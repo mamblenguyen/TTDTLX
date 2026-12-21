@@ -56,7 +56,7 @@ describe('cảnh báo chậm tiến độ: quy tắc', () => {
     const t = studentAlertText('An', issues);
     expect(t).toContain('Chào An'); expect(t.match(/^• /gm)).toHaveLength(2); expect(t).toContain('liên hệ trung tâm');
     const d = staffDigestText([{ name: 'An', code: 'HV-1', issues }, { name: 'Bình', code: '', issues: [issues[0]] }]);
-    expect(d.split('\n')).toHaveLength(2); expect(d).toContain('An (HV-1): vắng 2 buổi lý thuyết liên tiếp; 50 ngày chưa tham gia buổi học nào'); expect(d).toContain('• Bình: vắng');
+    expect(d.split('\n')).toHaveLength(2); expect(d).toContain('An (HV-1): được ghi vắng 2 buổi lý thuyết liên tiếp; 50 ngày chưa tham gia buổi học nào'); expect(d).toContain('• Bình: được ghi vắng');
     expect(staffDigestText(Array.from({ length: 35 }, (_, i) => ({ name: 'N' + i, code: '', issues: [issues[0]] }))).split('\n')).toHaveLength(31);
   });
   it('chữ ký không phụ thuộc thứ tự; đợt báo đổi sau mỗi lapLaiDays ngày', () => {

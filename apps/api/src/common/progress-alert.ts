@@ -4,7 +4,7 @@ import { ProgressAlertConfig } from './notify-schedule';
 export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa';
 
 export interface AlertFacts {
-  /** Số buổi lý thuyết đã qua mà học viên vắng, tính liên tiếp từ buổi gần nhất trở về trước. */
+  /** Số buổi lý thuyết đã qua mà học viên được GHI vắng (lý thuyết mặc định không điểm danh, không ghi thì không tính), liên tiếp từ buổi gần nhất. */
   vangLienTiep: number;
   /** Ngày buổi lý thuyết đầu và ngày kết thúc chuỗi lý thuyết (null = chưa có lịch). */
   theoryStart: string | null;
@@ -17,7 +17,7 @@ export interface AlertFacts {
   practiceUpcoming: number;
   /** Ngày gần nhất có buổi học (điểm danh có mặt, xác nhận lý thuyết, sân thô đã kết thúc); null nếu chưa có. */
   lastActive: string | null;
-  /** Mốc tính khi chưa từng học: buổi lý thuyết đầu hoặc ngày vào lớp, đã qua (null = chưa bắt đầu). */
+  /** Mốc tính khi chưa có buổi học nào được ghi nhận: ngày kết thúc lý thuyết (nếu đã xong) hoặc ngày vào lớp (học viên không có lịch lý thuyết). null = chưa đủ dữ liệu để kết luận, không báo. */
   baseline: string | null;
   /** Có buổi học đã xếp trong vài ngày tới. */
   upcomingSoon: boolean;
@@ -41,7 +41,7 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertConfig): AlertIssue[] {
   const out: AlertIssue[] = [];
   if (f.vangLienTiep >= c.vangLienTiep) {
-    out.push({ kind: 'ly_thuyet_vang', student: `Bạn đã vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp.`, staff: `vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp` });
+    out.push({ kind: 'ly_thuyet_vang', student: `Bạn đã vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp.`, staff: `được ghi vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp` });
   }
   if (f.theoryDone && f.theoryEnd && f.hasNeeds && f.practiceUpcoming === 0) {
     const d = daysBetween(f.theoryEnd, today);
