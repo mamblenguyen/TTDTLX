@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { PanelTabs } from '@/components/ui/PanelTabs';
+import { ProgressAlertPreview } from '@/components/schedule/ProgressAlertPreview';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
@@ -149,8 +150,15 @@ export default async function SettingsPage() {
                 {row('debt', <>Vào {wd('debt_weekday', g.debt.weekday)} hằng tuần</>)}
                 {row('installment', <>Mốc ngày so với hạn: <input name="installment_marks" defaultValue={(g.installment.marks as number[]).join(', ')} className={`${sel} w-36`} /> <small className="text-slate-500">(dương = trước hạn, 0 = đúng hạn, âm = trễ; vd 3, 0, -1, -7)</small></>)}
                 {row('expiry', <>Cảnh báo trước {num('expiry_withinDays', g.expiry.withinDays, 1, 365)} ngày</>)}
+                {g.progressAlert ? row('progressAlert', <span className="block space-y-1 text-[13px]">
+                  <span className="block">Báo khi: vắng {num('progressAlert_vangLienTiep', g.progressAlert.vangLienTiep, 1, 6)} buổi lý thuyết liên tiếp · xong lý thuyết quá {num('progressAlert_choThucHanhDays', g.progressAlert.choThucHanhDays, 1, 90)} ngày chưa có lịch thực hành · {num('progressAlert_lauKhongHocDays', g.progressAlert.lauKhongHocDays, 3, 180)} ngày không học buổi nào · chưa đủ giờ treo giờ sau {num('progressAlert_treoGioDays', g.progressAlert.treoGioDays, 1, 365)} ngày · khóa kết thúc trong {num('progressAlert_hetKhoaDays', g.progressAlert.hetKhoaDays, 1, 90)} ngày mà còn thiếu nội dung</span>
+                  <span className="block">Báo lại sau {num('progressAlert_lapLaiDays', g.progressAlert.lapLaiDays, 1, 60)} ngày nếu vẫn chậm. Báo:
+                    <label className="ml-2 inline-flex items-center gap-1"><input type="checkbox" name="progressAlert_baoHocVien" value="1" defaultChecked={!!g.progressAlert.baoHocVien} className="size-4 accent-brand" />học viên</label>
+                    <label className="ml-2 inline-flex items-center gap-1"><input type="checkbox" name="progressAlert_baoNhanVien" value="1" defaultChecked={!!g.progressAlert.baoNhanVien} className="size-4 accent-brand" />người phụ trách (chưa có thì báo quản trị)</label></span>
+                  <small className="block text-slate-500">Mặc định TẮT. Nên bấm "Xem trước" bên dưới để biết sẽ báo cho ai trước khi bật.</small></span>) : null}
               </tbody>
             </table></div>
+            {g.progressAlert ? <ProgressAlertPreview /> : null}
           </ActionForm>
         </Card>
       ) : null}
