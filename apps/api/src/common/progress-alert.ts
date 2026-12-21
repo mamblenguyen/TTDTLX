@@ -45,7 +45,7 @@ export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertCon
   }
   if (f.theoryDone && f.theoryEnd && f.hasNeeds && f.practiceUpcoming === 0) {
     const d = daysBetween(f.theoryEnd, today);
-    if (d >= c.choThucHanhDays) out.push({ kind: 'cho_thuc_hanh', student: `Bạn đã xong lý thuyết ${d} ngày nhưng chưa có lịch thực hành${f.needsText ? ` (còn thiếu: ${f.needsText})` : ''}. Hãy đăng ký lịch thực hành.`, staff: `xong lý thuyết ${d} ngày, chưa có lịch thực hành` });
+    if (d >= c.choThucHanhDays) out.push({ kind: 'cho_thuc_hanh', student: `Bạn đã xong lý thuyết ${d} ngày nhưng chưa có lịch thực hành. Hãy đăng ký lịch thực hành.`, staff: `xong lý thuyết ${d} ngày, chưa có lịch thực hành` });
   }
   const ref = f.lastActive ?? f.baseline;
   if (ref && !f.upcomingSoon) {
@@ -58,7 +58,7 @@ export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertCon
   }
   if (f.classEnd && f.missing.length) {
     const d = daysBetween(today, f.classEnd);
-    if (d >= 0 && d <= c.hetKhoaDays) out.push({ kind: 'sap_het_khoa', student: `Khóa học kết thúc ngày ${dmy(f.classEnd)} (còn ${d} ngày) nhưng bạn còn thiếu: ${f.missing.slice(0, 4).join(', ')}${f.missing.length > 4 ? '…' : ''}.`, staff: `khóa kết thúc ${dmy(f.classEnd)} (còn ${d} ngày), còn thiếu ${f.missing.length} nội dung bắt buộc` });
+    if (d >= 0 && d <= c.hetKhoaDays) out.push({ kind: 'sap_het_khoa', student: `Khóa học kết thúc ngày ${dmy(f.classEnd)} (còn ${d} ngày).`, staff: `khóa kết thúc ${dmy(f.classEnd)} (còn ${d} ngày), còn thiếu ${f.missing.length} nội dung bắt buộc` });
   }
   return out;
 }
@@ -69,15 +69,27 @@ export const alertSignature = (issues: { kind: AlertKind }[]) => issues.map((i) 
 /** Số thứ tự "đợt báo": cùng học viên, cùng nhóm vấn đề chỉ báo một lần trong mỗi `lapLaiDays` ngày. */
 export const alertBucket = (today: string, lapLaiDays: number) => Math.floor(Date.parse(today + 'T00:00:00Z') / 86400000 / Math.max(1, lapLaiDays));
 
-/** Tin gửi học viên. */
-export function studentAlertText(name: string, issues: AlertIssue[]): string {
-  return [`Chào ${name || 'bạn'}, trung tâm nhận thấy tiến độ học của bạn đang chậm:`, ...issues.map((i) => `• ${i.student}`), 'Bạn vui lòng sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
+const UNIT: Record<string, string> = { buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' };
+const fmt = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
+/** Nội dung bắt buộc còn thiếu của một mục chương trình, dạng "DAT: còn 10 giờ". */
+export function remainText(p: { row: { ten: string; so_luong: number; don_vi: string; gio_kem?: number }; value: number; hours: number }): string {
+  const left = Math.max(0, p.row.so_luong - p.value), parts: string[] = [];
+  if (left > 0) parts.push(`${fmt(left)} ${UNIT[p.row.don_vi] ?? ''}`.trim());
+  const hl = p.row.gio_kem ? Math.max(0, p.row.gio_kem - p.hours) : 0;
+  if (hl > 0) parts.push(`${fmt(hl)} giờ`);
+  return `${p.row.ten}: còn ${parts.join(' · ') || 'chưa đạt'}`;
+}
+const cut = (xs: string[], max: number, sep: string) => xs.slice(0, max).join(sep) + (xs.length > max ? `… (+${xs.length - max})` : '');
+
+/** Tin gửi học viên; `thieu` = nội dung bắt buộc còn thiếu so với chương trình (nếu có thì thêm một dòng). */
+export function studentAlertText(name: string, issues: AlertIssue[], thieu: string[] = []): string {
+  return [`Chào ${name || 'bạn'}, trung tâm nhận thấy tiến độ học của bạn đang chậm:`, ...issues.map((i) => `• ${i.student}`), ...(thieu.length ? [`Bạn còn thiếu: ${cut(thieu, 6, '; ')}.`] : []), 'Bạn vui lòng sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
 }
 
-export interface DigestItem { name: string; code: string; issues: AlertIssue[] }
+export interface DigestItem { name: string; code: string; issues: AlertIssue[]; thieu?: string[] }
 /** Tin gộp gửi người phụ trách: mỗi học viên một dòng, tối đa `max` dòng. */
 export function staffDigestText(items: DigestItem[], max = 30): string {
-  const shown = items.slice(0, max).map((x) => `• ${x.name}${x.code ? ` (${x.code})` : ''}: ${x.issues.map((i) => i.staff).join('; ')}`);
+  const shown = items.slice(0, max).map((x) => `• ${x.name}${x.code ? ` (${x.code})` : ''}: ${x.issues.map((i) => i.staff).join('; ')}${x.thieu?.length ? ` — còn thiếu: ${cut(x.thieu, 4, ', ')}` : ''}`);
   if (items.length > max) shown.push(`… và ${items.length - max} học viên khác (xem Cài đặt → Lịch gửi thông báo → Xem trước).`);
   return shown.join('\n');
 }

@@ -101,10 +101,13 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     expect(hv.map((x) => x.recipientId).sort()).toEqual([ids.a, ids.b, ids.d, ids.e].sort());   // C, F, G không nhận
     expect(hv.every((x) => x.notificationType === 'schedule' && x.title === 'Nhắc tiến độ học')).toBe(true);
     expect(hv.find((x) => x.recipientId === ids.a)!.message).toMatch(/vắng 2 buổi lý thuyết liên tiếp/);
-    expect(hv.find((x) => x.recipientId === ids.e)!.message).toMatch(/còn thiếu: sa_hinh/);
+    expect(hv.find((x) => x.recipientId === ids.e)!.message).toMatch(/Bạn còn thiếu: sa_hinh: còn 4 buổi\./);
+    expect(hv.find((x) => x.recipientId === ids.b)!.message).toMatch(/Bạn còn thiếu: duong_truong: còn 10 giờ\./);
+    expect(hv.find((x) => x.recipientId === ids.a)!.message).not.toContain('Bạn còn thiếu');   // A đã đủ nội dung bắt buộc (chương trình rỗng)
     const own = await notes('sap_lich', ids.owner);
     expect(own).toHaveLength(1); expect(own[0].title).toBe('Học viên chậm tiến độ (3)'); expect(own[0].notificationType).toBe('progress_alert');
     for (const nme of ['HV Vắng Test', 'HV Chờ Thực Hành Test', 'HV Sắp Hết Khóa Test']) expect(own[0].message).toContain(nme);
+    expect(own[0].message).toContain('HV Chờ Thực Hành Test: xong lý thuyết 10 ngày, chưa có lịch thực hành — còn thiếu: duong_truong: còn 10 giờ');
     expect(own[0].message).not.toContain('Treo Giờ');
     const adm = await notes('admin', 0);
     expect(adm).toHaveLength(1); expect(adm[0].title).toBe('Học viên chậm tiến độ (1)'); expect(adm[0].message).toContain('HV Treo Giờ Chậm Test'); expect(adm[0].message).not.toContain('Sắp Hết Khóa');
