@@ -26,7 +26,7 @@ export class TienDoService {
     const rows = [];
     for (const s of students) {
       const e = await this.form.eligibilityOf(s), items = e.prog?.items ?? [], hasRows = !!e.prog?.rows.length;
-      rows.push({ id: s.id, name: s.fullName, code: s.profileCode ?? '', license: s.licenseClass ?? '', className: s.class?.name ?? 'Chưa xếp lớp', overall: overallPercent(items), badge: hasRows ? mandatoryCount(items) : null, lt: bar(findItem(items, 'ly_thuyet')), dat: bar(findItem(items, 'duong_truong')), profileOk: e.profileOk, ready: e.ready, status: s.status });
+      rows.push({ id: s.id, name: s.fullName, code: s.profileCode ?? '', license: s.licenseClass ?? '', className: s.class?.name ?? 'Chưa xếp lớp', overall: overallPercent(items), badge: hasRows ? mandatoryCount(items) : null, lt: bar(findItem(items, 'ly_thuyet')), dat: bar(findItem(items, 'duong_truong')), profileOk: e.profileOk, ready: e.ready, status: s.status, tk: String(((s.data as any) ?? {}).tkTreoGio?.trang_thai ?? '') });
     }
     return { rows };
   }
@@ -54,6 +54,7 @@ export class TienDoService {
       id, name: s.fullName, info: `${s.profileCode ?? ''} · Hạng ${s.licenseClass ?? ''}${s.class?.name ? ' · Lớp ' + s.class.name : ''}${s.currentLicense ? ' · Nâng từ hạng ' + s.currentLicense : ''}`, hasRows: !!e.prog?.rows.length,
       overall: overallPercent(items), ready: e.ready, reasons: e.reasons, status: s.status,
       treoGio: ((s as any).data as any)?.treoGio ?? null,   // học viên tự báo qua tin nhắn, chờ xác nhận
+      tk: ((s as any).data as any)?.tkTreoGio ?? null,   // tài khoản học treo giờ trên website của Bộ: da_co / chua_co (cần cấp) / da_cap
       online: (() => { const o = items.find((p: any) => p.row.loai === 'ly_thuyet_online'); return o ? { required: Number(o.row.so_luong), hours: Number(o.value), done: !!o.ok } : null; })(),
       items: items.map((p) => ({ name: p.row.ten, required: !!p.row.bat_buoc, note: p.row.ghi_chu ?? '', tracked: p.tracked, text: p.tracked ? itemText(p) : 'Theo dõi ngoài hệ thống', pct: p.tracked ? itemPercent(p) : null, status: itemStatus(p) })),
       done, upcoming,

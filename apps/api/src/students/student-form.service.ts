@@ -402,6 +402,21 @@ export class StudentFormService {
     return { changed, skipped, message: `Đã ${on === true || on === 'true' || on === '1' || on === 1 ? 'đánh dấu đủ giấy tờ' : 'bỏ đánh dấu đủ giấy tờ'} cho ${changed} học viên${skipped ? `, bỏ qua ${skipped} hồ sơ ngoài phạm vi` : ''}.` };
   }
 
+  /** Học viên treo giờ: nhân viên đánh dấu "đã cấp tài khoản" trên website học của Bộ (n8n ngừng hỏi) hoặc bỏ đánh dấu (n8n hỏi lại khi đến hạn). Chỉ đổi khi đang là da_cap / chua_co / chưa có dấu; câu trả lời "đã có" của học viên giữ nguyên. */
+  async setTkTreoGio(u: AuthUser, id: number, onRaw: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const on = onRaw === true || onRaw === 'true' || onRaw === '1' || onRaw === 1, cur = String((dataOf(s) as any).tkTreoGio?.trang_thai ?? '');
+    if (on && cur === 'da_cap') return { message: 'Hồ sơ đã được đánh dấu đã cấp tài khoản từ trước.', changed: false };
+    if (!on && cur !== 'da_cap') return { message: 'Hồ sơ chưa đánh dấu đã cấp tài khoản.', changed: false };
+    const data: any = { ...dataOf(s) };
+    if (on) data.tkTreoGio = { trang_thai: 'da_cap', at: new Date().toISOString(), nguon: 'nhan_vien', by: u.entityId }; else delete data.tkTreoGio;
+    await this.prisma.student.update({ where: { id }, data: { data } });
+    await this.audit.log(u, 'update', 'hoc-vien', id, on ? 'Đánh dấu đã cấp tài khoản học treo giờ' : 'Bỏ đánh dấu đã cấp tài khoản học treo giờ').catch(() => undefined);
+    return { message: on ? `Đã đánh dấu ${s.fullName} đã được cấp tài khoản học treo giờ.` : `Đã bỏ đánh dấu đã cấp tài khoản của ${s.fullName}.`, changed: true };
+  }
+
   async markOnlineDone(u: AuthUser, id: number, on: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const s = await this.prisma.student.findUnique({ where: { id } });
