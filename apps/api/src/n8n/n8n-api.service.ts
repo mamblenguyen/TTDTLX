@@ -13,7 +13,7 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob } from '../common/n8n-jobs';
+import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -73,11 +73,24 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: await this.tkConfig() };
+  }
+  /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
+  async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
+  /** Kiểm tra cấu hình gửi lên trước khi lưu; trả cấu hình đã chuẩn hóa. */
+  private async checkTk(raw: any): Promise<TkConfig> {
+    const link = String(raw?.link ?? '').trim(), enabled = raw?.enabled === true;
+    if (link && !tkLinkOk(link)) throw new BadRequestException('Link website học treo giờ phải bắt đầu bằng http:// hoặc https://');
+    const zoom = String((await this.theory.config()).online.joinUrl ?? '').trim();
+    if (link && zoom && link.replace(/\/+$/, '') === zoom.replace(/\/+$/, '')) throw new BadRequestException('Đây là link Zoom lý thuyết với giáo viên. Hãy nhập link website học treo giờ do Bộ cấp.');
+    if (enabled && !link) throw new BadRequestException('Cần nhập link website học treo giờ trước khi bật hỏi tài khoản.');
+    return normalizeTkConfig({ ...raw, link, enabled });
   }
   async saveRules(u: AuthUser, body: any) {
+    const tk = body?.tkTreoGio === undefined ? null : await this.checkTk(body.tkTreoGio);
     const r = normalizeN8nRules(body), num = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return v === undefined || v === null || String(v).trim() === '' || !Number.isFinite(n) || n < min || n > max ? def : n; };
     await this.settings.set(u, 'n8n_rules', r);
+    if (tk) await this.settings.set(u, 'n8n_tk_treo_gio', tk);
     await this.theory.setEarlyAfterDays(u, num(body?.sanThoAfterTheoryDays, DEFAULT_THEORY.earlyAfterDays, 0, 60));
     const sch = await this.jobs.scheduleConfig(), days = num(body?.nhacLichTruocNgay, 1, 0, 14);
     if (sch.classReminder.daysBefore !== days) await this.jobs.saveSchedule(u, { ...sch, classReminder: { ...sch.classReminder, daysBefore: days } });
@@ -186,6 +199,18 @@ export class N8nApiService {
     return { ok: true };
   }
 
+  /** API 7: học viên trả lời đã có / chưa có tài khoản học online treo giờ. Chỉ ghi nhận trên hồ sơ: da_co → ngừng hỏi; chua_co → đánh dấu cần cấp tài khoản và hỏi lại sau hoiLaiTkDays ngày. */
+  async tkTreoGio(body: any) {
+    const tt = String(body?.trang_thai ?? '');
+    if (tt !== 'da_co' && tt !== 'chua_co') throw err(400, 'du_lieu_sai', 'trang_thai chỉ nhận da_co hoặc chua_co.');
+    const st = await this.student(body?.hv_id, body?.sdt), cur = dataOf(st).tkTreoGio as { trang_thai?: string; at?: string } | undefined;
+    // bấm lặp lại cùng câu trả lời trong ngày: giữ mốc cũ để không đẩy lùi lần hỏi lại
+    const same = cur?.trang_thai === tt && !!cur.at && this.vnDate(new Date(cur.at)) === nowVN().date;
+    if (!same) await this.prisma.student.update({ where: { id: st.id }, data: { data: { ...dataOf(st), tkTreoGio: { trang_thai: tt, at: new Date().toISOString(), nguon: 'n8n' } } as any } });
+    await this.audit.log(SYSTEM, 'update', 'hoc-vien', st.id, tt === 'da_co' ? 'Học viên báo đã có tài khoản học treo giờ' : 'Học viên báo chưa có tài khoản học treo giờ (cần cấp)').catch(() => undefined);
+    return { ok: true };
+  }
+
   /** Ngày VN (YYYY-MM-DD) của một thời điểm. */
   private vnDate(d: Date) { return new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10); }
 
@@ -194,7 +219,7 @@ export class N8nApiService {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? today : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const cfg = await this.theory.config(), rules = await this.rules();
-    const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
+    const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
     const ids = students.map((s) => s.id);
     const classIds = [...new Set(students.map((s) => s.classId).filter((x): x is number => !!x))];
     const classCourse = new Map((classIds.length ? await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, courseId: true } }) : []).map((c) => [c.id, c.courseId]));
@@ -205,6 +230,9 @@ export class N8nApiService {
       this.prisma.n8nJob.findMany({ where: { ok: true, studentId: { in: ids }, kind: { in: [...STUDENT_JOB_KINDS] } }, select: { studentId: true, kind: true, sentAt: true } }),
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
+    // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link; lượt đã gửi thành công của từng học viên để tính chu kỳ.
+    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && !!tk.link;
+    const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
     const payBy = new Map(pay.map((p) => [p.studentId, p]));
     const zaloBy = new Map<number, string>(); for (const z of zalo) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
     const hist = new Map<number, JobHistory>();
@@ -230,12 +258,19 @@ export class N8nApiService {
       const mayInvite = !!facts.theoryStart && daysBetween(facts.theoryStart, ngay) >= rules.sanThoAfterTheoryDays && due(hh, 'moi_san_tho', ngay, rules) > 0;
       const mayAskTreo = hasSanTho.has(st.id) && due(hh, 'hoi_treo_gio', ngay, rules) > 0;
       const mayDat = Number(st.onlineHours) > 0 && due(hh, 'moi_dat', ngay, rules) > 0;   // đã có giờ học online mới có thể đã treo giờ xong
+      const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
+      const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
+      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: facts.theoryStart, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
+      const tkIn = tkOn && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
+      const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
+      facts.tkChuaCo = tkState === 'chua_co';
       let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null;
-      if ((facts.hasTheory && mayInvite) || mayAskTreo || mayDat) {
+      if ((facts.hasTheory && mayInvite) || mayAskTreo || mayDat || mayAskTk) {
         const pr = await this.progress.forStudent(st.id);
         const rows = pr?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
         facts.sanThoDone = rows.length > 0 && rows.every((x) => x.ok);
         const treo = pr?.items.find((x) => x.row.loai === 'ly_thuyet_online'); facts.treoGioDone = treo ? treo.ok : null;
+        if (mayAskTk) facts.tkLan = dueTk(tkFacts(facts.treoGioDone), ngay, rules);
         if (facts.treoGioDone === true && due(hh, 'moi_dat', ngay, rules) > 0) {
           try { datLink = await this.sanTho.linkForN8n(st.id, 'duong_truong'); facts.dat = { open: datLink.state === 'open' }; } catch { /* chưa cấu hình website */ }
           if (datLink?.state === 'open') datStats = this.datStats(pr!.items);
@@ -253,6 +288,7 @@ export class N8nApiService {
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
       if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han };
       if (job.loai === 'hoi_treo_gio') row.du_lieu = { ngay_xong_san_tho: facts.sanThoDoneDate };
+      if (job.loai === TK_JOB) row.du_lieu = { link: tk.link, ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
       if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han };
       return row;
     };
@@ -427,6 +463,11 @@ export class N8nApiController {
   }
   @Post('treo-gio') async treo(@Body() b: any, @Res({ passthrough: true }) res: any) {
     const r = await this.s.once(b?.request_id, 'treo-gio', () => this.s.treoGio(b), 200);
+    res.status(r.status);
+    return r.body;
+  }
+  @Post('tk-treo-gio') async tkTreo(@Body() b: any, @Res({ passthrough: true }) res: any) {
+    const r = await this.s.once(b?.request_id, 'tk-treo-gio', () => this.s.tkTreoGio(b), 200);
     res.status(r.status);
     return r.body;
   }

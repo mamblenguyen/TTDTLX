@@ -12,6 +12,10 @@ export const N8N_RULES = {
   docWarnDays: 30,
   /** Tin thông báo (đổi lịch, học phí…) trong hàng đợi "Cần báo Zalo" cũ hơn bấy nhiêu giờ thì không đưa cho n8n. */
   noticeMaxAgeHours: 36,
+  /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
+  hoiTkTreoGioDays: 7,
+  /** Học viên trả lời "chưa có tài khoản": sau bấy nhiêu ngày hỏi lại. */
+  hoiLaiTkDays: 3,
 };
 
 export type N8nRules = typeof N8N_RULES;
@@ -22,13 +26,16 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
   return {
     remindEveryDays: clampInt(r.remindEveryDays, d.remindEveryDays, 1, 60), sanThoAfterTheoryDays: clampInt(r.sanThoAfterTheoryDays, d.sanThoAfterTheoryDays, 0, 120),
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
+    hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
   };
 }
 
 export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat'] as const;
 /** Việc một lần cho từng tin: tin thông báo khác (đổi lịch, học phí…) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo". */
 export const NOTICE_JOB_KINDS = ['thong_bao'] as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, 'het_han_giay_to', ...NOTICE_JOB_KINDS] as const;
+/** Việc hỏi học viên đã có tài khoản học online treo giờ chưa. Đếm lượt theo chu kỳ trả lời nên tách khỏi STUDENT_JOB_KINDS. */
+export const TK_JOB = 'hoi_tk_treo_gio' as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, TK_JOB, 'het_han_giay_to', ...NOTICE_JOB_KINDS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 
@@ -72,6 +79,10 @@ export interface StudentFacts {
   treoGioReported?: boolean;
   /** Đường trường (DAT): chỉ có khi đã tra cứu; open = còn thiếu và đang đăng ký được. */
   dat?: { open: boolean } | null;
+  /** Việc hỏi tài khoản treo giờ đến hạn hôm nay (số lượt = lan); 0/undefined = không. */
+  tkLan?: number;
+  /** Học viên đã trả lời "chưa có tài khoản" và nhân viên chưa cấp: chưa hỏi tiến độ treo giờ vội. */
+  tkChuaCo?: boolean;
 }
 export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk: string }>>;
 
@@ -85,18 +96,65 @@ export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N
 }
 
 /** Việc nhắn học viên hôm nay (tối đa một việc, ưu tiên theo thứ tự lý thuyết → sân thô → treo giờ). */
-export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES): { loai: StudentJobKind; lan: number } | null {
+export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES): { loai: StudentJobKind | typeof TK_JOB; lan: number } | null {
   if (f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) {
     const lan = due(h, 'moi_ly_thuyet', today, rules); if (lan) return { loai: 'moi_ly_thuyet', lan };
   }
   if (f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) {
     const lan = due(h, 'moi_san_tho', today, rules); if (lan) return { loai: 'moi_san_tho', lan };
   }
-  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && !f.treoGioReported && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
+  if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };   // sau mời sân thô: cùng ngày thì sân thô trước, hỏi tài khoản vào lượt sau
+  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
     const lan = due(h, 'hoi_treo_gio', today, rules); if (lan) return { loai: 'hoi_treo_gio', lan };
   }
   if (f.treoGioDone === true && f.dat?.open) {
     const lan = due(h, 'moi_dat', today, rules); if (lan) return { loai: 'moi_dat', lan };
   }
   return null;
+}
+
+/** Thông tin để xét việc hỏi tài khoản treo giờ của một học viên. */
+export interface TkFacts {
+  /** Ngày buổi lý thuyết đầu tiên (null = chưa có lịch lý thuyết trong hệ thống: chưa hỏi). */
+  theoryStart: string | null;
+  /** null = chương trình không có mục lý thuyết online (treo giờ); true = đã đủ giờ. Chỉ hỏi khi false. */
+  treoGioDone: boolean | null;
+  /** Câu trả lời / đánh dấu gần nhất: da_co, chua_co, da_cap (nhân viên đã cấp) hoặc rỗng. */
+  state: string;
+  /** Ngày (VN) học viên trả lời "chưa có" gần nhất. */
+  answerDate: string | null;
+  /** Lượt đã gửi thành công kể từ lần trả lời gần nhất (chưa trả lời: tính từ đầu). */
+  cycle: { count: number; lastOk: string | null };
+  /** Tổng số lượt đã gửi thành công từ trước tới nay (để mã việc mỗi lượt một khác). */
+  total: number;
+}
+/** Số lượt (lan) của việc hỏi tài khoản treo giờ nếu hôm nay đến hạn; 0 nếu chưa đến hạn hoặc đã dừng. */
+export function dueTk(f: TkFacts, today: string, rules: N8nRules): number {
+  if (!f.theoryStart || f.treoGioDone !== false) return 0;
+  if (f.state === 'da_co' || f.state === 'da_cap') return 0;
+  if (daysBetween(f.theoryStart, today) < rules.hoiTkTreoGioDays) return 0;
+  const lan = f.total + 1;
+  // Đã trả lời "chưa có": lần hỏi lại đầu tiên sau hoiLaiTkDays ngày; không tính vào số lần nhắc tối đa (mỗi lần trả lời mở một chu kỳ mới).
+  if (f.state === 'chua_co' && f.answerDate && f.cycle.count === 0) return daysBetween(f.answerDate, today) >= rules.hoiLaiTkDays ? lan : 0;
+  if (f.cycle.count >= rules.maxReminders) return 0;
+  if (f.cycle.count > 0 && f.cycle.lastOk && daysBetween(f.cycle.lastOk, today) < rules.remindEveryDays) return 0;
+  return lan;
+}
+
+/** Cấu hình việc hỏi tài khoản treo giờ (nhập ở CMS). Mặc định TẮT. */
+export interface TkConfig {
+  enabled: boolean;
+  /** Link website học online TREO GIỜ do Bộ cấp (không phải link Zoom lý thuyết với giáo viên). */
+  link: string;
+  /** Mật khẩu mặc định của tài khoản treo giờ, gửi kèm tin; tên đăng nhập là số CCCD của học viên. */
+  matKhau: string;
+  /** Chỉ áp cho các hv_id này (cách nhau dấu phẩy); để trống = áp cho mọi học viên đủ điều kiện. */
+  chiHoSo: string;
+}
+export const TK_DEFAULT: TkConfig = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
+export const tkIds = (v: unknown): string[] => [...new Set(String(v ?? '').toLowerCase().split(/[\s,;]+/).filter((x) => /^[0-9a-z]{1,10}$/.test(x)))];
+export const tkLinkOk = (v: unknown): boolean => /^https?:\/\/\S{3,290}$/i.test(String(v ?? '').trim());
+export function normalizeTkConfig(raw: unknown): TkConfig {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, link = String(r.link ?? '').trim();
+  return { enabled: r.enabled === true, link: tkLinkOk(link) ? link : '', matKhau: String(r.matKhau ?? '').trim().slice(0, 60) || TK_DEFAULT.matKhau, chiHoSo: tkIds(r.chiHoSo).join(',') };
 }
