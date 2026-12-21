@@ -6,7 +6,7 @@ import { SettingsService } from '../common/settings.service';
 import { ProgressService } from '../common/progress.service';
 import { TheoryService } from '../sessions/theory.service';
 import { ProgressAlertConfig } from '../common/notify-schedule';
-import { AlertFacts, AlertIssue, alertBucket, alertSignature, evaluateAlerts, staffDigestText, studentAlertText } from '../common/progress-alert';
+import { AlertFacts, AlertIssue, alertBucket, alertSignature, evaluateAlerts, remainText, staffDigestText, studentAlertText } from '../common/progress-alert';
 import { practiceNeeds } from '../common/practice';
 import { theoryFinished } from '../common/theory';
 import { ACTIVE_FOR_TRAINING } from '../common/constants';
@@ -16,7 +16,7 @@ import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 const STATE_KEY = 'progress_alert_state';
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? s.data : {});
 
-export interface AlertRow { id: number; name: string; code: string; ownerId: number | null; ownerName: string; issues: AlertIssue[] }
+export interface AlertRow { id: number; name: string; code: string; ownerId: number | null; ownerName: string; issues: AlertIssue[]; thieu: string[] }
 
 /**
  * Cảnh báo học viên học thiếu / chậm tiến độ: tính từ dữ liệu thật (lịch lý thuyết, điểm danh, tiến độ theo chương trình),
@@ -58,16 +58,17 @@ export class ProgressAlertService {
       // học viên không có lịch lý thuyết thì tính từ ngày vào lớp.
       const theoryDone = theoryFinished(th, now), joined = s.classJoinedAt ? dbToDate(s.classJoinedAt) : null;
       const baseline = th?.mode ? (theoryDone && th.endDate && isDate(th.endDate) ? th.endDate : null) : (joined && joined <= today ? joined : null);
+      const thieu = items.filter((p) => p.row.bat_buoc && p.tracked && !p.ok).map(remainText);
       const facts: AlertFacts = {
         vangLienTiep: vang, theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, theoryEnd: th?.endDate && isDate(th.endDate) ? th.endDate : null, theoryDone,
         hasNeeds: needs.length > 0, needsText: needs.map((n) => n.label).join(', '), practiceUpcoming,
         lastActive: last ? dbToDate(last.date) : null, baseline, upcomingSoon: upcoming > 0,
         onlineOpen: !!online && !online.ok, onlineNeed: online ? Number(online.row.so_luong) : 0, onlineHours: online ? Number(online.value) : 0,
-        classEnd: s.classId ? classEnd.get(s.classId) ?? null : null, missing: items.filter((p) => p.row.bat_buoc && !p.ok).map((p) => p.row.ten),
+        classEnd: s.classId ? classEnd.get(s.classId) ?? null : null, missing: thieu,
         tkChuaCo: (d.tkTreoGio as any)?.trang_thai === 'chua_co',
       };
       const issues = evaluateAlerts(facts, today, c);
-      return issues.length ? { id: s.id, name: s.fullName, code: s.profileCode ?? '', ownerId: s.ownerId, ownerName: s.owner?.fullName ?? '', issues } : null;
+      return issues.length ? { id: s.id, name: s.fullName, code: s.profileCode ?? '', ownerId: s.ownerId, ownerName: s.owner?.fullName ?? '', issues, thieu } : null;
     };
     for (let i = 0; i < students.length; i += 6) for (const r of await Promise.all(students.slice(i, i + 6).map((s) => one(s).catch((e) => { this.log.warn(`Bỏ qua học viên ${s.id}: ${e?.message ?? e}`); return null; })))) if (r) rows.push(r);
     return rows;
@@ -76,7 +77,7 @@ export class ProgressAlertService {
   /** Xem trước (không gửi gì): danh sách học viên đang chậm tiến độ và ai đã được báo trong đợt hiện tại. */
   async preview(c: ProgressAlertConfig, today = nowVN().date) {
     const list = await this.collect(today, c), state = await this.state(), bucket = alertBucket(today, c.lapLaiDays);
-    return { today, enabled: c.enabled, total: list.length, items: list.map((x) => ({ id: x.id, name: x.name, code: x.code, owner: x.ownerName, issues: x.issues.map((i) => i.staff), daBao: this.sent(state, x, bucket) })) };
+    return { today, enabled: c.enabled, total: list.length, items: list.map((x) => ({ id: x.id, name: x.name, code: x.code, owner: x.ownerName, issues: x.issues.map((i) => i.staff), thieu: x.thieu, daBao: this.sent(state, x, bucket) })) };
   }
 
   private async state(): Promise<Record<string, { sig: string; b: number }>> {
@@ -93,13 +94,13 @@ export class ProgressAlertService {
     const fresh = list.filter((x) => !this.sent(state, x, bucket)), groups = new Map<string, AlertRow[]>();
     for (const x of fresh) {
       const sig = alertSignature(x.issues);
-      if (c.baoHocVien && await this.notify.send('hoc_vien', x.id, 'schedule', 'Nhắc tiến độ học', studentAlertText(x.name, x.issues), `prog-hv-${x.id}-${sig}-${bucket}`).catch(() => false)) n++;
+      if (c.baoHocVien && await this.notify.send('hoc_vien', x.id, 'schedule', 'Nhắc tiến độ học', studentAlertText(x.name, x.issues, x.thieu), `prog-hv-${x.id}-${sig}-${bucket}`).catch(() => false)) n++;
       if (c.baoNhanVien) { const k = x.ownerId ? `sap_lich:${x.ownerId}` : 'admin:0'; groups.set(k, [...(groups.get(k) ?? []), x]); }
     }
     for (const [k, rows] of groups) {
       const [role, id] = k.split(':') as ['sap_lich' | 'admin', string];
       const title = `Học viên chậm tiến độ (${rows.length})`;
-      if (await this.notify.send(role, Number(id), 'progress_alert', title, staffDigestText(rows.map((x) => ({ name: x.name, code: x.code, issues: x.issues }))), `prog-nv-${role}-${id}-${today}-${createHash('md5').update(rows.map((x) => x.id).join(',')).digest('hex').slice(0, 8)}`).catch(() => false)) n++;
+      if (await this.notify.send(role, Number(id), 'progress_alert', title, staffDigestText(rows.map((x) => ({ name: x.name, code: x.code, issues: x.issues, thieu: x.thieu }))), `prog-nv-${role}-${id}-${today}-${createHash('md5').update(rows.map((x) => x.id).join(',')).digest('hex').slice(0, 8)}`).catch(() => false)) n++;
     }
     // ghi nhớ đợt đã báo. Học viên hết chậm rồi chậm lại TRONG CÙNG ĐỢT thì không báo lại (tránh làm phiền); sang đợt mới hoặc đổi nhóm vấn đề thì báo.
     const next: Record<string, { sig: string; b: number }> = {};

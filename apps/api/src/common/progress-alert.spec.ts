@@ -1,4 +1,4 @@
-import { AlertFacts, alertBucket, alertSignature, evaluateAlerts, staffDigestText, staffZaloAll, staffZaloOne, studentAlertText } from './progress-alert';
+import { remainText, AlertFacts, alertBucket, alertSignature, evaluateAlerts, staffDigestText, staffZaloAll, staffZaloOne, studentAlertText } from './progress-alert';
 import { DEFAULT_PROGRESS_ALERT, DEFAULT_SCHEDULE, normalizeSchedule } from './notify-schedule';
 
 const C = { ...DEFAULT_PROGRESS_ALERT, enabled: true };
@@ -23,7 +23,8 @@ describe('cảnh báo chậm tiến độ: quy tắc', () => {
     expect(kinds({ ...base, practiceUpcoming: 1 })).toEqual([]);              // đã xếp
     expect(kinds({ ...base, hasNeeds: false })).toEqual([]);                  // không còn thiếu
     expect(kinds({ ...base, theoryDone: false })).toEqual([]);                // chưa xong lý thuyết
-    expect(evaluateAlerts({ ...ok, ...base }, T, C)[0].student).toContain('còn thiếu: DAT');
+    const msg = evaluateAlerts({ ...ok, ...base }, T, C)[0].student;
+    expect(msg).toContain('chưa có lịch thực hành'); expect(msg).not.toContain('còn thiếu');   // phần còn thiếu nằm ở dòng chung của tin
   });
   it('lâu không học: từ 14 ngày; chưa từng học thì tính từ buổi đầu đã qua; chưa bắt đầu hoặc sắp có buổi thì không báo', () => {
     expect(kinds({ lastActive: '2026-12-07', upcomingSoon: false })).toEqual(['lau_khong_hoc']);
@@ -76,6 +77,30 @@ describe('cảnh báo chậm tiến độ: cấu hình', () => {
     expect(n.classReminder).toEqual(DEFAULT_SCHEDULE.classReminder); expect(n.debt).toEqual(DEFAULT_SCHEDULE.debt);
     const m = normalizeSchedule({ progressAlert: { enabled: 'on', time: '25:99', vangLienTiep: 0, choThucHanhDays: 'abc', lauKhongHocDays: 20, treoGioDays: 9999, lapLaiDays: 3, baoHocVien: false } }).progressAlert;
     expect(m).toMatchObject({ enabled: true, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 20, treoGioDays: 30, lapLaiDays: 3, baoHocVien: false, baoNhanVien: true });
+  });
+});
+
+describe('dòng "còn thiếu" trong tin', () => {
+  it('nội dung còn thiếu: số buổi / giờ / km, kèm giờ kèm theo; đã đủ số lượng nhưng thiếu giờ vẫn nêu', () => {
+    expect(remainText({ row: { ten: 'Sân thô', so_luong: 4, don_vi: 'buoi' }, value: 2, hours: 0 })).toBe('Sân thô: còn 2 buổi');
+    expect(remainText({ row: { ten: 'DAT', so_luong: 810, don_vi: 'km', gio_kem: 20 }, value: 300.5, hours: 5 })).toBe('DAT: còn 509,5 km · 15 giờ');
+    expect(remainText({ row: { ten: 'Lý thuyết online', so_luong: 120, don_vi: 'gio' }, value: 0, hours: 0 })).toBe('Lý thuyết online: còn 120 giờ');
+    expect(remainText({ row: { ten: 'Cảm ứng', so_luong: 2, don_vi: 'gio', gio_kem: 3 }, value: 2, hours: 1 })).toBe('Cảm ứng: còn 2 giờ');
+  });
+  it('tin học viên có dòng "Bạn còn thiếu" (tối đa 6 mục); không thiếu gì thì không có dòng đó; tin nhân viên có "còn thiếu" (tối đa 4 mục)', () => {
+    const issues = evaluateAlerts({ ...ok, vangLienTiep: 2 }, T, C);
+    expect(studentAlertText('An', issues)).not.toContain('còn thiếu');
+    const t = studentAlertText('An', issues, ['A: còn 1 buổi', 'B: còn 2 giờ']);
+    expect(t).toContain('Bạn còn thiếu: A: còn 1 buổi; B: còn 2 giờ.'); expect(t.indexOf('Bạn còn thiếu')).toBeLessThan(t.indexOf('liên hệ trung tâm'));
+    const many = Array.from({ length: 8 }, (_, i) => 'M' + i);
+    expect(studentAlertText('An', issues, many)).toContain('M5… (+2).');
+    expect(staffDigestText([{ name: 'An', code: '', issues, thieu: ['A: còn 1 buổi', 'B: còn 2 giờ'] }])).toContain('— còn thiếu: A: còn 1 buổi, B: còn 2 giờ');
+    expect(staffDigestText([{ name: 'An', code: '', issues, thieu: many }])).toContain('M3… (+4)');
+    expect(staffDigestText([{ name: 'An', code: '', issues }])).not.toContain('còn thiếu');
+  });
+  it('sắp hết khóa: tin không lặp lại danh sách thiếu (đã có dòng chung)', () => {
+    const i = evaluateAlerts({ ...ok, classEnd: '2027-01-04', missing: ['Sa hình: còn 4 buổi'] }, T, C)[0];
+    expect(i.student).toBe('Khóa học kết thúc ngày 04/01/2027 (còn 14 ngày).');
   });
 });
 
