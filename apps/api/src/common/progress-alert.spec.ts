@@ -1,4 +1,4 @@
-import { AlertFacts, alertBucket, alertSignature, evaluateAlerts, staffDigestText, studentAlertText } from './progress-alert';
+import { AlertFacts, alertBucket, alertSignature, evaluateAlerts, staffDigestText, staffZaloAll, staffZaloOne, studentAlertText } from './progress-alert';
 import { DEFAULT_PROGRESS_ALERT, DEFAULT_SCHEDULE, normalizeSchedule } from './notify-schedule';
 
 const C = { ...DEFAULT_PROGRESS_ALERT, enabled: true };
@@ -76,5 +76,21 @@ describe('cảnh báo chậm tiến độ: cấu hình', () => {
     expect(n.classReminder).toEqual(DEFAULT_SCHEDULE.classReminder); expect(n.debt).toEqual(DEFAULT_SCHEDULE.debt);
     const m = normalizeSchedule({ progressAlert: { enabled: 'on', time: '25:99', vangLienTiep: 0, choThucHanhDays: 'abc', lauKhongHocDays: 20, treoGioDays: 9999, lapLaiDays: 3, baoHocVien: false } }).progressAlert;
     expect(m).toMatchObject({ enabled: true, time: '08:00', vangLienTiep: 2, choThucHanhDays: 7, lauKhongHocDays: 20, treoGioDays: 30, lapLaiDays: 3, baoHocVien: false, baoNhanVien: true });
+  });
+});
+
+describe('báo nhân viên qua Zalo (nhóm)', () => {
+  it('cấu hình: mặc định tắt; chỉ nhận tat / tung_nguoi / tong, giá trị lạ quay về tắt', () => {
+    expect(DEFAULT_PROGRESS_ALERT.zaloNhanVien).toBe('tat');
+    expect(normalizeSchedule({ progressAlert: { zaloNhanVien: 'tung_nguoi' } }).progressAlert.zaloNhanVien).toBe('tung_nguoi');
+    expect(normalizeSchedule({ progressAlert: { zaloNhanVien: 'tong' } }).progressAlert.zaloNhanVien).toBe('tong');
+    expect(normalizeSchedule({ progressAlert: { zaloNhanVien: 'rieng_tu' } }).progressAlert.zaloNhanVien).toBe('tat');
+    expect(normalizeSchedule({}).progressAlert.zaloNhanVien).toBe('tat');
+  });
+  it('câu chữ: một người phụ trách; tổng hợp cộng số học viên và ghi từng người', () => {
+    const a = { owner: 'Cô Lan', title: 'Học viên chậm tiến độ (2)', message: '• An: ...\n• Bình: ...' }, b = { owner: 'Quản trị', title: 'Học viên chậm tiến độ (1)', message: '• Chi: ...' };
+    expect(staffZaloOne(a)).toBe('Người phụ trách: Cô Lan\nHọc viên chậm tiến độ (2)\n• An: ...\n• Bình: ...');
+    const all = staffZaloAll([a, b]);
+    expect(all.split('\n')[0]).toBe('Học viên chậm tiến độ (3)'); expect(all).toContain('Người phụ trách: Cô Lan'); expect(all).toContain('Người phụ trách: Quản trị'); expect(all).toContain('• Chi');
   });
 });
