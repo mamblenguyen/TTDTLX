@@ -6,6 +6,14 @@ import { api, getMe } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 
+/** Học viên treo giờ: đánh dấu / bỏ đánh dấu "đã cấp tài khoản" trên website học của Bộ. */
+export async function tkTreoGioAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0;
+  const r = await api<{ message?: string }>(`/students/${id}/tk-treo-gio`, { body: { on: String(form.get('on') ?? '') === '1' } });
+  redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
+}
+
 /** Tick / bỏ tick "đã học xong 120 giờ lý thuyết online". */
 export async function onlineDoneAction(form: FormData): Promise<void> {
   if (!(await getMe())) redirect('/admin/dang-nhap');

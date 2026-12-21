@@ -569,3 +569,54 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
     expect((await rules()).tkTreoGio).toMatchObject({ enabled: false, link: LINK });   // tắt nhưng giữ link
   });
 });
+
+describe('CMS: nhân viên đánh dấu "đã cấp tài khoản" học treo giờ', () => {
+  const today = () => nowVN().date;
+  let ag: ReturnType<typeof request.agent>, id = 0;
+  const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio' && v.hv_id === id.toString(36));
+  const row = async () => ((await ag.get('/api/tien-do').expect(200)).body.rows as any[]).find((r) => r.id === id);
+  const dataOf = async () => (await prisma.student.findUniqueOrThrow({ where: { id } })).data as any;
+
+  beforeAll(async () => {
+    ag = request.agent(app.getHttpServer());
+    await ag.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    const st = await prisma.student.create({ data: { fullName: 'HV Cấp TK Test', status: 'Đang học', licenseClass: 'B', phone: '0900000099', cccd: '079300000099', curriculumSnapshot: { rows: [{ id: 'lt', ten: 'lt', loai: 'ly_thuyet_online', so_luong: 120, don_vi: 'gio', bat_buoc: true }] }, data: { theory: { mode: 'online', startDate: addDays(today(), -10), endDate: addDays(today(), 30), count: 6 } } } });
+    id = st.id;
+    const r = (await ag.get('/api/n8n-rules').expect(200)).body;
+    await ag.put('/api/n8n-rules').send({ ...r, tkTreoGio: { ...r.tkTreoGio, enabled: true, link: 'https://hoc.example.vn/treo-gio', chiHoSo: id.toString(36) } }).expect(200);
+  });
+  afterAll(async () => { const r = (await ag.get('/api/n8n-rules')).body; await ag.put('/api/n8n-rules').send({ ...r, tkTreoGio: { ...r.tkTreoGio, enabled: false, chiHoSo: '' } }); });
+
+  it('học viên báo "chưa có" → hiện "cần cấp" ở danh sách và chi tiết Tiến độ; nhân viên đánh dấu đã cấp → n8n ngừng hỏi; bỏ đánh dấu → hỏi lại', async () => {
+    expect(await jobs()).toHaveLength(1);
+    expect((await row()).tk).toBe('');
+    await post('/api/n8n/tk-treo-gio', { request_id: newRid(), hv_id: id.toString(36), trang_thai: 'chua_co' }).expect(200);
+    expect((await row()).tk).toBe('chua_co');
+    expect((await ag.get(`/api/tien-do/${id}`).expect(200)).body.tk).toMatchObject({ trang_thai: 'chua_co' });
+
+    const on = await ag.post(`/api/students/${id}/tk-treo-gio`).send({ on: true }).expect(201);
+    expect(on.body).toMatchObject({ changed: true }); expect((await dataOf()).tkTreoGio).toMatchObject({ trang_thai: 'da_cap', nguon: 'nhan_vien' });
+    expect((await ag.post(`/api/students/${id}/tk-treo-gio`).send({ on: true }).expect(201)).body.changed).toBe(false);   // bấm lại không đổi
+    expect((await row()).tk).toBe('da_cap');
+    const r1 = (await ag.get('/api/n8n-rules').expect(200)).body; await ag.put('/api/n8n-rules').send({ ...r1, hoiLaiTkDays: 0 }).expect(200);
+    expect(await jobs()).toHaveLength(0);   // đã cấp: ngừng hỏi dù đã quá mốc hỏi lại
+
+    expect((await ag.post(`/api/students/${id}/tk-treo-gio`).send({ on: false }).expect(201)).body.changed).toBe(true);
+    expect((await dataOf()).tkTreoGio).toBeUndefined();
+    expect((await ag.post(`/api/students/${id}/tk-treo-gio`).send({ on: false }).expect(201)).body.changed).toBe(false);
+    expect(await jobs()).toHaveLength(1);
+    await ag.put('/api/n8n-rules').send({ ...r1, hoiLaiTkDays: 3 }).expect(200);
+    expect(await prisma.auditLog.count({ where: { moduleName: 'hoc-vien', entityId: id, actionName: 'update', entityTitle: { contains: 'tài khoản học treo giờ' } } })).toBe(3);   // học viên báo chưa có (n8n) + nhân viên đánh dấu + bỏ đánh dấu
+  });
+
+  it('học viên đã báo "đã có" thì nút của nhân viên không ghi đè; chỉ nhân viên văn phòng được bấm', async () => {
+    await post('/api/n8n/tk-treo-gio', { request_id: newRid(), hv_id: id.toString(36), trang_thai: 'da_co' }).expect(200);
+    expect((await ag.post(`/api/students/${id}/tk-treo-gio`).send({ on: false }).expect(201)).body.changed).toBe(false);
+    expect((await dataOf()).tkTreoGio.trang_thai).toBe('da_co');
+    await n8n().post(`/api/students/${id}/tk-treo-gio`).send({ on: true }).expect(401);
+    const stu = request.agent(app.getHttpServer());
+    await prisma.account.create({ data: { username: 'hv_cap_tk', passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: id } });
+    await stu.post('/api/auth/login').send({ username: 'hv_cap_tk', password: PW }).expect(200);
+    await stu.post(`/api/students/${id}/tk-treo-gio`).send({ on: true }).expect(403);
+  });
+});
