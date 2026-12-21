@@ -1,3 +1,4 @@
+import { parseHvIds } from './notify-schedule';
 import { remainText, AlertFacts, alertBucket, alertSignature, evaluateAlerts, staffDigestText, staffZaloAll, staffZaloOne, studentAlertText } from './progress-alert';
 import { DEFAULT_PROGRESS_ALERT, DEFAULT_SCHEDULE, normalizeSchedule } from './notify-schedule';
 
@@ -101,6 +102,17 @@ describe('dòng "còn thiếu" trong tin', () => {
   it('sắp hết khóa: tin không lặp lại danh sách thiếu (đã có dòng chung)', () => {
     const i = evaluateAlerts({ ...ok, classEnd: '2027-01-04', missing: ['Sa hình: còn 4 buổi'] }, T, C)[0];
     expect(i.student).toBe('Khóa học kết thúc ngày 04/01/2027 (còn 14 ngày).');
+  });
+});
+
+describe('chỉ áp cho hồ sơ và nhóm Zalo', () => {
+  it('chuẩn hóa: mã hv_id chữ thường, không trùng, bỏ ký tự lạ; mặc định rỗng; nhóm Zalo cắt gọn', () => {
+    expect(DEFAULT_PROGRESS_ALERT.chiHoSo).toBe(''); expect(DEFAULT_PROGRESS_ALERT.zaloNhom).toBe('');
+    expect(parseHvIds(' 4T35, 4t3h; 4t35 zz!! ab ')).toEqual(['4t35', '4t3h', 'ab']);   // cụm có ký tự lạ (zz!!) bị loại cả cụm
+    const p = normalizeSchedule({ progressAlert: { chiHoSo: '4T35 , 4t3h', zaloNhom: '  Nhóm xếp lịch ' } }).progressAlert;
+    expect(p.chiHoSo).toBe('4t35,4t3h'); expect(p.zaloNhom).toBe('Nhóm xếp lịch');
+    expect(normalizeSchedule({ progressAlert: { zaloNhom: 'x'.repeat(300) } }).progressAlert.zaloNhom).toHaveLength(100);
+    expect(normalizeSchedule({}).progressAlert).toMatchObject({ chiHoSo: '', zaloNhom: '' });
   });
 });
 

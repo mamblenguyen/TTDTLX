@@ -142,6 +142,28 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     expect(await notes('hoc_vien', ids.h)).toHaveLength(0);
   });
 
+  it('chỉ áp cho hồ sơ: chỉ các hồ sơ được liệt kê được kiểm tra và báo; để trống thì mọi học viên; mã không hợp lệ bị chặn', async () => {
+    await resetState(); await clearNotes();
+    const one = { ...CFG, chiHoSo: ids.b.toString(36) };
+    expect((await svc.collect(today(), one)).map((x) => x.id)).toEqual([ids.b]);
+    expect((await svc.preview(one)).items.map((x: any) => x.id)).toEqual([ids.b]);
+    expect(await svc.run(today(), one)).toBe(2);   // một tin học viên + một tin gộp người phụ trách
+    expect((await notes('hoc_vien')).map((x) => x.recipientId)).toEqual([ids.b]);
+    expect(await notes('admin', 0)).toHaveLength(0);
+    expect((await svc.collect(today(), { ...CFG, chiHoSo: `${ids.a.toString(36).toUpperCase()}, ${ids.f.toString(36)}` })).map((x) => x.id)).toEqual([ids.a]);   // F đã nghỉ vẫn không bị báo
+    expect((await svc.collect(today(), { ...CFG, chiHoSo: 'zzzzzz' }))).toEqual([]);                                  // mã hợp lệ nhưng không có hồ sơ: không báo ai
+    expect((await svc.collect(today(), CFG)).length).toBe(4);                                                         // để trống: mọi học viên
+    const admin = request.agent(app.getHttpServer());
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    const cur = (await admin.get('/api/notify-schedule').expect(200)).body.config;
+    const bad = await admin.put('/api/notify-schedule').send({ ...cur, progressAlert: { ...cur.progressAlert, chiHoSo: '!!! ???' } });
+    expect(bad.status).toBe(400); expect(String(bad.body.message)).toContain('không có mã hợp lệ');
+    const ok = await admin.put('/api/notify-schedule').send({ ...cur, progressAlert: { ...cur.progressAlert, chiHoSo: ` ${ids.b.toString(36).toUpperCase()} `, zaloNhom: 'Nhóm xếp lịch' } });
+    expect(ok.status).toBe(200); expect(ok.body.config.progressAlert).toMatchObject({ chiHoSo: ids.b.toString(36), zaloNhom: 'Nhóm xếp lịch' });
+    expect((await admin.get('/api/notify-schedule/progress-preview').expect(200)).body).toMatchObject({ total: 1, chiHoSo: ids.b.toString(36) });
+    await admin.put('/api/notify-schedule').send({ ...cur }).expect(200);
+  });
+
   it('công tắc riêng: chỉ báo nhân viên / chỉ báo học viên', async () => {
     await resetState(); await clearNotes();
     expect(await svc.run(today(), { ...CFG, baoHocVien: false })).toBe(2);

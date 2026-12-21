@@ -5,7 +5,7 @@ import { SettingsService } from '../common/settings.service';
 import { AuditService } from '../common/audit.service';
 import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
-import { DEFAULT_SCHEDULE, JOB_KEYS, JOB_LABEL, JobKey, ScheduleConfig, dayWord, dueNow, normalizeSchedule, scheduleErrors } from '../common/notify-schedule';
+import { DEFAULT_SCHEDULE, JOB_KEYS, JOB_LABEL, JobKey, ScheduleConfig, dayWord, dueNow, normalizeSchedule, parseHvIds, scheduleErrors } from '../common/notify-schedule';
 import { AttendanceService } from '../sessions/attendance.service';
 import { SessionsModule } from '../sessions/sessions.module';
 import { TheoryService } from '../sessions/theory.service';
@@ -64,6 +64,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   async saveSchedule(u: AuthUser, body: unknown) {
     const errs = scheduleErrors(body);
     if (errs.length) throw new BadRequestException(errs.join(' '));
+    const rawOnly = (body as any)?.progressAlert?.chiHoSo;
+    if (rawOnly !== undefined && String(rawOnly ?? '').trim() && !parseHvIds(rawOnly).length) throw new BadRequestException('"Chỉ áp cho hồ sơ" không có mã hợp lệ (chỉ gồm chữ và số, cách nhau dấu phẩy). Để trống nếu muốn áp cho mọi học viên.');
     const cfg = normalizeSchedule(body, await this.scheduleConfig());
     if (cfg.progressAlert.zaloNhanVien !== 'tat' && !cfg.progressAlert.baoNhanVien) throw new BadRequestException('Muốn báo nhân viên qua Zalo thì phải bật "báo người phụ trách" (tin Zalo được lấy từ tin gộp gửi người phụ trách).');
     await this.settings.set(u, SCHEDULE_KEY, cfg);

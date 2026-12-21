@@ -358,7 +358,7 @@ export class N8nApiService {
    * (tin quá `maxAge` giờ không đưa cho n8n). 'tung_nguoi': mỗi người phụ trách một việc; 'tong': một việc mỗi ngày gộp mọi người. Báo đã gửi qua API 2 thì không trả lại.
    */
   private async progressStaffJobs(maxAge: number): Promise<any[]> {
-    const mode = (await this.jobs.scheduleConfig()).progressAlert.zaloNhanVien;
+    const pa = (await this.jobs.scheduleConfig()).progressAlert, mode = pa.zaloNhanVien;
     if (mode === 'tat') return [];
     const rows = await this.prisma.notification.findMany({ where: { notificationType: 'progress_alert', recipientRole: { in: ['sap_lich', 'admin'] }, createdAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
     if (!rows.length) return [];
@@ -373,7 +373,7 @@ export class N8nApiService {
       for (const [d, xs] of byDay) jobs.push({ code: `${PROGRESS_STAFF_JOB}:all:${d.replace(/-/g, '')}-${xs[xs.length - 1].r.id}`, ho_ten: 'Nhóm nhân viên', text: staffZaloAll(xs.map((x) => ({ owner: x.owner, title: x.r.title, message: (x.r.message ?? '') }))), so: xs.reduce((n, x) => n + count(x.r.title), 0), ds: xs.map((x) => ({ nguoi_phu_trach: x.owner, tieu_de: x.r.title, noi_dung: (x.r.message ?? '') })) });
     }
     const done = new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: jobs.map((j) => j.code) } }, select: { jobCode: true } })).map((j) => j.jobCode));
-    return jobs.filter((j) => !done.has(j.code)).map((j) => ({ ma_viec: j.code, loai: PROGRESS_STAFF_JOB, doi_tuong: 'nhom', hv_id: '', ho_ten: j.ho_ten, sdt: '', du_lieu: { che_do: mode, so_hoc_vien: j.so, tin_nhan: j.text, cac_tin: j.ds } }));
+    return jobs.filter((j) => !done.has(j.code)).map((j) => ({ ma_viec: j.code, loai: PROGRESS_STAFF_JOB, doi_tuong: 'nhom', hv_id: '', ho_ten: j.ho_ten, sdt: '', du_lieu: { che_do: mode, nhom: pa.zaloNhom, so_hoc_vien: j.so, tin_nhan: j.text, cac_tin: j.ds } }));
   }
 
   /** Tin thông báo khác (đổi/hủy lịch, nhắc học phí, nhắc hạn đóng đợt) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo": gộp thành một tin cho mỗi học viên. */
