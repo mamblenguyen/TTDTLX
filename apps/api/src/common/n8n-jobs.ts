@@ -144,17 +144,24 @@ export function dueTk(f: TkFacts, today: string, rules: N8nRules): number {
 /** Cấu hình việc hỏi tài khoản treo giờ (nhập ở CMS). Mặc định TẮT. */
 export interface TkConfig {
   enabled: boolean;
-  /** Link website học online TREO GIỜ do Bộ cấp (không phải link Zoom lý thuyết với giáo viên). */
+  /** Link 1 của website học online TREO GIỜ do Bộ cấp (không phải link Zoom lý thuyết với giáo viên). */
   link: string;
+  /** Link 2 (website thứ hai, dùng luân phiên hoặc dự phòng). */
+  link2: string;
+  /** Đang dùng link nào: 1 hoặc 2. Tin gửi học viên dùng link này; link còn lại trả thêm ở du_lieu.link_khac. */
+  dangDung: 1 | 2;
   /** Mật khẩu mặc định của tài khoản treo giờ, gửi kèm tin; tên đăng nhập là số CCCD của học viên. */
   matKhau: string;
   /** Chỉ áp cho các hv_id này (cách nhau dấu phẩy); để trống = áp cho mọi học viên đủ điều kiện. */
   chiHoSo: string;
 }
-export const TK_DEFAULT: TkConfig = { enabled: false, link: '', matKhau: '123456', chiHoSo: '' };
+export const TK_DEFAULT: TkConfig = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 export const tkIds = (v: unknown): string[] => [...new Set(String(v ?? '').toLowerCase().split(/[\s,;]+/).filter((x) => /^[0-9a-z]{1,10}$/.test(x)))];
 export const tkLinkOk = (v: unknown): boolean => /^https?:\/\/\S{3,290}$/i.test(String(v ?? '').trim());
 export function normalizeTkConfig(raw: unknown): TkConfig {
-  const r: any = raw && typeof raw === 'object' ? raw : {}, link = String(r.link ?? '').trim();
-  return { enabled: r.enabled === true, link: tkLinkOk(link) ? link : '', matKhau: String(r.matKhau ?? '').trim().slice(0, 60) || TK_DEFAULT.matKhau, chiHoSo: tkIds(r.chiHoSo).join(',') };
+  const r: any = raw && typeof raw === 'object' ? raw : {}, link = String(r.link ?? '').trim(), link2 = String(r.link2 ?? '').trim();
+  return { enabled: r.enabled === true, link: tkLinkOk(link) ? link : '', link2: tkLinkOk(link2) ? link2 : '', dangDung: Number(r.dangDung) === 2 ? 2 : 1, matKhau: String(r.matKhau ?? '').trim().slice(0, 60) || TK_DEFAULT.matKhau, chiHoSo: tkIds(r.chiHoSo).join(',') };
 }
+/** Link đang dùng để gửi học viên, và link còn lại (rỗng nếu chưa nhập). */
+export const tkActiveLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link2 : c.link);
+export const tkOtherLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link : c.link2);

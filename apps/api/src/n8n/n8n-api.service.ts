@@ -13,7 +13,7 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk } from '../common/n8n-jobs';
+import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -79,12 +79,18 @@ export class N8nApiService {
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
   /** Kiểm tra cấu hình gửi lên trước khi lưu; trả cấu hình đã chuẩn hóa. */
   private async checkTk(raw: any): Promise<TkConfig> {
-    const link = String(raw?.link ?? '').trim(), enabled = raw?.enabled === true;
-    if (link && !tkLinkOk(link)) throw new BadRequestException('Link website học treo giờ phải bắt đầu bằng http:// hoặc https://');
+    const link = String(raw?.link ?? '').trim(), link2 = String(raw?.link2 ?? '').trim(), dangDung = Number(raw?.dangDung) === 2 ? 2 : 1, enabled = raw?.enabled === true;
+    const same = (a: string, b: string) => a.replace(/\/+$/, '').toLowerCase() === b.replace(/\/+$/, '').toLowerCase();
     const zoom = String((await this.theory.config()).online.joinUrl ?? '').trim();
-    if (link && zoom && link.replace(/\/+$/, '') === zoom.replace(/\/+$/, '')) throw new BadRequestException('Đây là link Zoom lý thuyết với giáo viên. Hãy nhập link website học treo giờ do Bộ cấp.');
-    if (enabled && !link) throw new BadRequestException('Cần nhập link website học treo giờ trước khi bật hỏi tài khoản.');
-    return normalizeTkConfig({ ...raw, link, enabled });
+    for (const [n, l] of [[1, link], [2, link2]] as [number, string][]) {
+      if (l && !tkLinkOk(l)) throw new BadRequestException(`Link ${n} phải bắt đầu bằng http:// hoặc https://`);
+      if (l && zoom && same(l, zoom)) throw new BadRequestException(`Link ${n} là link Zoom lý thuyết với giáo viên. Hãy nhập link website học treo giờ do Bộ cấp.`);
+    }
+    if (link && link2 && same(link, link2)) throw new BadRequestException('Link 1 và link 2 đang trùng nhau.');
+    const active = dangDung === 2 ? link2 : link, other = dangDung === 2 ? link : link2;
+    if (!active && other) throw new BadRequestException(`Link ${dangDung} (đang dùng) chưa nhập. Hãy nhập link này hoặc chọn dùng link còn lại.`);
+    if (enabled && !active) throw new BadRequestException('Cần nhập link website học treo giờ trước khi bật hỏi tài khoản.');
+    return normalizeTkConfig({ ...raw, link, link2, dangDung, enabled });
   }
   async saveRules(u: AuthUser, body: any) {
     const tk = body?.tkTreoGio === undefined ? null : await this.checkTk(body.tkTreoGio);
@@ -231,7 +237,7 @@ export class N8nApiService {
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
     // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link; lượt đã gửi thành công của từng học viên để tính chu kỳ.
-    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && !!tk.link;
+    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && !!tkActiveLink(tk);
     const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
     const payBy = new Map(pay.map((p) => [p.studentId, p]));
     const zaloBy = new Map<number, string>(); for (const z of zalo) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
@@ -288,7 +294,7 @@ export class N8nApiService {
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
       if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han };
       if (job.loai === 'hoi_treo_gio') row.du_lieu = { ngay_xong_san_tho: facts.sanThoDoneDate };
-      if (job.loai === TK_JOB) row.du_lieu = { link: tk.link, ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
+      if (job.loai === TK_JOB) row.du_lieu = { link: tkActiveLink(tk), link_khac: tkOtherLink(tk), ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
       if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han };
       return row;
     };
