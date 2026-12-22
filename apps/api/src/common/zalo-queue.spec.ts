@@ -1,3 +1,4 @@
+import { PROGRESS_ALERT_TITLE } from './progress-alert';
 import { ZALO_QUEUE_TYPES, composeZaloText, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
 
 const now = new Date('2026-11-25T10:00:00Z');
@@ -63,5 +64,20 @@ describe('minutesToNext', () => {
     expect(minutesToNext([{ date: t, start: '06:00' }], t, n, 480)).toBeNull();     // đã bắt đầu từ lâu
     expect(minutesToNext([], t, n, 480)).toBeNull();
     expect(SOON_MINUTES).toBe(180);
+  });
+});
+
+describe('gộp tin tiến độ học vào tin Zalo: mỗi mục một hàng', () => {
+  const at = '2026-12-22T01:00:00.000Z';
+  it('tin tiến độ giữ xuống dòng, thụt vào dưới tiêu đề; các tin khác vẫn nối thành một dòng như trước', () => {
+    const tien = { type: 'schedule', title: PROGRESS_ALERT_TITLE, key: 'k1', at, message: '• Đã 46 ngày, chưa đủ giờ.\n\nBạn còn thiếu:\n- Lý thuyết online: còn 120 giờ\n- DAT: còn 20 giờ\n\nHãy liên hệ trung tâm.' };
+    const huy = { type: 'schedule', title: 'Lịch học đã hủy', key: 'k2', at, message: 'Buổi sân thô\nngày 22/12 đã được hủy.' };
+    expect(composeZaloText('An', [huy, tien])).toBe([
+      'Chào An, trung tâm xin thông báo:',
+      '• Lịch học đã hủy: Buổi sân thô ngày 22/12 đã được hủy.',
+      '• Nhắc tiến độ học:',
+      '  • Đã 46 ngày, chưa đủ giờ.', '  Bạn còn thiếu:', '  - Lý thuyết online: còn 120 giờ', '  - DAT: còn 20 giờ', '  Hãy liên hệ trung tâm.',
+      'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!',
+    ].join('\n'));
   });
 });

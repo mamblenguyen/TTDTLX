@@ -15,7 +15,7 @@ describe('cảnh báo chậm tiến độ: quy tắc', () => {
     expect(kinds({ vangLienTiep: 1 })).toEqual([]);
     expect(kinds({ vangLienTiep: 2 })).toEqual(['ly_thuyet_vang']);
     expect(kinds({ vangLienTiep: 2 }, { ...C, vangLienTiep: 3 })).toEqual([]);
-    expect(evaluateAlerts({ ...ok, vangLienTiep: 3 }, T, C)[0].student).toContain('vắng 3 buổi lý thuyết liên tiếp');
+    expect(evaluateAlerts({ ...ok, vangLienTiep: 3 }, T, C)[0].student).toBe('Vắng 3 buổi lý thuyết liên tiếp.');
   });
   it('xong lý thuyết quá 7 ngày mà chưa có lịch thực hành; đã có lịch hoặc đã đủ thực hành thì không báo', () => {
     const base = { theoryDone: true, theoryEnd: '2026-12-14', hasNeeds: true, needsText: 'DAT' };
@@ -56,7 +56,7 @@ describe('cảnh báo chậm tiến độ: quy tắc', () => {
     const issues = evaluateAlerts({ ...ok, vangLienTiep: 2, lastActive: '2026-11-01', upcomingSoon: false }, T, C);
     expect(issues.map((i) => i.kind)).toEqual(['ly_thuyet_vang', 'lau_khong_hoc']);
     const t = studentAlertText('An', issues);
-    expect(t).toContain('Chào An'); expect(t.match(/^• /gm)).toHaveLength(2); expect(t).toContain('liên hệ trung tâm');
+    expect(t).not.toContain('Chào'); expect(t.match(/^• /gm)).toHaveLength(2); expect(t).toContain('liên hệ trung tâm');   // mỗi vấn đề một hàng, không lời chào thừa
     const d = staffDigestText([{ name: 'An', code: 'HV-1', issues }, { name: 'Bình', code: '', issues: [issues[0]] }]);
     expect(d.split('\n')).toHaveLength(2); expect(d).toContain('An (HV-1): được ghi vắng 2 buổi lý thuyết liên tiếp; 50 ngày chưa tham gia buổi học nào'); expect(d).toContain('• Bình: được ghi vắng');
     expect(staffDigestText(Array.from({ length: 35 }, (_, i) => ({ name: 'N' + i, code: '', issues: [issues[0]] }))).split('\n')).toHaveLength(31);
@@ -92,9 +92,11 @@ describe('dòng "còn thiếu" trong tin', () => {
     const issues = evaluateAlerts({ ...ok, vangLienTiep: 2 }, T, C);
     expect(studentAlertText('An', issues)).not.toContain('còn thiếu');
     const t = studentAlertText('An', issues, ['A: còn 1 buổi', 'B: còn 2 giờ']);
-    expect(t).toContain('Bạn còn thiếu: A: còn 1 buổi; B: còn 2 giờ.'); expect(t.indexOf('Bạn còn thiếu')).toBeLessThan(t.indexOf('liên hệ trung tâm'));
+    expect(t).toContain('Bạn còn thiếu:\n- A: còn 1 buổi\n- B: còn 2 giờ\n'); expect(t.indexOf('Bạn còn thiếu')).toBeLessThan(t.indexOf('liên hệ trung tâm'));   // mỗi nội dung thiếu một hàng
     const many = Array.from({ length: 8 }, (_, i) => 'M' + i);
-    expect(studentAlertText('An', issues, many)).toContain('M5… (+2).');
+    const t8 = studentAlertText('An', issues, many);
+    expect(t8).toContain('- M5\n- … và 2 mục khác'); expect(t8).not.toContain('- M6');
+    expect(studentAlertText('An', issues, ['A: còn 1 buổi'])).toBe('• Vắng 2 buổi lý thuyết liên tiếp.\n\nBạn còn thiếu:\n- A: còn 1 buổi\n\nHãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.');
     expect(staffDigestText([{ name: 'An', code: '', issues, thieu: ['A: còn 1 buổi', 'B: còn 2 giờ'] }])).toContain('— còn thiếu: A: còn 1 buổi, B: còn 2 giờ');
     expect(staffDigestText([{ name: 'An', code: '', issues, thieu: many }])).toContain('M3… (+4)');
     expect(staffDigestText([{ name: 'An', code: '', issues }])).not.toContain('còn thiếu');
