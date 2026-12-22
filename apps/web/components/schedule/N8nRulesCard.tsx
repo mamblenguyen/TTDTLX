@@ -49,7 +49,7 @@ const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white p
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [gia, setGia] = useState<Record<string, number>>({}), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
@@ -62,8 +62,33 @@ export function N8nRulesCard() {
   if (!v) return null;
   return (
     <Card className="mt-4">
-      <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Mốc nhắc việc cho n8n</h2>
+      <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Cài đặt tin Zalo qua n8n</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Tất cả mốc ngày và giờ của việc nhắn Zalo qua n8n chỉnh ở đây, một nơi duy nhất; lưu xong có hiệu lực ngay ở lần n8n gọi sau. Chỉ quản trị sửa được. Giá trị ngoài khoảng cho phép được đưa về mặc định.</p>
+      <div role="tablist" aria-label="Nhóm cài đặt n8n" className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {([['loai', 'Loại tin và kênh gửi'], ['moc', 'Mốc nhắc việc'], ['tk', 'Tài khoản học treo giờ']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => setSec(k)} className={`min-h-[38px] rounded-lg border px-3 text-[13px] font-bold ${sec === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>)}
+      </div>
+      <div role="tabpanel" hidden={sec !== 'loai'}>
+      <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
+        <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
+        <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Bật lại một loại KHÔNG gửi bù tin cũ. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
+        <div className="mb-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => setKg(Object.fromEntries(Object.keys(kg).map((k) => [k, 'chi_oa'])))} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold">Tất cả chỉ OA (không tốn phí)</button><span className="text-xs text-slate-500">Bấm xong nhớ bấm Lưu. Kênh chỉ quyết định cách gửi tin đã tạo; bật/tắt loại tin là ô bên trái.</span></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {LOAI.map(([k, label, note]) => (
+            <div key={k} className="rounded-lg border border-slate-100 p-2">
+              <label className="flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={lb[k] === true} onChange={(e) => setLb({ ...lb, [k]: e.target.checked })} className="mt-0.5 size-4" /><span>{label}{note ? <span className="block text-xs font-normal text-slate-500">{note}</span> : null}</span></label>
+              {(KENH[k] ?? []).map(([kk, nhan]) => (
+                <div key={kk} className="ml-6 mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span>Kênh gửi{nhan ? ' (' + nhan + ')' : ''}:</span>
+                  <select value={kg[kk] ?? 'chi_oa'} onChange={(e) => setKg({ ...kg, [kk]: e.target.value })} aria-label={'Kênh gửi ' + label + (nhan ? ' ' + nhan : '')} className="min-h-[32px] rounded-lg border border-slate-300 bg-white px-2 text-xs">{KENH_OPT.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select>
+                  {kk in gia ? <label className="flex items-center gap-1">giá ZBS ~<input type="number" min={0} max={5000} value={gia[kk]} onChange={(e) => setGia({ ...gia, [kk]: Number(e.target.value) })} className="min-h-[32px] w-20 rounded-lg border border-slate-300 px-2 text-xs" />đ/tin</label> : null}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </fieldset>
+      </div>
+      <div role="tabpanel" hidden={sec !== 'moc'}>
       {GROUPS.map((g) => (
         <fieldset key={g.title} className="mb-4 min-w-0 border-0 p-0">
           <legend className="mb-0.5 p-0 text-[14px] font-bold text-slate-800">{g.title}</legend>
@@ -78,6 +103,8 @@ export function N8nRulesCard() {
           </div>
         </fieldset>
       ))}
+      </div>
+      <div role="tabpanel" hidden={sec !== 'tk'}>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
         <legend className="px-1 text-[14px] font-bold text-slate-800">Tài khoản học online treo giờ</legend>
         <label className="mb-3 flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={tk.enabled} onChange={(e) => setTk({ ...tk, enabled: e.target.checked })} className="mt-0.5 size-4" />
@@ -102,25 +129,7 @@ export function N8nRulesCard() {
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Dùng để thử với học viên "… Test" trước khi áp cho tất cả.</span></label>
         </div>
       </fieldset>
-      <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
-        <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
-        <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Bật lại một loại KHÔNG gửi bù tin cũ. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
-        <div className="mb-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => setKg(Object.fromEntries(Object.keys(kg).map((k) => [k, 'chi_oa'])))} className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold">Tất cả chỉ OA (không tốn phí)</button><span className="text-xs text-slate-500">Bấm xong nhớ bấm Lưu. Kênh chỉ quyết định cách gửi tin đã tạo; bật/tắt loại tin là ô bên trái.</span></div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {LOAI.map(([k, label, note]) => (
-            <div key={k} className="rounded-lg border border-slate-100 p-2">
-              <label className="flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={lb[k] === true} onChange={(e) => setLb({ ...lb, [k]: e.target.checked })} className="mt-0.5 size-4" /><span>{label}{note ? <span className="block text-xs font-normal text-slate-500">{note}</span> : null}</span></label>
-              {(KENH[k] ?? []).map(([kk, nhan]) => (
-                <div key={kk} className="ml-6 mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                  <span>Kênh gửi{nhan ? ' (' + nhan + ')' : ''}:</span>
-                  <select value={kg[kk] ?? 'chi_oa'} onChange={(e) => setKg({ ...kg, [kk]: e.target.value })} aria-label={'Kênh gửi ' + label + (nhan ? ' ' + nhan : '')} className="min-h-[32px] rounded-lg border border-slate-300 bg-white px-2 text-xs">{KENH_OPT.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select>
-                  {kk in gia ? <label className="flex items-center gap-1">giá ZBS ~<input type="number" min={0} max={5000} value={gia[kk]} onChange={(e) => setGia({ ...gia, [kk]: Number(e.target.value) })} className="min-h-[32px] w-20 rounded-lg border border-slate-300 px-2 text-xs" />đ/tin</label> : null}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </fieldset>
+      </div>
       <div className="mt-3"><Button size="sm" onClick={save} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</Button></div>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
     </Card>

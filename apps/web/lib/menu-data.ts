@@ -54,7 +54,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
     ] },
   ],
   'cai-dat': [
-    { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-san-tho', label: 'Sân thô', module: true, adminOnly: true, perm: 'cai-dat' }] },
+    { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: true }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: true, perm: 'cai-dat' }, { slug: 'cai-dat-san-tho', label: 'Xếp lịch và tích hợp', module: true, adminOnly: true, perm: 'cai-dat' }] },
     { label: 'Khóa học', pages: [{ slug: 'noi-dung-website', label: 'Khóa học', module: true }] },
     { label: 'Sát hạch', pages: [{ slug: 'sat-hach', label: 'Sát hạch', module: true }] },
     { label: 'Xe tập lái', pages: [{ slug: 'xe-tap-lai', label: 'Danh sách xe', module: true }, { slug: 'chi-phi-xe', label: 'Chi phí xe', module: true }, { slug: 'bao-duong-xe', label: 'Bảo dưỡng', module: true }] },
