@@ -100,9 +100,9 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     const hv = await notes('hoc_vien');
     expect(hv.map((x) => x.recipientId).sort()).toEqual([ids.a, ids.b, ids.d, ids.e].sort());   // C, F, G không nhận
     expect(hv.every((x) => x.notificationType === 'schedule' && x.title === 'Nhắc tiến độ học')).toBe(true);
-    expect(hv.find((x) => x.recipientId === ids.a)!.message).toMatch(/vắng 2 buổi lý thuyết liên tiếp/);
-    expect(hv.find((x) => x.recipientId === ids.e)!.message).toMatch(/Bạn còn thiếu: sa_hinh: còn 4 buổi\./);
-    expect(hv.find((x) => x.recipientId === ids.b)!.message).toMatch(/Bạn còn thiếu: duong_truong: còn 10 giờ\./);
+    expect(hv.find((x) => x.recipientId === ids.a)!.message).toMatch(/Vắng 2 buổi lý thuyết liên tiếp\./);
+    expect(hv.find((x) => x.recipientId === ids.e)!.message).toContain('Bạn còn thiếu:\n- sa_hinh: còn 4 buổi');
+    expect(hv.find((x) => x.recipientId === ids.b)!.message).toContain('Bạn còn thiếu:\n- duong_truong: còn 10 giờ');
     expect(hv.find((x) => x.recipientId === ids.a)!.message).not.toContain('Bạn còn thiếu');   // A đã đủ nội dung bắt buộc (chương trình rỗng)
     const own = await notes('sap_lich', ids.owner);
     expect(own).toHaveLength(1); expect(own[0].title).toBe('Học viên chậm tiến độ (3)'); expect(own[0].notificationType).toBe('progress_alert');
@@ -138,7 +138,7 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     expect(await notes('hoc_vien', ids.a)).toHaveLength(1);
     // thêm vấn đề mới cho B (hạ ngưỡng "lâu không học" xuống 3 ngày: B xong lý thuyết 10 ngày trước) → đổi nhóm vấn đề nên báo ngay
     expect(await svc.run(today(), { ...CFG, lauKhongHocDays: 3 })).toBeGreaterThanOrEqual(2);
-    const bMsgs = await notes('hoc_vien', ids.b); expect(bMsgs).toHaveLength(2); expect(bMsgs[1].message).toMatch(/chưa có lịch thực hành[\s\S]*ngày bạn chưa tham gia/);
+    const bMsgs = await notes('hoc_vien', ids.b); expect(bMsgs).toHaveLength(2); expect(bMsgs[1].message).toMatch(/chưa có lịch thực hành[\s\S]*ngày chưa tham gia/);
     expect(await notes('hoc_vien', ids.h)).toHaveLength(0);
   });
 
@@ -175,7 +175,7 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     expect(r1).toMatchObject({ ok: true, hv_id: ids.c.toString(36) }); expect(r1.ma_nguon).toMatch(/^prog-test-/); expect(r2.ma_nguon).not.toBe(r1.ma_nguon);
     const hv = await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', sourceKey: { startsWith: 'prog-test-hv-' } }, orderBy: { id: 'asc' } });
     expect(hv).toHaveLength(2); expect(hv.every((x) => x.recipientId === ids.c && x.notificationType === 'schedule' && x.title === 'Nhắc tiến độ học')).toBe(true);
-    expect(hv[0].message).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(hv[0].message).toMatch(/Bạn còn thiếu: duong_truong: còn 10 giờ\./);
+    expect(hv[0].message).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(hv[0].message).toContain('Bạn còn thiếu:\n- duong_truong: còn 10 giờ');
     const nv = await prisma.notification.findMany({ where: { recipientRole: 'sap_lich', recipientId: ids.owner, sourceKey: { startsWith: 'prog-test-nv-' } } });
     expect(nv).toHaveLength(2); expect(nv[0].title).toBe('Học viên chậm tiến độ (1)'); expect(nv[0].notificationType).toBe('progress_alert');
     expect(nv[0].message).toContain('HV Đúng Tiến Độ Test'); expect(nv[0].message).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(nv[0].message).toContain('còn thiếu: duong_truong: còn 10 giờ');

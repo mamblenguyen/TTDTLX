@@ -1,4 +1,5 @@
 /** Hàng đợi "Cần báo Zalo" – quy tắc thuần hàm: khi nào một thông báo cho học viên phải để người sắp lịch báo tay qua Zalo. */
+import { PROGRESS_ALERT_TITLE } from './progress-alert';
 import { zaloPhone } from './notify-delivery';
 
 /** Loại thông báo vào hàng đợi: lịch học (đặt/đổi/hủy), nhắc trước buổi học, nhắc học phí, nhắc hạn đóng đợt. */
@@ -44,7 +45,8 @@ export function mergeItems(old: QueueItem[], add: QueueItem): QueueItem[] {
 /** Nội dung gửi cho khách: một tin duy nhất gộp mọi thay đổi đang chờ. */
 export function composeZaloText(name: string, items: QueueItem[], center = ''): string {
   const who = (name || 'Anh/chị').trim();
-  const lines = items.map((x) => `• ${x.title}${x.message ? ': ' + x.message.replace(/\s+/g, ' ').trim() : ''}`);
+  // Tin tiến độ học giữ mỗi mục một hàng (thụt vào dưới tiêu đề); các tin khác nối thành một dòng như trước.
+  const lines = items.map((x) => x.title === PROGRESS_ALERT_TITLE && x.message ? `• ${x.title}:\n${x.message.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => '  ' + l).join('\n')}` : `• ${x.title}${x.message ? ': ' + x.message.replace(/\s+/g, ' ').trim() : ''}`);
   return [`Chào ${who}, ${center ? center + ' ' : 'trung tâm '}xin thông báo:`, ...lines, 'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!'].join('\n');
 }
 
