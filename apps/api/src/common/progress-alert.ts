@@ -85,12 +85,12 @@ export function remainText(p: { row: { ten: string; so_luong: number; don_vi: st
 const cut = (xs: string[], max: number, sep: string) => xs.slice(0, max).join(sep) + (xs.length > max ? `… (+${xs.length - max})` : '');
 
 /**
- * Tin gửi học viên, mỗi mục một hàng: các vấn đề (gạch đầu dòng), rồi "Bạn còn thiếu:" với mỗi nội dung còn thiếu một hàng (tối đa 6).
+ * Tin gửi học viên, mỗi mục một hàng: các vấn đề (không dùng dấu đầu dòng), rồi "Bạn còn thiếu:" với mỗi nội dung còn thiếu một hàng (tối đa 6).
  * Không có lời chào: tiêu đề tin là "Nhắc tiến độ học"; khi gộp vào tin Zalo thì lời chào do bản gộp thêm. `name` giữ lại cho tương thích.
  */
 export function studentAlertText(_name: string, issues: AlertIssue[], thieu: string[] = []): string {
   const more = thieu.length > 6 ? [`- … và ${thieu.length - 6} mục khác`] : [];
-  return [...issues.map((i) => `• ${i.student}`), ...(thieu.length ? ['', 'Bạn còn thiếu:', ...thieu.slice(0, 6).map((x) => `- ${x}`), ...more] : []), '', 'Hãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
+  return [...issues.map((i) => i.student), ...(thieu.length ? ['', 'Bạn còn thiếu:', ...thieu.slice(0, 6).map((x) => `- ${x}`), ...more] : []), '', 'Hãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
 }
 
 export interface DigestItem { name: string; code: string; issues: AlertIssue[]; thieu?: string[] }
