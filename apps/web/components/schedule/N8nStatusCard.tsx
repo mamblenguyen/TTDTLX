@@ -10,7 +10,7 @@ const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)
 
 /** Cài đặt → n8n: tình trạng tin theo ngày. Bấm một con số để xem học viên (nhân viên gửi tay khi cần). */
 export function N8nStatusCard() {
-  const [ngay, setNgay] = useState(today()), [data, setData] = useState<{ tong_zbs: number; loai: Loai[] } | null>(null), [pick, setPick] = useState<{ ma: string; tt: string } | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [ngay, setNgay] = useState(today()), [data, setData] = useState<{ tong_zbs: number; don_gia_zbs: number; tong_tien_zbs: number; loai: Loai[] } | null>(null), [pick, setPick] = useState<{ ma: string; tt: string } | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const load = useCallback(async (d: string) => {
     setBusy(true); setErr(''); setPick(null);
     const r = await fetch(`/api/n8n-tinh-trang?ngay=${encodeURIComponent(d)}`, { cache: 'no-store' }), j = await r.json().catch(() => ({}));
@@ -29,7 +29,7 @@ export function N8nStatusCard() {
       {err ? <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">{err}</div> : null}
       {data ? (
         <>
-          <p className="mb-2 mt-0 text-sm font-semibold text-slate-700">Tin ZBS tốn phí trong ngày: {data.tong_zbs}{busy ? ' (đang tải…)' : ''}</p>
+          <p className="mb-2 mt-0 text-sm font-semibold text-slate-700">Tin ZBS tốn phí trong ngày: {data.tong_zbs} (ước tính {data.tong_tien_zbs.toLocaleString('vi-VN')} đ, đơn giá {data.don_gia_zbs} đ/tin){busy ? ' (đang tải…)' : ''}</p>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-[13px]">
               <thead><tr className="border-b border-slate-200 text-slate-600"><th className="py-1.5 pr-3">Loại tin</th>{COLS.map(([k, l]) => <th key={k} className="px-2 py-1.5 text-center">{l}</th>)}</tr></thead>

@@ -120,7 +120,7 @@ export class N8nExtraService {
       const hv = hvIdOf(s.id);
       return { ma_viec: `${loai}:${hv}:${code}`, loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: s.fullName, sdt: s.phone ?? '', zalo_id: zaloBy.get(s.id) ?? '', hang: hangLabel(s.licenseClass, courses.get(s.courseId ?? 0)), lan: 1, du_lieu };
     };
-    const sent = async (codes: string[]) => (codes.length ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: codes } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>());
+    const sent = async (codes: string[]) => (codes.length ? new Set((await this.prisma.n8nJob.findMany({ where: { OR: [{ ok: true }, { channel: 'bo_qua' }], jobCode: { in: codes } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>());   // bo_qua của việc báo một lần = đã xử lý xong
 
     if (want('bao_lich_thi')) {
       const exams = await this.prisma.examSession.findMany({ where: { examDate: { gte: dateToDb(ngay) } }, orderBy: { id: 'asc' } }), cand: { sid: number; code: string; du: Record<string, unknown> }[] = [];

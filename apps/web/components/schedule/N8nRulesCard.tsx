@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
 interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
 const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
@@ -15,6 +15,7 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
     { k: 'treoGioSauLyThuyetNgay', label: 'Hỏi treo giờ cho học viên KHÔNG học sân thô: sau buổi lý thuyết đầu (ngày)', hint: 'Học viên không đăng ký sân thô (nâng hạng…) được hỏi đủ 120 giờ treo giờ sau số ngày này kể từ buổi lý thuyết đầu. Mặc định 30.', min: 0, max: 180 },
     { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
     { k: 'boQuaNgay', label: 'Việc n8n báo "bỏ qua": không trả lại trong (ngày)', hint: 'Hết số ngày này, nếu học viên vẫn đúng điều kiện thì việc được tạo lại.', min: 1, max: 60 },
+    { k: 'giaZbs', label: 'Đơn giá một tin ZBS (đồng) để ước tính chi phí', hint: 'Chỉ dùng để tính số tiền ở "Tình trạng tin theo ngày".', min: 0, max: 5000 },
     { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
   ] },
   { title: 'Hỏi tài khoản học online treo giờ', note: 'Việc hỏi học viên đã có tài khoản trên website học TREO GIỜ do Bộ cấp chưa (khác lý thuyết online với giáo viên qua Zoom). Bật và nhập link ở khối bên dưới.', fields: [
@@ -87,7 +88,7 @@ export function N8nRulesCard() {
           </div>
           <p className="-mt-1 mb-0 text-xs font-normal text-slate-500 sm:col-span-2">Chọn link đang dùng: tin gửi học viên dùng link này, link còn lại gửi kèm cho n8n để ghi thêm nếu cần. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên. Nhập đủ <b>http://</b> hoặc <b>https://</b>. Tin đã gửi không tự đổi link khi anh đổi lựa chọn.</p>
           <label className="block text-[13px] font-bold text-slate-700">Mật khẩu mặc định gửi kèm tin
-            <input type="text" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} className={`${input} mt-1 font-normal`} />
+            <input type="password" autoComplete="new-password" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} placeholder="Đã lưu. Để trống = giữ nguyên, nhập để đổi" className={`${input} mt-1 font-normal`} />
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Tên đăng nhập trên website của Bộ là số CCCD trong hồ sơ học viên (hồ sơ chưa có CCCD thì tin không có tên đăng nhập).</span></label>
           <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)
             <input type="text" value={tk.chiHoSo} onChange={(e) => setTk({ ...tk, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên đủ điều kiện" className={`${input} mt-1 font-normal`} />

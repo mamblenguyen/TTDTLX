@@ -127,3 +127,80 @@ describe('B3: tình trạng tin theo ngày (CMS)', () => {
     await n8n().get('/api/n8n-tinh-trang').expect(401);
   });
 });
+
+describe('C1 + C3: loaiBat đủ mã, bo_qua chuyển sang việc kế tiếp', () => {
+  it('GET /api/n8n-rules có đủ mã mới và KHÔNG trả mật khẩu; để trống khi lưu thì giữ mật khẩu cũ', async () => {
+    const r = (await admin.get('/api/n8n-rules').expect(200)).body;
+    expect(Object.keys(r.loaiBat)).toEqual(expect.arrayContaining(['hoi_tk_treo_gio', 'canh_bao_tien_do', 'buoi_ly_thuyet', 'buoi_san_tho']));
+    expect(r.tkTreoGio.matKhau).toBe(''); expect(r.tkTreoGio.coMatKhau).toBe(true);
+    await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: false, link: 'https://hoc.example.vn/a', matKhau: 'Mk-moi-77', dangDung: 1 } }).expect(200);
+    await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: false, link: 'https://hoc.example.vn/a', matKhau: '', dangDung: 1 } }).expect(200);
+    const ntk = JSON.parse(JSON.stringify((await admin.get('/api/n8n-rules').expect(200)).body));
+    expect(JSON.stringify(ntk)).not.toContain('Mk-moi-77');
+    const row = await prisma.dataVersion.findFirst({ where: { moduleName: 'option:n8n_tk_treo_gio' }, orderBy: { id: 'desc' } });
+    expect((row!.snapshot as any).matKhau).toBe('Mk-moi-77');
+  });
+  it('bo_qua một việc: học viên nhận việc xếp kế tiếp (sa hình → cảm ứng); loại đang tắt thì không bị chọn', async () => {
+    ids.course2 = (await prisma.course.create({ data: { title: 'B (sa hình + cảm ứng)', licenseClass: 'B', curriculum: [
+      { id: 'sh', ten: 'Sa hình', loai: 'sa_hinh', so_luong: 2, don_vi: 'buoi', bat_buoc: true },
+      { id: 'cu', ten: 'Cảm ứng', loai: 'cam_ung', so_luong: 2, don_vi: 'gio', bat_buoc: true },
+    ] as any } })).id;
+    ids.sh = (await prisma.student.create({ data: { fullName: 'HV Sa Hình Cảm Ứng', status: 'Đang học', licenseClass: 'B', courseId: ids.course2, phone: '0955000006', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) } } } })).id;
+    expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')).toHaveLength(0);   // loại mới mặc định tắt
+    await setBat({ moi_sa_hinh: true, moi_cam_ung: true });
+    const a = mine(await jobs(), ids.sh);
+    expect(a).toHaveLength(1); expect(a[0].loai).toBe('moi_sa_hinh');
+    expect(a[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 }); expect(a[0].du_lieu.link).toMatch(/dang-ky-sa-hinh\?t=/);
+    await daGui({ request_id: rid(), ma_viec: a[0].ma_viec, hv_id: a[0].hv_id, trang_thai: 'bo_qua', ly_do: 'khong_co_zalo' }).expect(200);
+    const b = mine(await jobs(), ids.sh);
+    expect(b).toHaveLength(1); expect(b[0].loai).toBe('moi_cam_ung');
+    expect(b[0].du_lieu).toMatchObject({ gio_da_hoc: 0, gio_can: 2 }); expect(b[0].du_lieu.link).toMatch(/dang-ky-sa-hinh\?t=/);
+    await setBat({ moi_cam_ung: false });
+    expect(mine(await jobs(), ids.sh)).toHaveLength(0);   // sa hình đang bị bỏ qua, cảm ứng đang tắt
+    await setBat({ moi_sa_hinh: false });
+  });
+  it('tắt hoi_tk_treo_gio thì không còn việc loại đó (dù tkTreoGio bật)', async () => {
+    const LINK = 'https://hoc.example.vn/a';
+    await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: true, link: LINK, dangDung: 1, chiHoSo: '' }, loaiBat: { hoi_tk_treo_gio: false } }).expect(200);
+    expect((await jobs()).viec.filter((v) => v.loai === 'hoi_tk_treo_gio')).toHaveLength(0);
+    expect((await get('/api/n8n/viec-can-nhan').expect(200)).body.loai_tat).toContain('hoi_tk_treo_gio');
+    await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: false, link: LINK, dangDung: 1 }, loaiBat: { hoi_tk_treo_gio: true } }).expect(200);
+  });
+});
+
+describe('C2 + C6: kết quả thi, nhắc qua app', () => {
+  it('ket_qua_thi: chỉ kết quả mới sau khi bật (trong 3 ngày); kết quả cũ không gửi bù; báo bo_qua thì xong luôn', async () => {
+    const ex = await prisma.examSession.create({ data: { examDate: dateToDb(nowVN().date), location: 'Sân thi B', data: { hoc_vien_ids: [ids.xong, ids.bang], exam_parts: ['ly_thuyet'], loai_thi: 'sat_hach' } } });
+    const old = await prisma.examResult.create({ data: { examSessionId: ex.id, studentId: ids.bang, overallResult: 'khong_dat', attemptNo: 1, data: { exam_parts: ['ly_thuyet'], ly_thuyet: 'khong_dat' } as any } });
+    await new Promise((r) => setTimeout(r, 30));
+    await setBat({ ket_qua_thi: true });
+    expect(mine(await jobs(), ids.bang, 'ket_qua_thi')).toHaveLength(0);   // tạo trước lúc bật
+    await new Promise((r) => setTimeout(r, 30));
+    const res = await prisma.examResult.create({ data: { examSessionId: ex.id, studentId: ids.xong, overallResult: 'khong_dat', attemptNo: 2, data: { exam_parts: ['ly_thuyet'], ly_thuyet: 'khong_dat' } as any } });
+    const j = mine(await jobs(), ids.xong, 'ket_qua_thi');
+    expect(j).toHaveLength(1); expect(j[0]).toMatchObject({ ma_viec: `ket_qua_thi:${ids.xong.toString(36)}:r${res.id}`, du_lieu: { lan_thi: 2, ket_qua: 'khong_dat', loai_thi: 'sat_hach' } });
+    expect(j[0].du_lieu.noi_dung_rot.length).toBe(1);
+    await daGui({ request_id: rid(), ma_viec: j[0].ma_viec, hv_id: j[0].hv_id, trang_thai: 'bo_qua', ly_do: 'tat_trong_n8n' }).expect(200);
+    await prisma.n8nJob.update({ where: { jobCode: j[0].ma_viec }, data: { sentAt: new Date(Date.now() - 30 * 86400e3) } });
+    expect(mine(await jobs(), ids.xong, 'ket_qua_thi')).toHaveLength(0);   // việc báo một lần: bo_qua = đã xử lý, không trả lại sau 7 ngày
+    await prisma.examResult.update({ where: { id: res.id }, data: { updatedAt: new Date(Date.now() - 5 * 86400e3) } }).catch(() => undefined);
+    await prisma.examResult.delete({ where: { id: old.id } });
+    await setBat({ ket_qua_thi: false });
+  });
+  it('da_nhac_qua_app: true khi học viên đã được nhắc qua ứng dụng cho đúng buổi, false khi chưa; buổi sân thô tắt thì API 6 không trả', async () => {
+    const ngay = addDays(nowVN().date, 3);
+    const s = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: dateToDb(ngay), startTime: '08:00', endTime: '10:00', studentId: ids.xong, location: 'Sân thô A' } });
+    const s2 = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: dateToDb(ngay), startTime: '10:30', endTime: '12:00', studentId: ids.sh, location: 'Sân thô A' } });
+    const rows = async () => (await get(`/api/n8n/buoi-hoc?ngay=${ngay}`).expect(200)).body.buoi as any[];
+    let b = await rows();
+    expect(b.find((x) => x.hv_id === ids.xong.toString(36))).toMatchObject({ loai: 'san_tho', da_nhac_qua_app: false });
+    await prisma.notificationDelivery.create({ data: { recipientRole: 'hoc_vien', recipientId: ids.xong, notificationType: 'reminder', channel: 'push', status: 'sent', title: 'Nhắc', sourceKey: `reminder-${s.id}-${'a'.repeat(32)}-hv-${ids.xong}` } });
+    b = await rows();
+    expect(b.find((x) => x.hv_id === ids.xong.toString(36))!.da_nhac_qua_app).toBe(true);
+    expect(b.find((x) => x.hv_id === ids.sh.toString(36))!.da_nhac_qua_app).toBe(false);   // buổi khác, chưa nhắc
+    await setBat({ buoi_san_tho: false });
+    expect(await rows()).toEqual([]);
+    await setBat({ buoi_san_tho: true });
+    await prisma.session.deleteMany({ where: { id: { in: [s.id, s2.id] } } });
+  });
+});
