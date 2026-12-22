@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotifyService } from '../common/notify.service';
@@ -79,6 +79,33 @@ export class ProgressAlertService {
   async preview(c: ProgressAlertConfig, today = nowVN().date) {
     const list = await this.collect(today, c), state = await this.state(), bucket = alertBucket(today, c.lapLaiDays);
     return { today, enabled: c.enabled, chiHoSo: c.chiHoSo, total: list.length, items: list.map((x) => ({ id: x.id, name: x.name, code: x.code, owner: x.ownerName, issues: x.issues.map((i) => i.staff), thieu: x.thieu, daBao: this.sent(state, x, bucket) })) };
+  }
+
+  private testSeq = 0;
+  /**
+   * Gửi thử: với MỖI hồ sơ trong "Chỉ áp cho hồ sơ" (tối đa 3) tạo ngay một tin "Nhắc tiến độ học" cho học viên và một tin gộp cho người phụ trách,
+   * bỏ qua 5 tiêu chí (nội dung "(THỬ)…"; dòng "còn thiếu" lấy số liệu thật). Tin đi đúng các kênh như tin thật. KHÔNG ghi trạng thái chống báo trùng
+   * của lần chạy thật; mỗi lần bấm một mã nguồn khác. Tôn trọng công tắc báo học viên / báo người phụ trách. Ô trống thì từ chối (không bao giờ gửi thử cho mọi học viên).
+   */
+  async sendTest(c: ProgressAlertConfig) {
+    const ids = parseHvIds(c.chiHoSo).map((x) => parseInt(x, 36)).filter((n) => Number.isFinite(n) && n > 0);
+    if (!c.chiHoSo.trim() || !ids.length) throw new BadRequestException('Cần điền và lưu "Chỉ áp cho hồ sơ" trước khi gửi thử (không gửi thử cho mọi học viên).');
+    if (ids.length > 3) throw new BadRequestException('Gửi thử tối đa 3 hồ sơ mỗi lần. Hãy rút gọn "Chỉ áp cho hồ sơ".');
+    const students = await this.prisma.student.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' }, select: { id: true, fullName: true, profileCode: true, status: true, ownerId: true } });
+    if (!students.length) throw new NotFoundException('Không tìm thấy hồ sơ nào trong "Chỉ áp cho hồ sơ".');
+    const stamp = `${Date.now().toString(36)}${(++this.testSeq).toString(36)}`, thu: AlertIssue = { kind: 'thu', student: '(THỬ) kiểm tra luồng cảnh báo', staff: '(THỬ) kiểm tra luồng cảnh báo' };
+    const ketQua: { hv_id: string; hoc_vien: string; nguoi_phu_trach: string }[] = [];
+    for (const s of students) {
+      const thieu = ((await this.progress.forStudent(s.id))?.items ?? []).filter((p) => p.row.bat_buoc && p.tracked && !p.ok).map(remainText);
+      let hv = 'tắt (không báo học viên)', nv = 'tắt (không báo người phụ trách)';
+      if (c.baoHocVien) hv = !studentCanBeReminded(s.status) ? `bỏ qua (trạng thái "${s.status}")` : (await this.notify.send('hoc_vien', s.id, 'schedule', 'Nhắc tiến độ học', studentAlertText(s.fullName, [thu], thieu), `prog-test-hv-${s.id}-${stamp}`).catch(() => false)) ? 'đã tạo' : 'không tạo được';
+      if (c.baoNhanVien) {
+        const role = s.ownerId ? 'sap_lich' : 'admin', rid = s.ownerId ?? 0;
+        nv = (await this.notify.send(role, rid, 'progress_alert', 'Học viên chậm tiến độ (1)', staffDigestText([{ name: s.fullName, code: s.profileCode ?? '', issues: [thu], thieu }]), `prog-test-nv-${role}-${rid}-${s.id}-${stamp}`).catch(() => false)) ? (s.ownerId ? 'đã tạo' : 'đã tạo (về quản trị)') : 'không tạo được';
+      }
+      ketQua.push({ hv_id: s.id.toString(36), hoc_vien: hv, nguoi_phu_trach: nv });
+    }
+    return { ok: true, hv_id: ketQua[0].hv_id, ma_nguon: `prog-test-${stamp}`, ket_qua: ketQua };
   }
 
   private async state(): Promise<Record<string, { sig: string; b: number }>> {

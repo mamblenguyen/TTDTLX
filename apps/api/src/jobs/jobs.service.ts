@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, OnApplicationBootstrap, OnApplicationShutdown, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, OnApplicationBootstrap, OnApplicationShutdown, Post, Put } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotifyService } from '../common/notify.service';
 import { SettingsService } from '../common/settings.service';
@@ -214,6 +214,12 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 export class NotifyScheduleController {
   constructor(private jobs: JobsService, private audit: AuditService, private alerts: ProgressAlertService) {}
   /** Xem trước (chỉ đọc): học viên đang chậm tiến độ theo các ngưỡng đã lưu, để biết sẽ báo cho ai trước khi bật. */
+  /** Gửi thử (xem ProgressAlertService.sendTest): chỉ cho các hồ sơ trong "Chỉ áp cho hồ sơ" đã lưu; ô trống thì từ chối. */
+  @Post('progress-test') @StaffOnly() @Access('cai-dat') async progressTest(@CurrentUser() u: AuthUser) {
+    const r = await this.alerts.sendTest((await this.jobs.scheduleConfig()).progressAlert);
+    await this.audit.log(u, 'config', 'cai-dat-lich-gui', 0, 'Gửi thử cảnh báo tiến độ').catch(() => undefined);
+    return r;
+  }
   @Get('progress-preview') @StaffOnly() @Access('cai-dat') async progressPreview() { return this.alerts.preview((await this.jobs.scheduleConfig()).progressAlert); }
   @Get() @StaffOnly() @Access('cai-dat') async get() { return { config: await this.jobs.scheduleConfig(), labels: JOB_LABEL }; }
   @Put() @StaffOnly() @Access('cai-dat') async save(@CurrentUser() u: AuthUser, @Body() b: any) {

@@ -7,8 +7,16 @@ interface Item { id: number; name: string; code: string; owner: string; issues: 
 interface Preview { today: string; enabled: boolean; chiHoSo?: string; total: number; items: Item[] }
 
 /** Xem trước (chỉ đọc, không gửi gì): học viên đang chậm tiến độ theo các ngưỡng ĐÃ LƯU. Dùng trước khi bật cảnh báo. */
-export function ProgressAlertPreview() {
-  const [data, setData] = useState<Preview | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+export function ProgressAlertPreview({ chiHoSo = '' }: { chiHoSo?: string }) {
+  const [data, setData] = useState<Preview | null>(null), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [ask, setAsk] = useState(false), [sent, setSent] = useState<string[]>([]);
+  const locked = !chiHoSo.trim();
+  async function sendTest() {
+    setBusy(true); setErr(''); setSent([]); setAsk(false);
+    const r = await fetch('/api/notify-schedule/progress-test', { method: 'POST' }), j = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { setErr(j.message || 'Chưa gửi thử được.'); return; }
+    setSent((j.ket_qua as { hv_id: string; hoc_vien: string; nguoi_phu_trach: string }[]).map((x) => `Hồ sơ ${x.hv_id}: học viên ${x.hoc_vien}; người phụ trách ${x.nguoi_phu_trach}`).concat(`Mã nguồn: ${j.ma_nguon}`));
+  }
   async function load() {
     setBusy(true); setErr('');
     const r = await fetch('/api/notify-schedule/progress-preview', { cache: 'no-store' });
@@ -22,6 +30,12 @@ export function ProgressAlertPreview() {
         <Button type="button" size="sm" variant="secondary" onClick={load} disabled={busy}>{busy ? 'Đang kiểm tra…' : 'Xem trước học viên đang chậm tiến độ'}</Button>
         <span className="text-xs text-slate-500">Chỉ xem, không gửi tin. Tính theo các ngưỡng đã lưu (bấm "Lưu lịch gửi" trước nếu vừa đổi).</span>
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2">
+        {ask ? <><span className="text-[13px]">Gửi thử THẬT cho hồ sơ <strong>{chiHoSo}</strong> (học viên và người phụ trách sẽ nhận tin)?</span><Button type="button" size="sm" onClick={sendTest} disabled={busy}>Xác nhận gửi thử</Button><Button type="button" size="sm" variant="secondary" onClick={() => setAsk(false)}>Hủy</Button></>
+          : <Button type="button" size="sm" variant="secondary" onClick={() => setAsk(true)} disabled={busy || locked}>Gửi thử cảnh báo tiến độ</Button>}
+        <span className="text-xs text-slate-500">{locked ? 'Cần điền và lưu "Chỉ áp cho hồ sơ" mới gửi thử được (không bao giờ gửi thử cho mọi học viên). ' : ''}Tạo ngay một tin thử cho đúng các hồ sơ đã lưu ở ô đó (tối đa 3), bỏ qua tiêu chí; không ảnh hưởng chống báo trùng.</span>
+      </div>
+      {sent.length ? <ul role="status" className="mb-0 mt-2 list-none space-y-0.5 rounded border border-emerald-200 bg-emerald-50 p-2 text-[13px] text-emerald-900">{sent.map((x) => <li key={x}>{x}</li>)}</ul> : null}
       {err ? <p role="alert" className="mb-0 mt-2 text-red-700">{err}</p> : null}
       {data ? (
         <div className="mt-2">

@@ -164,6 +164,58 @@ describe('Cảnh báo học viên chậm tiến độ', () => {
     await admin.put('/api/notify-schedule').send({ ...cur }).expect(200);
   });
 
+  it('gửi thử: ô trống bị khóa; có hồ sơ thì tạo ngay tin học viên và tin người phụ trách (bỏ qua tiêu chí), mỗi lần một mã, không đụng chống báo trùng, tôn trọng công tắc', async () => {
+    await resetState(); await clearNotes();
+    expect(() => svc.sendTest({ ...CFG, chiHoSo: '' })).rejects.toThrow('Chỉ áp cho hồ sơ');
+    await expect(svc.sendTest({ ...CFG, chiHoSo: '!!!' })).rejects.toThrow();
+    await expect(svc.sendTest({ ...CFG, chiHoSo: 'zzzzzz' })).rejects.toThrow('Không tìm thấy');
+    await expect(svc.sendTest({ ...CFG, chiHoSo: [ids.a, ids.b, ids.c, ids.d].map((x) => x.toString(36)).join(',') })).rejects.toThrow('tối đa 3');
+    const only = { ...CFG, chiHoSo: ids.c.toString(36) };   // C đúng tiến độ: vẫn gửi thử được vì bỏ qua tiêu chí
+    const r1 = await svc.sendTest(only), r2 = await svc.sendTest(only);
+    expect(r1).toMatchObject({ ok: true, hv_id: ids.c.toString(36) }); expect(r1.ma_nguon).toMatch(/^prog-test-/); expect(r2.ma_nguon).not.toBe(r1.ma_nguon);
+    const hv = await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', sourceKey: { startsWith: 'prog-test-hv-' } }, orderBy: { id: 'asc' } });
+    expect(hv).toHaveLength(2); expect(hv.every((x) => x.recipientId === ids.c && x.notificationType === 'schedule' && x.title === 'Nhắc tiến độ học')).toBe(true);
+    expect(hv[0].message).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(hv[0].message).toMatch(/Bạn còn thiếu: duong_truong: còn 10 giờ\./);
+    const nv = await prisma.notification.findMany({ where: { recipientRole: 'sap_lich', recipientId: ids.owner, sourceKey: { startsWith: 'prog-test-nv-' } } });
+    expect(nv).toHaveLength(2); expect(nv[0].title).toBe('Học viên chậm tiến độ (1)'); expect(nv[0].notificationType).toBe('progress_alert');
+    expect(nv[0].message).toContain('HV Đúng Tiến Độ Test'); expect(nv[0].message).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(nv[0].message).toContain('còn thiếu: duong_truong: còn 10 giờ');
+    expect(JSON.stringify(await settings.get('progress_alert_state', null))).toBe(JSON.stringify({ entries: {} }));   // không ghi trạng thái chống báo trùng
+    // lần chạy thật cho A không bị ảnh hưởng bởi tin thử
+    await svc.sendTest({ ...CFG, chiHoSo: ids.a.toString(36) });
+    expect(await svc.run(today(), { ...CFG, chiHoSo: ids.a.toString(36) })).toBe(2);
+    expect((await prisma.notification.findMany({ where: { recipientRole: 'hoc_vien', recipientId: ids.a } })).map((x) => (x.sourceKey ?? '').startsWith('prog-test-') ? 'thu' : 'that').sort()).toEqual(['that', 'thu']);
+    // công tắc: tắt báo học viên thì chỉ tạo tin nhân viên; hồ sơ nghỉ thì bỏ qua học viên
+    await clearNotes();
+    const x = await svc.sendTest({ ...CFG, chiHoSo: ids.a.toString(36), baoHocVien: false });
+    expect(x.ket_qua[0]).toMatchObject({ hoc_vien: 'tắt (không báo học viên)', nguoi_phu_trach: 'đã tạo' });
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', sourceKey: { startsWith: 'prog-test-' } } })).toBe(0);
+    const y = await svc.sendTest({ ...CFG, chiHoSo: ids.f.toString(36), baoNhanVien: false });
+    expect(y.ket_qua[0].hoc_vien).toContain('bỏ qua'); expect(y.ket_qua[0].nguoi_phu_trach).toContain('tắt');
+    // học viên không có người phụ trách: tin về quản trị
+    const d = await svc.sendTest({ ...CFG, chiHoSo: ids.d.toString(36) });
+    expect(d.ket_qua[0].nguoi_phu_trach).toBe('đã tạo (về quản trị)'); expect(await prisma.notification.count({ where: { recipientRole: 'admin', recipientId: 0, sourceKey: { startsWith: 'prog-test-nv-admin-' } } })).toBe(1);
+  });
+
+  it('API gửi thử: cần đăng nhập và quyền Cài đặt; ô trống trả 400; có ô thì trả {ok, hv_id, ma_nguon}', async () => {
+    await clearNotes();
+    const admin = request.agent(app.getHttpServer());
+    await request(app.getHttpServer()).post('/api/notify-schedule/progress-test').expect(401);
+    await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    const cur = (await admin.get('/api/notify-schedule').expect(200)).body.config;
+    await admin.put('/api/notify-schedule').send({ ...cur, progressAlert: { ...cur.progressAlert, chiHoSo: '' } }).expect(200);
+    const empty = await admin.post('/api/notify-schedule/progress-test');
+    expect(empty.status).toBe(400); expect(String(empty.body.message)).toContain('Chỉ áp cho hồ sơ');
+    await admin.put('/api/notify-schedule').send({ ...cur, progressAlert: { ...cur.progressAlert, chiHoSo: ids.a.toString(36) } }).expect(200);
+    const ok = await admin.post('/api/notify-schedule/progress-test').expect(201);
+    expect(ok.body).toMatchObject({ ok: true, hv_id: ids.a.toString(36) }); expect(ok.body.ma_nguon).toMatch(/^prog-test-/);
+    expect(await prisma.notification.count({ where: { sourceKey: { startsWith: 'prog-test-' } } })).toBe(2);
+    const stu = request.agent(app.getHttpServer());
+    await prisma.account.create({ data: { username: 'hv_prog_test', passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: ids.c } });
+    await stu.post('/api/auth/login').send({ username: 'hv_prog_test', password: PW }).expect(200);
+    await stu.post('/api/notify-schedule/progress-test').expect(403);
+    await admin.put('/api/notify-schedule').send({ ...cur }).expect(200);
+  });
+
   it('công tắc riêng: chỉ báo nhân viên / chỉ báo học viên', async () => {
     await resetState(); await clearNotes();
     expect(await svc.run(today(), { ...CFG, baoHocVien: false })).toBe(2);
