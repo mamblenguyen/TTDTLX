@@ -9,6 +9,7 @@ import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { PanelTabs } from '@/components/ui/PanelTabs';
 import { ProgressAlertPreview } from '@/components/schedule/ProgressAlertPreview';
+import { TestEnvCard } from '@/components/schedule/TestEnvCard';
 import { requirePage } from '@/lib/guard';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
@@ -136,6 +137,7 @@ export default async function SettingsPage() {
       </div>
 
       <div data-panel="lich" hidden={DEF !== 'lich'}>
+      <TestEnvCard />
       {g ? (
         <Card className="mb-5">
           <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch gửi thông báo tự động</h2>
