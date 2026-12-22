@@ -54,6 +54,21 @@ export const normalizeGiaZbsLoai = (raw: unknown): Record<string, number> => {
   return out;
 };
 
+/** Học viên tự hủy / tự đổi buổi qua Zalo (n8n). Mặc định TẮT; `chiHoSo` trống = mọi học viên. */
+export interface TuHuyDoi { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
+export const TU_HUY_LOAI = ['dat', 'san_tho', 'sa_hinh', 'cam_ung'] as const;
+export const TU_HUY_DOI_DEFAULT: TuHuyDoi = { bat: false, loaiDuocHuy: [...TU_HUY_LOAI], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
+export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, d = TU_HUY_DOI_DEFAULT;
+  const loai = Array.isArray(r.loaiDuocHuy) ? [...new Set(r.loaiDuocHuy.map(String))].filter((x) => (TU_HUY_LOAI as readonly string[]).includes(x as string)) as string[] : d.loaiDuocHuy;
+  const ids = String(r.chiHoSo ?? d.chiHoSo).split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^[0-9a-z]{1,10}$/.test(x));
+  return {
+    bat: r.bat === true || r.bat === 'true', loaiDuocHuy: loai,
+    huyTruocGio: clampInt(r.huyTruocGio, d.huyTruocGio, 0, 168), soLanHuy: clampInt(r.soLanHuy, d.soLanHuy, 0, 50), soLanDoi: clampInt(r.soLanDoi, d.soLanDoi, 0, 50), doiTrongNgay: clampInt(r.doiTrongNgay, d.doiTrongNgay, 1, 30),
+    chiHoSo: r.chiHoSo === undefined ? d.chiHoSo : [...new Set(ids)].join(','),
+  };
+};
+
 export const N8N_RULES = {
   /** Nhắc lại sau bao nhiêu ngày kể từ lần gửi thành công gần nhất. */
   remindEveryDays: 3,
@@ -79,6 +94,8 @@ export const N8N_RULES = {
   kenhGui: normalizeKenhGui(null),
   /** Giá ZBS ước tính theo loại (đồng/tin). */
   giaZbsLoai: normalizeGiaZbsLoai(null),
+  /** Học viên tự hủy / tự đổi buổi qua Zalo. */
+  tuHuyDoi: { ...TU_HUY_DOI_DEFAULT } as TuHuyDoi,
   /** Công tắc từng loại việc / buổi. */
   loaiBat: { ...LOAI_BAT_DEFAULT } as Record<string, boolean>,
   /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
@@ -97,7 +114,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
-    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
+    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
     batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
   };
 }
