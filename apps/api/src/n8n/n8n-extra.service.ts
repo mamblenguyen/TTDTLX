@@ -120,7 +120,7 @@ export class N8nExtraService {
       const hv = hvIdOf(s.id);
       return { ma_viec: `${loai}:${hv}:${code}`, loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: s.fullName, sdt: s.phone ?? '', zalo_id: zaloBy.get(s.id) ?? '', hang: hangLabel(s.licenseClass, courses.get(s.courseId ?? 0)), lan: 1, du_lieu };
     };
-    const sent = async (codes: string[]) => (codes.length ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: codes } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>());
+    const sent = async (codes: string[]) => (codes.length ? new Set((await this.prisma.n8nJob.findMany({ where: { OR: [{ ok: true }, { channel: 'bo_qua' }], jobCode: { in: codes } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>());   // bo_qua của việc báo một lần = đã xử lý xong
 
     if (want('bao_lich_thi')) {
       const exams = await this.prisma.examSession.findMany({ where: { examDate: { gte: dateToDb(ngay) } }, orderBy: { id: 'asc' } }), cand: { sid: number; code: string; du: Record<string, unknown> }[] = [];
@@ -133,7 +133,7 @@ export class N8nExtraService {
       for (const c of cand) { if (done.has(`bao_lich_thi:${hvIdOf(c.sid)}:${c.code}`)) continue; const r = await base(c.sid, 'bao_lich_thi', c.code, c.du); if (r) rows.push(r); }
     }
     if (want('ket_qua_thi')) {
-      const since = new Date(Date.now() - 3 * 86400e3), results = await this.prisma.examResult.findMany({ where: { updatedAt: { gte: since } }, orderBy: { id: 'asc' } });
+      const since = new Date(Math.max(Date.now() - 3 * 86400e3, rules.batTu.ket_qua_thi ? Date.parse(rules.batTu.ket_qua_thi) : 0)), results = await this.prisma.examResult.findMany({ where: { updatedAt: { gte: since } }, orderBy: { id: 'asc' } });
       const sessions = new Map((await this.prisma.examSession.findMany({ where: { id: { in: [...new Set(results.map((r) => r.examSessionId))] } } })).map((e) => [e.id, e]));
       const done = await sent(results.map((r) => `ket_qua_thi:${hvIdOf(r.studentId)}:r${r.id}`));
       for (const r of results) {
@@ -147,7 +147,9 @@ export class N8nExtraService {
     if (want('nhan_bang')) {
       const ve = await this.prisma.student.findMany({ where: { data: { path: '$.bang.ve', equals: true } }, select: { id: true, data: true } });
       const done = await sent(ve.map((s) => `nhan_bang:${hvIdOf(s.id)}:1`));
+      const from = rules.batTu.nhan_bang ? Date.parse(rules.batTu.nhan_bang) : 0;
       for (const s of ve) {
+        if (from && !(Date.parse(String(dataOf(s).bang?.at ?? '')) >= from)) continue;   // bằng đã báo về trước khi bật loại này: không gửi bù
         if (done.has(`nhan_bang:${hvIdOf(s.id)}:1`)) continue;
         const b = dataOf(s).bang ?? {}, row = await base(s.id, 'nhan_bang', '1', { ngay_nhan_tu: isDate(String(b.nhanTu ?? '')) ? String(b.nhanTu) : '', dia_diem: String(b.diaDiem ?? ''), giay_to_mang_theo: Array.isArray(b.giayTo) && b.giayTo.length ? b.giayTo : GIAY_TO_BANG_MAC_DINH });
         if (row) rows.push(row);

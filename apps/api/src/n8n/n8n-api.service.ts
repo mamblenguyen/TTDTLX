@@ -78,7 +78,7 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: await this.tkConfig(), treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs };
   }
   /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
@@ -95,13 +95,19 @@ export class N8nApiService {
     const active = dangDung === 2 ? link2 : link, other = dangDung === 2 ? link : link2;
     if (!active && other) throw new BadRequestException(`Link ${dangDung} (đang dùng) chưa nhập. Hãy nhập link này hoặc chọn dùng link còn lại.`);
     if (enabled && !active) throw new BadRequestException('Cần nhập link website học treo giờ trước khi bật hỏi tài khoản.');
-    return normalizeTkConfig({ ...raw, link, link2, dangDung, enabled });
+    const matKhau = String(raw?.matKhau ?? '').trim() ? raw.matKhau : (await this.tkConfig()).matKhau;   // GET không trả mật khẩu: để trống = giữ mật khẩu đang lưu
+    return normalizeTkConfig({ ...raw, link, link2, dangDung, enabled, matKhau });
   }
   async saveRules(u: AuthUser, body: any) {
     const tk = body?.tkTreoGio === undefined ? null : await this.checkTk(body.tkTreoGio);
     const cur = normalizeN8nRules(await this.settings.get('n8n_rules', null));
     // Khóa mới: thiếu trong yêu cầu thì GIỮ giá trị đang lưu (không đưa về mặc định); loaiBat gửi từng phần thì gộp vào giá trị đang lưu.
     const r = normalizeN8nRules({ ...body, treoGioSauLyThuyetNgay: body?.treoGioSauLyThuyetNgay === undefined ? cur.treoGioSauLyThuyetNgay : body.treoGioSauLyThuyetNgay, loaiBat: { ...cur.loaiBat, ...(body?.loaiBat && typeof body.loaiBat === 'object' ? body.loaiBat : {}) } }), num = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return v === undefined || v === null || String(v).trim() === '' || !Number.isFinite(n) || n < min || n > max ? def : n; };
+    r.boQuaNgay = body?.boQuaNgay === undefined ? cur.boQuaNgay : normalizeN8nRules({ boQuaNgay: body.boQuaNgay }).boQuaNgay;
+    r.giaZbs = body?.giaZbs === undefined ? cur.giaZbs : normalizeN8nRules({ giaZbs: body.giaZbs }).giaZbs;
+    // Bật lại một loại: ghi mốc để tin tạo trước đó KHÔNG gửi bù; tắt thì xóa mốc.
+    r.batTu = { ...cur.batTu };
+    for (const k of Object.keys(r.loaiBat)) { if (r.loaiBat[k] && cur.loaiBat[k] === false) r.batTu[k] = new Date().toISOString(); else if (!r.loaiBat[k]) delete r.batTu[k]; }
     await this.settings.set(u, 'n8n_rules', r);
     if (tk) await this.settings.set(u, 'n8n_tk_treo_gio', tk);
     await this.theory.setEarlyAfterDays(u, num(body?.sanThoAfterTheoryDays, DEFAULT_THEORY.earlyAfterDays, 0, 60));
@@ -234,6 +240,9 @@ export class N8nApiService {
     const cfg = await this.theory.config(), rules = await this.rules(), bat = (k: string) => rules.loaiBat[k] !== false, thu = await this.extra.thuIds();
     const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
     const ids = students.map((s) => s.id);
+    // n8n đã báo "bỏ qua" (trong boQuaNgay ngày): loại việc đó của học viên được bỏ qua để việc xếp kế tiếp được chọn (không chặn các tin khác).
+    const skipMap = new Map<number, Set<string>>();
+    for (const j of ids.length ? await this.prisma.n8nJob.findMany({ where: { channel: 'bo_qua', ok: false, studentId: { in: ids }, sentAt: { gte: new Date(Date.now() - rules.boQuaNgay * 86400e3) } }, select: { studentId: true, kind: true } }) : []) skipMap.set(j.studentId, new Set([...(skipMap.get(j.studentId) ?? []), j.kind]));
     const classIds = [...new Set(students.map((s) => s.classId).filter((x): x is number => !!x))];
     const classCourse = new Map((classIds.length ? await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, courseId: true } }) : []).map((c) => [c.id, c.courseId]));
     const courseTitle = new Map((await this.prisma.course.findMany({ select: { id: true, title: true } })).map((c) => [c.id, c.title]));
@@ -244,7 +253,7 @@ export class N8nApiService {
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
     // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link; lượt đã gửi thành công của từng học viên để tính chu kỳ.
-    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && !!tkActiveLink(tk);
+    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && bat('hoi_tk_treo_gio') && !!tkActiveLink(tk);
     const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
     const payBy = new Map(pay.map((p) => [p.studentId, p]));
     const zaloBy = new Map<number, string>(); for (const z of zalo) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
@@ -304,7 +313,9 @@ export class N8nApiService {
           try { link = await this.sanTho.linkForN8n(st.id); facts.sanTho = { open: link.state === 'open', daHoc: link.da_hoc, daXep: link.da_xep, can: link.can }; } catch { /* chưa cấu hình website: bỏ qua việc mời sân thô */ }
         }
       }
-      const job = pickStudentJob(facts, ngay, hh, rules, bat);
+      const skip = skipMap.get(st.id);
+      if (skip?.has('hoi_tk_treo_gio')) facts.tkLan = 0;
+      const job = pickStudentJob(facts, ngay, hh, rules, (k) => bat(k) && !skip?.has(k));
       if (!job) return null;
       const hv = hvIdOf(st.id);
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
@@ -338,21 +349,24 @@ export class N8nApiService {
       if (sent.has(codeOf(g))) continue;
       viec.push({ ma_viec: codeOf(g), loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hvIdOf(g.st.id), ho_ten: g.st.fullName, sdt: g.st.phone ?? '', du_lieu: { giay_to: g.names.join(', '), han: g.han } });
     }
-    if (bat('thong_bao')) viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf, rules.noticeMaxAgeHours)));
-    viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours)));
+    const since = (k: string) => (rules.batTu[k] ? Date.parse(rules.batTu[k]) : 0);
+    if (bat('thong_bao')) viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf, rules.noticeMaxAgeHours, since('thong_bao'))));
+    if (bat('canh_bao_tien_do')) viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours, since('canh_bao_tien_do'))));
     if (bat('bo_sung_ho_so')) viec.push(...(await this.extra.boSungChuaHoc(ngay, rules, zaloBy)));
     viec.push(...(await this.extra.reportJobs(ngay, rules, bat, zaloBy)));
     for (const v of viec) { const n = v.hv_id ? parseHvId(v.hv_id) : 0; v.ho_so_thu = !!n && thu.has(n); }   // hồ sơ thử (không thêm gì cho việc nhóm không gắn học viên)
     // Môi trường thử đang bật: chỉ trả việc của hồ sơ thử (n8n không thể nhắn học viên khác); việc nhóm nhân viên chỉ khi là tin "(THỬ)".
-    const env = await this.testEnv.get();
-    return { ngay, che_do_thu: env.enabled, viec: env.enabled ? viec.filter((v) => (v.hv_id ? testAllowsHv(env, v.hv_id) : testAllowsGroupText(env, JSON.stringify(v.du_lieu ?? {})))) : viec };
+    const env = await this.testEnv.get(), skipped = await this.boQuaCodes(viec.map((v) => v.ma_viec), rules.boQuaNgay);
+    for (let i = viec.length - 1; i >= 0; i--) if (skipped.has(viec[i].ma_viec)) viec.splice(i, 1);   // n8n đã báo bỏ qua: không trả lại trong boQuaNgay ngày
+    return { ngay, che_do_thu: env.enabled, loai_tat: Object.keys(rules.loaiBat).filter((k) => rules.loaiBat[k] === false), viec: env.enabled ? viec.filter((v) => (v.hv_id ? testAllowsHv(env, v.hv_id) : testAllowsGroupText(env, JSON.stringify(v.du_lieu ?? {})))) : viec };
   }
 
   /** API 6: các buổi học của một ngày (mặc định ngày mai) để n8n nhắc học viên: lý thuyết online / trực tiếp, sân thô, DAT. Buổi đã báo gửi thành công thì không trả lại. */
   async buoiHoc(ngayIn: unknown) {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? addDays(today, (await this.jobs.scheduleConfig()).classReminder.daysBefore) : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
-    const loaiBat = (await this.rules()).loaiBat, thu = await this.extra.thuIds();
+    const rl = await this.rules(), loaiBat = rl.loaiBat, thu = await this.extra.thuIds();
+    if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, buoi: [] as any[] };
     const sessions = await this.prisma.session.findMany({ where: { date: dateToDb(ngay), type: { in: ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] } }, include: { class: { select: { name: true, location: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, pickups: { select: { studentId: true, address: true } } }, orderBy: [{ startTime: 'asc' }, { id: 'asc' }] });
     const cfg = await this.theory.config(), when = ngay === today ? 'hôm nay' : ngay === addDays(today, 1) ? 'ngày mai' : 'ngày ' + ngay.split('-').reverse().join('/');
     const mem = new Map<number, number[]>(); for (const s of sessions) mem.set(s.id, ((await this.attendance.membersOf(s.id)) as { id: number }[]).map((m) => m.id));
@@ -364,7 +378,7 @@ export class N8nApiService {
     const rows: any[] = [], nhac = await this.extra.daNhacQuaApp(sessions.map((s) => s.id));
     for (const s of sessions) {
       const sd: any = dataOf(s), online = String(sd.mode ?? '') === 'online', loai = buoiLoai(s, online);
-      if (!loai || (['sa_hinh', 'cam_ung', 'thi'].includes(loai) && loaiBat['buoi_' + loai] === false)) continue;   // loại mới mặc định tắt
+      if (!loai || loaiBat[loai === 'lt_online' || loai === 'lt_truc_tiep' ? 'buoi_ly_thuyet' : 'buoi_' + loai] === false) continue;   // công tắc từng loại buổi
       const theory = loai === 'lt_online' || loai === 'lt_truc_tiep';
       for (const id of mem.get(s.id) ?? []) {
         const st = students.get(id); if (!st) continue;
@@ -384,7 +398,8 @@ export class N8nApiService {
         rows.push({ ma_buoi: buoiCode('thi', hv, ngay, e.gio || '00:00'), hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: exZalo.get(st.id) ?? '', hang: hangLabel(st.licenseClass, courseTitle.get(st.courseId ?? 0)), loai: 'thi', loai_thi: e.loaiThi, bat_dau: e.gio, ket_thuc: '', dia_diem: e.diaDiem, link_hoc: '', giao_vien: '', xe: '', link_xac_nhan: '', giay_to_mang_theo: e.giayTo, tin_nhan: buoiText(st.fullName, when, du) + (e.giayTo.length ? `\nGiấy tờ mang theo: ${e.giayTo.join(', ')}` : ''), da_nhac_qua_app: false, ho_so_thu: thu.has(st.id) });
       }
     }
-    const sent = rows.length ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>();
+    const skippedB = await this.boQuaCodes(rows.map((r) => r.ma_buoi), rl.boQuaNgay);
+    const sent = rows.length ? new Set([...(await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode), ...skippedB]) : new Set<string>();
     const env = await this.testEnv.get();
     return { ngay, che_do_thu: env.enabled, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && testAllowsHv(env, r.hv_id)) };
   }
@@ -393,10 +408,10 @@ export class N8nApiService {
    * Việc nhắn NHÓM nhân viên về học viên chậm tiến độ (khi quản trị chọn báo nhân viên qua Zalo ở CMS). Lấy từ tin gộp đã gửi người phụ trách
    * (tin quá `maxAge` giờ không đưa cho n8n). 'tung_nguoi': mỗi người phụ trách một việc; 'tong': một việc mỗi ngày gộp mọi người. Báo đã gửi qua API 2 thì không trả lại.
    */
-  private async progressStaffJobs(maxAge: number): Promise<any[]> {
+  private async progressStaffJobs(maxAge: number, since = 0): Promise<any[]> {
     const pa = (await this.jobs.scheduleConfig()).progressAlert, mode = pa.zaloNhanVien;
     if (mode === 'tat') return [];
-    const rows = await this.prisma.notification.findMany({ where: { notificationType: 'progress_alert', recipientRole: { in: ['sap_lich', 'admin'] }, createdAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
+    const rows = await this.prisma.notification.findMany({ where: { notificationType: 'progress_alert', recipientRole: { in: ['sap_lich', 'admin'] }, createdAt: { gte: new Date(Math.max(Date.now() - maxAge * 3600e3, since)) } }, orderBy: { id: 'asc' } });
     if (!rows.length) return [];
     const names = new Map((await this.prisma.staff.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.recipientId))] } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
     const item = (r: (typeof rows)[number]) => ({ r, owner: r.recipientRole === 'admin' || !r.recipientId ? 'Quản trị' : names.get(r.recipientId) ?? 'Người phụ trách', key: r.recipientRole === 'admin' || !r.recipientId ? 'ad' : 'nv' + r.recipientId.toString(36) });
@@ -413,18 +428,18 @@ export class N8nApiService {
   }
 
   /** Tin thông báo khác (đổi/hủy lịch, nhắc học phí, nhắc hạn đóng đợt) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo": gộp thành một tin cho mỗi học viên. */
-  private noticeItems(raw: unknown, maxAgeHours: number): QueueItem[] {
-    const since = Date.now() - maxAgeHours * 3600e3;
+  private noticeItems(raw: unknown, maxAgeHours: number, from = 0): QueueItem[] {
+    const since = Math.max(Date.now() - maxAgeHours * 3600e3, from);
     return (Array.isArray(raw) ? (raw as QueueItem[]) : []).filter((x) => x && !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
   }
   private noticeHash(items: QueueItem[]) { return createHash('md5').update(items.map((x) => x.key).join('|')).digest('hex').slice(0, 8); }
-  private async noticeJobs(byStudent: Map<number, any>, zaloBy: Map<number, string>, hangOf: (s: any) => string, maxAge: number): Promise<any[]> {
+  private async noticeJobs(byStudent: Map<number, any>, zaloBy: Map<number, string>, hangOf: (s: any) => string, maxAge: number, from = 0): Promise<any[]> {
     const tasks = await this.prisma.zaloTask.findMany({ where: { status: 'pending', studentId: { in: [...byStudent.keys()] }, updatedAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
     if (!tasks.length) return [];
     const center = String(((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings', {})) ?? {}).contact_center_name ?? '').trim();
     const out: any[] = [];
     for (const t of tasks) {
-      const base = this.noticeItems(t.items, maxAge), st = byStudent.get(t.studentId), items = liveItems(base, nowVN());   // mã việc theo tin gốc (để báo đã gửi khớp); nội dung gửi bỏ tin lỗi thời
+      const base = this.noticeItems(t.items, maxAge, from), st = byStudent.get(t.studentId), items = liveItems(base, nowVN());   // mã việc theo tin gốc (để báo đã gửi khớp); nội dung gửi bỏ tin lỗi thời
       if (!items.length || !st) continue;
       const code = `thong_bao:${hvIdOf(st.id)}:${t.id}-${this.noticeHash(base)}`;
       if (await this.prisma.n8nJob.findFirst({ where: { jobCode: code, ok: true }, select: { id: true } })) continue;
@@ -455,15 +470,25 @@ export class N8nApiService {
     await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, 'n8n đã báo khách qua Zalo').catch(() => undefined);
   }
 
+  /** Mã việc n8n đã báo "bo_qua" trong `days` ngày gần nhất (hết hạn thì việc được tạo lại nếu học viên còn đúng điều kiện). */
+  async boQuaCodes(codes: string[], days: number): Promise<Set<string>> {
+    if (!codes.length) return new Set();
+    const rows = await this.prisma.n8nJob.findMany({ where: { channel: 'bo_qua', ok: false, jobCode: { in: codes }, sentAt: { gte: new Date(Date.now() - days * 86400e3) } }, select: { jobCode: true } });
+    return new Set(rows.map((r) => r.jobCode));
+  }
+
   /** API 2: n8n báo kết quả gửi một việc; lưu Zalo ID cho lần sau. */
   async markSent(b: any) {
     const code = String(b?.ma_viec ?? '').trim(), bm = BUOI_CODE_RE.exec(code);
     // ma_viec của việc trong API 1, hoặc ma_buoi của API 6 (nhắc buổi học)
     const m = bm ? [code, 'nhac_buoi_hoc', bm[2], ''] : /^([a-z_]{3,30}):([0-9a-z]{1,10}):([\w-]{1,40})$/.exec(code);
     if (!m || !(JOB_KINDS as readonly string[]).concat(['nhac_buoi_hoc']).includes(m[1])) throw err(400, 'du_lieu_sai', 'ma_viec không hợp lệ.');
-    const kenh = String(b?.kenh ?? '');
-    if (!['oa', 'zbs', 'gui_tay', 'nhom'].includes(kenh)) throw err(400, 'du_lieu_sai', 'kenh chỉ nhận oa, zbs, gui_tay hoặc nhom.');
-    if (typeof b?.ok !== 'boolean') throw err(400, 'du_lieu_sai', 'ok phải là true hoặc false.');
+    const boQua = b?.trang_thai === 'bo_qua';
+    if (b?.trang_thai !== undefined && !boQua) throw err(400, 'du_lieu_sai', 'trang_thai chỉ nhận bo_qua.');
+    if (boQua && !['tat_trong_n8n', 'khong_quan_tam_oa', 'khong_co_zalo'].includes(String(b?.ly_do ?? ''))) throw err(400, 'du_lieu_sai', 'ly_do chỉ nhận tat_trong_n8n, khong_quan_tam_oa hoặc khong_co_zalo.');
+    const kenh = boQua ? 'bo_qua' : String(b?.kenh ?? '');
+    if (!boQua && !['oa', 'zbs', 'gui_tay', 'nhom'].includes(kenh)) throw err(400, 'du_lieu_sai', 'kenh chỉ nhận oa, zbs, gui_tay hoặc nhom.');
+    if (!boQua && typeof b?.ok !== 'boolean') throw err(400, 'du_lieu_sai', 'ok phải là true hoặc false.');
     const staffJob = m[1] === PROGRESS_STAFF_JOB;   // việc nhắn nhóm nhân viên: không gắn học viên nào
     const studentId = staffJob ? 0 : parseHvId(m[2]);
     if (!staffJob) {
@@ -475,6 +500,12 @@ export class N8nApiService {
     if (zalo && !/^\d{5,30}$/.test(zalo)) throw err(400, 'du_lieu_sai', 'zalo_id phải là dãy số.');
     const at = b?.luc ? new Date(String(b.luc)) : new Date(), sentAt = Number.isNaN(at.getTime()) ? new Date() : at;
     const old = await this.prisma.n8nJob.findUnique({ where: { jobCode: code } });
+    if (boQua) {
+      if (old?.ok) return { ok: true };   // đã gửi được rồi thì không đổi thành bỏ qua
+      const d = { studentId, kind: m[1], channel: 'bo_qua', ok: false, error: String(b.ly_do), sentAt: new Date() };
+      await this.prisma.n8nJob.upsert({ where: { jobCode: code }, create: { jobCode: code, ...d }, update: d });
+      return { ok: true };
+    }
     const data = { studentId, kind: m[1], channel: kenh, ok: b.ok || !!old?.ok, error: b.ok ? '' : String(b?.loi ?? '').slice(0, 300), sentAt };
     await this.prisma.n8nJob.upsert({ where: { jobCode: code }, create: { jobCode: code, ...data }, update: old?.ok && !b.ok ? {} : data });   // đã gửi được thì không bị báo lỗi đè lại
     if (zalo && b.ok && !staffJob) {

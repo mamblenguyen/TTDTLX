@@ -21,7 +21,7 @@ export interface CalEvent {
   id: number; date: string; start: string; end: string; type: string; class_id?: number; class_name: string; teacher_id?: number; teacher_name?: string; vehicle_id?: number; vehicle_name?: string;
   location?: string; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
   pickups?: PickupItem[]; pickup_source?: PickupItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
-  adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; pending?: boolean; request_id?: number; kind?: string;
+  adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; thu?: boolean; pending?: boolean; request_id?: number; kind?: string;
 }
 export interface CalClass { id: number; name: string; license?: string; location?: string; teachers_th?: number[]; teachers_lt?: number[]; practice_teacher?: number; theory_teacher?: number }
 export interface CalStudent { id: number; name: string; phone?: string; cccd?: string; code?: string; hang?: string; class_id: number; prog?: Record<string, { have: number; need: number; unit: string }>; done?: Record<string, number> }

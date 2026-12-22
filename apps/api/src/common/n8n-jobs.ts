@@ -8,6 +8,8 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   moi_sa_hinh: false, moi_cam_ung: false, bo_sung_ho_so: false, kham_suc_khoe_het_han: false,
   du_dieu_kien_thi: false, bao_lich_thi: false, ket_qua_thi: false, nhan_bang: false,
   buoi_sa_hinh: false, buoi_cam_ung: false, buoi_thi: false,
+  hoi_tk_treo_gio: true, nhac_buoi_hoc: true, canh_bao_tien_do: true,
+  buoi_ly_thuyet: true, buoi_san_tho: true, buoi_dat: true,
 };
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
@@ -15,6 +17,8 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
   moi_sa_hinh: 'Mời đăng ký sa hình', moi_cam_ung: 'Mời học cảm ứng sa hình', bo_sung_ho_so: 'Nhắc bổ sung hồ sơ', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe sắp hết hạn',
   du_dieu_kien_thi: 'Báo đủ điều kiện dự thi', bao_lich_thi: 'Báo lịch thi', ket_qua_thi: 'Báo kết quả thi', nhan_bang: 'Báo nhận bằng',
   buoi_sa_hinh: 'Nhắc buổi sa hình (API buổi học)', buoi_cam_ung: 'Nhắc buổi cảm ứng (API buổi học)', buoi_thi: 'Nhắc buổi thi (API buổi học)',
+  hoi_tk_treo_gio: 'Hỏi đã có tài khoản học online treo giờ chưa', nhac_buoi_hoc: 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', canh_bao_tien_do: 'Báo nhóm nhân viên học viên chậm tiến độ',
+  buoi_ly_thuyet: 'Nhắc buổi lý thuyết (API buổi học)', buoi_san_tho: 'Nhắc buổi sân thô (API buổi học)', buoi_dat: 'Nhắc buổi DAT (API buổi học)',
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
@@ -37,6 +41,12 @@ export const N8N_RULES = {
   noticeMaxAgeHours: 36,
   /** Hỏi đủ 120 giờ treo giờ khi học viên KHÔNG học sân thô: sau buổi lý thuyết đầu bấy nhiêu ngày. */
   treoGioSauLyThuyetNgay: 30,
+  /** Việc `bo_qua` (n8n báo không gửi): không trả lại trong bấy nhiêu ngày. */
+  boQuaNgay: 7,
+  /** Đơn giá một tin ZBS (đồng) để CMS ước tính chi phí. */
+  giaZbs: 400,
+  /** Ngày bật gần nhất của từng loại (YYYY-MM-DDTHH:mm:ss.sssZ): tin tạo trước mốc này không gửi bù. Hệ thống tự ghi. */
+  batTu: {} as Record<string, string>,
   /** Công tắc từng loại việc / buổi. */
   loaiBat: { ...LOAI_BAT_DEFAULT } as Record<string, boolean>,
   /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
@@ -55,6 +65,8 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
+    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000),
+    batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
   };
 }
 
