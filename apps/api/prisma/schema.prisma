@@ -970,3 +970,23 @@ model N8nJob {
   @@index([studentId, kind])
   @@map("n8n_jobs")
 }
+
+/// Học viên tự hủy / tự đổi buổi qua Zalo (n8n): đếm lượt mỗi khóa, trả "đã hủy" khi gọi lại, thống kê trong ngày.
+model StudentSelfAction {
+  id         Int      @id @default(autoincrement())
+  studentId  Int      @map("student_id")
+  action     String   @db.VarChar(8) // huy | doi
+  maBuoi     String   @map("ma_buoi") @db.VarChar(60)
+  loai       String   @db.VarChar(20)
+  buoiDate   DateTime @map("buoi_date") @db.Date
+  buoiStart  String   @map("buoi_start") @db.VarChar(5)
+  reason     String   @default("") @db.VarChar(300)
+  requestId  String   @default("") @map("request_id") @db.VarChar(100)
+  source     String   @default("zalo") @db.VarChar(20)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([studentId, maBuoi, action])
+  @@index([studentId, action])
+  @@index([createdAt])
+  @@map("student_self_actions")
+}

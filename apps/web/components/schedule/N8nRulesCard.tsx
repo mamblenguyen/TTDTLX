@@ -4,7 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
+const TH0: TuHuy = { bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
+const TH_LOAI: [string, string][] = [['dat', 'DAT'], ['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['cam_ung', 'Cảm ứng']];
 interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
 const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
@@ -49,15 +52,15 @@ const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white p
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); }, []);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia }) }), j = await r.json().catch(() => ({}));
+    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
   }
   if (!v) return null;
   return (
@@ -65,7 +68,7 @@ export function N8nRulesCard() {
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Cài đặt tin Zalo qua n8n</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Tất cả mốc ngày và giờ của việc nhắn Zalo qua n8n chỉnh ở đây, một nơi duy nhất; lưu xong có hiệu lực ngay ở lần n8n gọi sau. Chỉ quản trị sửa được. Giá trị ngoài khoảng cho phép được đưa về mặc định.</p>
       <div role="tablist" aria-label="Nhóm cài đặt n8n" className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {([['loai', 'Loại tin và kênh gửi'], ['moc', 'Mốc nhắc việc'], ['tk', 'Tài khoản học treo giờ']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => setSec(k)} className={`min-h-[38px] rounded-lg border px-3 text-[13px] font-bold ${sec === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>)}
+        {([['loai', 'Loại tin và kênh gửi'], ['moc', 'Mốc nhắc việc'], ['tk', 'Tài khoản học treo giờ'], ['huy', 'Học viên tự hủy lịch']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => setSec(k)} className={`min-h-[38px] rounded-lg border px-3 text-[13px] font-bold ${sec === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>)}
       </div>
       <div role="tabpanel" hidden={sec !== 'loai'}>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
@@ -103,6 +106,18 @@ export function N8nRulesCard() {
           </div>
         </fieldset>
       ))}
+      </div>
+      <div role="tabpanel" hidden={sec !== 'huy'}>
+        <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
+          <legend className="px-1 text-[14px] font-bold text-slate-800">Học viên tự hủy buổi qua Zalo</legend>
+          <p className="mb-3 mt-0 text-xs text-slate-500">Học viên nhắn Zalo OA, n8n gọi hệ thống để hủy đúng quy tắc dưới đây (không cần nhân viên thao tác). Chỉ học viên đã gắn đúng tài khoản Zalo mới tự hủy được. Buổi thi và lý thuyết không tự hủy. Mặc định TẮT.</p>
+          <label className="mb-3 flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={th.bat} onChange={(e) => setTh({ ...th, bat: e.target.checked })} className="mt-0.5 size-4" /><span>Bật học viên tự hủy lịch<span className="block text-xs font-normal text-slate-500">Muốn thử trước thì giữ ô "Chỉ áp cho hồ sơ" bên dưới (mặc định 4t3h).</span></span></label>
+          <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Loại buổi được tự hủy:</span>{TH_LOAI.map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={th.loaiDuocHuy.includes(k)} onChange={(e) => setTh({ ...th, loaiDuocHuy: e.target.checked ? [...th.loaiDuocHuy, k] : th.loaiDuocHuy.filter((x) => x !== k) })} className="size-4" />{l}</label>)}</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([['huyTruocGio', 'Phải hủy trước giờ bắt đầu ít nhất (giờ)', 0, 168], ['soLanHuy', 'Số lần tự hủy tối đa mỗi khóa', 0, 50], ['soLanDoi', 'Số lần tự đổi tối đa mỗi khóa', 0, 50], ['doiTrongNgay', 'Link chọn lịch mới dùng được trong (ngày)', 1, 30]] as const).map(([k, l, mn, mx]) => <label key={k} className="block text-[13px] font-bold text-slate-700">{l}<input type="number" min={mn} max={mx} value={th[k]} onChange={(e) => setTh({ ...th, [k]: Number(e.target.value) })} className={`${input} mt-1 font-normal`} /></label>)}
+            <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)<input type="text" value={th.chiHoSo} onChange={(e) => setTh({ ...th, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên" className={`${input} mt-1 font-normal`} /><span className="mt-0.5 block text-xs font-normal text-slate-500">Để trống thì áp cho mọi học viên khi đã bật.</span></label>
+          </div>
+        </fieldset>
       </div>
       <div role="tabpanel" hidden={sec !== 'tk'}>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
