@@ -90,6 +90,9 @@ export class N8nExtraService {
     const students = await this.prisma.student.findMany({ where: { status: { in: ['Chờ bổ sung', 'Đã duyệt hồ sơ'] } }, select: { id: true, fullName: true, phone: true, licenseClass: true, courseId: true, classId: true } });
     if (!students.length) return [];
     const ids = students.map((s) => s.id), hist = new Map<number, { count: number; lastOk: string }>();
+    // zaloBy chỉ gồm học viên đang học: bổ sung Zalo ID (còn quan tâm OA) của các hồ sơ chưa vào học.
+    zaloBy = new Map(zaloBy);
+    for (const z of await this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }], select: { studentId: true, userId: true } })) zaloBy.set(z.studentId, z.userId);
     for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: 'bo_sung_ho_so', studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) {
       const d = new Date(j.sentAt.getTime() + 7 * 3600e3).toISOString().slice(0, 10), c = hist.get(j.studentId);
       hist.set(j.studentId, { count: (c?.count ?? 0) + 1, lastOk: c && c.lastOk > d ? c.lastOk : d });
