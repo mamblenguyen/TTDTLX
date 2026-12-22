@@ -1,6 +1,9 @@
 /** Cảnh báo học viên học thiếu / chậm tiến độ: quy tắc và câu chữ. Hàm thuần, không đụng CSDL. */
 import { ProgressAlertConfig } from './notify-schedule';
 
+/** Tiêu đề tin tiến độ gửi học viên; hàng đợi báo Zalo giữ nguyên xuống dòng cho tin có tiêu đề này. */
+export const PROGRESS_ALERT_TITLE = 'Nhắc tiến độ học';
+
 export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa' | 'thu';   // 'thu': tin gửi thử, không do tiêu chí nào sinh ra
 
 export interface AlertFacts {
@@ -41,20 +44,20 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertConfig): AlertIssue[] {
   const out: AlertIssue[] = [];
   if (f.vangLienTiep >= c.vangLienTiep) {
-    out.push({ kind: 'ly_thuyet_vang', student: `Bạn đã vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp.`, staff: `được ghi vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp` });
+    out.push({ kind: 'ly_thuyet_vang', student: `Vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp.`, staff: `được ghi vắng ${f.vangLienTiep} buổi lý thuyết liên tiếp` });
   }
   if (f.theoryDone && f.theoryEnd && f.hasNeeds && f.practiceUpcoming === 0) {
     const d = daysBetween(f.theoryEnd, today);
-    if (d >= c.choThucHanhDays) out.push({ kind: 'cho_thuc_hanh', student: `Bạn đã xong lý thuyết ${d} ngày nhưng chưa có lịch thực hành. Hãy đăng ký lịch thực hành.`, staff: `xong lý thuyết ${d} ngày, chưa có lịch thực hành` });
+    if (d >= c.choThucHanhDays) out.push({ kind: 'cho_thuc_hanh', student: `Đã xong lý thuyết ${d} ngày, chưa có lịch thực hành. Hãy đăng ký lịch thực hành.`, staff: `xong lý thuyết ${d} ngày, chưa có lịch thực hành` });
   }
   const ref = f.lastActive ?? f.baseline;
   if (ref && !f.upcomingSoon) {
     const d = daysBetween(ref, today);
-    if (d >= c.lauKhongHocDays) out.push({ kind: 'lau_khong_hoc', student: `Đã ${d} ngày bạn chưa tham gia buổi học nào.`, staff: `${d} ngày chưa tham gia buổi học nào` });
+    if (d >= c.lauKhongHocDays) out.push({ kind: 'lau_khong_hoc', student: `Đã ${d} ngày chưa tham gia buổi học nào.`, staff: `${d} ngày chưa tham gia buổi học nào` });
   }
   if (f.onlineOpen && f.theoryStart) {
     const d = daysBetween(f.theoryStart, today);
-    if (d >= c.treoGioDays) out.push({ kind: 'treo_gio', student: `Đã ${d} ngày kể từ buổi lý thuyết đầu nhưng bạn chưa học đủ ${f.onlineNeed} giờ lý thuyết online (hiện ${f.onlineHours} giờ).`, staff: `chưa đủ giờ treo giờ (${f.onlineHours}/${f.onlineNeed}) sau ${d} ngày${f.tkChuaCo ? ', báo chưa có tài khoản: cần cấp' : ''}` });
+    if (d >= c.treoGioDays) out.push({ kind: 'treo_gio', student: `Đã ${d} ngày kể từ buổi lý thuyết đầu, chưa đủ ${f.onlineNeed} giờ lý thuyết online (hiện ${f.onlineHours} giờ).`, staff: `chưa đủ giờ treo giờ (${f.onlineHours}/${f.onlineNeed}) sau ${d} ngày${f.tkChuaCo ? ', báo chưa có tài khoản: cần cấp' : ''}` });
   }
   if (f.classEnd && f.missing.length) {
     const d = daysBetween(today, f.classEnd);
@@ -81,9 +84,13 @@ export function remainText(p: { row: { ten: string; so_luong: number; don_vi: st
 }
 const cut = (xs: string[], max: number, sep: string) => xs.slice(0, max).join(sep) + (xs.length > max ? `… (+${xs.length - max})` : '');
 
-/** Tin gửi học viên; `thieu` = nội dung bắt buộc còn thiếu so với chương trình (nếu có thì thêm một dòng). */
-export function studentAlertText(name: string, issues: AlertIssue[], thieu: string[] = []): string {
-  return [`Chào ${name || 'bạn'}, trung tâm nhận thấy tiến độ học của bạn đang chậm:`, ...issues.map((i) => `• ${i.student}`), ...(thieu.length ? [`Bạn còn thiếu: ${cut(thieu, 6, '; ')}.`] : []), 'Bạn vui lòng sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
+/**
+ * Tin gửi học viên, mỗi mục một hàng: các vấn đề (gạch đầu dòng), rồi "Bạn còn thiếu:" với mỗi nội dung còn thiếu một hàng (tối đa 6).
+ * Không có lời chào: tiêu đề tin là "Nhắc tiến độ học"; khi gộp vào tin Zalo thì lời chào do bản gộp thêm. `name` giữ lại cho tương thích.
+ */
+export function studentAlertText(_name: string, issues: AlertIssue[], thieu: string[] = []): string {
+  const more = thieu.length > 6 ? [`- … và ${thieu.length - 6} mục khác`] : [];
+  return [...issues.map((i) => `• ${i.student}`), ...(thieu.length ? ['', 'Bạn còn thiếu:', ...thieu.slice(0, 6).map((x) => `- ${x}`), ...more] : []), '', 'Hãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.'].join('\n');
 }
 
 export interface DigestItem { name: string; code: string; issues: AlertIssue[]; thieu?: string[] }

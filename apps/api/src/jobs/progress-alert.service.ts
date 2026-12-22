@@ -6,7 +6,7 @@ import { SettingsService } from '../common/settings.service';
 import { ProgressService } from '../common/progress.service';
 import { TheoryService } from '../sessions/theory.service';
 import { ProgressAlertConfig, parseHvIds } from '../common/notify-schedule';
-import { AlertFacts, AlertIssue, alertBucket, alertSignature, evaluateAlerts, remainText, staffDigestText, studentAlertText } from '../common/progress-alert';
+import { AlertFacts, AlertIssue, PROGRESS_ALERT_TITLE, alertBucket, alertSignature, evaluateAlerts, remainText, staffDigestText, studentAlertText } from '../common/progress-alert';
 import { practiceNeeds } from '../common/practice';
 import { theoryFinished } from '../common/theory';
 import { ACTIVE_FOR_TRAINING } from '../common/constants';
@@ -98,7 +98,7 @@ export class ProgressAlertService {
     for (const s of students) {
       const thieu = ((await this.progress.forStudent(s.id))?.items ?? []).filter((p) => p.row.bat_buoc && p.tracked && !p.ok).map(remainText);
       let hv = 'tắt (không báo học viên)', nv = 'tắt (không báo người phụ trách)';
-      if (c.baoHocVien) hv = !studentCanBeReminded(s.status) ? `bỏ qua (trạng thái "${s.status}")` : (await this.notify.send('hoc_vien', s.id, 'schedule', 'Nhắc tiến độ học', studentAlertText(s.fullName, [thu], thieu), `prog-test-hv-${s.id}-${stamp}`).catch(() => false)) ? 'đã tạo' : 'không tạo được';
+      if (c.baoHocVien) hv = !studentCanBeReminded(s.status) ? `bỏ qua (trạng thái "${s.status}")` : (await this.notify.send('hoc_vien', s.id, 'schedule', PROGRESS_ALERT_TITLE, studentAlertText(s.fullName, [thu], thieu), `prog-test-hv-${s.id}-${stamp}`).catch(() => false)) ? 'đã tạo' : 'không tạo được';
       if (c.baoNhanVien) {
         const role = s.ownerId ? 'sap_lich' : 'admin', rid = s.ownerId ?? 0;
         nv = (await this.notify.send(role, rid, 'progress_alert', 'Học viên chậm tiến độ (1)', staffDigestText([{ name: s.fullName, code: s.profileCode ?? '', issues: [thu], thieu }]), `prog-test-nv-${role}-${rid}-${s.id}-${stamp}`).catch(() => false)) ? (s.ownerId ? 'đã tạo' : 'đã tạo (về quản trị)') : 'không tạo được';
@@ -122,7 +122,7 @@ export class ProgressAlertService {
     const fresh = list.filter((x) => !this.sent(state, x, bucket)), groups = new Map<string, AlertRow[]>();
     for (const x of fresh) {
       const sig = alertSignature(x.issues);
-      if (c.baoHocVien && await this.notify.send('hoc_vien', x.id, 'schedule', 'Nhắc tiến độ học', studentAlertText(x.name, x.issues, x.thieu), `prog-hv-${x.id}-${sig}-${bucket}`).catch(() => false)) n++;
+      if (c.baoHocVien && await this.notify.send('hoc_vien', x.id, 'schedule', PROGRESS_ALERT_TITLE, studentAlertText(x.name, x.issues, x.thieu), `prog-hv-${x.id}-${sig}-${bucket}`).catch(() => false)) n++;
       if (c.baoNhanVien) { const k = x.ownerId ? `sap_lich:${x.ownerId}` : 'admin:0'; groups.set(k, [...(groups.get(k) ?? []), x]); }
     }
     for (const [k, rows] of groups) {
