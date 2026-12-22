@@ -83,3 +83,37 @@ export function minutesToNext(sessions: { date: string; start: string }[], today
   }
   return best;
 }
+
+/**
+ * Thời điểm buổi học mà một tin lịch nhắc tới, đọc từ chữ trong tin: lấy ngày dd/mm/yyyy MUỘN NHẤT trong tin (tin đổi lịch có thể nhắc cả ngày cũ lẫn ngày mới)
+ * và giờ bắt đầu hh:mm đầu tiên đứng sau ngày đó. null nếu tin không nêu ngày.
+ */
+export function eventOf(text: string): { date: string; start: string } | null {
+  let best: { date: string; at: number; len: number } | null = null;
+  for (const m of text.matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{4})/g)) {
+    const date = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    if (!best || date > best.date) best = { date, at: m.index ?? 0, len: m[0].length };
+  }
+  if (!best) return null;
+  const t = /(\d{1,2}):(\d{2})/.exec(text.slice(best.at + best.len));
+  return { date: best.date, start: t ? `${t[1].padStart(2, '0')}:${t[2]}` : '' };
+}
+const isCancelItem = (x: QueueItem) => /đã được hủy|đã hủy/i.test(`${x.title} ${x.message}`);
+const isPlacedItem = (x: QueueItem) => !isCancelItem(x) && /đã được xếp|đã xếp|lịch chính thức/i.test(`${x.title} ${x.message}`);
+
+/**
+ * Tin còn giá trị để gửi cho học viên: bỏ tin lịch học (loại schedule) về buổi đã qua giờ bắt đầu (hoặc đã qua ngày nếu tin không nêu giờ) và tin "đã xếp"
+ * của buổi đã có tin "đã hủy" (chỉ giữ tin hủy). Tin tiến độ, học phí và tin không nêu ngày luôn được giữ.
+ */
+export function liveItems(items: QueueItem[], now: { date: string; minutes: number }): QueueItem[] {
+  const ev = (x: QueueItem) => (x.type === 'schedule' && x.title !== PROGRESS_ALERT_TITLE ? eventOf(`${x.title} ${x.message}`) : null);
+  const key = (e: { date: string; start: string }) => `${e.date} ${e.start}`;
+  const cancelled = new Set(items.filter(isCancelItem).map(ev).filter((e): e is { date: string; start: string } => !!e).map(key));
+  return items.filter((x) => {
+    const e = ev(x);
+    if (!e) return true;
+    const mm = /^(\d{2}):(\d{2})$/.exec(e.start), started = e.date < now.date || (e.date === now.date && (mm ? +mm[1] * 60 + +mm[2] <= now.minutes : false)), pastDay = e.date < now.date;
+    if (mm ? started : pastDay) return false;
+    return !(isPlacedItem(x) && cancelled.has(key(e)));
+  });
+}

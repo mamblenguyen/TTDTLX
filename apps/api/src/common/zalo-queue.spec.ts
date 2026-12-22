@@ -1,5 +1,5 @@
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
-import { ZALO_QUEUE_TYPES, composeZaloText, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
+import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, liveItems, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
 
 const now = new Date('2026-11-25T10:00:00Z');
 const base: QueueInput = { type: 'schedule', channel: 'auto', pushSent: 0, lastLogin: now, now, znsSent: false, znsTried: false };
@@ -100,5 +100,31 @@ describe('R2: tin gộp gửi học viên', () => {
     expect(composeZaloText('An', [mk('debt', 'Hủy buổi', '')])).toBe('Chào An, trung tâm xin thông báo:\n\nHủy buổi');
     expect(composeZaloText('An', [mk('debt', 'X', '  a   b  \n\n\n\n  c  ')], 'Trung tâm ABC')).toBe('Chào An, Trung tâm ABC xin thông báo:\n\nX:\na b\n\nc');
     expect(composeZaloText('', [no]).startsWith('Chào Anh/chị,')).toBe(true);
+  });
+});
+
+describe('R3: tin lỗi thời không đưa cho n8n', () => {
+  const at = '2026-12-22T01:00:00.000Z';
+  const mk = (type: string, title: string, message: string) => ({ type, title, key: title + message, at, message });
+  const xep = mk('schedule', 'Giờ học đã được xếp', 'Lịch chính thức: 22/12/2026 · 13:00–17:00 · GV Thầy Dũng · Xe 65A-348.36');
+  const huy = mk('schedule', 'Lịch học đã hủy', 'Buổi Thực hành sân thô ngày 22/12/2026 13:00–17:00 đã được hủy.');
+  const phi = mk('debt', 'Nhắc học phí còn thiếu', 'Bạn còn nợ 7,750,000 VNĐ học phí.');
+  const tien = mk('schedule', PROGRESS_ALERT_TITLE, 'Khóa học kết thúc ngày 04/01/2027.');
+  const at12 = (h: number, m = 0) => ({ date: '2026-12-22', minutes: h * 60 + m });
+  it('đọc thời điểm buổi từ chữ trong tin: lấy ngày muộn nhất; không nêu ngày thì null', () => {
+    expect(eventOf(xep.message)).toEqual({ date: '2026-12-22', start: '13:00' });
+    expect(eventOf('Đổi từ 20/12/2026 08:00 sang 25/12/2026 14:30')).toEqual({ date: '2026-12-25', start: '14:30' });
+    expect(eventOf('Bạn còn nợ 1,000,000 VNĐ')).toBeNull(); expect(eventOf('Ngày 5/1/2027')).toEqual({ date: '2027-01-05', start: '' });
+  });
+  it('trước giờ học: giữ tin hủy, bỏ tin đã xếp của đúng buổi đó; sau giờ học: bỏ cả hai', () => {
+    expect(liveItems([xep, huy], at12(10)).map((x) => x.title)).toEqual(['Lịch học đã hủy']);
+    expect(liveItems([xep], at12(10)).map((x) => x.title)).toEqual(['Giờ học đã được xếp']);   // chưa hủy: giữ
+    expect(liveItems([xep, huy], at12(13, 0))).toEqual([]); expect(liveItems([xep, huy], at12(14))).toEqual([]);
+    expect(liveItems([xep], { date: '2026-12-23', minutes: 60 })).toEqual([]);
+  });
+  it('tin học phí, tin tiến độ, tin không nêu ngày luôn được giữ; buổi khác ngày không bị tin hủy che', () => {
+    expect(liveItems([phi, tien, huy], at12(14)).map((x) => x.title)).toEqual(['Nhắc học phí còn thiếu', PROGRESS_ALERT_TITLE]);
+    const khac = mk('schedule', 'Giờ học đã được xếp', 'Lịch chính thức: 23/12/2026 · 13:00–17:00');
+    expect(liveItems([khac, huy], at12(10)).map((x) => x.title)).toEqual(['Giờ học đã được xếp', 'Lịch học đã hủy']);
   });
 });
