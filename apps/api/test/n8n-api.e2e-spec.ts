@@ -384,6 +384,19 @@ describe('API 6: buổi học của một ngày (nhắc học viên) và việc 
     expect(mine(await jobs(), hv, 'thong_bao')).toHaveLength(0);
   });
 
+  it('R2: học viên có 3 tin chờ (tiến độ, đổi lịch, học phí): tin_nhan có đúng một lời chào, mỗi tin một đoạn, giữ xuống dòng, không dấu đầu dòng', async () => {
+    const hv = await mkStudent('HV Ba Tin Chờ', '0933111777'), now = new Date().toISOString();
+    const progress = 'Đã xong lý thuyết 11 ngày, chưa có lịch thực hành. Hãy đăng ký lịch thực hành.\n\nBạn còn thiếu:\n- DAT: còn 20 giờ\n\nHãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.';
+    const t = await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'schedule', title: 'Nhắc tiến độ học', message: progress, at: now, key: 'r2-a' }, { type: 'schedule', title: 'Giờ học đã đổi', message: 'Buổi sân thô chuyển sang 14:00–17:00.', at: now, key: 'r2-b' }, { type: 'debt', title: 'Nhắc học phí còn thiếu', message: 'Học viên: HV Ba Tin Chờ\nBạn còn nợ 1,000,000 VNĐ học phí.', at: now, key: 'r2-c' }] as any } });
+    const j = mine(await jobs(), hv, 'thong_bao');
+    expect(j).toHaveLength(1);
+    const tn: string = j[0].du_lieu.tin_nhan;
+    expect(tn).toBe(['Chào HV Ba Tin Chờ, trung tâm xin thông báo:', '', 'Nhắc tiến độ học:', ...progress.split('\n'), '', 'Giờ học đã đổi: Buổi sân thô chuyển sang 14:00–17:00.', '', 'Nhắc học phí còn thiếu:', 'Học viên: HV Ba Tin Chờ', 'Bạn còn nợ 1,000,000 VNĐ học phí.', '', 'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!'].join('\n'));
+    expect(tn.match(/Chào /g)).toHaveLength(1); expect(tn).not.toContain('•');
+    expect(j[0].du_lieu.cac_tin).toHaveLength(3);
+    await prisma.zaloTask.update({ where: { id: t.id }, data: { status: 'done' } });
+  });
+
   it('tin mới gộp vào sau lúc n8n lấy việc thì hàng đợi KHÔNG bị đóng nhầm; báo đã gửi nhắc buổi học thì gỡ tin nhắc trùng khỏi hàng đợi', async () => {
     const hv = await mkStudent('HV Tin Gộp', '0933111777'), now = new Date().toISOString();
     const t = await prisma.zaloTask.create({ data: { studentId: hv, reason: 'no_push', items: [{ type: 'debt', title: 'Nhắc học phí', message: 'a', at: now, key: 'k-a' }] as any } });
