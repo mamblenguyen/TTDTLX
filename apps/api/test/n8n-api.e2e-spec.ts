@@ -140,7 +140,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     expect(mine(await jobs(), e)).toHaveLength(0);   // chưa đóng lần 1
     await prisma.payment.create({ data: { receiptCode: 'PT-N8N-E1', studentId: e, amount: 3_000_000, paidDate: new Date() } });
     const hv = e.toString(36), b1 = await jobs();
-    expect(mine(b1, e)).toEqual([{ ma_viec: `moi_ly_thuyet:${hv}:1`, loai: 'moi_ly_thuyet', doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: 'HV Mời Lý Thuyết', sdt: '0933000111', zalo_id: '', hang: 'B', lan: 1, du_lieu: {} }]);
+    expect(mine(b1, e)).toEqual([{ ma_viec: `moi_ly_thuyet:${hv}:1`, loai: 'moi_ly_thuyet', doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: 'HV Mời Lý Thuyết', sdt: '0933000111', zalo_id: '', hang: 'B', lan: 1, du_lieu: {}, ho_so_thu: false }]);
     expect(mine(b1, ids.a)).toHaveLength(0); expect(mine(b1, ids.c)).toHaveLength(0);   // đã/không đủ điều kiện
 
     // báo lỗi trước: không tính là đã gửi
@@ -221,7 +221,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d1, documentType: 'Khám sức khỏe', status: 'valid', expiryDate: new Date(han + 'T00:00:00Z') } as any });
     await prisma.document.create({ data: { ownerType: 'student', ownerId: ids.d2, documentType: 'CCCD', status: 'valid', expiryDate: new Date(addDays(today(), 90) + 'T00:00:00Z') } as any });
     const j = mine(await jobs(), ids.d1);
-    expect(j).toEqual([{ ma_viec: `het_han_giay_to:${hv}:${han}`, loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hv, ho_ten: 'HV Trùng Một', sdt: '0988777666', du_lieu: { giay_to: 'Khám sức khỏe', han } }]);
+    expect(j).toEqual([{ ma_viec: `het_han_giay_to:${hv}:${han}`, loai: 'het_han_giay_to', doi_tuong: 'nhom', hv_id: hv, ho_ten: 'HV Trùng Một', sdt: '0988777666', du_lieu: { giay_to: 'Khám sức khỏe', han }, ho_so_thu: false }]);
     expect(mine(await jobs(), ids.d2)).toHaveLength(0);   // còn xa
     // hạn giấy khám sức khỏe lưu trong hồ sơ (gks_han), như bộ quét hạn giấy tờ của hệ thống
     const han2 = addDays(today(), 12), hv2 = ids.d2.toString(36);
@@ -237,7 +237,8 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const admin = request.agent(app.getHttpServer());
     await n8n().get('/api/n8n-rules').expect(401);
     await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
-    expect((await admin.get('/api/n8n-rules').expect(200)).body).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toMatchObject({ remindEveryDays: 3, sanThoAfterTheoryDays: 7, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body).toMatchObject({ treoGioSauLyThuyetNgay: 30, loaiBat: { moi_ly_thuyet: true, moi_dat: true, du_dieu_kien_thi: false, moi_sa_hinh: false, bo_sung_ho_so: false } });
     const cur0: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { data: { ...cur0, theory: { ...cur0.theory, startDate: addDays(nowVN().date, -45), endDate: addDays(nowVN().date, 40) } } } });
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 0 } });
@@ -245,7 +246,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
     const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
-    expect(r).toEqual({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
+    expect(r).toMatchObject({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' } });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
     await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
@@ -509,7 +510,7 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   it('chỉ hồ sơ thử được hỏi; việc có link, tên đăng nhập là CCCD, mật khẩu; bỏ qua hạng không có mục treo giờ', async () => {
     const j = await jobs();
     expect(j.map((v) => v.hv_id)).toEqual([s1.toString(36)]);   // s2 đủ điều kiện nhưng nằm ngoài danh sách thử
-    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', lan: 1, du_lieu: { link: LINK, link_khac: '', ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
+    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', ho_so_thu: false, lan: 1, du_lieu: { link: LINK, link_khac: '', ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
     // bỏ danh sách thử → mọi học viên đủ điều kiện; học viên không có mục treo giờ vẫn không bị hỏi
     await save({}, { chiHoSo: '' });
     const all = (await jobs()).map((v) => v.hv_id);

@@ -88,6 +88,12 @@ export class ExamService {
     const raw = b.hoc_vien_ids; if (raw !== undefined && !Array.isArray(raw)) fail('Danh sách học viên không hợp lệ.');
     const ids = [...new Set((raw ?? []).map((x: any) => Math.trunc(Number(x))).filter((n: number) => n > 0))] as number[];
     if (!ids.length) fail('Cần chọn học viên dự thi.');
+    // R13 (tùy chọn): loại thi, giờ, điểm đón, giấy tờ mang theo — n8n dùng để báo lịch thi.
+    const extra: Record<string, any> = {};
+    if (b.loai_thi === 'tot_nghiep' || b.loai_thi === 'sat_hach') extra.loai_thi = b.loai_thi;
+    if (/^\d{2}:\d{2}$/.test(String(b.gio ?? ''))) extra.gio = String(b.gio);
+    const dd = sanitizeText(b.diem_don ?? '').slice(0, 255); if (dd) extra.diem_don = dd;
+    const gt = (Array.isArray(b.giay_to_mang_theo) ? b.giay_to_mang_theo : String(b.giay_to_mang_theo ?? '').split(/[,;\n]/)).map((x: unknown) => sanitizeText(x).slice(0, 80)).filter(Boolean).slice(0, 10); if (gt.length) extra.giay_to_mang_theo = gt;
     const id = await withNamedLock(this.prisma, 'student-save', async (tx) => {
       await this.consume(tx, String(b.operation_token ?? ''));
       let parts: string[] | null = null;
@@ -101,7 +107,7 @@ export class ExamService {
         const p = await this.partsOf(tx, s); if (parts === null) parts = p; if (p.join() !== parts.join()) fail('Tạo các đợt riêng cho chương trình có phần thi khác nhau.');
       }
       if (problems.length) fail(problems.join('\n'));
-      const ex = await tx.examSession.create({ data: { examDate: dateToDb(date), location: place, data: { hoc_vien_ids: ids, exam_parts: parts } } });
+      const ex = await tx.examSession.create({ data: { examDate: dateToDb(date), location: place, data: { hoc_vien_ids: ids, exam_parts: parts, ...extra } } });
       await this.audit.log(u, 'create', 'sat-hach', ex.id, `Sát hạch ${date} - ${place}`);
       return { id: ex.id, warns };
     });

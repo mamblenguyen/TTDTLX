@@ -84,9 +84,22 @@ export class BookingService {
     }
     if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu.status = 'locked'; items.thi_thu.note = `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}`; break; }
     // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
-    const tcfg = await this.theory.config(), acc = practiceAccess(tcfg, st.licenseClass, (st.data as any)?.theory, (st.data as any)?.practiceEarly === true || earlyByDays(tcfg, (st.data as any)?.theory, nowVN()), nowVN()).access;
-    const earlyDat = (await this.sessions.practiceConfig()).earlyDat;
+    const tcfg = await this.theory.config(), pcfg = await this.sessions.practiceConfig(), early = (st.data as any)?.practiceEarly === true || earlyByDays(tcfg, (st.data as any)?.theory, nowVN());
+    const pa = practiceAccess(tcfg, st.licenseClass, (st.data as any)?.theory, early, nowVN());
+    // R1: hồ sơ chưa có lịch lý thuyết trong hệ thống thì chưa mở link thực hành (trừ khi trung tâm cho học sớm); cài đặt 'mo' giữ cách cũ.
+    const acc = pa.unscheduled && pcfg.chuaCoLichLyThuyet === 'dong' && !early ? 'blocked' : pa.access, earlyDat = pcfg.earlyDat;
     if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat)) items[cat] = { ...it, status: 'locked', note: (acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
+    // R7: link DAT chỉ mở khi đã xong lý thuyết; nếu có đăng ký sân thô thì phải xong sân thô; mục học online treo giờ (nếu có) phải được nhân viên xác nhận.
+    if (items[DAT]?.status === 'open') {
+      let why = '';
+      if (acc !== 'full') why = 'Cần học xong lý thuyết mới đăng ký được DAT.';
+      else {
+        const stItems = pr.items.filter((x) => x.row.loai === SAN_THO), registered = stItems.some((x) => x.value > 0) || (planned[SAN_THO]?.sessions ?? 0) > 0;
+        if (pcfg.datCanXongSanTho && registered && wantSanTho !== 'no' && items[SAN_THO] && items[SAN_THO].status !== 'done') why = 'Cần học xong sân thô trước khi đăng ký DAT.';
+        else if (pr.items.some((x) => x.row.loai === 'ly_thuyet_online' && !x.ok)) why = 'Cần hoàn thành học lý thuyết online (treo giờ) trước khi đăng ký DAT.';
+      }
+      if (why) items[DAT] = { ...items[DAT], status: 'locked', note: why + (items[DAT].note ? ` — Tiến độ: ${items[DAT].note}` : '') };
+    }
     return { error: '', items };
   }
 

@@ -3,7 +3,8 @@ import { DocIntake, type DocItem } from '@/components/documents/DocIntake';
 import { ActionForm } from '@/components/forms/ActionForm';
 import { BizField } from '@/components/forms/BizForm';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
-import { docsCompleteAction } from '@/app/admin/(shell)/hoc-vien/actions';
+import { Button } from '@/components/ui/Button';
+import { bangVeAction, docsCompleteAction, hoSoThuAction } from '@/app/admin/(shell)/hoc-vien/actions';
 import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
@@ -21,6 +22,7 @@ export interface StudentDetailData {
   id: number; name: string; code: string; status: string; approver?: string; approvedAt?: string; className: string; isNew: boolean; upgrade: boolean;
   meta: Record<string, string>; checklist: Record<string, boolean>;
   /** Chỉ người quản lý (quản trị, sắp lịch); chỉ để xem. */
+  hoSoThu?: boolean; bang?: { at: string; nhanTu: string; diaDiem: string; giayTo: string[] } | null;
   examReadiness?: { ready: boolean; missing: number; policy: string; docsComplete?: { at: string; by: number } | null; checks: { group: string; label: string; ok: boolean; note?: string; warn?: boolean }[] } | null;
   items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[];
   events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: (DocItem & { group?: string })[]; operationToken: string;
@@ -74,6 +76,12 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
             {er.docsComplete ? <><Tag tone="ok">Đã đánh dấu đủ giấy tờ</Tag><span className="text-xs text-slate-500">{er.docsComplete.at ? 'từ ' + new Date(er.docsComplete.at).toLocaleDateString('vi-VN') : ''}</span><ConfirmForm action={docsCompleteAction} fields={{ id, on: 0 }} label="Bỏ đánh dấu" confirm="Bỏ đánh dấu đủ giấy tờ? Hệ thống sẽ kiểm tra lại từng giấy tờ." /></>
               : <><ConfirmForm action={docsCompleteAction} fields={{ id, on: 1 }} label="✓ Đủ giấy tờ" variant="primary" confirm="Xác nhận đã nhận và đối chiếu đủ giấy tờ bản giấy của học viên này? Không cần nhập số CCCD, số và hạn giấy khám." /><span className="text-xs text-slate-500">Hoặc tick “Đã nhận bản giấy” từng giấy tờ ở mục Giấy tờ bên dưới.</span></>}
+          </div>
+          <div className="mt-3 flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3 text-[13px]">
+            {d.hoSoThu ? <><Tag tone="warn">Hồ sơ thử</Tag><ConfirmForm action={hoSoThuAction} fields={{ id, on: 0 }} label="Bỏ đánh dấu hồ sơ thử" confirm="Bỏ đánh dấu hồ sơ thử? Hồ sơ sẽ tính vào số liệu Tổng quan và Học phí." /></>
+              : <ConfirmForm action={hoSoThuAction} fields={{ id, on: 1 }} label="Đánh dấu hồ sơ thử" confirm="Đánh dấu đây là hồ sơ thử? Hồ sơ sẽ không tính vào Tổng quan và Học phí; việc gửi n8n được gắn nhãn thử." />}
+            {d.bang ? <><Tag tone="ok">Bằng đã về</Tag><span className="text-xs text-slate-500">{d.bang.nhanTu ? 'nhận từ ' + d.bang.nhanTu.split('-').reverse().join('/') : ''}{d.bang.diaDiem ? ' · ' + d.bang.diaDiem : ''}</span><ConfirmForm action={bangVeAction} fields={{ id, on: 0 }} label="Bỏ đánh dấu bằng về" confirm="Bỏ đánh dấu bằng đã về? n8n sẽ ngừng báo học viên đến nhận bằng." /></>
+              : <form action={bangVeAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="id" value={id} /><input type="hidden" name="on" value="1" /><label className="grid gap-0.5 font-bold text-slate-600">Nhận bằng từ ngày<input type="date" name="nhanTu" className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><label className="grid gap-0.5 font-bold text-slate-600">Địa điểm nhận<input type="text" name="diaDiem" maxLength={200} className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><label className="grid gap-0.5 font-bold text-slate-600">Giấy tờ mang theo<input type="text" name="giayTo" placeholder="cách nhau dấu phẩy" className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><Button type="submit" size="sm">Bằng đã về</Button></form>}
           </div>
           {d.status === 'Đang học' && er.ready ? <p className="mb-0 mt-3 text-[13px] text-slate-600">Học viên đã đủ điều kiện. Chuyển sang <strong>Chờ thi</strong> hoặc lập đợt sát hạch ở trang Sát hạch.</p> : null}
         </Card>
