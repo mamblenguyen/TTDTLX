@@ -392,6 +392,42 @@ export class StudentFormService {
     return { message: on ? `Đã đánh dấu ${s.fullName} đủ giấy tờ.` : `Đã bỏ đánh dấu đủ giấy tờ của ${s.fullName}.`, changed: true };
   }
 
+  /** Hồ sơ thử (R6): đánh dấu để n8n/Tổng quan/Học phí phân biệt dữ liệu thử với học viên thật. Không đổi bất kỳ luồng nào khác. */
+  async setHoSoThu(u: AuthUser, idsIn: unknown, onRaw: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const ids = [...new Set((Array.isArray(idsIn) ? idsIn : [idsIn]).map((x) => Math.trunc(Number(x))).filter((n) => n > 0))].slice(0, 500);
+    if (!ids.length) fail('Chọn ít nhất một học viên.');
+    const on = onRaw === true || onRaw === 'true' || onRaw === '1' || onRaw === 1;
+    let changed = 0, skipped = 0;
+    for (const id of ids) {
+      const s = await this.prisma.student.findUnique({ where: { id } });
+      if (!s || !(await this.scope.canSeeStudent(u, s))) { skipped++; continue; }
+      const d: any = { ...dataOf(s) };
+      if ((d.hoSoThu === true) === on) continue;
+      if (on) d.hoSoThu = true; else delete d.hoSoThu;
+      await this.prisma.student.update({ where: { id }, data: { data: d } });
+      await this.audit.log(u, 'update', 'hoc-vien', id, on ? 'Đánh dấu hồ sơ thử' : 'Bỏ đánh dấu hồ sơ thử').catch(() => undefined);
+      changed++;
+    }
+    return { changed, skipped, message: `Đã ${on ? 'đánh dấu' : 'bỏ đánh dấu'} hồ sơ thử cho ${changed} học viên${skipped ? `, bỏ qua ${skipped} hồ sơ ngoài phạm vi` : ''}.` };
+  }
+
+  /** Bằng đã về (R13): nhân viên báo bằng GPLX đã về để n8n báo học viên đến nhận. Bỏ đánh dấu thì n8n ngừng báo. */
+  async setBangVe(u: AuthUser, id: number, b: any) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const on = b?.on === true || b?.on === 'true' || b?.on === '1' || b?.on === 1, d: any = { ...dataOf(s) };
+    if (on) {
+      const nhanTu = /^\d{4}-\d{2}-\d{2}$/.test(String(b?.nhanTu ?? '')) ? String(b.nhanTu) : '', diaDiem = String(b?.diaDiem ?? '').trim().slice(0, 200);
+      const giayTo = (Array.isArray(b?.giayTo) ? b.giayTo : String(b?.giayTo ?? '').split(/[,;\n]/)).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 10).map((x: string) => x.slice(0, 80));
+      d.bang = { ve: true, at: new Date().toISOString(), by: u.entityId, nhanTu, diaDiem, giayTo };
+    } else delete d.bang;
+    await this.prisma.student.update({ where: { id }, data: { data: d } });
+    await this.audit.log(u, 'update', 'hoc-vien', id, on ? 'Đánh dấu bằng đã về' : 'Bỏ đánh dấu bằng đã về').catch(() => undefined);
+    return { message: on ? `Đã ghi nhận bằng của ${s.fullName} đã về.` : `Đã bỏ đánh dấu bằng đã về của ${s.fullName}.`, changed: true };
+  }
+
   /** Đánh dấu hàng loạt (tối đa 500 hồ sơ); hồ sơ ngoài phạm vi hoặc không tồn tại bị bỏ qua. */
   async setDocsCompleteMany(u: AuthUser, idsIn: unknown, on: unknown) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -511,6 +547,7 @@ export class StudentFormService {
     const defBranch = await this.branches.defaultId();
     return {
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
+      hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,

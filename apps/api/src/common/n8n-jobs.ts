@@ -1,4 +1,27 @@
 /** Việc nhắn cho n8n (API 1): quy tắc chọn việc cho từng học viên. Hàm thuần, không đụng CSDL. */
+/**
+ * Công tắc từng loại việc / loại buổi (CMS → Mốc nhắc việc cho n8n). Loại đang chạy giữ BẬT; loại mới mặc định TẮT cho tới khi n8n thử xong.
+ * Việc "hoi_tk_treo_gio" và "canh_bao_tien_do" có công tắc riêng nên không nằm ở đây.
+ */
+export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
+  moi_ly_thuyet: true, moi_san_tho: true, hoi_treo_gio: true, moi_dat: true, het_han_giay_to: true, thong_bao: true,
+  moi_sa_hinh: false, moi_cam_ung: false, bo_sung_ho_so: false, kham_suc_khoe_het_han: false,
+  du_dieu_kien_thi: false, bao_lich_thi: false, ket_qua_thi: false, nhan_bang: false,
+  buoi_sa_hinh: false, buoi_cam_ung: false, buoi_thi: false,
+};
+/** Tên tiếng Việt của từng loại để hiện ở CMS. */
+export const LOAI_BAT_LABEL: Record<string, string> = {
+  moi_ly_thuyet: 'Mời đăng ký lý thuyết', moi_san_tho: 'Mời đăng ký sân thô', hoi_treo_gio: 'Hỏi đã đủ 120 giờ treo giờ chưa', moi_dat: 'Mời đăng ký DAT', het_han_giay_to: 'Giấy tờ sắp hết hạn (báo nhóm)', thong_bao: 'Tin thông báo khác (đổi lịch, học phí…)',
+  moi_sa_hinh: 'Mời đăng ký sa hình', moi_cam_ung: 'Mời học cảm ứng sa hình', bo_sung_ho_so: 'Nhắc bổ sung hồ sơ', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe sắp hết hạn',
+  du_dieu_kien_thi: 'Báo đủ điều kiện dự thi', bao_lich_thi: 'Báo lịch thi', ket_qua_thi: 'Báo kết quả thi', nhan_bang: 'Báo nhận bằng',
+  buoi_sa_hinh: 'Nhắc buổi sa hình (API buổi học)', buoi_cam_ung: 'Nhắc buổi cảm ứng (API buổi học)', buoi_thi: 'Nhắc buổi thi (API buổi học)',
+};
+export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
+  for (const [k, d] of Object.entries(LOAI_BAT_DEFAULT)) out[k] = r[k] === undefined || r[k] === null ? d : r[k] === true || r[k] === 'true' || r[k] === 1 || r[k] === '1' || r[k] === 'on';
+  return out;
+};
+
 export const N8N_RULES = {
   /** Nhắc lại sau bao nhiêu ngày kể từ lần gửi thành công gần nhất. */
   remindEveryDays: 3,
@@ -12,6 +35,10 @@ export const N8N_RULES = {
   docWarnDays: 30,
   /** Tin thông báo (đổi lịch, học phí…) trong hàng đợi "Cần báo Zalo" cũ hơn bấy nhiêu giờ thì không đưa cho n8n. */
   noticeMaxAgeHours: 36,
+  /** Hỏi đủ 120 giờ treo giờ khi học viên KHÔNG học sân thô: sau buổi lý thuyết đầu bấy nhiêu ngày. */
+  treoGioSauLyThuyetNgay: 30,
+  /** Công tắc từng loại việc / buổi. */
+  loaiBat: { ...LOAI_BAT_DEFAULT } as Record<string, boolean>,
   /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
   hoiTkTreoGioDays: 7,
   /** Học viên trả lời "chưa có tài khoản": sau bấy nhiêu ngày hỏi lại. */
@@ -27,36 +54,42 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     remindEveryDays: clampInt(r.remindEveryDays, d.remindEveryDays, 1, 60), sanThoAfterTheoryDays: clampInt(r.sanThoAfterTheoryDays, d.sanThoAfterTheoryDays, 0, 120),
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
+    treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
   };
 }
 
-export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat'] as const;
+export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat', 'moi_sa_hinh', 'moi_cam_ung', 'bo_sung_ho_so', 'kham_suc_khoe_het_han'] as const;
+/** Việc báo tin (gửi một lần, không nhắc lại): thi và nhận bằng. Mã việc: <loai>:<hv_id>:<mã sự kiện>. */
+export const REPORT_JOB_KINDS = ['du_dieu_kien_thi', 'bao_lich_thi', 'ket_qua_thi', 'nhan_bang'] as const;
 /** Việc một lần cho từng tin: tin thông báo khác (đổi lịch, học phí…) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo". */
 export const NOTICE_JOB_KINDS = ['thong_bao'] as const;
 /** Việc hỏi học viên đã có tài khoản học online treo giờ chưa. Đếm lượt theo chu kỳ trả lời nên tách khỏi STUDENT_JOB_KINDS. */
 export const TK_JOB = 'hoi_tk_treo_gio' as const;
 /** Việc nhắn NHÓM nhân viên về học viên chậm tiến độ (không gắn một học viên cụ thể). */
 export const PROGRESS_STAFF_JOB = 'canh_bao_tien_do' as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, TK_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, ...NOTICE_JOB_KINDS] as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, ...NOTICE_JOB_KINDS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 
 /** API buoi-hoc: loại buổi n8n nhận (lý thuyết online / trực tiếp, sân thô, DAT). Buổi loại khác (sa hình, cảm ứng, thi…) chưa trả. */
-export type BuoiLoai = 'lt_online' | 'lt_truc_tiep' | 'san_tho' | 'dat';
+export type BuoiLoai = 'lt_online' | 'lt_truc_tiep' | 'san_tho' | 'dat' | 'sa_hinh' | 'cam_ung' | 'thi';
 export const buoiLoai = (s: { type: string | null; category: string | null; classId: number | null }, online: boolean): BuoiLoai | null => {
   if (s.type === 'Lý thuyết') return online ? 'lt_online' : 'lt_truc_tiep';
   if (s.type === 'Thực hành' && s.category === 'san_tho') return 'san_tho';
   if (s.type === 'Thực hành' && s.category === 'duong_truong') return 'dat';
+  if (s.type === 'Thực hành' && s.category === 'sa_hinh') return 'sa_hinh';
+  if (s.type === 'Mô phỏng' && String(s.category ?? '').startsWith('cam_ung')) return 'cam_ung';
+  if (s.type === 'Thi') return 'thi';
   return null;
 };
-const BUOI_PREFIX: Record<BuoiLoai, string> = { lt_online: 'lt', lt_truc_tiep: 'lt', san_tho: 'st', dat: 'dat' };
+const BUOI_PREFIX: Record<BuoiLoai, string> = { lt_online: 'lt', lt_truc_tiep: 'lt', san_tho: 'st', dat: 'dat', sa_hinh: 'sh', cam_ung: 'cu', thi: 'thi' };
 /** Mã buổi của một học viên: <lt|st|dat>-<hv_id>-<ngày yyyymmdd>-<giờ bắt đầu hhmm>. Cố định cho mỗi buổi; dời ngày/giờ thì mã đổi (nhắc lại cho lịch mới). */
 export const buoiCode = (loai: BuoiLoai, hv: string, date: string, start: string) => `${BUOI_PREFIX[loai]}-${hv}-${date.replace(/-/g, '')}-${start.replace(':', '')}`;
-export const BUOI_CODE_RE = /^(lt|st|dat)-([0-9a-z]{1,10})-(\d{8})-(\d{4})$/;
+export const BUOI_CODE_RE = /^(lt|st|dat|sh|cu|thi)-([0-9a-z]{1,10})-(\d{8})-(\d{4})$/;
 /** Câu nhắc buổi học gửi thẳng cho học viên. `when`: "hôm nay", "ngày mai" hoặc "ngày dd/mm/yyyy". */
 export function buoiText(name: string, when: string, x: { ngay: string; loai: BuoiLoai; bat_dau: string; ket_thuc: string; dia_diem: string; giao_vien: string; xe: string; link_hoc: string; link_xac_nhan?: string }): string {
-  const day = x.ngay.split('-').reverse().join('/'), what = { lt_online: 'Lý thuyết online', lt_truc_tiep: 'Lý thuyết trực tiếp', san_tho: 'Thực hành sân thô', dat: 'Thực hành đường trường (DAT)' }[x.loai];
-  return [`Chào ${name || 'bạn'}, trung tâm nhắc lịch học ${when} (${day}):`, `• ${what} ${x.bat_dau}–${x.ket_thuc}`,
+  const day = x.ngay.split('-').reverse().join('/'), what = { lt_online: 'Lý thuyết online', lt_truc_tiep: 'Lý thuyết trực tiếp', san_tho: 'Thực hành sân thô', dat: 'Thực hành đường trường (DAT)', sa_hinh: 'Thực hành sa hình', cam_ung: 'Học cảm ứng sa hình', thi: 'Thi' }[x.loai];
+  return [`Chào ${name || 'bạn'}, trung tâm nhắc lịch học ${when} (${day}):`, `• ${what}${x.bat_dau ? ` ${x.bat_dau}${x.ket_thuc ? `–${x.ket_thuc}` : ''}` : ''}`,
     ...(x.dia_diem ? [`• ${x.loai === 'dat' ? 'Điểm đón' : 'Địa điểm'}: ${x.dia_diem}`] : []), ...(x.link_hoc ? [`• Link học: ${x.link_hoc}`] : []), ...(x.giao_vien ? [`• Giáo viên: ${x.giao_vien}`] : []), ...(x.xe ? [`• Xe: ${x.xe}`] : []),
     ...(x.link_xac_nhan ? [`Bấm vào link này để xác nhận bạn sẽ tham gia: ${x.link_xac_nhan}`] : [])].join('\n');
 }
@@ -81,6 +114,15 @@ export interface StudentFacts {
   treoGioReported?: boolean;
   /** Đường trường (DAT): chỉ có khi đã tra cứu; open = còn thiếu và đang đăng ký được. */
   dat?: { open: boolean } | null;
+  /** Học viên có đăng ký / đã xếp buổi sân thô nào chưa (kể cả buổi sắp tới). false = không học sân thô. */
+  sanThoRegistered?: boolean;
+  /** Sa hình / cảm ứng sa hình: trang đăng ký đang mở và còn thiếu bao nhiêu (null = chưa tra cứu hoặc không có mục). */
+  saHinh?: { open: boolean; daHoc: number; daXep: number; can: number } | null;
+  camUng?: { open: boolean; gioDaHoc: number; gioCan: number } | null;
+  /** Tên giấy tờ bắt buộc còn thiếu (rỗng = đủ). */
+  boSung?: string[];
+  /** Hạn giấy khám sức khỏe nếu đã hết hạn hoặc còn trong số ngày cảnh báo; null nếu không. */
+  khamHan?: string | null;
   /** Việc hỏi tài khoản treo giờ đến hạn hôm nay (số lượt = lan); 0/undefined = không. */
   tkLan?: number;
   /** Học viên đã trả lời "chưa có tài khoản" và nhân viên chưa cấp: chưa hỏi tiến độ treo giờ vội. */
@@ -97,21 +139,27 @@ export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N
   return count + 1;
 }
 
-/** Việc nhắn học viên hôm nay (tối đa một việc, ưu tiên theo thứ tự lý thuyết → sân thô → treo giờ). */
-export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES): { loai: StudentJobKind | typeof TK_JOB; lan: number } | null {
-  if (f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) {
-    const lan = due(h, 'moi_ly_thuyet', today, rules); if (lan) return { loai: 'moi_ly_thuyet', lan };
+/**
+ * Việc nhắn học viên hôm nay: TỐI ĐA MỘT việc mỗi học viên mỗi ngày, theo thứ tự ưu tiên:
+ * bổ sung hồ sơ > giấy khám sắp hết hạn > mời lý thuyết > mời sân thô > mời sa hình > hỏi tài khoản treo giờ > hỏi đủ 120 giờ > mời cảm ứng > mời DAT.
+ * `bat`: công tắc từng loại (loại đang tắt bị bỏ qua để không che việc kế tiếp). Việc báo tin (thi, bằng) và tin thông báo không tính vào giới hạn này.
+ */
+export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES, bat: (kind: string) => boolean = () => true): { loai: StudentJobKind | typeof TK_JOB; lan: number } | null {
+  const ask = (loai: StudentJobKind) => { const lan = due(h, loai, today, rules); return lan ? { loai, lan } : null; };
+  if (bat('bo_sung_ho_so') && f.boSung?.length) { const j = ask('bo_sung_ho_so'); if (j) return j; }
+  if (bat('kham_suc_khoe_het_han') && f.khamHan) { const j = ask('kham_suc_khoe_het_han'); if (j) return j; }
+  if (bat('moi_ly_thuyet') && f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) { const j = ask('moi_ly_thuyet'); if (j) return j; }
+  if (bat('moi_san_tho') && f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) { const j = ask('moi_san_tho'); if (j) return j; }
+  if (bat('moi_sa_hinh') && f.saHinh && f.saHinh.open && f.saHinh.daHoc + f.saHinh.daXep < f.saHinh.can) { const j = ask('moi_sa_hinh'); if (j) return j; }
+  if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };   // sau mời sân thô và sa hình: cùng ngày thì các việc đó trước, hỏi tài khoản vào lượt sau
+  if (bat('hoi_treo_gio') && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo) {
+    const afterSanTho = f.sanThoDone && f.sanThoDoneDate && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays;
+    // Không học sân thô: tính từ buổi lý thuyết đầu (nếu không thì học viên không bao giờ được hỏi)
+    const noSanTho = f.sanThoRegistered === false && !!f.theoryStart && daysBetween(f.theoryStart, today) >= rules.treoGioSauLyThuyetNgay;
+    if (afterSanTho || noSanTho) { const j = ask('hoi_treo_gio'); if (j) return j; }
   }
-  if (f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) {
-    const lan = due(h, 'moi_san_tho', today, rules); if (lan) return { loai: 'moi_san_tho', lan };
-  }
-  if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };   // sau mời sân thô: cùng ngày thì sân thô trước, hỏi tài khoản vào lượt sau
-  if (f.sanThoDone && f.sanThoDoneDate && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) {
-    const lan = due(h, 'hoi_treo_gio', today, rules); if (lan) return { loai: 'hoi_treo_gio', lan };
-  }
-  if (f.treoGioDone === true && f.dat?.open) {
-    const lan = due(h, 'moi_dat', today, rules); if (lan) return { loai: 'moi_dat', lan };
-  }
+  if (bat('moi_cam_ung') && f.camUng && f.camUng.open && f.camUng.gioDaHoc < f.camUng.gioCan) { const j = ask('moi_cam_ung'); if (j) return j; }
+  if (bat('moi_dat') && f.treoGioDone === true && f.dat?.open) { const j = ask('moi_dat'); if (j) return j; }
   return null;
 }
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
 interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
 const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
@@ -12,6 +12,7 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
   { title: 'Mời học viên theo tiến độ', note: 'Việc mời lý thuyết, sân thô, treo giờ, DAT.', fields: [
     { k: 'sanThoAfterTheoryDays', label: 'Mở đăng ký và mời sân thô sau buổi lý thuyết đầu (ngày)', hint: 'Một ô duy nhất: cũng là lúc học viên tự đăng ký được sân thô, sa hình bằng link. 7 = từ tuần thứ 2. 0 = chỉ mở sau khi xong lý thuyết.', min: 0, max: 60 },
     { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
+    { k: 'treoGioSauLyThuyetNgay', label: 'Hỏi treo giờ cho học viên KHÔNG học sân thô: sau buổi lý thuyết đầu (ngày)', hint: 'Học viên không đăng ký sân thô (nâng hạng…) được hỏi đủ 120 giờ treo giờ sau số ngày này kể từ buổi lý thuyết đầu. Mặc định 30.', min: 0, max: 180 },
     { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
     { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
   ] },
@@ -28,19 +29,25 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
   ] },
 ];
 const FIELDS: Field[] = GROUPS.flatMap((g) => g.fields);
+const LOAI: [string, string, string][] = [
+  ['moi_ly_thuyet', 'Mời đăng ký lý thuyết', 'Học viên chưa có lịch lý thuyết.'], ['moi_san_tho', 'Mời đăng ký sân thô', 'Sau mốc ngày ở trên.'], ['moi_sa_hinh', 'Mời đăng ký sa hình', 'Mới.'], ['hoi_treo_gio', 'Hỏi đã đủ 120 giờ treo giờ chưa', 'Cả học viên không học sân thô.'], ['moi_cam_ung', 'Mời học cảm ứng sa hình', 'Mới. Dùng chung link sa hình.'], ['moi_dat', 'Mời đăng ký DAT', 'Chỉ khi đủ điều kiện mở link DAT.'],
+  ['bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', 'Mới.'], ['kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe sắp hết hạn', 'Mới.'], ['het_han_giay_to', 'Giấy tờ sắp hết hạn (báo nhóm)', ''], ['thong_bao', 'Tin thông báo khác (đổi lịch, học phí…)', ''],
+  ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
+  ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
+];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); }, []);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk }) }), j = await r.json().catch(() => ({}));
+    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
   }
   if (!v) return null;
   return (
@@ -83,6 +90,15 @@ export function N8nRulesCard() {
           <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)
             <input type="text" value={tk.chiHoSo} onChange={(e) => setTk({ ...tk, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên đủ điều kiện" className={`${input} mt-1 font-normal`} />
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Dùng để thử với học viên "… Test" trước khi áp cho tất cả.</span></label>
+        </div>
+      </fieldset>
+      <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
+        <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
+        <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {LOAI.map(([k, label, note]) => (
+            <label key={k} className="flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={lb[k] === true} onChange={(e) => setLb({ ...lb, [k]: e.target.checked })} className="mt-0.5 size-4" /><span>{label}{note ? <span className="block text-xs font-normal text-slate-500">{note}</span> : null}</span></label>
+          ))}
         </div>
       </fieldset>
       <div className="mt-3"><Button size="sm" onClick={save} disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu'}</Button></div>

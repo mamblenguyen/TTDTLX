@@ -17,6 +17,7 @@ import { EXTRA_FEE_TYPES } from '../common/extra-fees';
 import { PAY_METHODS, fmt, paymentAllocation, paymentOptions, paymentQuote, receiptCode } from '../common/payment';
 import { scheduleBalance } from '../common/fee-schedule';
 import { moneyToWords } from '../common/money-words';
+import { hoSoThuIds } from '../common/ho-so-thu';
 
 const fail = (m: string): never => { throw new BadRequestException(m); };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
@@ -76,8 +77,8 @@ export class HocPhiService {
       }
       rows.push({ id: s.id, name: s.fullName, code: s.profileCode ?? '', phone: s.phone ?? '', license: s.licenseClass ?? '', classId: s.classId ?? 0, className: s.class?.name ?? '', total, paid, debt, overdue, lateDays, status, nextDue, nextAmount, lastPaid: dbToDate(agg?._max.paidDate ?? null), extraDebt, sort: s.id });
     }
-    const monthStart = today.slice(0, 8) + '01', monthSum = await this.prisma.payment.aggregate({ where: { paidDate: { gte: dateToDb(monthStart), lte: dateToDb(today) }, ...(Object.keys(where).length ? { student: where } : {}) }, _sum: { amount: true } });
-    const summary = { count: rows.length, debt: rows.reduce((a, r) => a + r.debt, 0), overdueCount: rows.filter((r) => r.status === 'overdue').length, extraDebt: rows.reduce((a, r) => a + r.extraDebt, 0), monthPaid: Number(monthSum._sum.amount ?? 0) };
+    const thuIds = await hoSoThuIds(this.prisma), thuSet = new Set(thuIds), real = rows.filter((r) => !thuSet.has(r.id)), monthStart = today.slice(0, 8) + '01', monthSum = await this.prisma.payment.aggregate({ where: { paidDate: { gte: dateToDb(monthStart), lte: dateToDb(today) }, ...(Object.keys(where).length ? { student: where } : {}), ...(thuIds.length ? { studentId: { notIn: thuIds } } : {}) }, _sum: { amount: true } });
+    const summary = { count: real.length, debt: real.reduce((a, r) => a + r.debt, 0), overdueCount: real.filter((r) => r.status === 'overdue').length, extraDebt: real.reduce((a, r) => a + r.extraDebt, 0), monthPaid: Number(monthSum._sum.amount ?? 0) };
 
     // --- bộ lọc danh sách nợ ---
     const text = sanitizeText(q.q ?? '').toLowerCase(), hang = String(q.hang ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean),   // chọn nhiều hạng: B,C,D

@@ -38,6 +38,22 @@ export async function docsCompleteAction(form: FormData): Promise<void> {
   redirect(adminUrl('hoc-vien', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || 'Chưa thực hiện được.', type: r.status < 400 ? 'success' : 'error' }));
 }
 
+/** Nút "Đánh dấu hồ sơ thử" ở hồ sơ học viên (dữ liệu thử không lẫn số liệu thật). */
+export async function hoSoThuAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0, on = form.get('on') === '1';
+  const r = await api<{ message?: string }>('/students/ho-so-thu', { body: { ids: [id], on } });
+  redirect(adminUrl('hoc-vien', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || 'Chưa thực hiện được.', type: r.status < 400 ? 'success' : 'error' }));
+}
+
+/** Nút "Bằng đã về" / "Bỏ đánh dấu": n8n báo học viên đến nhận bằng. */
+export async function bangVeAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0, on = form.get('on') === '1', s = (k: string) => String(form.get(k) ?? '');
+  const r = await api<{ message?: string }>(`/students/${id}/bang-ve`, { body: { on, nhanTu: s('nhanTu'), diaDiem: s('diaDiem'), giayTo: s('giayTo') } });
+  redirect(adminUrl('hoc-vien', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || 'Chưa thực hiện được.', type: r.status < 400 ? 'success' : 'error' }));
+}
+
 const back = (id: number, msg: string, ok: boolean, anchor: string) => adminUrl('hoc-vien', { action: 'xem', id, msg, type: ok ? 'success' : 'error' }) + anchor;
 
 /** Lưu giấy tờ đã nhận của học viên (từ trang hồ sơ). */
