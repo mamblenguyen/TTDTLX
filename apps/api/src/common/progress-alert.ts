@@ -1,7 +1,7 @@
 /** Cảnh báo học viên học thiếu / chậm tiến độ: quy tắc và câu chữ. Hàm thuần, không đụng CSDL. */
 import { ProgressAlertConfig } from './notify-schedule';
 
-export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa';
+export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa' | 'thu';   // 'thu': tin gửi thử, không do tiêu chí nào sinh ra
 
 export interface AlertFacts {
   /** Số buổi lý thuyết đã qua mà học viên được GHI vắng (lý thuyết mặc định không điểm danh, không ghi thì không tính), liên tiếp từ buổi gần nhất. */
