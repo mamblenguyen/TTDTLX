@@ -26,6 +26,34 @@ export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   return out;
 };
 
+/**
+ * Kênh gửi từng loại tin (BE quyết định, n8n làm theo):
+ * oa_zbs = OA miễn phí, không được thì ZBS theo SĐT (tốn phí), không được nữa thì nhân viên gửi tay;
+ * chi_oa = chỉ OA, không được thì nhân viên gửi tay; chi_oa_bo_qua = chỉ OA, không được thì bỏ qua.
+ */
+export const KENH_GUI_VALUES = ['oa_zbs', 'chi_oa', 'chi_oa_bo_qua'] as const;
+export type KenhGui = (typeof KENH_GUI_VALUES)[number];
+export const KENH_GUI_LABEL: Record<KenhGui, string> = { oa_zbs: 'OA + ZBS (tốn phí)', chi_oa: 'Chỉ OA', chi_oa_bo_qua: 'Chỉ OA, bỏ qua' };
+/** Mặc định giữ đúng cách đang chạy; tin báo nhóm nhân viên (het_han_giay_to, canh_bao_tien_do) không có kênh. */
+export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
+  moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
+  moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
+  du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
+  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa',
+};
+/** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
+export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
+export const normalizeKenhGui = (raw: unknown): Record<string, KenhGui> => {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, KenhGui> = {};
+  for (const [k, d] of Object.entries(KENH_GUI_DEFAULT)) out[k] = (KENH_GUI_VALUES as readonly string[]).includes(r[k]) ? r[k] : d;
+  return out;
+};
+export const normalizeGiaZbsLoai = (raw: unknown): Record<string, number> => {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, number> = {};
+  for (const [k, d] of Object.entries(GIA_ZBS_DEFAULT)) { const n = Math.trunc(Number(r[k])); out[k] = r[k] !== undefined && r[k] !== null && String(r[k]).trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 5000 ? n : d; }
+  return out;
+};
+
 export const N8N_RULES = {
   /** Nhắc lại sau bao nhiêu ngày kể từ lần gửi thành công gần nhất. */
   remindEveryDays: 3,
@@ -47,6 +75,10 @@ export const N8N_RULES = {
   giaZbs: 400,
   /** Ngày bật gần nhất của từng loại (YYYY-MM-DDTHH:mm:ss.sssZ): tin tạo trước mốc này không gửi bù. Hệ thống tự ghi. */
   batTu: {} as Record<string, string>,
+  /** Kênh gửi từng loại tin (xem KENH_GUI_VALUES). */
+  kenhGui: normalizeKenhGui(null),
+  /** Giá ZBS ước tính theo loại (đồng/tin). */
+  giaZbsLoai: normalizeGiaZbsLoai(null),
   /** Công tắc từng loại việc / buổi. */
   loaiBat: { ...LOAI_BAT_DEFAULT } as Record<string, boolean>,
   /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
@@ -65,7 +97,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
-    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000),
+    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
     batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
   };
 }

@@ -13,6 +13,7 @@ import { ProfileSheetCard } from '@/components/schedule/ProfileSheetCard';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
+import { N8nTestEnvNote } from '@/components/schedule/N8nTestEnvNote';
 import { N8nStatusCard } from '@/components/schedule/N8nStatusCard';
 
 export const metadata: Metadata = { title: 'Cấu hình sân thô' };
@@ -78,7 +79,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
       {tab === 'google' ? <SheetSyncCard part="connect" /> : null}
       {tab === 'llv' ? <SheetSyncCard /> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
-      {tab === 'n8n' ? <><N8nHookCard /><N8nRulesCard /><N8nStatusCard /></> : null}
+      {tab === 'n8n' ? <><N8nHookCard /><N8nTestEnvNote /><N8nRulesCard /><N8nStatusCard /></> : null}
     </>
   );
 }
