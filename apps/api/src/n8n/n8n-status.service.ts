@@ -45,8 +45,8 @@ export class N8nStatusService {
     for (const b of buoi.buoi) put('nhac_buoi_hoc', 'cho_gui', row(parseHvId(b.hv_id), b.ho_ten ?? ''));
     for (const k of Object.keys(LOAI_BAT_LABEL)) if (tat(k)) slot(k);
     const loai = [...by.entries()].filter(([k]) => k in LOAI_BAT_LABEL || k === 'hoi_tk_treo_gio').map(([ma, x]) => ({ ma, ten: LOAI_BAT_LABEL[ma] ?? ma, tat: tat(ma), dem: x.dem, ds: x.ds }));
-    const zbs = loai.reduce((n, l) => n + l.dem.da_zbs, 0);
-    return { ngay, tong_zbs: zbs, don_gia_zbs: rules.giaZbs, tong_tien_zbs: zbs * rules.giaZbs, loai };
+    const zbs = loai.reduce((n, l) => n + l.dem.da_zbs, 0), gia = (ma: string) => rules.giaZbsLoai[ma] ?? rules.giaZbs;
+    return { ngay, tong_zbs: zbs, don_gia_zbs: rules.giaZbs, tong_tien_zbs: loai.reduce((n, l) => n + l.dem.da_zbs * gia(l.ma), 0), loai };
   }
 }
 

@@ -13,13 +13,19 @@ import { ProfileSheetCard } from '@/components/schedule/ProfileSheetCard';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
+import { N8nTestEnvNote } from '@/components/schedule/N8nTestEnvNote';
 import { N8nStatusCard } from '@/components/schedule/N8nStatusCard';
 
-export const metadata: Metadata = { title: 'Cấu hình sân thô' };
+export const metadata: Metadata = { title: 'Cài đặt xếp lịch và tích hợp' };
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 
 /** Cài đặt → Sân thô, chia tab: quy tắc xếp lịch, kết nối Google, sheet lịch học (LLV), sheet hồ sơ, n8n. */
-const TABS = [['quy-tac', 'Quy tắc xếp lịch'], ['google', 'Kết nối Google'], ['llv', 'Sheet lịch học'], ['ho-so', 'Sheet hồ sơ'], ['n8n', 'n8n']] as const;
+const GROUPS: { title: string; tabs: (readonly [string, string])[] }[] = [
+  { title: 'Xếp lịch thực hành', tabs: [['quy-tac', 'Quy tắc xếp lịch']] },
+  { title: 'Google Sheet', tabs: [['google', 'Kết nối Google'], ['llv', 'Sheet lịch học'], ['ho-so', 'Sheet hồ sơ']] },
+  { title: 'Tin Zalo qua n8n', tabs: [['n8n-ket-noi', 'Kết nối n8n'], ['n8n', 'Loại tin, kênh gửi và mốc nhắc'], ['n8n-tinh-trang', 'Tình trạng tin theo ngày']] },
+];
+const TABS = GROUPS.flatMap((g) => g.tabs);
 const group = 'rounded-lg border border-slate-200 p-3';
 const legend = 'px-1 text-[13px] font-extrabold uppercase text-brand';
 const check = 'flex items-start gap-2 font-bold text-slate-700';
@@ -34,9 +40,14 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
-      <PageHeader me={me} slug="cai-dat-san-tho" title="Cấu hình sân thô" pending={shell.pending} />
-      <nav aria-label="Mục cấu hình" className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {TABS.map(([k, label]) => <Link key={k} href={adminUrl('cai-dat-san-tho', { tab: k })} aria-current={tab === k ? 'page' : undefined} className={`inline-flex min-h-[40px] items-center rounded-lg border px-4 text-sm font-bold no-underline ${tab === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label}</Link>)}
+      <PageHeader me={me} slug="cai-dat-san-tho" title="Cài đặt xếp lịch và tích hợp" pending={shell.pending} />
+      <nav aria-label="Mục cấu hình" className="mb-4 grid gap-3 border-b border-slate-200 pb-3">
+        {GROUPS.map((g) => (
+          <div key={g.title}>
+            <div className="mb-1.5 text-[12px] font-extrabold uppercase tracking-wide text-slate-500">{g.title}</div>
+            <div className="flex flex-wrap gap-2">{g.tabs.map(([k, label]) => <Link key={k} href={adminUrl('cai-dat-san-tho', { tab: k })} aria-current={tab === k ? 'page' : undefined} className={`inline-flex min-h-[40px] items-center rounded-lg border px-4 text-sm font-bold no-underline ${tab === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{label}</Link>)}</div>
+          </div>
+        ))}
       </nav>
       {tab === 'quy-tac' ? (
         <Card>
@@ -78,7 +89,9 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
       {tab === 'google' ? <SheetSyncCard part="connect" /> : null}
       {tab === 'llv' ? <SheetSyncCard /> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
-      {tab === 'n8n' ? <><N8nHookCard /><N8nRulesCard /><N8nStatusCard /></> : null}
+      {tab === 'n8n-ket-noi' ? <><N8nHookCard /><N8nTestEnvNote /></> : null}
+      {tab === 'n8n' ? <><N8nTestEnvNote /><N8nRulesCard /></> : null}
+      {tab === 'n8n-tinh-trang' ? <N8nStatusCard /> : null}
     </>
   );
 }

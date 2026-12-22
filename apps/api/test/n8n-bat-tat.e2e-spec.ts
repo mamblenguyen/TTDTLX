@@ -204,3 +204,56 @@ describe('C2 + C6: kết quả thi, nhắc qua app', () => {
     await prisma.session.deleteMany({ where: { id: { in: [s.id, s2.id] } } });
   });
 });
+
+describe('K1 + K3: kênh gửi từng loại tin', () => {
+  const kenh = async (kenhGui: Record<string, any>) => (await admin.put('/api/n8n-rules').send({ kenhGui }).expect(200)).body;
+  it('mặc định đúng yêu cầu; PUT từng phần giữ khóa khác; giá trị lạ bị bỏ qua; giá ZBS theo loại', async () => {
+    const r = (await admin.get('/api/n8n-rules').expect(200)).body;
+    expect(r.kenhGui).toMatchObject({ moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs', moi_sa_hinh: 'chi_oa', nhac_buoi_hoc: 'chi_oa', thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', nhan_bang: 'chi_oa' });
+    expect(r.kenhGui.het_han_giay_to).toBeUndefined(); expect(r.kenhGui.canh_bao_tien_do).toBeUndefined();
+    expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
+    const a = await kenh({ moi_san_tho: 'chi_oa' });
+    expect(a.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_ly_thuyet: 'oa_zbs' });
+    const b = await kenh({ moi_san_tho: 'tat', moi_dat: 'chi_oa_bo_qua', khong_co: 'chi_oa' });
+    expect(b.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_dat: 'chi_oa_bo_qua' }); expect(b.kenhGui.khong_co).toBeUndefined();
+    const g = (await admin.put('/api/n8n-rules').send({ giaZbsLoai: { moi_san_tho: 450, moi_dat: -5 } }).expect(200)).body;
+    expect(g.giaZbsLoai).toMatchObject({ moi_san_tho: 450, moi_dat: 400, moi_ly_thuyet: 500 });
+    expect((await admin.put('/api/n8n-rules').send({ loaiBat: {} }).expect(200)).body.kenhGui.moi_dat).toBe('chi_oa_bo_qua');   // lưu mục khác không làm mất kênh
+    await kenh({ moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs' });
+    await admin.put('/api/n8n-rules').send({ giaZbsLoai: { moi_san_tho: 400 } }).expect(200);
+  });
+  it('API 1: mỗi việc có kenh_gui theo CMS, đổi là đổi ngay; thong_bao tự chọn tiến độ / khác; việc báo nhóm không có kênh', async () => {
+    await prisma.n8nJob.deleteMany({ where: { studentId: ids.sh, channel: 'bo_qua' } });   // bỏ qua ở bài trước
+    await setBat({ moi_sa_hinh: true });
+    let j = mine(await jobs(), ids.sh, 'moi_sa_hinh'); expect(j).toHaveLength(1); expect(j[0].kenh_gui).toBe('chi_oa');
+    await kenh({ moi_sa_hinh: 'oa_zbs' });
+    expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')[0].kenh_gui).toBe('oa_zbs');
+    await kenh({ moi_sa_hinh: 'chi_oa_bo_qua' });
+    expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')[0].kenh_gui).toBe('chi_oa_bo_qua');
+    await kenh({ moi_sa_hinh: 'chi_oa' }); await setBat({ moi_sa_hinh: false });
+    const now = new Date().toISOString();
+    const t1 = await prisma.zaloTask.create({ data: { studentId: ids.sh, reason: 'no_push', items: [{ type: 'schedule', title: 'Nhắc tiến độ học', message: 'Anh/chị còn thiếu 2 buổi sân thô', at: now, key: 'kg-1' }] as any } });
+    await kenh({ thong_bao_tien_do: 'oa_zbs', thong_bao_khac: 'chi_oa_bo_qua' });
+    let tb = mine(await jobs(), ids.sh, 'thong_bao'); expect(tb).toHaveLength(1); expect(tb[0].kenh_gui).toBe('oa_zbs');
+    await prisma.zaloTask.update({ where: { id: t1.id }, data: { items: [{ type: 'schedule', title: 'Nhắc tiến độ học', message: 'x', at: now, key: 'kg-1' }, { type: 'schedule', title: 'Đổi giờ học', message: 'Chuyển sang 9h', at: now, key: 'kg-2' }] as any } });
+    tb = mine(await jobs(), ids.sh, 'thong_bao'); expect(tb[0].kenh_gui).toBe('chi_oa_bo_qua');   // có tin khác thì dùng kênh tin khác
+    await prisma.zaloTask.delete({ where: { id: t1.id } }); await kenh({ thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa' });
+    for (const v of (await jobs()).viec.filter((x) => x.doi_tuong === 'nhom')) expect(v.kenh_gui).toBeDefined();
+  });
+  it('API 6: kenh_gui ở cấp gốc theo nhac_buoi_hoc, kể cả khi tắt', async () => {
+    const ngay = addDays(nowVN().date, 4);
+    expect((await get(`/api/n8n/buoi-hoc?ngay=${ngay}`).expect(200)).body.kenh_gui).toBe('chi_oa');
+    await kenh({ nhac_buoi_hoc: 'chi_oa_bo_qua' });
+    expect((await get(`/api/n8n/buoi-hoc?ngay=${ngay}`).expect(200)).body.kenh_gui).toBe('chi_oa_bo_qua');
+    await setBat({ nhac_buoi_hoc: false });
+    expect((await get(`/api/n8n/buoi-hoc?ngay=${ngay}`).expect(200)).body).toMatchObject({ buoi: [], kenh_gui: 'chi_oa_bo_qua' });
+    await setBat({ nhac_buoi_hoc: true }); await kenh({ nhac_buoi_hoc: 'chi_oa' });
+  });
+  it('tình trạng theo ngày: tiền ZBS tính theo giá từng loại', async () => {
+    await prisma.n8nJob.create({ data: { jobCode: `moi_san_tho:${ids.sh.toString(36)}:9`, studentId: ids.sh, kind: 'moi_san_tho', channel: 'zbs', ok: true, sentAt: new Date() } });
+    await prisma.n8nJob.create({ data: { jobCode: `moi_ly_thuyet:${ids.sh.toString(36)}:9`, studentId: ids.sh, kind: 'moi_ly_thuyet', channel: 'zbs', ok: true, sentAt: new Date() } });
+    const st = (await admin.get('/api/n8n-tinh-trang').expect(200)).body;
+    expect(st.tong_zbs).toBe(3);   // 1 từ nhan_bang (bài trước) + 2 vừa tạo
+    expect(st.tong_tien_zbs).toBe(400 + 500 + 400);   // nhan_bang dùng đơn giá chung 400
+  });
+});
