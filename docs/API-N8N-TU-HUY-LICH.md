@@ -1,6 +1,6 @@
-# n8n: học viên tự hủy buổi qua Zalo (đợt 1: L1, L2, L4)
+# n8n: học viên tự hủy và đổi buổi qua Zalo (L1–L4)
 
-Tiền tố `/api/n8n/`, header `x-schedule-key`. Mặc định TẮT. Đợt 1 chưa có tự ĐỔI lịch (L3): `duoc_doi` luôn `false`.
+Tiền tố `/api/n8n/`, header `x-schedule-key`. Mặc định TẮT.
 
 ## Điều kiện tự hủy
 - Bật ở CMS: Cài đặt → Xếp lịch và tích hợp → Tin Zalo qua n8n → "Loại tin, kênh gửi và mốc nhắc" → mục "Học viên tự hủy lịch" (`GET/PUT /api/n8n-rules`, khóa `tuHuyDoi`, gửi từng phần được).
@@ -29,6 +29,19 @@ POST /api/n8n/huy-buoi
 Lỗi (`{code, message}`, `message` gửi thẳng được cho học viên; đều 409 trừ ghi chú): `tinh_nang_tat`, `chua_xac_thuc` (Zalo ID chưa gắn đúng hồ sơ), `loai_khong_duoc_huy`, `qua_han_huy`, `het_luot`, `da_dien_ra`, `da_huy`; `404 khong_thay_buoi`, `404 khong_thay_hoc_vien`; `400 du_lieu_sai`.
 
 BE làm khi hủy: xóa buổi (buổi NHÓM chỉ bỏ học viên này, người còn lại giữ nguyên buổi); rút đề nghị liên kết (buổi tự xếp qua link, đề nghị đổi giờ đang chờ); trả lịch giáo viên và xe; cập nhật sheet LLV; báo giáo viên qua ứng dụng; ghi nhật ký và bảng lượt. KHÔNG báo thừa học viên (học viên nhận câu trả lời của n8n).
+
+## L3. Đổi một buổi
+```json
+POST /api/n8n/doi-buoi
+{ "request_id": "doi-...", "hv_id": "4t3h", "ma_buoi": "dat-4t3h-20261224-0700", "zalo_id": "636838079347192888", "ly_do": "", "nguon": "zalo" }
+```
+Đổi = hủy buổi cũ + học viên tự chọn buổi mới bằng link. Giống L2 (cùng điều kiện, cùng lỗi), khác:
+- Trừ lượt `doi` (không trừ lượt `huy`); L1 trả `duoc_doi` theo lượt đổi còn lại, `ly_do_khong_doi` là câu gửi học viên khi không đổi được.
+- Trước khi hủy, BE kiểm tra còn khung trống cùng loại trong `doiTrongNgay` ngày tới. Không còn → `409 khong_co_lich_trong` và KHÔNG hủy buổi cũ, không trừ lượt.
+- `link_chon_lich` dùng được `doiTrongNgay` ngày (`han_link`). Link được MỞ cho loại buổi vừa đổi kể cả khi quy tắc điều kiện đang khóa (ví dụ DAT do nhân viên xếp khi học viên chưa xong lý thuyết); hết `doiTrongNgay` ngày thì khóa lại như cũ. Số buổi chọn được vẫn bị giới hạn bởi số buổi còn thiếu của chương trình học.
+- Nếu link vẫn đóng (`trang_thai_link: "closed"`) thì `ghi_chu_link` nêu lý do; n8n chuyển nhân viên xếp giúp.
+
+`200`: `{ ok, ma_buoi, con_lai, link_chon_lich, han_link, trang_thai_link, ghi_chu_link, message }`.
 
 ## CMS
 "Tình trạng tin theo ngày" có dòng đếm số buổi học viên tự hủy/đổi trong ngày (`tu_huy_doi` ở `GET /api/n8n-tinh-trang`).

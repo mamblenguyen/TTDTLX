@@ -304,9 +304,9 @@ export class SanThoPublicService {
 
   /** Cho nhân viên: link của một học viên. */
   /** Cho n8n (API 4): link + tình trạng đăng ký sân thô của học viên, cùng điều kiện với trang công khai. */
-  async linkForN8n(studentId: number, catIn: unknown = CAT) {
+  async linkForN8n(studentId: number, catIn: unknown = CAT, days?: number) {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
-    const { token, exp } = makeSanThoToken(studentId, jwtSecret());
+    const { token, exp } = makeSanThoToken(studentId, jwtSecret(), Date.now(), days);
     const origin = String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '');
     if (!origin) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
     const r = await this.booking.items(studentId);

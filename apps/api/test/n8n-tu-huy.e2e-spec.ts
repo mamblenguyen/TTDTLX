@@ -93,7 +93,7 @@ describe('L4 + L1: tra học viên và buổi sắp tới', () => {
     const th = (await setRules({ bat: true, chiHoSo: '' })).body.tuHuyDoi; expect(th).toMatchObject({ bat: true, chiHoSo: '' });
     const b = (await L1(`zalo_id=${ZA}`).expect(200)).body, by = (c: string) => b.buoi.find((x: any) => x.ma_buoi === c);
     expect(b.tinh_nang_bat).toBe(true);
-    expect(by(sess.dat.code)).toMatchObject({ loai: 'dat', ten_loai: 'DAT', ngay: sess.dat.date, bat_dau: sess.dat.time, dia_diem: 'Sân A', giao_vien: 'Thầy Bình', xe: '65A-123.45', duoc_huy: true, duoc_doi: false, ly_do_khong: '' });
+    expect(by(sess.dat.code)).toMatchObject({ loai: 'dat', ten_loai: 'DAT', ngay: sess.dat.date, bat_dau: sess.dat.time, dia_diem: 'Sân A', giao_vien: 'Thầy Bình', xe: '65A-123.45', duoc_huy: true, duoc_doi: true, ly_do_khong: '', ly_do_khong_doi: '' });
     expect(by(sess.dat.code).han_huy).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$/);
     expect(by(sess.nhom.code)).toMatchObject({ loai: 'san_tho', duoc_huy: true });
     expect(by(sess.gan.code)).toMatchObject({ duoc_huy: false }); expect(by(sess.gan.code).ly_do_khong).toContain('quá hạn');
@@ -170,5 +170,75 @@ describe('L2: học viên tự hủy một buổi', () => {
     expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat3.code, zalo_id: ZA }).expect(409)).body.code).toBe('da_dien_ra');
     expect((await L1(`zalo_id=${ZA}`).expect(200)).body.buoi.find((x: any) => x.ma_buoi === sess.dat3.code)).toMatchObject({ duoc_huy: false });
     const st = (await admin.get('/api/n8n-tinh-trang').expect(200)).body; expect(st.tu_huy_doi).toEqual({ huy: 4, doi: 0 });
+  });
+});
+
+describe('L3: học viên tự đổi buổi (hủy buổi cũ + link chọn lịch mới)', () => {
+  const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
+  const snap = { rows: [row('san_tho', 3, 'buoi'), row('duong_truong', 4, 'gio')] };
+  const mkHv = async (name: string, phone: string, zalo: string, extra: Record<string, any> = {}) => {
+    const s = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone, curriculumSnapshot: snap as any, ...extra } });
+    await prisma.zaloContact.create({ data: { userId: zalo, studentId: s.id, following: true } });
+    return s.id;
+  };
+  beforeAll(async () => { await setRules({ soLanHuy: 3, soLanDoi: 3 }); });
+  const doi = (id: number, zalo: string, code: string, extra: Record<string, any> = {}) => post('/api/n8n/doi-buoi', { request_id: rid(), hv_id: hv(id), ma_buoi: code, zalo_id: zalo, ...extra });
+
+  it('đổi: buổi cũ bị hủy, trừ lượt đổi (không trừ lượt hủy), link chọn lịch mở dùng trong doiTrongNgay ngày, ghi bảng lượt; L1 báo duoc_doi', async () => {
+    const d = await mkHv('HV Đổi D', '0955777011', '4203173465690420011');
+    await mkSession('doiD', 'dat', Date.now() + 3 * 86400e3, { owner: d });
+    const l1 = (await L1('zalo_id=4203173465690420011').expect(200)).body;
+    expect(l1.buoi.find((x: any) => x.ma_buoi === sess.doiD.code)).toMatchObject({ duoc_huy: true, duoc_doi: true, ly_do_khong_doi: '' });
+    const r = (await doi(d, '4203173465690420011', sess.doiD.code, { ly_do: 'trùng lịch làm' }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, con_lai: { huy: 3, doi: 2 }, trang_thai_link: 'open' }); expect(r.link_chon_lich).toMatch(/dang-ky-dat\?t=/); expect(r.message).toContain('chọn buổi mới');
+    expect(r.han_link).toBe(addDays(nowVN().date, 7));   // doiTrongNgay = 7
+    expect(await prisma.session.findUnique({ where: { id: sess.doiD.id } })).toBeNull();
+    expect((await prisma.studentSelfAction.findMany({ where: { studentId: d } })).map((x) => [x.action, x.reason])).toEqual([['doi', 'trùng lịch làm']]);
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.gv, title: 'Học viên tự đổi buổi' } })).toBe(1);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: d } })).toBe(0);
+    // link mới chọn được buổi cùng loại
+    const t = new URL(r.link_chon_lich).searchParams.get('t')!;
+    const days = (await n8n().get(`/api/san-tho-public/${t}/days?cat=duong_truong`).expect(200)).body.days as any[];
+    expect(days.length).toBeGreaterThan(0);
+    expect((await post('/api/n8n/doi-buoi', { request_id: rid(), hv_id: hv(d), ma_buoi: sess.doiD.code, zalo_id: '4203173465690420011' }).expect(409)).body.code).toBe('da_huy');
+  });
+
+  it('không còn buổi trống: KHÔNG hủy buổi cũ, không trừ lượt', async () => {
+    const f = await mkHv('HV Hạng C Không Xe', '0955777012', '4203173465690420012', { licenseClass: 'C' });   // không có xe hạng C → không có khung trống
+    await mkSession('doiF', 'dat', Date.now() + 3 * 86400e3, { owner: f });
+    const x = (await doi(f, '4203173465690420012', sess.doiF.code).expect(409)).body;
+    expect(x.code).toBe('khong_co_lich_trong'); expect(x.message).toContain('7 ngày');
+    expect(await prisma.session.findUnique({ where: { id: sess.doiF.id } })).not.toBeNull();
+    expect(await prisma.studentSelfAction.count({ where: { studentId: f } })).toBe(0);
+    expect((await L1('zalo_id=4203173465690420012').expect(200)).body.con_lai).toEqual({ huy: 3, doi: 3 });
+  });
+
+  it('mở lại link khi quy tắc điều kiện đang khóa (chưa xong lý thuyết); chọn được buổi mới; hết hạn thì khóa lại', async () => {
+    const start = addDays(nowVN().date, -2), g = await mkHv('HV Đang Học Lý Thuyết', '0955777013', '4203173465690420013', { data: { theory: { startDate: start, endDate: addDays(start, 20) } } });
+    await mkSession('doiG', 'dat', Date.now() + 3 * 86400e3, { owner: g });   // nhân viên xếp sớm
+    const t0 = await link(g, 'dat'); expect(t0.state).toBe('closed');
+    const r = (await doi(g, '4203173465690420013', sess.doiG.code).expect(200)).body;
+    expect(r.trang_thai_link).toBe('open');
+    const l = await link(g, 'dat'); expect(l.state).toBe('open');
+    const t = new URL(r.link_chon_lich).searchParams.get('t')!;
+    const days = (await n8n().get(`/api/san-tho-public/${t}/days?cat=duong_truong`).expect(200)).body.days as any[];
+    const slot = days[0].items[0], part = slot.start < '12:00' ? 'sang' : slot.start < '17:00' ? 'chieu' : 'toi';
+    const bk = (await n8n().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'duong_truong', parts: [`${days[0].date}|${part}`] }).expect(201)).body.results[0];
+    expect(bk.ok).toBe(true);   // chọn lại được buổi mới dù chưa xong lý thuyết
+    // hết hạn: khóa lại như trước
+    const sd: any = (await prisma.student.findUnique({ where: { id: g } }))!.data;
+    await prisma.student.update({ where: { id: g }, data: { data: { ...sd, doiBuoi: { duong_truong: addDays(nowVN().date, -1) } } } });
+    expect((await link(g, 'dat')).state).toBe('closed');
+  });
+
+  it('hết lượt đổi và đổi lượt ở CMS; số lượt hủy và đổi tách riêng', async () => {
+    await setRules({ soLanDoi: 1 });
+    const h = await mkHv('HV Đổi Hai Lần', '0955777014', '4203173465690420014');
+    await mkSession('h1', 'dat', Date.now() + 3 * 86400e3, { owner: h }); await mkSession('h2', 'dat', Date.now() + 4 * 86400e3, { owner: h });
+    expect((await doi(h, '4203173465690420014', sess.h1.code).expect(200)).body.con_lai).toEqual({ huy: 3, doi: 0 });
+    const x = (await doi(h, '4203173465690420014', sess.h2.code).expect(409)).body; expect(x.code).toBe('het_luot'); expect(x.message).toContain('đổi');
+    expect((await L1('zalo_id=4203173465690420014').expect(200)).body.buoi.find((b: any) => b.ma_buoi === sess.h2.code)).toMatchObject({ duoc_huy: true, duoc_doi: false });
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(h), ma_buoi: sess.h2.code, zalo_id: '4203173465690420014' }).expect(200)).body.con_lai).toEqual({ huy: 2, doi: 0 });   // vẫn hủy được
+    await setRules({ soLanDoi: 3 });
   });
 });
