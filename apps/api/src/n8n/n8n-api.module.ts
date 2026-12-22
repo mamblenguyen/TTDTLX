@@ -5,8 +5,9 @@ import { BookingModule } from '../booking/booking.module';
 import { N8nModule } from './n8n.module';
 import { N8nApiController, N8nApiService, N8nKeyGuard, N8nRulesController } from './n8n-api.service';
 import { N8nExtraService } from './n8n-extra.service';
+import { N8nTuHuyController, N8nTuHuyService } from './n8n-tu-huy.service';
 import { N8nPreviewService, N8nStatusController, N8nStatusService } from './n8n-status.service';
 
 /** API cho n8n gọi vào (đặc tả "tích hợp với n8n"): /api/n8n/… xác thực bằng x-schedule-key. */
-@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController], providers: [N8nApiService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nKeyGuard] })
+@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController, N8nTuHuyController], providers: [N8nApiService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nTuHuyService, N8nKeyGuard] })
 export class N8nApiModule {}

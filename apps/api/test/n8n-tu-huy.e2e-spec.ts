@@ -1,0 +1,174 @@
+import { TEST_DB } from './test-db'; // phải import đầu tiên: đổi DATABASE_URL sang database _test
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.config';
+import { hashPassword } from '../src/auth/auth.service';
+import { addDays, dateToDb, nowVN } from '../src/common/time';
+import { buoiCode } from '../src/common/n8n-jobs';
+
+/** Yêu cầu BE 22/12 (R1, R6, R7, R8, R9, R12, R13): việc mới mặc định TẮT, bật từng loại, hồ sơ thử, link thực hành, bằng về. */
+const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
+const prisma = new PrismaClient();
+let app: INestApplication, admin: ReturnType<typeof request.agent>;
+const ids: Record<string, number> = {};
+async function truncateAll() {
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
+  if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
+  const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const { t } of tables) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); } finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
+}
+const n8n = () => request(app.getHttpServer());
+const get = (path: string) => n8n().get(path).set('x-schedule-key', KEY);
+const jobs = async (ngay?: string) => (await get(`/api/n8n/viec-can-nhan${ngay ? `?ngay=${ngay}` : ''}`).expect(200)).body as { viec: any[] };
+const mine = (b: { viec: any[] }, id: number, loai?: string) => b.viec.filter((v) => v.hv_id === id.toString(36) && (!loai || v.loai === loai));
+const setBat = (loaiBat: Record<string, boolean>) => admin.put('/api/n8n-rules').send({ loaiBat }).expect(200);
+const link = async (id: number, cat: string) => (await get(`/api/n8n/link-thuc-hanh?hv_id=${id.toString(36)}&cat=${cat}`).expect(200)).body;
+
+const post = (path: string, body: any) => n8n().post(path).set('x-schedule-key', KEY).send(body);
+let rq = 0; const rid = () => `req-th-${Date.now()}-${++rq}`;
+const hv = (id: number) => id.toString(36);
+const ZA = '4203173465690420001', ZB = '4203173465690420002', ZC = '4203173465690420003';
+const setRules = (tuHuyDoi: Record<string, any>) => admin.put('/api/n8n-rules').send({ tuHuyDoi }).expect(200);
+const L1 = (q: string) => get(`/api/n8n/hoc-vien?${q}`);
+// giờ Việt Nam của một thời điểm (test chạy TZ=Asia/Ho_Chi_Minh)
+const vn = (ts: number) => { const d = new Date(ts + 7 * 3600e3).toISOString(); return { date: d.slice(0, 10), time: d.slice(11, 16) }; };
+let sess: Record<string, { id: number; date: string; time: string; code: string }> = {};
+
+async function mkSession(key: string, loai: 'dat' | 'san_tho', ts: number, members: { owner?: number; parts?: number[] }) {
+  const { date, time } = vn(ts), end = vn(ts + 3600e3).time;
+  const s = await prisma.session.create({ data: { type: 'Thực hành', category: loai === 'dat' ? 'duong_truong' : 'san_tho', date: dateToDb(date), startTime: time, endTime: end, teacherId: ids.gv, vehicleId: ids.xe, location: 'Sân A', studentId: members.owner ?? null, ...(members.parts ? { participants: { create: members.parts.map((studentId) => ({ studentId, kind: 'participant' })) } } : {}) } });
+  const who = members.owner ?? members.parts![0];
+  sess[key] = { id: s.id, date, time, code: buoiCode(loai, hv(who), date, time) };
+  return s;
+}
+
+beforeAll(async () => {
+  process.env.WEB_ORIGIN = 'http://localhost:3000';
+  await truncateAll();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = configureApp(mod.createNestApplication());
+  await app.init(); await app.listen(0);
+  const st = await prisma.staff.create({ data: { fullName: 'Quản trị', role: 'admin', superAdmin: true } });
+  await prisma.account.create({ data: { username: 'admin', passwordHash: hashPassword(PW), role: 'admin', entityId: st.id } });
+  admin = request.agent(app.getHttpServer());
+  await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+  await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200);
+  ids.gv = (await prisma.staff.create({ data: { fullName: 'Thầy Bình', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } })).id;
+  ids.xe = (await prisma.vehicle.create({ data: { plateNumber: '65A-123.45', licenseClass: 'B' } })).id;
+  const mk = async (fullName: string, phone: string) => (await prisma.student.create({ data: { fullName, status: 'Đang học', licenseClass: 'B', phone } })).id;
+  ids.a = await mk('HV Tự Hủy A', '0955777001'); ids.b = await mk('HV Tự Hủy B', '0955777002'); ids.c = await mk('HV Tự Hủy C', '0955777003');
+  await prisma.zaloContact.create({ data: { userId: ZA, studentId: ids.a, following: true } });
+  await prisma.zaloContact.create({ data: { userId: ZB, studentId: ids.b, following: true } });
+  await prisma.zaloContact.create({ data: { userId: ZC, studentId: ids.c, following: true } });
+  const day = 86400e3, now = Date.now();
+  await mkSession('dat', 'dat', now + 3 * day, { owner: ids.a });
+  await mkSession('nhom', 'san_tho', now + 4 * day, { parts: [ids.a, ids.b] });
+  await mkSession('gan', 'san_tho', now + 5 * 3600e3, { owner: ids.a });       // còn 5 giờ: quá hạn hủy (12 giờ)
+  await mkSession('dat2', 'dat', now + 6 * day, { owner: ids.a });
+  await mkSession('dat3', 'dat', now + 7 * day, { owner: ids.a });
+  await mkSession('xa', 'dat', now + 20 * day, { owner: ids.a });              // ngoài 14 ngày
+  const e = vn(now + 5 * day);
+  await prisma.examSession.create({ data: { examDate: dateToDb(e.date), location: 'Sân thi A', data: { hoc_vien_ids: [ids.a], exam_parts: ['ly_thuyet'], gio: '07:30' } } });
+});
+afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
+
+describe('L4 + L1: tra học viên và buổi sắp tới', () => {
+  it('mặc định TẮT: L1 vẫn trả buổi nhưng không buổi nào được hủy; L2 trả tinh_nang_tat; xác thực khóa', async () => {
+    const r = (await admin.get('/api/n8n-rules').expect(200)).body.tuHuyDoi;
+    expect(r).toEqual({ bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' });
+    const b = (await L1(`zalo_id=${ZA}`).expect(200)).body;
+    expect(b).toMatchObject({ hv_id: hv(ids.a), ho_ten: 'HV Tự Hủy A', da_xac_thuc_zalo: true, tinh_nang_bat: false, con_lai: { huy: 3, doi: 3 } });
+    expect(b.buoi.length).toBeGreaterThanOrEqual(4); expect(b.buoi.every((x: any) => x.duoc_huy === false && x.duoc_doi === false)).toBe(true);
+    expect(b.buoi[0].ly_do_khong).toContain('chưa áp dụng');
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat.code, zalo_id: ZA }).expect(409)).body.code).toBe('tinh_nang_tat');
+    await n8n().get(`/api/n8n/hoc-vien?zalo_id=${ZA}`).expect(401);
+  });
+  it('bật cho mọi học viên: buổi trong 14 ngày, đúng trường; buổi gần giờ, buổi thi, buổi xa không được hủy hoặc không hiện; tra theo SĐT chưa xác thực', async () => {
+    const th = (await setRules({ bat: true, chiHoSo: '' })).body.tuHuyDoi; expect(th).toMatchObject({ bat: true, chiHoSo: '' });
+    const b = (await L1(`zalo_id=${ZA}`).expect(200)).body, by = (c: string) => b.buoi.find((x: any) => x.ma_buoi === c);
+    expect(b.tinh_nang_bat).toBe(true);
+    expect(by(sess.dat.code)).toMatchObject({ loai: 'dat', ten_loai: 'DAT', ngay: sess.dat.date, bat_dau: sess.dat.time, dia_diem: 'Sân A', giao_vien: 'Thầy Bình', xe: '65A-123.45', duoc_huy: true, duoc_doi: false, ly_do_khong: '' });
+    expect(by(sess.dat.code).han_huy).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+07:00$/);
+    expect(by(sess.nhom.code)).toMatchObject({ loai: 'san_tho', duoc_huy: true });
+    expect(by(sess.gan.code)).toMatchObject({ duoc_huy: false }); expect(by(sess.gan.code).ly_do_khong).toContain('quá hạn');
+    expect(by(sess.xa.code)).toBeUndefined();
+    const thi = b.buoi.find((x: any) => x.loai === 'thi'); expect(thi).toMatchObject({ duoc_huy: false, bat_dau: '07:30' }); expect(thi.ly_do_khong).toContain('thi');
+    const phone = (await L1('sdt=0955777001').expect(200)).body;
+    expect(phone).toMatchObject({ hv_id: hv(ids.a), da_xac_thuc_zalo: false }); expect(phone.buoi.every((x: any) => x.duoc_huy === false)).toBe(true); expect(phone.buoi[0].ly_do_khong).toContain('xác minh');
+    expect((await L1('sdt=0999999999').expect(404)).body.code).toBe('khong_thay_hoc_vien');
+    expect((await L1('').expect(400)).body.code).toBe('du_lieu_sai');
+    const both = (await L1(`zalo_id=${ZB}&sdt=0955777001`).expect(200)).body; expect(both.hv_id).toBe(hv(ids.b));   // ưu tiên zalo_id
+  });
+  it('chiHoSo giới hạn hồ sơ được tự hủy', async () => {
+    await setRules({ chiHoSo: hv(ids.b) });
+    expect((await L1(`zalo_id=${ZA}`).expect(200)).body.tinh_nang_bat).toBe(false);
+    expect((await L1(`zalo_id=${ZB}`).expect(200)).body.tinh_nang_bat).toBe(true);
+    await setRules({ chiHoSo: '' });
+  });
+});
+
+describe('L2: học viên tự hủy một buổi', () => {
+  it('kiểm tra dữ liệu: ma_buoi sai, thiếu hv_id, Zalo ID chưa gắn đúng, buổi của người khác, quá hạn, buổi thi', async () => {
+    const base = { hv_id: hv(ids.a), zalo_id: ZA };
+    expect((await post('/api/n8n/huy-buoi', { ...base, request_id: rid(), ma_buoi: 'xx' }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), ma_buoi: sess.dat.code, zalo_id: ZA }).expect(400)).body.code).toBe('du_lieu_sai');
+    expect((await post('/api/n8n/huy-buoi', { ...base, request_id: rid(), ma_buoi: sess.dat.code, zalo_id: ZB }).expect(409)).body.code).toBe('chua_xac_thuc');   // Zalo ID của người khác
+    expect((await post('/api/n8n/huy-buoi', { hv_id: hv(ids.a), request_id: rid(), ma_buoi: sess.dat.code }).expect(409)).body.code).toBe('chua_xac_thuc');           // không có Zalo ID
+    expect((await post('/api/n8n/huy-buoi', { hv_id: hv(ids.c), zalo_id: ZC, request_id: rid(), ma_buoi: sess.dat.code }).expect(404)).body.code).toBe('khong_thay_buoi');   // mã buổi của học viên khác
+    const q = (await post('/api/n8n/huy-buoi', { ...base, request_id: rid(), ma_buoi: sess.gan.code }).expect(409)).body; expect(q.code).toBe('qua_han_huy'); expect(q.message).toContain('12 giờ');
+    const exam = buoiCode('thi', hv(ids.a), vn(Date.now() + 5 * 86400e3).date, '07:30');
+    expect((await post('/api/n8n/huy-buoi', { ...base, request_id: rid(), ma_buoi: exam }).expect(409)).body.code).toBe('loai_khong_duoc_huy');
+    expect(await prisma.session.count({ where: { id: { in: [sess.dat.id, sess.gan.id] } } })).toBe(2);   // không buổi nào bị hủy
+  });
+  it('hủy buổi cá nhân: buổi bị xóa, trừ lượt, báo giáo viên (không báo thừa học viên), rút đề nghị liên kết, ghi bảng lượt; gọi lại cùng request_id không hủy lần hai', async () => {
+    const rq = await prisma.request.create({ data: { studentId: ids.a, requestType: 'booking', status: 'approved', makeupSessionId: sess.dat.id, proposedData: { auto: true, history: [] } as any } });
+    const body = { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat.code, zalo_id: ZA, ly_do: 'bận việc riêng', nguon: 'zalo' };
+    const r = (await post('/api/n8n/huy-buoi', body).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, ma_buoi: sess.dat.code, con_lai: { huy: 2, doi: 3 } }); expect(r.message).toContain('DAT'); expect(r.link_chon_lich).toMatch(/dang-ky-dat\?t=/);
+    expect(await prisma.session.findUnique({ where: { id: sess.dat.id } })).toBeNull();
+    expect((await prisma.request.findUnique({ where: { id: rq.id } }))!.status).toBe('withdrawn');
+    expect((await prisma.studentSelfAction.findMany({ where: { studentId: ids.a } })).map((x) => [x.action, x.maBuoi, x.reason])).toEqual([['huy', sess.dat.code, 'bận việc riêng']]);
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.gv, title: 'Học viên tự hủy buổi' } })).toBe(1);
+    expect(await prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: ids.a } })).toBe(0);   // học viên chỉ nhận câu trả lời của n8n
+    expect(await prisma.zaloTask.count({ where: { studentId: ids.a } })).toBe(0);
+    expect((await post('/api/n8n/huy-buoi', body).expect(200)).body).toMatchObject({ ok: true, con_lai: { huy: 2 } });   // cùng request_id
+    expect((await post('/api/n8n/huy-buoi', { ...body, request_id: rid() }).expect(409)).body.code).toBe('da_huy');       // request_id mới, buổi đã hủy
+    expect(await prisma.studentSelfAction.count({ where: { studentId: ids.a } })).toBe(1);
+    const l1 = (await L1(`zalo_id=${ZA}`).expect(200)).body; expect(l1.con_lai.huy).toBe(2); expect(l1.buoi.find((x: any) => x.ma_buoi === sess.dat.code)).toBeUndefined();
+  });
+  it('buổi nhóm: chỉ bỏ học viên hủy, giữ buổi cho người còn lại; người cuối hủy thì buổi mất', async () => {
+    const r = (await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.nhom.code, zalo_id: ZA }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, con_lai: { huy: 1 } }); expect(r.link_chon_lich).toMatch(/dang-ky-san-tho\?t=/);
+    const s = await prisma.session.findUnique({ where: { id: sess.nhom.id }, include: { participants: true } });
+    expect(s).not.toBeNull(); expect(s!.participants.map((p) => [p.studentId, p.kind])).toEqual([[ids.b, 'participant']]);
+    expect(JSON.stringify(s!.history)).toContain('tự hủy qua Zalo');
+    const bView = (await L1(`zalo_id=${ZB}`).expect(200)).body; expect(bView.buoi.map((x: any) => x.ma_buoi)).toContain(buoiCode('san_tho', hv(ids.b), sess.nhom.date, sess.nhom.time));
+    expect((await L1(`zalo_id=${ZA}`).expect(200)).body.buoi.map((x: any) => x.loai + x.ngay + x.bat_dau)).not.toContain('san_tho' + sess.nhom.date + sess.nhom.time);
+    const rb = (await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.b), ma_buoi: buoiCode('san_tho', hv(ids.b), sess.nhom.date, sess.nhom.time), zalo_id: ZB }).expect(200)).body;
+    expect(rb.ok).toBe(true); expect(await prisma.session.findUnique({ where: { id: sess.nhom.id } })).toBeNull();
+  });
+  it('hết lượt: hủy đủ số lần thì trả het_luot; đổi số lượt ở CMS có hiệu lực ngay; loại buổi không cho tự hủy bị từ chối', async () => {
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat2.code, zalo_id: ZA }).expect(200)).body.con_lai.huy).toBe(0);   // lượt thứ 3
+    const x = (await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat3.code, zalo_id: ZA }).expect(409)).body; expect(x.code).toBe('het_luot'); expect(x.message).toContain('hết lượt');
+    expect(await prisma.session.findUnique({ where: { id: sess.dat3.id } })).not.toBeNull();
+    await setRules({ soLanHuy: 4 });
+    expect((await L1(`zalo_id=${ZA}`).expect(200)).body.con_lai.huy).toBe(1);
+    await setRules({ loaiDuocHuy: ['san_tho'] });
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat3.code, zalo_id: ZA }).expect(409)).body.code).toBe('loai_khong_duoc_huy');
+    await setRules({ loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 168 });
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat3.code, zalo_id: ZA }).expect(409)).body.code).toBe('qua_han_huy');
+    await setRules({ huyTruocGio: 12 });
+  });
+  it('buổi đã điểm danh không hủy được; thống kê trong ngày ở CMS', async () => {
+    await prisma.attendance.create({ data: { sessionId: sess.dat3.id, studentId: ids.a, attendanceStatus: 'co_mat' } });
+    expect((await post('/api/n8n/huy-buoi', { request_id: rid(), hv_id: hv(ids.a), ma_buoi: sess.dat3.code, zalo_id: ZA }).expect(409)).body.code).toBe('da_dien_ra');
+    expect((await L1(`zalo_id=${ZA}`).expect(200)).body.buoi.find((x: any) => x.ma_buoi === sess.dat3.code)).toMatchObject({ duoc_huy: false });
+    const st = (await admin.get('/api/n8n-tinh-trang').expect(200)).body; expect(st.tu_huy_doi).toEqual({ huy: 4, doi: 0 });
+  });
+});
