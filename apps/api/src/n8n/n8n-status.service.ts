@@ -1,0 +1,57 @@
+import { BadRequestException, Controller, Get, Injectable, Query } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { OfficeOnly } from '../auth/decorators';
+import { LOAI_BAT_LABEL } from '../common/n8n-jobs';
+import { nowVN, dateToDb, isDate } from '../common/time';
+import { parseHvId } from '../common/n8n-api';
+import { N8nApiService } from './n8n-api.service';
+
+type Row = { ten: string; ma_ho_so: string; sdt: string; ghi_chu: string };
+const CAP = 200;
+
+/**
+ * Tình trạng tin n8n theo ngày (CMS): mỗi loại tin có số việc theo trạng thái và danh sách học viên.
+ * da_oa / da_zbs (ZBS tốn phí) / gui_tay (nhóm hoặc nhân viên gửi tay) / bo_qua (n8n bỏ qua) / cho_gui (đang chờ n8n, kể cả chưa nhận được tin).
+ * Chỉ đọc; không đổi dữ liệu.
+ */
+@Injectable()
+export class N8nStatusService {
+  constructor(private prisma: PrismaService, private api: N8nApiService) {}
+
+  async day(ngayIn: unknown) {
+    const ngay = ngayIn === undefined || ngayIn === '' ? nowVN().date : String(ngayIn);
+    if (!isDate(ngay)) throw new BadRequestException('ngay phải có dạng YYYY-MM-DD.');
+    const from = new Date(dateToDb(ngay).getTime() - 7 * 3600e3), to = new Date(from.getTime() + 86400e3);   // ngày theo giờ Việt Nam
+    const rules = await this.api.rules(), tat = (k: string) => rules.loaiBat[k] === false;
+    const logs = await this.prisma.n8nJob.findMany({ where: { sentAt: { gte: from, lt: to } }, orderBy: { id: 'asc' }, take: 5000 });
+    const [jobs, buoi] = await Promise.all([this.api.pendingJobs(ngay), this.api.buoiHoc(ngay)]);
+    const ids = new Set<number>(logs.map((l) => l.studentId).filter((x) => x > 0));
+    for (const v of jobs.viec) { const n = v.hv_id ? parseHvId(v.hv_id) : 0; if (n) ids.add(n); }
+    for (const b of buoi.buoi) { const n = parseHvId(b.hv_id); if (n) ids.add(n); }
+    const st = new Map((ids.size ? await this.prisma.student.findMany({ where: { id: { in: [...ids] } }, select: { id: true, fullName: true, profileCode: true, phone: true } }) : []).map((s) => [s.id, s]));
+    const row = (id: number, name: string, note = ''): Row => { const s = st.get(id); return { ten: s?.fullName ?? name, ma_ho_so: s?.profileCode ?? '', sdt: s?.phone ?? '', ghi_chu: note }; };
+
+    const by = new Map<string, { dem: Record<string, number>; ds: Record<string, Row[]> }>();
+    const slot = (loai: string) => { let x = by.get(loai); if (!x) { x = { dem: { da_oa: 0, da_zbs: 0, gui_tay: 0, bo_qua: 0, cho_gui: 0 }, ds: { da_oa: [], da_zbs: [], gui_tay: [], bo_qua: [], cho_gui: [] } }; by.set(loai, x); } return x; };
+    const put = (loai: string, tt: string, r: Row) => { const x = slot(loai); x.dem[tt]++; if (x.ds[tt].length < CAP) x.ds[tt].push(r); };
+    for (const l of logs) {
+      if (l.channel === 'bo_qua') put(l.kind, 'bo_qua', row(l.studentId, '', { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo' }[l.error] ?? l.error));
+      else if (!l.ok) continue;
+      else if (l.channel === 'oa') put(l.kind, 'da_oa', row(l.studentId, ''));
+      else if (l.channel === 'zbs') put(l.kind, 'da_zbs', row(l.studentId, ''));
+      else put(l.kind, 'gui_tay', row(l.studentId, l.channel === 'nhom' ? 'Gửi nhóm nhân viên' : ''));
+    }
+    for (const v of jobs.viec) put(v.loai, 'cho_gui', row(v.hv_id ? parseHvId(v.hv_id) : 0, v.ho_ten ?? ''));
+    for (const b of buoi.buoi) put('nhac_buoi_hoc', 'cho_gui', row(parseHvId(b.hv_id), b.ho_ten ?? ''));
+    for (const k of Object.keys(LOAI_BAT_LABEL)) if (tat(k)) slot(k);
+    const loai = [...by.entries()].filter(([k]) => k in LOAI_BAT_LABEL || k === 'hoi_tk_treo_gio').map(([ma, x]) => ({ ma, ten: LOAI_BAT_LABEL[ma] ?? ma, tat: tat(ma), dem: x.dem, ds: x.ds }));
+    const zbs = loai.reduce((n, l) => n + l.dem.da_zbs, 0);
+    return { ngay, tong_zbs: zbs, don_gia_zbs: rules.giaZbs, tong_tien_zbs: zbs * rules.giaZbs, loai };
+  }
+}
+
+@Controller('n8n-tinh-trang')
+export class N8nStatusController {
+  constructor(private s: N8nStatusService) {}
+  @OfficeOnly() @Get() get(@Query('ngay') ngay: string) { return this.s.day(ngay); }
+}

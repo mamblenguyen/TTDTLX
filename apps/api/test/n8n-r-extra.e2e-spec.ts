@@ -65,6 +65,10 @@ describe('R9 + R12: việc mới mặc định TẮT, bật từng loại ở CM
     await admin.post(`/api/students/${ids.bang}/bang-ve`).send({ on: true, nhanTu: '2027-01-05', diaDiem: 'Văn phòng trung tâm', giayTo: 'CCCD, Biên nhận' }).expect(201);
     expect(mine(await jobs(), ids.bang, 'nhan_bang')).toHaveLength(0);   // đang tắt
     await setBat({ nhan_bang: true });
+    expect(mine(await jobs(), ids.bang, 'nhan_bang')).toHaveLength(0);   // báo về trước lúc bật: không gửi bù
+    await new Promise((r) => setTimeout(r, 30));
+    await admin.post(`/api/students/${ids.bang}/bang-ve`).send({ on: false }).expect(201);
+    await admin.post(`/api/students/${ids.bang}/bang-ve`).send({ on: true, nhanTu: '2027-01-05', diaDiem: 'Văn phòng trung tâm', giayTo: 'CCCD, Biên nhận' }).expect(201);
     const j = mine(await jobs(), ids.bang, 'nhan_bang');
     expect(j).toHaveLength(1);
     expect(j[0]).toMatchObject({ ma_viec: `nhan_bang:${ids.bang.toString(36)}:1`, doi_tuong: 'hoc_vien', du_lieu: { ngay_nhan_tu: '2027-01-05', dia_diem: 'Văn phòng trung tâm', giay_to_mang_theo: ['CCCD', 'Biên nhận'] } });

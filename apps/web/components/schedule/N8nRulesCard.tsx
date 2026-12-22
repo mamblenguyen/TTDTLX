@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
 interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
 const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
@@ -14,6 +14,8 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
     { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
     { k: 'treoGioSauLyThuyetNgay', label: 'Hỏi treo giờ cho học viên KHÔNG học sân thô: sau buổi lý thuyết đầu (ngày)', hint: 'Học viên không đăng ký sân thô (nâng hạng…) được hỏi đủ 120 giờ treo giờ sau số ngày này kể từ buổi lý thuyết đầu. Mặc định 30.', min: 0, max: 180 },
     { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
+    { k: 'boQuaNgay', label: 'Việc n8n báo "bỏ qua": không trả lại trong (ngày)', hint: 'Hết số ngày này, nếu học viên vẫn đúng điều kiện thì việc được tạo lại.', min: 1, max: 60 },
+    { k: 'giaZbs', label: 'Đơn giá một tin ZBS (đồng) để ước tính chi phí', hint: 'Chỉ dùng để tính số tiền ở "Tình trạng tin theo ngày".', min: 0, max: 5000 },
     { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
   ] },
   { title: 'Hỏi tài khoản học online treo giờ', note: 'Việc hỏi học viên đã có tài khoản trên website học TREO GIỜ do Bộ cấp chưa (khác lý thuyết online với giáo viên qua Zoom). Bật và nhập link ở khối bên dưới.', fields: [
@@ -34,6 +36,7 @@ const LOAI: [string, string, string][] = [
   ['bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', 'Mới.'], ['kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe sắp hết hạn', 'Mới.'], ['het_han_giay_to', 'Giấy tờ sắp hết hạn (báo nhóm)', ''], ['thong_bao', 'Tin thông báo khác (đổi lịch, học phí…)', ''],
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
+  ['hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online treo giờ chưa', 'Cần bật thêm ở khối bên dưới.'], ['nhac_buoi_hoc', 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', ''], ['canh_bao_tien_do', 'Báo nhóm nhân viên học viên chậm tiến độ', 'Cần bật thêm ở Cài đặt → Lịch gửi thông báo.'],
 ];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
@@ -85,7 +88,7 @@ export function N8nRulesCard() {
           </div>
           <p className="-mt-1 mb-0 text-xs font-normal text-slate-500 sm:col-span-2">Chọn link đang dùng: tin gửi học viên dùng link này, link còn lại gửi kèm cho n8n để ghi thêm nếu cần. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên. Nhập đủ <b>http://</b> hoặc <b>https://</b>. Tin đã gửi không tự đổi link khi anh đổi lựa chọn.</p>
           <label className="block text-[13px] font-bold text-slate-700">Mật khẩu mặc định gửi kèm tin
-            <input type="text" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} className={`${input} mt-1 font-normal`} />
+            <input type="password" autoComplete="new-password" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} placeholder="Đã lưu. Để trống = giữ nguyên, nhập để đổi" className={`${input} mt-1 font-normal`} />
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Tên đăng nhập trên website của Bộ là số CCCD trong hồ sơ học viên (hồ sơ chưa có CCCD thì tin không có tên đăng nhập).</span></label>
           <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)
             <input type="text" value={tk.chiHoSo} onChange={(e) => setTk({ ...tk, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên đủ điều kiện" className={`${input} mt-1 font-normal`} />
@@ -94,7 +97,7 @@ export function N8nRulesCard() {
       </fieldset>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
         <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
-        <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
+        <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Bật lại một loại KHÔNG gửi bù tin cũ. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {LOAI.map(([k, label, note]) => (
             <label key={k} className="flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={lb[k] === true} onChange={(e) => setLb({ ...lb, [k]: e.target.checked })} className="mt-0.5 size-4" /><span>{label}{note ? <span className="block text-xs font-normal text-slate-500">{note}</span> : null}</span></label>

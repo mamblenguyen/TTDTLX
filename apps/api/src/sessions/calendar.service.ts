@@ -10,6 +10,7 @@ import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '
 import { INACTIVE_STATUSES, SESSION_CATEGORIES, SESSION_TYPES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
 import { sanitizeText, sanitizeTextarea } from '../common/fee-schedule';
+import { hoSoThuIds } from '../common/ho-so-thu';
 import { changeParts, dayFull, recentChange, vnStamp } from '../common/schedule-change';
 import { availabilityErrors, sessionConflicts, teacherIssues } from '../common/rules';
 import { SessionInput, SessionsService } from './sessions.service';
@@ -37,6 +38,12 @@ export class CalendarService {
     const t = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), v = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
     return (this.namesCache = { at: Date.now(), t, v });
   }
+  /** Hồ sơ thử (nhớ 10 giây) để gắn nhãn "THỬ" cho buổi có học viên thử. */
+  private thuCache: { at: number; ids: Set<number> } | null = null;
+  private async thuSet() {
+    if (this.thuCache && Date.now() - this.thuCache.at < 10_000) return this.thuCache.ids;
+    const ids = new Set(await hoSoThuIds(this.prisma)); this.thuCache = { at: Date.now(), ids }; return ids;
+  }
   private async token(u: AuthUser) { const token = randomBytes(16).toString('hex'); await this.prisma.businessToken.create({ data: { token, actionName: 'calendar', accountId: u.accountId } }); return token; }
 
   private partsOf(r: any) {
@@ -59,6 +66,7 @@ export class CalendarService {
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
+    if (!isStudent(u)) { const thu = await this.thuSet(); if (thu.size && [...parts.p, ...(r.studentId ? [r.studentId] : [])].some((id: number) => thu.has(id))) e.thu = true; }   // buổi có hồ sơ thử
     if (pk?.pickups.length) e.pickups = pk.pickups;          // buổi DAT: học viên thầy phải đi rước
     if (pk?.source.length) e.pickup_source = pk.source;      // buổi sân thô / cảm ứng: học viên cần rước và đã ghép vào buổi DAT nào
     const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, m.v) }; }
