@@ -43,7 +43,7 @@ describe('mergeItems / composeZaloText', () => {
   });
   it('tin gửi khách gộp mọi thay đổi vào một nội dung', () => {
     const t = composeZaloText('Lan', [mk('a', 'Đổi giờ', 'Thứ 2 8h'), mk('b', 'Hủy buổi', '')]);
-    expect(t).toContain('Chào Lan'); expect(t).toContain('• Đổi giờ: Thứ 2 8h'); expect(t).toContain('• Hủy buổi');
+    expect(t).toContain('Chào Lan'); expect(t).toContain('Đổi giờ: Thứ 2 8h'); expect(t).toContain('\n\nHủy buổi'); expect(t).not.toContain('•');
   });
 });
 
@@ -67,17 +67,38 @@ describe('minutesToNext', () => {
   });
 });
 
-describe('gộp tin tiến độ học vào tin Zalo: mỗi mục một hàng', () => {
+describe('R2: tin gộp gửi học viên', () => {
   const at = '2026-12-22T01:00:00.000Z';
-  it('tin tiến độ giữ xuống dòng, thụt vào dưới tiêu đề; các tin khác vẫn nối thành một dòng như trước', () => {
-    const tien = { type: 'schedule', title: PROGRESS_ALERT_TITLE, key: 'k1', at, message: '• Đã 46 ngày, chưa đủ giờ.\n\nBạn còn thiếu:\n- Lý thuyết online: còn 120 giờ\n- DAT: còn 20 giờ\n\nHãy liên hệ trung tâm.' };
-    const huy = { type: 'schedule', title: 'Lịch học đã hủy', key: 'k2', at, message: 'Buổi sân thô\nngày 22/12 đã được hủy.' };
-    expect(composeZaloText('An', [huy, tien])).toBe([
-      'Chào An, trung tâm xin thông báo:',
-      '• Lịch học đã hủy: Buổi sân thô ngày 22/12 đã được hủy.',
-      '• Nhắc tiến độ học:',
-      '  • Đã 46 ngày, chưa đủ giờ.', '  Bạn còn thiếu:', '  - Lý thuyết online: còn 120 giờ', '  - DAT: còn 20 giờ', '  Hãy liên hệ trung tâm.',
+  const mk = (type: string, title: string, message: string) => ({ type, title, key: title, at, message });
+  const tien = mk('schedule', PROGRESS_ALERT_TITLE, 'Đã xong lý thuyết 11 ngày, chưa có lịch thực hành. Hãy đăng ký lịch thực hành.\n\nBạn còn thiếu:\n- Lý thuyết online: còn 120 giờ\n- DAT: còn 20 giờ\n\nHãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.');
+  const doi = mk('schedule', 'Giờ học đã đổi', 'Buổi sân thô ngày 24/12 chuyển sang 14:00–17:00.');
+  const no = mk('debt', 'Nhắc học phí còn thiếu', 'Học viên: An\nMã hồ sơ: HV-1\nBạn còn nợ 7,750,000 VNĐ học phí.');
+
+  it('ba tin chờ (tiến độ, đổi lịch, học phí): đúng MỘT lời chào, mỗi tin một đoạn cách nhau dòng trống, giữ xuống dòng gốc, không dấu đầu dòng', () => {
+    const t = composeZaloText('An', [tien, doi, no]);
+    expect(t).toBe([
+      'Chào An, trung tâm xin thông báo:', '',
+      'Nhắc tiến độ học:', 'Đã xong lý thuyết 11 ngày, chưa có lịch thực hành. Hãy đăng ký lịch thực hành.', '', 'Bạn còn thiếu:', '- Lý thuyết online: còn 120 giờ', '- DAT: còn 20 giờ', '', 'Hãy sắp xếp học bổ sung hoặc liên hệ trung tâm để được hỗ trợ.', '',
+      'Giờ học đã đổi: Buổi sân thô ngày 24/12 chuyển sang 14:00–17:00.', '',
+      'Nhắc học phí còn thiếu:', 'Học viên: An', 'Mã hồ sơ: HV-1', 'Bạn còn nợ 7,750,000 VNĐ học phí.', '',
       'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!',
     ].join('\n'));
+    expect(t.match(/Chào /g)).toHaveLength(1); expect(t).not.toContain('•');
+  });
+  it('chỉ có tin tiến độ: câu của chính tin đó làm lời chào, không tiêu đề, không câu xin phản hồi', () => {
+    const t = composeZaloText('An', [tien]);
+    expect(t.split('\n')[0]).toBe('Chào An, trung tâm nhận thấy tiến độ học của bạn đang chậm:');
+    expect(t).toContain('\n\nĐã xong lý thuyết 11 ngày'); expect(t).not.toContain('Nhắc tiến độ học'); expect(t).not.toContain('phản hồi'); expect(t.match(/Chào /g)).toHaveLength(1);
+  });
+  it('câu xin phản hồi: chỉ khi có thay đổi lịch học; học phí, tiến độ thì không', () => {
+    expect(composeZaloText('An', [no])).not.toContain('phản hồi');
+    expect(composeZaloText('An', [tien, no])).not.toContain('phản hồi');
+    expect(composeZaloText('An', [doi])).toContain('phản hồi');
+    expect(composeZaloText('An', [no, doi]).endsWith('Cảm ơn!')).toBe(true);
+  });
+  it('tin không có nội dung chỉ hiện tiêu đề; khoảng trắng thừa được dọn; tên trung tâm thay "trung tâm"', () => {
+    expect(composeZaloText('An', [mk('debt', 'Hủy buổi', '')])).toBe('Chào An, trung tâm xin thông báo:\n\nHủy buổi');
+    expect(composeZaloText('An', [mk('debt', 'X', '  a   b  \n\n\n\n  c  ')], 'Trung tâm ABC')).toBe('Chào An, Trung tâm ABC xin thông báo:\n\nX:\na b\n\nc');
+    expect(composeZaloText('', [no]).startsWith('Chào Anh/chị,')).toBe(true);
   });
 });

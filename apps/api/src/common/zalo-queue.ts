@@ -42,12 +42,25 @@ export function mergeItems(old: QueueItem[], add: QueueItem): QueueItem[] {
   return [...old.filter((x) => !(x.type === add.type && x.title === add.title)), add].slice(-20);
 }
 
-/** Nội dung gửi cho khách: một tin duy nhất gộp mọi thay đổi đang chờ. */
+/** Giữ xuống dòng gốc của tin: bỏ khoảng trắng thừa ở đầu, cuối và trong mỗi dòng; bỏ dòng trống ở hai đầu và gộp nhiều dòng trống liền nhau thành một. */
+const keepLines = (s: string) => s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+/** Tin có cần học viên trả lời để xác nhận đã nhận không: chỉ tin thay đổi lịch học (loại schedule); tin tiến độ, học phí, nhắc hạn thì không. */
+export const needsReply = (x: QueueItem) => x.type === 'schedule' && x.title !== PROGRESS_ALERT_TITLE;
+
+/**
+ * Nội dung gửi cho khách: MỘT tin duy nhất gộp mọi thay đổi đang chờ.
+ * - Một lời chào ở đầu; mỗi tin con là một đoạn riêng (cách nhau một dòng trống), giữ xuống dòng gốc; không dùng dấu đầu dòng.
+ * - Chỉ có tin "Nhắc tiến độ học": dùng chính câu của tin đó làm lời chào, không thêm tiêu đề.
+ * - Câu "phản hồi để xác nhận đã nhận tin" chỉ có khi trong tin có thay đổi lịch học.
+ */
 export function composeZaloText(name: string, items: QueueItem[], center = ''): string {
-  const who = (name || 'Anh/chị').trim();
-  // Tin tiến độ học giữ mỗi mục một hàng (thụt vào dưới tiêu đề); các tin khác nối thành một dòng như trước.
-  const lines = items.map((x) => x.title === PROGRESS_ALERT_TITLE && x.message ? `• ${x.title}:\n${x.message.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => '  ' + l).join('\n')}` : `• ${x.title}${x.message ? ': ' + x.message.replace(/\s+/g, ' ').trim() : ''}`);
-  return [`Chào ${who}, ${center ? center + ' ' : 'trung tâm '}xin thông báo:`, ...lines, 'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!'].join('\n');
+  const who = (name || 'Anh/chị').trim(), onlyProgress = items.length === 1 && items[0].title === PROGRESS_ALERT_TITLE && !!items[0].message;
+  const greet = onlyProgress ? `Chào ${who}, trung tâm nhận thấy tiến độ học của bạn đang chậm:` : `Chào ${who}, ${center ? center + ' ' : 'trung tâm '}xin thông báo:`;
+  const paras = onlyProgress ? [keepLines(items[0].message)] : items.map((x) => {
+    const m = keepLines(x.message || '');
+    return !m ? x.title : m.includes('\n') ? `${x.title}:\n${m}` : `${x.title}: ${m}`;
+  });
+  return [greet, '', paras.join('\n\n'), ...(items.some(needsReply) ? ['', 'Anh/chị vui lòng phản hồi để xác nhận đã nhận tin. Cảm ơn!'] : [])].join('\n');
 }
 
 /** Liên kết mở khung chat Zalo theo số điện thoại; rỗng nếu số không hợp lệ. */
