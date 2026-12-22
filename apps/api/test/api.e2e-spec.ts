@@ -62,6 +62,7 @@ let admin: Agent, teacher: Agent, teacher2: Agent, sched: Agent, sched2: Agent, 
 
 beforeAll(async () => {
   await truncateAll();
+  await prisma.dataVersion.create({ data: { moduleName: 'option:practice_config', entityId: 0, actionName: 'set', snapshot: { chuaCoLichLyThuyet: 'mo' } as any, accountId: 0 } });   // các test cũ dùng học viên chưa có lịch lý thuyết (R1 mặc định đóng)
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(mod.createNestApplication());
   await app.init();
@@ -3291,7 +3292,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
 
   it('cấu hình chỉ quản trị viên sửa; mục sân thô là tự chọn, không tính "còn thiếu bắt buộc"', async () => {
     await sched.put('/api/practice/config').send({ sanThoMax: 3 }).expect(403);
-    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2 });
+    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'mo', datCanXongSanTho: true });
     const me = (await sched.get('/api/practice/queue').expect(200)).body.items.find((x: any) => x.id === X);
     expect(me.needs.map((n: any) => n.loai)).toEqual(['sa_hinh']);
     expect(me.sanTho).toMatchObject({ done: 0, min: 4, max: 6, want: '', open: true });

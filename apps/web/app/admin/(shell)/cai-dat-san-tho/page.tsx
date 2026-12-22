@@ -29,7 +29,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
   // Google trả về sau khi kết nối (?oauth=…) thì mở đúng tab sheet lịch học
   const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'google' : 'quy-tac');
-  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number }>('/practice/config');
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number; chuaCoLichLyThuyet?: string; datCanXongSanTho?: boolean }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
@@ -65,7 +65,9 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
               <legend className={legend}>DAT (đường trường)</legend>
               <div className="grid gap-2">
                 <label className="grid w-fit gap-1 font-bold text-slate-700">Buổi DAT học viên tự đặt<select name="datMax" defaultValue={c.datMax ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3].map((n) => <option key={n} value={n}>{n === 1 ? '1 người (không ghép)' : `Ghép tối đa ${n} người cùng hạng`}</option>)}</select></label>
-                <label className={check}><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className={box} />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả DAT</label>
+                <label className={check}><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className={box} />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả DAT (nhân viên xếp lịch; link học viên vẫn chờ xong lý thuyết)</label>
+                <label className={check}><input type="checkbox" name="datCanXongSanTho" value="1" defaultChecked={c.datCanXongSanTho !== false} disabled={!admin} className={box} />Link DAT chỉ mở khi học viên có đăng ký sân thô đã học xong sân thô</label>
+                <label className="grid w-fit gap-1 font-bold text-slate-700">Hồ sơ chưa có lịch lý thuyết trong hệ thống<select name="chuaCoLichLyThuyet" defaultValue={c.chuaCoLichLyThuyet === 'mo' ? 'mo' : 'dong'} disabled={!admin} className={`${sel} font-normal`}><option value="dong">Chưa mở link thực hành (khuyến nghị)</option><option value="mo">Vẫn mở như trước</option></select></label>
               </div>
             </fieldset>
             {admin ? <div><Button type="submit">Lưu quy tắc</Button></div> : null}

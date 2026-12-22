@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { BookingService } from '../booking/booking.service';
 import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 import { InboxService } from './inbox.service';
+import { hoSoThuIds } from '../common/ho-so-thu';
 import { PickupService } from '../sessions/pickup.service';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -170,7 +171,7 @@ export class DashboardExtrasService {
         ['ho-so-so', 'Giấy tờ chờ kiểm tra', () => this.prisma.document.count({ where: { status: 'pending' } })],
         ['dieu-chinh-dao-tao', 'Phụ lục / điều chỉnh chờ duyệt', () => this.prisma.businessOperation.count({ where: { status: 'pending', kind: { not: 'schedule' } } })],
         ['giao-vien-nghiep-vu', 'Lịch rảnh / nghỉ chờ duyệt', () => this.prisma.teacherSlot.count({ where: { status: 'pending' } })],
-        ['hoc-vien', 'Hồ sơ mới / chờ bổ sung', () => this.prisma.student.count({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } } })],
+        ['hoc-vien', 'Hồ sơ mới / chờ bổ sung', async () => this.prisma.student.count({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] }, id: { notIn: await hoSoThuIds(this.prisma) } } })],
       ];
       for (const [page, label, count] of defs) { if (!canAccess(u, page)) continue; const n = await count(); if (n > 0) tasks.push({ n, label, page, kind: 'item' }); }
       if (canAccess(u, 'hoc-phi')) late = await this.lateFees(today);
@@ -183,7 +184,7 @@ export class DashboardExtrasService {
 
   private async financeTotals(from: string, to: string) {
     const f = dateToDb(from), t = dateToDb(to);
-    const tuition = Number((await this.prisma.payment.aggregate({ where: { paidDate: { gte: f, lte: t } }, _sum: { amount: true } }))._sum.amount ?? 0);
+    const thu = await hoSoThuIds(this.prisma), tuition = Number((await this.prisma.payment.aggregate({ where: { paidDate: { gte: f, lte: t }, ...(thu.length ? { studentId: { notIn: thu } } : {}) }, _sum: { amount: true } }))._sum.amount ?? 0);
     const vehicle = Number((await this.prisma.vehicleCost.aggregate({ where: { status: 'posted', costDate: { gte: f, lte: t } }, _sum: { amount: true } }))._sum.amount ?? 0);
     const entries = await this.prisma.financeEntry.findMany({ where: { status: 'posted', entryDate: { gte: f, lte: t } }, select: { direction: true, amount: true, cashAmount: true } });
     let income = 0, expense = 0;
@@ -192,7 +193,7 @@ export class DashboardExtrasService {
   }
 
   private async lateFees(today: string) {
-    const students = await this.prisma.student.findMany({ select: { id: true, feeSchedule: true, data: true } });
+    const thu = new Set(await hoSoThuIds(this.prisma)), students = (await this.prisma.student.findMany({ select: { id: true, feeSchedule: true, data: true } })).filter((s) => !thu.has(s.id));
     const sums = new Map((await this.prisma.payment.groupBy({ by: ['studentId'], _sum: { amount: true }, _count: { _all: true } })).map((r) => [r.studentId, r]));
     let count = 0, amount = 0;
     for (const s of students) {

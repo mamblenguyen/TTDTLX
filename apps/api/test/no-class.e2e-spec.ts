@@ -32,6 +32,7 @@ let sched: Awaited<ReturnType<typeof login>>, teacher: Awaited<ReturnType<typeof
 
 beforeAll(async () => {
   await truncateAll();
+  await prisma.dataVersion.create({ data: { moduleName: 'option:practice_config', entityId: 0, actionName: 'set', snapshot: { chuaCoLichLyThuyet: 'mo' } as any, accountId: 0 } });   // các test cũ dùng học viên chưa có lịch lý thuyết (R1 mặc định đóng)
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(mod.createNestApplication());
   await app.init(); await app.listen(0);
