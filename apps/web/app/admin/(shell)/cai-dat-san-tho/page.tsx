@@ -14,6 +14,7 @@ import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
 import { N8nTestEnvNote } from '@/components/schedule/N8nTestEnvNote';
+import { N8nPreviewCard } from '@/components/schedule/N8nPreviewCard';
 import { N8nStatusCard } from '@/components/schedule/N8nStatusCard';
 
 export const metadata: Metadata = { title: 'Cài đặt xếp lịch và tích hợp' };
@@ -91,7 +92,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
       {tab === 'n8n-ket-noi' ? <><N8nHookCard /><N8nTestEnvNote /></> : null}
       {tab === 'n8n' ? <><N8nTestEnvNote /><N8nRulesCard /></> : null}
-      {tab === 'n8n-tinh-trang' ? <N8nStatusCard /> : null}
+      {tab === 'n8n-tinh-trang' ? <><N8nStatusCard /><N8nPreviewCard /></> : null}
     </>
   );
 }
