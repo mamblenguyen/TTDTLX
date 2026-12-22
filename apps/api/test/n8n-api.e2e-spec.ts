@@ -701,6 +701,23 @@ describe('Việc canh_bao_tien_do: báo nhóm nhân viên về học viên chậ
     expect(j2).toHaveLength(1); expect(j2[0].ma_viec).not.toBe(j[0].ma_viec); expect(j2[0].du_lieu.so_hoc_vien).toBe(4);
   });
 
+  it('gửi thử: bật Zalo nhân viên + ô chỉ áp cho hồ sơ + bấm gửi thử thì có việc canh_bao_tien_do mang nội dung (THỬ); ô trống thì không gửi được', async () => {
+    await prisma.n8nJob.deleteMany({ where: { kind: 'canh_bao_tien_do' } }); await prisma.notification.deleteMany({ where: { notificationType: 'progress_alert' } });
+    const stId = (await prisma.student.findFirstOrThrow({ where: { fullName: 'HV N8n A' } })).id;
+    expect((await setMode('tung_nguoi', { chiHoSo: '' })).status).toBe(200);
+    expect((await ag.post('/api/notify-schedule/progress-test')).status).toBe(400);
+    expect(await jobs()).toHaveLength(0);
+    expect((await setMode('tung_nguoi', { chiHoSo: stId.toString(36) })).status).toBe(200);
+    const t = await ag.post('/api/notify-schedule/progress-test').expect(201);
+    expect(t.body).toMatchObject({ ok: true, hv_id: stId.toString(36) });
+    const j = await jobs();
+    expect(j).toHaveLength(1); expect(j[0].ma_viec).toMatch(/^canh_bao_tien_do:ad:\d+$/);
+    expect(j[0].du_lieu.tin_nhan).toContain('(THỬ) kiểm tra luồng cảnh báo'); expect(j[0].du_lieu.so_hoc_vien).toBe(1);
+    await ag.post('/api/notify-schedule/progress-test').expect(201);
+    expect(await jobs()).toHaveLength(2);   // mỗi lần bấm một mã nguồn khác
+    await setMode('tat', { chiHoSo: '' });
+  });
+
   it('tắt lại thì không còn việc; không ảnh hưởng việc của học viên', async () => {
     await setMode('tat');
     expect(await jobs()).toHaveLength(0);

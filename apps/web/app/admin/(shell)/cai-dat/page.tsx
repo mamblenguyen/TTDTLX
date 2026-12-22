@@ -161,7 +161,7 @@ export default async function SettingsPage() {
                   <small className="block text-slate-500">Mặc định TẮT. Nên bấm "Xem trước" bên dưới để biết sẽ báo cho ai trước khi bật.</small></span>) : null}
               </tbody>
             </table></div>
-            {g.progressAlert ? <ProgressAlertPreview /> : null}
+            {g.progressAlert ? <ProgressAlertPreview chiHoSo={g.progressAlert.chiHoSo ?? ''} /> : null}
           </ActionForm>
         </Card>
       ) : null}
