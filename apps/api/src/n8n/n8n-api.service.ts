@@ -19,6 +19,8 @@ import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
 import { QueueItem, composeZaloText } from '../common/zalo-queue';
 import { staffZaloAll, staffZaloOne } from '../common/progress-alert';
+import { TestEnvService } from '../common/test-env.service';
+import { testAllowsGroupText, testAllowsHv } from '../common/test-env';
 import { createHash } from 'crypto';
 import { JobsService } from '../jobs/jobs.service';
 import { DEFAULT_THEORY } from '../common/theory';
@@ -64,7 +66,7 @@ export class N8nKeyGuard implements CanActivate {
 
 @Injectable()
 export class N8nApiService {
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService, private testEnv: TestEnvService) {}
 
   /** Mốc đang dùng. Mốc mời sân thô lấy từ cài đặt "tự mở học sân thô sau N ngày" (một nơi duy nhất; 0 = chỉ sau khi xong lý thuyết nên dùng mốc mặc định). */
   async rules(): Promise<N8nRules> {
@@ -321,7 +323,9 @@ export class N8nApiService {
     }
     viec.push(...(await this.noticeJobs(byStudent, zaloBy, hangOf, rules.noticeMaxAgeHours)));
     viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours)));
-    return { ngay, viec };
+    // Môi trường thử đang bật: chỉ trả việc của hồ sơ thử (n8n không thể nhắn học viên khác); việc nhóm nhân viên chỉ khi là tin "(THỬ)".
+    const env = await this.testEnv.get();
+    return { ngay, che_do_thu: env.enabled, viec: env.enabled ? viec.filter((v) => (v.hv_id ? testAllowsHv(env, v.hv_id) : testAllowsGroupText(env, JSON.stringify(v.du_lieu ?? {})))) : viec };
   }
 
   /** API 6: các buổi học của một ngày (mặc định ngày mai) để n8n nhắc học viên: lý thuyết online / trực tiếp, sân thô, DAT. Buổi đã báo gửi thành công thì không trả lại. */
@@ -350,7 +354,8 @@ export class N8nApiService {
       }
     }
     const sent = rows.length ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>();
-    return { ngay, buoi: rows.filter((r) => !sent.has(r.ma_buoi)) };
+    const env = await this.testEnv.get();
+    return { ngay, che_do_thu: env.enabled, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && testAllowsHv(env, r.hv_id)) };
   }
 
   /**
