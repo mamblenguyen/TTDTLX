@@ -10,7 +10,8 @@ import { BranchController, BranchService } from './branch.service';
 import { PushController, PushService } from './push.service';
 import { ZaloQueueController, ZaloQueueService } from './zalo-queue.service';
 import { ZaloContactController, ZaloContactService } from './zalo-contact.service';
+import { TestEnvController, TestEnvService } from './test-env.service';
 
 @Global()
-@Module({ controllers: [BranchController, PushController, ZaloQueueController, ZaloContactController], providers: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService, SanThoRowService], exports: [BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
+@Module({ controllers: [BranchController, PushController, ZaloQueueController, ZaloContactController, TestEnvController], providers: [TestEnvService, BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService, SanThoRowService], exports: [TestEnvService, BranchService, PushService, ZaloQueueService, ZaloContactService, ScopeService, AuditService, NotifyService, ProgressService, SettingsService, PrivateFilesService] })
 export class CommonModule {}
