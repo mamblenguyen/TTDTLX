@@ -13,7 +13,8 @@ import { INACTIVE_STATUSES } from '../common/constants';
 import { paidAmount } from '../common/student-rules';
 import { theoryLicenseOk } from '../common/theory';
 import { ProgressService } from '../common/progress.service';
-import { NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
+import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
+import { KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -78,7 +79,7 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai };
   }
   /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
@@ -105,6 +106,10 @@ export class N8nApiService {
     const r = normalizeN8nRules({ ...body, treoGioSauLyThuyetNgay: body?.treoGioSauLyThuyetNgay === undefined ? cur.treoGioSauLyThuyetNgay : body.treoGioSauLyThuyetNgay, loaiBat: { ...cur.loaiBat, ...(body?.loaiBat && typeof body.loaiBat === 'object' ? body.loaiBat : {}) } }), num = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return v === undefined || v === null || String(v).trim() === '' || !Number.isFinite(n) || n < min || n > max ? def : n; };
     r.boQuaNgay = body?.boQuaNgay === undefined ? cur.boQuaNgay : normalizeN8nRules({ boQuaNgay: body.boQuaNgay }).boQuaNgay;
     r.giaZbs = body?.giaZbs === undefined ? cur.giaZbs : normalizeN8nRules({ giaZbs: body.giaZbs }).giaZbs;
+    // Kênh gửi và giá ZBS theo loại: gửi từng phần được, thiếu khóa thì giữ giá trị đang lưu.
+    const kgIn = body?.kenhGui && typeof body.kenhGui === 'object' ? Object.fromEntries(Object.entries(body.kenhGui).filter(([, v]) => (KENH_GUI_VALUES as readonly string[]).includes(v as string))) : {};   // giá trị lạ bị bỏ qua, giữ giá trị đang lưu
+    r.kenhGui = normalizeKenhGui({ ...cur.kenhGui, ...kgIn });
+    r.giaZbsLoai = normalizeGiaZbsLoai({ ...cur.giaZbsLoai, ...(body?.giaZbsLoai && typeof body.giaZbsLoai === 'object' ? body.giaZbsLoai : {}) });
     // Bật lại một loại: ghi mốc để tin tạo trước đó KHÔNG gửi bù; tắt thì xóa mốc.
     r.batTu = { ...cur.batTu };
     for (const k of Object.keys(r.loaiBat)) { if (r.loaiBat[k] && cur.loaiBat[k] === false) r.batTu[k] = new Date().toISOString(); else if (!r.loaiBat[k]) delete r.batTu[k]; }
@@ -354,7 +359,7 @@ export class N8nApiService {
     if (bat('canh_bao_tien_do')) viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours, since('canh_bao_tien_do'))));
     if (bat('bo_sung_ho_so')) viec.push(...(await this.extra.boSungChuaHoc(ngay, rules, zaloBy)));
     viec.push(...(await this.extra.reportJobs(ngay, rules, bat, zaloBy)));
-    for (const v of viec) { const n = v.hv_id ? parseHvId(v.hv_id) : 0; v.ho_so_thu = !!n && thu.has(n); }   // hồ sơ thử (không thêm gì cho việc nhóm không gắn học viên)
+    for (const v of viec) { const n = v.hv_id ? parseHvId(v.hv_id) : 0; v.ho_so_thu = !!n && thu.has(n); v.kenh_gui = kenhOf(v, rules); }   // hồ sơ thử (không thêm gì cho việc nhóm không gắn học viên)
     // Môi trường thử đang bật: chỉ trả việc của hồ sơ thử (n8n không thể nhắn học viên khác); việc nhóm nhân viên chỉ khi là tin "(THỬ)".
     const env = await this.testEnv.get(), skipped = await this.boQuaCodes(viec.map((v) => v.ma_viec), rules.boQuaNgay);
     for (let i = viec.length - 1; i >= 0; i--) if (skipped.has(viec[i].ma_viec)) viec.splice(i, 1);   // n8n đã báo bỏ qua: không trả lại trong boQuaNgay ngày
@@ -366,7 +371,7 @@ export class N8nApiService {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? addDays(today, (await this.jobs.scheduleConfig()).classReminder.daysBefore) : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const rl = await this.rules(), loaiBat = rl.loaiBat, thu = await this.extra.thuIds();
-    if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, buoi: [] as any[] };
+    if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: [] as any[] };
     const sessions = await this.prisma.session.findMany({ where: { date: dateToDb(ngay), type: { in: ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] } }, include: { class: { select: { name: true, location: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, pickups: { select: { studentId: true, address: true } } }, orderBy: [{ startTime: 'asc' }, { id: 'asc' }] });
     const cfg = await this.theory.config(), when = ngay === today ? 'hôm nay' : ngay === addDays(today, 1) ? 'ngày mai' : 'ngày ' + ngay.split('-').reverse().join('/');
     const mem = new Map<number, number[]>(); for (const s of sessions) mem.set(s.id, ((await this.attendance.membersOf(s.id)) as { id: number }[]).map((m) => m.id));
@@ -401,7 +406,7 @@ export class N8nApiService {
     const skippedB = await this.boQuaCodes(rows.map((r) => r.ma_buoi), rl.boQuaNgay);
     const sent = rows.length ? new Set([...(await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode), ...skippedB]) : new Set<string>();
     const env = await this.testEnv.get();
-    return { ngay, che_do_thu: env.enabled, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && testAllowsHv(env, r.hv_id)) };
+    return { ngay, che_do_thu: env.enabled, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && testAllowsHv(env, r.hv_id)) };
   }
 
   /**
@@ -538,6 +543,15 @@ export class N8nApiService {
     const { token, exp } = makeSanThoToken(st.id, jwtSecret()), s = await this.ghepRuoc.stateForN8n(st.id);
     return { hv_id: hvIdOf(st.id), url: `${origin}/admin/dang-ky-ghep-ruoc?t=${token}`, t: token, han: expDate(exp), state: s.state, message: s.message, da_hoc: 0, da_xep: s.da_xep, can: s.can };
   }
+}
+
+/** Kênh gửi của một việc trong API 1: thong_bao tự chọn tiến độ / khác; tin báo nhóm nhân viên không có kênh (rỗng). */
+export function kenhOf(v: { loai: string; du_lieu?: any }, rules: { kenhGui: Record<string, string> }): string {
+  if (v.loai === 'thong_bao') {
+    const tin: { tieu_de?: string }[] = Array.isArray(v.du_lieu?.cac_tin) ? v.du_lieu.cac_tin : [];
+    return rules.kenhGui[tin.length > 0 && tin.every((x) => x.tieu_de === PROGRESS_ALERT_TITLE) ? 'thong_bao_tien_do' : 'thong_bao_khac'] ?? '';
+  }
+  return rules.kenhGui[v.loai] ?? '';
 }
 
 /** Màn hình CMS (quản trị): chỉnh các mốc ngày nhắc việc cho n8n. */

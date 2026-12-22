@@ -138,6 +138,7 @@ export default async function SettingsPage() {
 
       <div data-panel="lich" hidden={DEF !== 'lich'}>
       <TestEnvCard />
+      <p className="mb-4 mt-0 text-[13px] text-slate-600">Bật/tắt từng loại tin Zalo qua n8n và kênh gửi (OA, ZBS): <a href={adminUrl('cai-dat-san-tho', { tab: 'n8n' })} className="font-semibold text-brand underline">Cài đặt tin Zalo qua n8n</a>.</p>
       {g ? (
         <Card className="mb-5">
           <h2 className="mb-1.5 mt-0 text-[17px] font-bold text-slate-800">Lịch gửi thông báo tự động</h2>
