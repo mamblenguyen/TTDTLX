@@ -2,6 +2,7 @@ import { BadRequestException, Controller, Get, Injectable, Query } from '@nestjs
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly } from '../auth/decorators';
 import { LOAI_BAT_LABEL } from '../common/n8n-jobs';
+import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { nowVN, dateToDb, isDate } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { N8nApiService } from './n8n-api.service';
@@ -50,8 +51,34 @@ export class N8nStatusService {
   }
 }
 
+/**
+ * Xem trước khi chạy thật: số việc n8n sẽ nhận trong ngày NẾU môi trường thử đã tắt (không gửi gì, không ghi gì). Chỉ hiện số lượng.
+ * uoc_tinh_zbs_toi_da: giả sử MỌI việc của loại đặt kênh oa_zbs đều không đi được OA, nên phải trả ZBS.
+ */
+@Injectable()
+export class N8nPreviewService {
+  constructor(private api: N8nApiService) {}
+  async day(ngayIn: unknown) {
+    const rules = await this.api.rules(), j = await this.api.pendingJobs(ngayIn, true), b = await this.api.buoiHoc(j.ngay, true);
+    const by = new Map<string, { so: number; hv: Set<string>; zbs: number; kenh: string }>();
+    const add = (loai: string, hv: string, kenh: string, giaKey: string) => {
+      const x = by.get(loai) ?? { so: 0, hv: new Set<string>(), zbs: 0, kenh };
+      x.so++; if (hv) x.hv.add(hv); if (kenh === 'oa_zbs') x.zbs += rules.giaZbsLoai[giaKey] ?? 0;
+      by.set(loai, x);
+    };
+    for (const v of j.viec) {
+      const tin: { tieu_de?: string }[] = Array.isArray(v.du_lieu?.cac_tin) ? v.du_lieu.cac_tin : [];
+      add(v.loai, v.hv_id, v.kenh_gui ?? '', v.loai === 'thong_bao' ? (tin.length > 0 && tin.every((x) => x.tieu_de === PROGRESS_ALERT_TITLE) ? 'thong_bao_tien_do' : 'thong_bao_khac') : v.loai);
+    }
+    for (const r of b.buoi) add('nhac_buoi_hoc', r.hv_id, b.kenh_gui ?? '', 'nhac_buoi_hoc');
+    const loai = [...by.entries()].map(([ma, x]) => ({ ma, ten: LOAI_BAT_LABEL[ma] ?? ma, so_viec: x.so, so_hoc_vien: x.hv.size, kenh_gui: x.kenh, uoc_tinh_zbs_toi_da: x.zbs })).sort((a, c) => c.so_viec - a.so_viec);
+    return { ngay: j.ngay, che_do_thu_dang_bat: j.che_do_thu, tong_viec: loai.reduce((n, l) => n + l.so_viec, 0), tong_hoc_vien: new Set([...j.viec.map((v: any) => v.hv_id), ...b.buoi.map((r: any) => r.hv_id)].filter(Boolean)).size, uoc_tinh_zbs_toi_da: loai.reduce((n, l) => n + l.uoc_tinh_zbs_toi_da, 0), loai_tat: j.loai_tat, loai };
+  }
+}
+
 @Controller('n8n-tinh-trang')
 export class N8nStatusController {
-  constructor(private s: N8nStatusService) {}
+  constructor(private s: N8nStatusService, private p: N8nPreviewService) {}
   @OfficeOnly() @Get() get(@Query('ngay') ngay: string) { return this.s.day(ngay); }
+  @OfficeOnly() @Get('xem-truoc') preview(@Query('ngay') ngay: string) { return this.p.day(ngay); }
 }

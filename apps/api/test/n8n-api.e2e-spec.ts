@@ -204,7 +204,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
       await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: ids.a, kind: 'participant' } });
     }
     const t1 = mine(await jobs(), ids.a);
-    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1) } });
+    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1), hoc_san_tho: true } });
     // DAT chỉ mở khi đã xong lý thuyết: đặt chuỗi lý thuyết đã kết thúc
     const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120, data: { ...cur, theory: { ...cur.theory, startDate: addDays(today(), -50), endDate: addDays(today(), -8) } } } });   // đã treo giờ xong → mời DAT

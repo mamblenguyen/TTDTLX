@@ -391,8 +391,9 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const studentId = Number(b.studentId) || 0, category = b.category;
     if (!isCategory(category)) throw new BadRequestException('Hạng mục thực hành không hợp lệ.');
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true, fullName: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, classId: true, fullName: true, data: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+    const thuNote = (st.data as any)?.hoSoThu === true ? ' Lưu ý: đây là HỒ SƠ THỬ, buổi này là buổi thật trên lịch giáo viên (có nhãn THỬ).' : '';
     const acc = await this.accessOf(studentId);
     if (!categoryAllowed(acc, category, await this.earlyDatOn())) throw new BadRequestException(acc === 'blocked' ? BLOCKED_MSG : EARLY_MSG);
     const joinId = Number(b.joinSessionId) || 0;
@@ -402,13 +403,13 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       const ev = await this.sessions.joinGroup(u, joinId, studentId);
       const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''} (học nhóm).`;
       await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-join-${ev.id}-${studentId}`).catch(() => false);
-      return { message: `Đã ghép ${st.fullName} vào buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.`, session: ev };
+      return { message: `Đã ghép ${st.fullName} vào buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.${thuNote}`, session: ev };
     }
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }) : null;
     const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
     const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''}.`;
     await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-new-${ev.id}-${studentId}`).catch(() => false);
-    return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.`, session: ev };
+    return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.${thuNote}`, session: ev };
   }
 
   /** Dòng mời đăng ký giờ SÂN THÔ bằng link riêng (không cần đăng nhập); rỗng nếu học viên không còn đăng ký được sân thô hoặc chưa cấu hình WEB_ORIGIN. */
