@@ -99,6 +99,15 @@ export function eventOf(text: string): { date: string; start: string } | null {
   const t = /(\d{1,2}):(\d{2})/.exec(text.slice(best.at + best.len));
   return { date: best.date, start: t ? `${t[1].padStart(2, '0')}:${t[2]}` : '' };
 }
+/** Như eventOf nhưng đọc thêm ngày dạng yyyy-mm-dd (tin "Nhắc lịch học ngày mai" ghi ngày kiểu này). */
+export function eventOfAny(text: string): { date: string; start: string } | null {
+  const a = eventOf(text); if (a) return a;
+  let best: { date: string; at: number; len: number } | null = null;
+  for (const m of text.matchAll(/(\d{4})-(\d{2})-(\d{2})/g)) { const date = `${m[1]}-${m[2]}-${m[3]}`; if (!best || date > best.date) best = { date, at: m.index ?? 0, len: m[0].length }; }
+  if (!best) return null;
+  const t = /(\d{1,2}):(\d{2})/.exec(text.slice(best.at + best.len));
+  return { date: best.date, start: t ? `${t[1].padStart(2, '0')}:${t[2]}` : '' };
+}
 /** Loại buổi nhắc tới trong tin (để gắn mã buổi và nhận ra buổi được thay thế). */
 export function kindOfText(text: string): 'cam_ung' | 'sa_hinh' | 'dat' | 'san_tho' | 'lt' | '' {
   if (/cảm ứng/i.test(text)) return 'cam_ung';
@@ -167,7 +176,7 @@ export type AutoState = { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: s
 /** Tin nói về một buổi học đã bắt đầu (hoặc đã qua ngày nếu tin không nêu giờ): không còn giá trị để gửi. */
 export function itemPast(x: QueueItem, now: { date: string; minutes: number }): boolean {
   if ((x.type !== 'schedule' && x.type !== 'reminder') || x.title.trim() === PROGRESS_ALERT_TITLE) return false;
-  const e = eventOf(`${x.title} ${x.message}`); if (!e) return false;
+  const e = eventOfAny(`${x.title} ${x.message}`); if (!e) return false;
   const mm = /^(\d{2}):(\d{2})$/.exec(e.start);
   return e.date < now.date || (e.date === now.date && !!mm && +mm[1] * 60 + +mm[2] <= now.minutes);
 }
@@ -188,7 +197,7 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (i.items.some(isAppOnlyReminder) && i.items.every((x) => x.type === 'reminder')) return tay('Tin nhắc tiến độ gửi qua app; n8n không gửi loại tin này. Lưu ý n8n có thể đã mời đăng ký sân thô/DAT, tránh nhắn trùng.');
   const rem = i.items.filter((x) => x.type === 'reminder');
   if (rem.length && rem.length === i.items.length) {
-    const tomorrow = addDays(i.now.date, 1), ev = rem.map((x) => eventOf(`${x.title} ${x.message}`)).filter(Boolean) as { date: string }[];
+    const tomorrow = addDays(i.now.date, 1), ev = rem.map((x) => eventOfAny(`${x.title} ${x.message}`)).filter(Boolean) as { date: string }[];
     if (i.nhacOn && ev.length && ev.every((e) => e.date === tomorrow) && i.now.minutes < 19 * 60) return { state: 'cho_n8n', label: 'n8n nhắc lúc 19h', note: 'n8n nhắc buổi học ngày mai lúc 19h hôm nay. Không cần gửi tay.' };
     return tay('Nhắc buổi học: n8n không còn lượt nhắc tự động cho buổi này (đã qua 19h hôm trước hoặc nhắc buổi đang tắt).');
   }
