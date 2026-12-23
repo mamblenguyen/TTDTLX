@@ -1,0 +1,140 @@
+import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings.service';
+import { TestEnvService } from '../common/test-env.service';
+import { testAllowsHv } from '../common/test-env';
+import { INACTIVE_STATUSES } from '../common/constants';
+import { BuoiLoai, buoiCode, buoiLoai, normalizeN8nRules } from '../common/n8n-jobs';
+import { hangLabel, hvIdOf } from '../common/n8n-api';
+import { LichEvent, SessSnap, onLich, snapKey } from '../common/lich-bus';
+import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
+import { QueueItem, liveItems } from '../common/zalo-queue';
+import { N8nHookService } from './n8n-hook.service';
+
+const TEN_LOAI: Record<string, string> = { lt_online: 'Lý thuyết online', lt_truc_tiep: 'Lý thuyết trực tiếp', san_tho: 'Sân thô', dat: 'DAT', sa_hinh: 'Sa hình', cam_ung: 'Cảm ứng' };
+const timeoutMs = () => Number(process.env.N8N_HOOK_TIMEOUT_MS) || 8000;
+const MAX_TRY = 3, RETRY_MS = () => (process.env.N8N_XAC_NHAN_RETRY_MS ? Number(process.env.N8N_XAC_NHAN_RETRY_MS) : 60_000);
+
+/**
+ * Tin xác nhận đăng ký / đổi / hủy buổi học (loại `xac_nhan_lich`), gửi NGAY cho n8n qua webhook thay vì chờ 8h05.
+ * Mặc định TẮT (`loaiBat.xac_nhan_lich`). Webhook lỗi: thử lại 3 lần cách 1 phút, vẫn lỗi (hoặc chưa nhập địa chỉ webhook) thì đưa vào API 1 với cùng `ma_viec`.
+ */
+@Injectable()
+export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private log = new Logger('XacNhanLich'); private timer: NodeJS.Timeout | null = null;
+  constructor(private prisma: PrismaService, private settings: SettingsService, private testEnv: TestEnvService, private hook: N8nHookService) {}
+  onApplicationBootstrap() {
+    onLich((e) => void this.handle(e).catch((err) => this.log.warn(`Tin xác nhận lịch lỗi: ${String(err?.message ?? err).slice(0, 120)}`)));
+    this.timer = setInterval(() => void this.retry().catch(() => undefined), RETRY_MS()); this.timer.unref?.();
+  }
+  onApplicationShutdown() { onLich(null); if (this.timer) clearInterval(this.timer); }
+
+  private async rules() { return normalizeN8nRules(await this.settings.get('n8n_rules', null)); }
+  private loaiOf(s: SessSnap): BuoiLoai | null { const l = buoiLoai({ type: s.type, category: s.category, classId: s.classId }, s.online); return l && l !== 'thi' ? l : null; }
+  private async buoiObj(hv: string, s: SessSnap) {
+    const loai = this.loaiOf(s); if (!loai) return null;
+    const [t, v] = await Promise.all([s.teacherId ? this.prisma.staff.findUnique({ where: { id: s.teacherId }, select: { fullName: true } }) : null, s.vehicleId ? this.prisma.vehicle.findUnique({ where: { id: s.vehicleId }, select: { plateNumber: true } }) : null]);
+    return { ma_buoi: buoiCode(loai, hv, s.date, s.start), loai, ten_loai: TEN_LOAI[loai] ?? loai, ngay: s.date, bat_dau: s.start, ket_thuc: s.end, dia_diem: s.location, giao_vien: t?.fullName ?? '', xe: v?.plateNumber ?? '' };
+  }
+
+  /** Các buổi còn tồn tại từ hôm nay của từng học viên (khóa "yyyy-mm-dd HH:MM"): buổi cá nhân, buổi ghép, buổi lý thuyết của lớp và buổi thi. */
+  async existingKeysOf(studentIds: number[]): Promise<Map<number, Set<string>>> {
+    const out = new Map<number, Set<string>>(), today = nowVN().date;
+    if (!studentIds.length) return out;
+    const students = await this.prisma.student.findMany({ where: { id: { in: studentIds } }, select: { id: true, classId: true } });
+    const exams = await this.prisma.examSession.findMany({ where: { examDate: { gte: dateToDb(today) } }, select: { examDate: true, data: true } });
+    for (const st of students) {
+      const s = new Set<string>();
+      for (const x of await this.prisma.session.findMany({ where: { date: { gte: dateToDb(today) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: 'participant' } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])] }, select: { date: true, startTime: true } })) s.add(`${dbToDate(x.date)} ${x.startTime}`);
+      for (const e of exams) { const d: any = e.data ?? {}; if ((Array.isArray(d.hoc_vien_ids) ? d.hoc_vien_ids : []).includes(st.id) && /^\d{2}:\d{2}$/.test(String(d.gio ?? ''))) s.add(`${dbToDate(e.examDate)} ${d.gio}`); }
+      out.set(st.id, s);
+    }
+    return out;
+  }
+
+  /** Gỡ khỏi hàng đợi "Cần báo Zalo" các tin lịch của buổi đã hủy, đã đổi hoặc đã xếp lại (không còn đúng). */
+  async purgeStale(studentIds: number[]) {
+    const ids = [...new Set(studentIds)]; if (!ids.length) return;
+    const existing = await this.existingKeysOf(ids);
+    for (const t of await this.prisma.zaloTask.findMany({ where: { studentId: { in: ids }, status: 'pending' } })) {
+      const prev = Array.isArray(t.items) ? (t.items as unknown as QueueItem[]) : [], left = liveItems(prev, nowVN(), existing.get(t.studentId));
+      if (left.length === prev.length) continue;
+      if (left.length) await this.prisma.zaloTask.update({ where: { id: t.id }, data: { items: left as any } });
+      else await this.prisma.zaloTask.updateMany({ where: { id: t.id, status: 'pending' }, data: { status: 'skipped', doneBy: 0, doneAt: new Date(), note: 'Tin lịch cũ (buổi đã đổi hoặc hủy), hệ thống tự gỡ' } });
+    }
+  }
+
+  async handle(e: LichEvent) {
+    await this.purgeStale(e.studentIds).catch((err) => this.log.warn(`Gỡ tin lịch cũ lỗi: ${String(err?.message ?? err).slice(0, 160)}`));   // luôn gỡ tin cũ của buổi đã đổi/hủy, kể cả khi tin xác nhận đang tắt
+    const rules = await this.rules(); if (!rules.loaiBat.xac_nhan_lich) return;
+    if (e.nguon === 'zalo' && e.suKien === 'huy') return;   // n8n đã trả lời học viên ngay khi bấm nút (gui_xac_nhan)
+    const cfg = rules.xacNhanLich, env = await this.testEnv.get(), today = nowVN().date;
+    for (const sid of [...new Set(e.studentIds)]) {
+      const st = await this.prisma.student.findUnique({ where: { id: sid }, select: { id: true, fullName: true, phone: true, licenseClass: true, status: true, data: true } });
+      if (!st || INACTIVE_STATUSES.includes(st.status)) continue;
+      const hv = hvIdOf(sid); if (!testAllowsHv(env, hv)) continue;
+      let su = e.suKien, cu = e.cu, moi = e.moi;
+      // Học viên vừa đổi qua Zalo (L3) rồi chọn xong buổi mới trên link: gom thành MỘT tin "đổi" thay vì hủy rồi đăng ký
+      if (su === 'dang_ky' && e.nguon === 'link' && moi) {
+        const loai = this.loaiOf(moi), d: any = st.data && typeof st.data === 'object' ? { ...(st.data as any) } : {}, cho = loai ? d.doiCho?.[loai] : null;
+        if (cho && String(cho.den) >= today && cho.cu) { su = 'doi'; cu = cho.cu as SessSnap; delete d.doiCho[loai!]; await this.prisma.student.update({ where: { id: sid }, data: { data: d } }); }
+      }
+      if ((su === 'dang_ky' && !cfg.dangKy) || (su === 'doi' && !cfg.doi) || (su === 'huy' && !cfg.huy)) continue;
+      const bMoi = moi && su !== 'huy' ? await this.buoiObj(hv, moi) : null, bCu = cu && su !== 'dang_ky' ? await this.buoiObj(hv, cu) : null;
+      if ((su !== 'huy' && !bMoi) || (su !== 'dang_ky' && !bCu)) continue;
+      const maBuoi = (su === 'huy' ? bCu! : bMoi!).ma_buoi, moiKey = moi && bMoi ? snapKey(moi) : '', cuKey = cu && bCu ? snapKey(cu) : '';
+      const suffix = Date.now().toString(36).slice(-5), maViec = `xac_nhan_lich:${hv}:${su}-${maBuoi}-${suffix}`;
+      const zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: sid, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });
+      const payload = { request_id: `xn-${su}-${hv}-${maBuoi}-${suffix}`, ma_viec: maViec, loai: 'xac_nhan_lich', su_kien: su, nguon: e.nguon, kenh_gui: rules.kenhGui.xac_nhan_lich ?? 'chi_oa_bo_qua', hv_id: hv, ho_ten: st.fullName, hang: hangLabel(st.licenseClass, undefined), sdt: st.phone ?? '', zalo_id: zalo?.userId ?? '', ho_so_thu: (st.data as any)?.hoSoThu === true, ...(bMoi ? { buoi_moi: bMoi } : {}), ...(bCu ? { buoi_cu: bCu } : {}) };
+      const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: sid, suKien: su, nguon: e.nguon, moiKey, cuKey, payload: payload as any, status: 'cho', nextAt: new Date() } });
+      await this.send(row.id);
+    }
+  }
+
+  /** Một lần gửi webhook cho một dòng; chưa có địa chỉ/khóa hoặc lỗi cuối thì chuyển sang API 1. */
+  async send(id: number) {
+    // Giữ chỗ: chỉ một nơi (gửi ngay hoặc vòng thử lại) được gửi một dòng tại một thời điểm
+    const claim = await this.prisma.xacNhanLich.updateMany({ where: { id, status: 'cho', nextAt: { lte: new Date() } }, data: { nextAt: new Date(Date.now() + timeoutMs() + 5000) } });
+    if (!claim.count) return;
+    const row = await this.prisma.xacNhanLich.findUnique({ where: { id } });
+    if (!row) return;
+    const url = (await this.rules()).xacNhanLich.webhook, key = await this.hook.keyForSend();
+    if (!url || !key) { await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'api1', lastError: !url ? 'chưa nhập địa chỉ webhook' : 'chưa nhập khóa' } }); return; }
+    let ok = false, final = false, error = '';
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-schedule-key': key }, body: JSON.stringify(row.payload), signal: AbortSignal.timeout(timeoutMs()), redirect: 'error' });
+      ok = r.ok; if (!ok) { error = `n8n trả HTTP ${r.status}`; final = r.status < 500 && r.status !== 429; }
+    } catch (err: any) { error = String(err?.name === 'TimeoutError' ? 'quá thời gian chờ' : err?.message ?? err).slice(0, 120); }
+    const attempts = row.attempts + 1;
+    if (ok) await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'da_gui', attempts, nextAt: null, lastError: '' } });
+    else if (final || attempts >= MAX_TRY) await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'api1', attempts, nextAt: null, lastError: error } });
+    else await this.prisma.xacNhanLich.update({ where: { id }, data: { attempts, nextAt: new Date(Date.now() + RETRY_MS()), lastError: error } });
+  }
+
+  async retry() {
+    for (const r of await this.prisma.xacNhanLich.findMany({ where: { status: 'cho', nextAt: { lte: new Date() } }, orderBy: { id: 'asc' }, take: 50, select: { id: true } })) await this.send(r.id);
+  }
+
+  /** Việc cho API 1: dòng đã hết cách gửi webhook (chưa báo qua API 2), trong 3 ngày gần nhất. */
+  async api1Jobs(zaloBy: Map<number, string>, since = 0) {
+    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } }), out: any[] = [];
+    for (const r of rows) {
+      const p: any = r.payload ?? {};
+      out.push({ ma_viec: r.maViec, loai: 'xac_nhan_lich', doi_tuong: 'hoc_vien', hv_id: p.hv_id, ho_ten: p.ho_ten, sdt: p.sdt ?? '', zalo_id: zaloBy.get(r.studentId) ?? p.zalo_id ?? '', hang: p.hang ?? '', lan: 1, du_lieu: { su_kien: p.su_kien, nguon: p.nguon, ...(p.buoi_moi ? { buoi_moi: p.buoi_moi } : {}), ...(p.buoi_cu ? { buoi_cu: p.buoi_cu } : {}) } });
+    }
+    return out;
+  }
+
+  /** n8n báo kết quả (API 2): xong, không trả lại nữa. */
+  async markDone(maViec: string) { await this.prisma.xacNhanLich.updateMany({ where: { maViec }, data: { status: 'xong' } }); }
+
+  /** Khóa buổi ("yyyy-mm-dd HH:MM") đã có tin xác nhận của từng học viên trong `days` ngày gần nhất: không đưa thêm tin cùng buổi vào `thong_bao`. */
+  async keysOf(studentIds: number[], days = 3): Promise<Map<number, Set<string>>> {
+    const out = new Map<number, Set<string>>();
+    if (!studentIds.length) return out;
+    for (const r of await this.prisma.xacNhanLich.findMany({ where: { studentId: { in: studentIds }, createdAt: { gte: new Date(Date.now() - days * 86400e3) } }, select: { studentId: true, moiKey: true, cuKey: true } })) {
+      const s = out.get(r.studentId) ?? new Set<string>(); for (const k of [r.moiKey, r.cuKey]) if (k) s.add(k); out.set(r.studentId, s);
+    }
+    return out;
+  }
+}

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; xacNhanLich?: XacNhan; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string }
+const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '' };
 interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
 const TH0: TuHuy = { bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
 const TH_LOAI: [string, string][] = [['dat', 'DAT'], ['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['cam_ung', 'Cảm ứng']];
@@ -39,28 +41,29 @@ const LOAI: [string, string, string][] = [
   ['bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', 'Mới.'], ['kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe sắp hết hạn', 'Mới.'], ['het_han_giay_to', 'Giấy tờ sắp hết hạn (báo nhóm)', ''], ['thong_bao', 'Tin thông báo khác (đổi lịch, học phí…)', ''],
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
+  ['xac_nhan_lich', 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)', 'Mới. Gửi ngay qua webhook khi học viên chọn, đổi hoặc hủy buổi; cấu hình ở khối bên dưới.'],
   ['hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online treo giờ chưa', 'Cần bật thêm ở khối bên dưới.'], ['nhac_buoi_hoc', 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', ''], ['canh_bao_tien_do', 'Báo nhóm nhân viên học viên chậm tiến độ', 'Cần bật thêm ở Cài đặt → Lịch gửi thông báo.'],
 ];
 /** Loại tin gửi học viên có chọn kênh gửi: [mã loại ở bảng công tắc, [khóa kênh, nhãn]...]. Tin báo nhóm nhân viên không có kênh. */
 const KENH: Record<string, [string, string][]> = {
   moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_sa_hinh: [['moi_sa_hinh', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_cam_ung: [['moi_cam_ung', '']], moi_dat: [['moi_dat', '']],
   bo_sung_ho_so: [['bo_sung_ho_so', '']], kham_suc_khoe_het_han: [['kham_suc_khoe_het_han', '']], thong_bao: [['thong_bao_tien_do', 'Tin tiến độ'], ['thong_bao_khac', 'Tin khác']],
-  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']],
+  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']],
 };
 const KENH_OPT: [string, string][] = [['oa_zbs', 'OA + ZBS (tốn phí)'], ['chi_oa', 'Chỉ OA'], ['chi_oa_bo_qua', 'Chỉ OA, bỏ qua']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); }, []);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th }) }), j = await r.json().catch(() => ({}));
+    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th, xacNhanLich: xn }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
   }
   if (!v) return null;
   return (
@@ -90,6 +93,12 @@ export function N8nRulesCard() {
           ))}
         </div>
       </fieldset>
+        <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
+          <legend className="px-1 text-[14px] font-bold text-slate-800">Tin xác nhận đăng ký / đổi / hủy buổi học</legend>
+          <p className="mb-2 mt-0 text-xs text-slate-500">Khi bật loại tin "Xác nhận…" ở trên, hệ thống gọi webhook n8n NGAY khi học viên chọn, đổi hoặc hủy buổi (nhân viên đổi hoặc hủy trên web cũng gửi). Webhook lỗi 3 lần hoặc chưa nhập địa chỉ thì tin vào danh sách việc lúc 8h05 như các loại khác. Khóa gửi kèm là khóa n8n đã lưu ở "Kết nối n8n".</p>
+          <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Gửi tin khi:</span>{([['dangKy', 'Đăng ký buổi'], ['doi', 'Đổi buổi'], ['huy', 'Hủy buổi']] as const).map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={xn[k]} onChange={(e) => setXn({ ...xn, [k]: e.target.checked })} className="size-4" />{l}</label>)}</div>
+          <label className="block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin xác nhận (https)<input type="url" inputMode="url" value={xn.webhook} onChange={(e) => setXn({ ...xn, webhook: e.target.value })} placeholder="https://…/webhook/lich-hoc-xac-nhan" className={`${input} mt-1 font-normal`} /></label>
+        </fieldset>
       </div>
       <div role="tabpanel" hidden={sec !== 'moc'}>
       {GROUPS.map((g) => (

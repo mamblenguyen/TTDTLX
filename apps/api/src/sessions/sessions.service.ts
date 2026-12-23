@@ -14,6 +14,7 @@ import { Candidate, RowSession, SlotLite, StudentCtx, availabilityErrors, catego
 import { dateToDb, dbToDate, isDate, isHM, nowVN, toMinutes } from '../common/time';
 import { intOrNull, str } from '../common/util';
 import { norm } from '../common/time';
+import { LichEvent, emitLich, snapOf } from '../common/lich-bus';
 
 type Db = any;
 
@@ -226,6 +227,7 @@ export class SessionsService {
   }
 
   async update(u: AuthUser, id: number, input: SessionInput, relax: { noVehicle?: boolean } = {}) {
+    let ev: LichEvent | null = null;
     await this.withLock(async (tx) => {
       const cur = await tx.session.findUnique({ where: { id } });
       if (!cur) throw new NotFoundException('Không tìm thấy buổi học.');
@@ -237,10 +239,12 @@ export class SessionsService {
         if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể đổi lịch sang thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
       }
       const v = await this.validate(tx, u, input, id, relax);
+      if (moved) { const ps = await tx.sessionParticipant.findMany({ where: { sessionId: id, kind: 'participant' }, select: { studentId: true } }); const sids = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...ps.map((p: any) => p.studentId)])]; if (sids.length) ev = { suKien: 'doi', studentIds: sids, nguon: 'nhan_vien', cu: snapOf(cur) }; }
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
       await tx.session.update({ where: { id }, data: { ...v.data, requestId: v.data.requestId ?? cur.requestId, participants: { create: v.participants } } });   // sửa/kéo lịch không làm mất liên kết với đơn đăng ký (sheet LLV dựa vào đó)
     });
     await this.audit.log(u, 'update', 'lich-hoc', id);
+    if (ev) { const after = await this.prisma.session.findUnique({ where: { id } }); if (after) emitLich({ ...(ev as LichEvent), moi: snapOf(after) }); }   // tin xác nhận đổi lịch (nếu bật)
     return this.get(u, id);
   }
 
@@ -263,6 +267,7 @@ export class SessionsService {
       for (const sid of gone.students) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch học đã hủy', msg, `${key}-${sid}`).catch(() => false);
       if (gone.teacherId) await this.notify.send('giao_vien', gone.teacherId, 'schedule', 'Lịch học đã hủy', msg, `${key}-t`).catch(() => false);
     }
+    if (gone?.students?.length) emitLich({ suKien: 'huy', studentIds: gone.students, nguon: 'nhan_vien', cu: snapOf(gone) });   // tin xác nhận hủy (nếu bật) và gỡ tin lịch cũ
     return { ok: true };
   }
 

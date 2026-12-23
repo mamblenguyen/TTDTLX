@@ -1,5 +1,5 @@
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
-import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, liveItems, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
+import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, kindOfText, liveItems, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
 
 const now = new Date('2026-11-25T10:00:00Z');
 const base: QueueInput = { type: 'schedule', channel: 'auto', pushSent: 0, lastLogin: now, now, znsSent: false, znsTried: false };
@@ -126,5 +126,31 @@ describe('R3: tin lỗi thời không đưa cho n8n', () => {
     expect(liveItems([phi, tien, huy], at12(14)).map((x) => x.title)).toEqual(['Nhắc học phí còn thiếu', PROGRESS_ALERT_TITLE]);
     const khac = mk('schedule', 'Giờ học đã được xếp', 'Lịch chính thức: 23/12/2026 · 13:00–17:00');
     expect(liveItems([khac, huy], at12(10)).map((x) => x.title)).toEqual(['Giờ học đã được xếp', 'Lịch học đã hủy']);
+  });
+});
+
+describe('liveItems: chỉ gửi lịch mới (X1)', () => {
+  const now = { date: '2026-12-23', minutes: 8 * 60 };
+  const mkI = (title: string, message: string) => ({ type: 'schedule', title, message, at: '2026-12-23T01:00:00.000Z', key: title + message });
+  const moiCu = mkI('Lịch học thực hành mới', 'Thực hành đường trường (DAT): 27/12/2026, 07:00–08:00. Giáo viên: Thầy An');
+  const huyCu = mkI('Lịch học đã hủy', 'Buổi Thực hành đường trường (DAT) ngày 27/12/2026 07:00–08:00 đã được hủy.');
+  const moiMoi = mkI('Giờ học đã được xếp', 'Lịch chính thức: Thực hành đường trường (DAT) 29/12/2026 · 13:00–17:00 · GV Thầy Dũng');
+  it('bỏ tin lịch của buổi không còn tồn tại, giữ tin buổi mới', () => {
+    expect(liveItems([moiCu, moiMoi], now, new Set(['2026-12-29 13:00'])).map((x) => x.title)).toEqual(['Giờ học đã được xếp']);
+    expect(liveItems([moiCu], now, new Set())).toEqual([]);
+  });
+  it('tin hủy: bỏ khi học viên chưa từng nhận tin mới của buổi đó, hoặc đã có buổi mới cùng loại thay thế; còn lại giữ', () => {
+    expect(liveItems([moiCu, huyCu, moiMoi], now, new Set(['2026-12-29 13:00'])).map((x) => x.title)).toEqual(['Giờ học đã được xếp']);
+    expect(liveItems([huyCu, moiMoi], now, new Set(['2026-12-29 13:00'])).map((x) => x.title)).toEqual(['Giờ học đã được xếp']);   // thay bằng buổi DAT mới
+    const sanTho = mkI('Giờ học đã được xếp', 'Lịch chính thức: Thực hành sân thô 29/12/2026 · 08:00–09:30');
+    expect(liveItems([huyCu, sanTho], now, new Set(['2026-12-29 08:00'])).map((x) => x.title)).toEqual(['Lịch học đã hủy', 'Giờ học đã được xếp']);   // khác loại: vẫn báo hủy
+    expect(liveItems([huyCu], now, new Set()).map((x) => x.title)).toEqual(['Lịch học đã hủy']);
+  });
+  it('không truyền danh sách buổi hiện có thì giữ cách cũ; tin không nêu giờ không bị loại', () => {
+    expect(liveItems([moiCu, moiMoi], now).map((x) => x.title)).toEqual(['Lịch học thực hành mới', 'Giờ học đã được xếp']);
+    expect(liveItems([mkI('Lịch học mới', 'Lịch học: 29/12/2026')], now, new Set()).length).toBe(1);
+  });
+  it('kindOfText nhận ra loại buổi', () => {
+    expect(['Cảm ứng sa hình', 'Thực hành sa hình', 'đường trường (DAT)', 'sân thô', 'lý thuyết online', 'học phí'].map(kindOfText)).toEqual(['cam_ung', 'sa_hinh', 'dat', 'san_tho', 'lt', '']);
   });
 });
