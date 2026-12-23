@@ -31,6 +31,8 @@ export class N8nHookService implements OnApplicationBootstrap, OnApplicationShut
   private async config() { const c = ((await this.settings.get<{ enabled?: boolean; url?: string; includeStatus?: boolean }>(CFG_KEY, null)) ?? {}) as { enabled?: boolean; url?: string; includeStatus?: boolean }; return { enabled: c.enabled === true, url: String(c.url ?? '').trim(), includeStatus: c.includeStatus !== false }; }
   /** Khóa n8n gửi vào có khớp khóa đã lưu trong CMS không (chưa lưu khóa thì luôn sai). */
   async verifyKey(given: unknown): Promise<boolean> { return sameKey(given, await this.key()); }
+  /** Khóa X-Schedule-Key đã lưu (đã giải mã) để các dịch vụ khác gọi webhook n8n; không bao giờ trả ra API. */
+  async keyForSend(): Promise<string> { return this.key(); }
   private async key(): Promise<string> { const s = await this.settings.get<string>(KEY_KEY, null); return s ? (openSecret(String(s)) ?? '') : ''; }
 
   async status() {

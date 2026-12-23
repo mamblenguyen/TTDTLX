@@ -10,6 +10,7 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   buoi_sa_hinh: false, buoi_cam_ung: false, buoi_thi: false,
   hoi_tk_treo_gio: true, nhac_buoi_hoc: true, canh_bao_tien_do: true,
   buoi_ly_thuyet: true, buoi_san_tho: true, buoi_dat: true,
+  xac_nhan_lich: false,
 };
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
@@ -19,6 +20,7 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
   buoi_sa_hinh: 'Nhắc buổi sa hình (API buổi học)', buoi_cam_ung: 'Nhắc buổi cảm ứng (API buổi học)', buoi_thi: 'Nhắc buổi thi (API buổi học)',
   hoi_tk_treo_gio: 'Hỏi đã có tài khoản học online treo giờ chưa', nhac_buoi_hoc: 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', canh_bao_tien_do: 'Báo nhóm nhân viên học viên chậm tiến độ',
   buoi_ly_thuyet: 'Nhắc buổi lý thuyết (API buổi học)', buoi_san_tho: 'Nhắc buổi sân thô (API buổi học)', buoi_dat: 'Nhắc buổi DAT (API buổi học)',
+  xac_nhan_lich: 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)',
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
@@ -39,7 +41,7 @@ export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
   moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
   moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
   du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
-  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa',
+  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua',
 };
 /** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
 export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
@@ -69,6 +71,14 @@ export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
   };
 };
 
+/** Tin xác nhận đăng ký / đổi / hủy: công tắc con theo sự kiện và địa chỉ webhook n8n (trống = chỉ đưa vào API 1 lúc 8h05). */
+export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string }
+export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '' };
+export const normalizeXacNhanLich = (raw: unknown): XacNhanLichCfg => {
+  const r: any = raw && typeof raw === 'object' ? raw : {}, d = XAC_NHAN_LICH_DEFAULT, on = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 'true');
+  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300) };
+};
+
 export const N8N_RULES = {
   /** Nhắc lại sau bao nhiêu ngày kể từ lần gửi thành công gần nhất. */
   remindEveryDays: 3,
@@ -94,6 +104,8 @@ export const N8N_RULES = {
   kenhGui: normalizeKenhGui(null),
   /** Giá ZBS ước tính theo loại (đồng/tin). */
   giaZbsLoai: normalizeGiaZbsLoai(null),
+  /** Tin xác nhận đăng ký / đổi / hủy (loại `xac_nhan_lich`). */
+  xacNhanLich: { ...XAC_NHAN_LICH_DEFAULT } as XacNhanLichCfg,
   /** Học viên tự hủy / tự đổi buổi qua Zalo. */
   tuHuyDoi: { ...TU_HUY_DOI_DEFAULT } as TuHuyDoi,
   /** Công tắc từng loại việc / buổi. */
@@ -114,7 +126,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
-    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
+    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), xacNhanLich: normalizeXacNhanLich(r.xacNhanLich), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
     batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
   };
 }
@@ -128,7 +140,8 @@ export const NOTICE_JOB_KINDS = ['thong_bao'] as const;
 export const TK_JOB = 'hoi_tk_treo_gio' as const;
 /** Việc nhắn NHÓM nhân viên về học viên chậm tiến độ (không gắn một học viên cụ thể). */
 export const PROGRESS_STAFF_JOB = 'canh_bao_tien_do' as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, ...NOTICE_JOB_KINDS] as const;
+export const XAC_NHAN_JOB = 'xac_nhan_lich' as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, ...NOTICE_JOB_KINDS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 
