@@ -83,7 +83,7 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich, guiThuWebhook: r.guiThuWebhook };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich, guiThuWebhook: r.guiThuWebhook, guiNhanhWebhook: r.guiNhanhWebhook };
   }
   /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
@@ -113,6 +113,8 @@ export class N8nApiService {
     // Kênh gửi và giá ZBS theo loại: gửi từng phần được, thiếu khóa thì giữ giá trị đang lưu.
     r.xacNhanLich = normalizeXacNhanLich({ ...cur.xacNhanLich, ...(body?.xacNhanLich && typeof body.xacNhanLich === 'object' ? body.xacNhanLich : {}) });
     r.guiThuWebhook = body?.guiThuWebhook === undefined ? cur.guiThuWebhook : String(body.guiThuWebhook ?? '').trim().slice(0, 300);
+    r.guiNhanhWebhook = body?.guiNhanhWebhook === undefined ? cur.guiNhanhWebhook : String(body.guiNhanhWebhook ?? '').trim().slice(0, 300);
+    if (r.guiNhanhWebhook) { const bad = hookUrlError(r.guiNhanhWebhook); if (bad) throw new BadRequestException(`Địa chỉ webhook gửi nhanh: ${bad}`); }
     if (r.guiThuWebhook) { const bad = hookUrlError(r.guiThuWebhook); if (bad) throw new BadRequestException(`Địa chỉ webhook trang thử tin: ${bad}`); }
     if (r.xacNhanLich.webhook) { const bad = hookUrlError(r.xacNhanLich.webhook); if (bad) throw new BadRequestException(`Địa chỉ webhook tin xác nhận lịch: ${bad}`); }
     // Tự hủy / đổi: gửi từng phần được (khóa thiếu giữ giá trị đang lưu); khi lưu "chiHoSo" trống thì áp cho mọi học viên.
@@ -492,7 +494,7 @@ export class N8nApiService {
   }
 
   /** n8n đã báo xong: dọn hàng đợi "Cần báo Zalo" để nhân viên không phải báo tay lại. */
-  private async closeNotice(code: string, studentId: number) {
+  private async closeNotice(code: string, studentId: number, kenh = '') {
     const maxAge = (await this.rules()).noticeMaxAgeHours;
     const bm = BUOI_CODE_RE.exec(code);
     if (bm) {   // đã nhắc buổi học: gỡ tin nhắc trùng buổi đó khỏi hàng đợi để nhân viên không báo tay lại
@@ -508,8 +510,8 @@ export class N8nApiService {
     const m = /^thong_bao:[0-9a-z]{1,10}:(\d+)-([0-9a-f]{8})$/.exec(code); if (!m) return;
     const task = await this.prisma.zaloTask.findFirst({ where: { id: Number(m[1]), studentId, status: 'pending' } });
     if (!task || this.noticeHash(this.noticeItems(task.items, maxAge)) !== m[2]) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
-    await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { status: 'done', doneBy: 0, doneAt: new Date(), note: 'n8n đã báo khách qua Zalo' } });
-    await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, 'n8n đã báo khách qua Zalo').catch(() => undefined);
+    await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { status: 'done', doneBy: 0, doneAt: new Date(), note: kenh === 'gui_tay' || kenh === 'nhom' ? 'n8n đã chuyển nhóm nhân viên gửi tay (xem nhóm Zalo nhân viên)' : `n8n đã báo khách qua Zalo${kenh ? ' (' + kenh.toUpperCase() + ')' : ''}` } });
+    await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, kenh === 'gui_tay' || kenh === 'nhom' ? 'n8n chuyển nhóm nhân viên gửi tay' : 'n8n đã báo khách qua Zalo').catch(() => undefined);
   }
 
   /** Mã việc n8n đã báo "bo_qua" trong `days` ngày gần nhất (hết hạn thì việc được tạo lại nếu học viên còn đúng điều kiện). */
@@ -558,7 +560,7 @@ export class N8nApiService {
       else if (c.studentId === 0 || c.studentId === studentId) await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId, following: true } });
     }
     if (m[1] === 'xac_nhan_lich') await this.xacNhan.markDone(code);
-    if (b.ok && ([...NOTICE_JOB_KINDS, 'nhac_buoi_hoc'] as readonly string[]).includes(m[1])) await this.closeNotice(code, studentId).catch(() => undefined);
+    if (b.ok && ([...NOTICE_JOB_KINDS, 'nhac_buoi_hoc'] as readonly string[]).includes(m[1])) await this.closeNotice(code, studentId, kenh).catch(() => undefined);
     return { ok: true };
   }
 
