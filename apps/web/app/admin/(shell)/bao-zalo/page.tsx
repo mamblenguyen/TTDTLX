@@ -18,7 +18,7 @@ const STATUS: [string, string][] = [['pending', 'Đang chờ'], ['done', 'Đã b
 const LOAI: [string, string][] = [['lich_moi', 'Lịch học mới'], ['doi_lich', 'Đổi lịch'], ['huy_lich', 'Hủy lịch'], ['nhac_buoi', 'Nhắc buổi học'], ['hoc_phi', 'Học phí'], ['tien_do', 'Tiến độ học'], ['khac', 'Thông báo khác']];
 const chip = 'rounded-full border px-3.5 py-1.5 text-[13px] font-semibold';
 const on = (a: boolean) => (a ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand');
-type Counts = { total: number; can_gui_tay: number; cho_n8n: number; qua_han: number; sap_hoc: number; loai: Record<string, number> };
+type Counts = { total: number; can_gui_tay: number; cho_n8n: number; het_han?: number; qua_han: number; sap_hoc: number; loai: Record<string, number> };
 type ListRes = { items: ZaloItem[]; counts: Counts; owners: { id: number; name: string }[]; guiNhanh: boolean; summary: { pending: number; doneToday: number; skippedToday: number; overdue: number } };
 const KEYS = ['status', 'mine', 'loai', 'tu_dong', 'qua_han', 'sap_hoc', 'owner', 'tim'] as const;
 
@@ -27,7 +27,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
   const { me, shell } = await requirePage('bao-zalo');
   if (me.role === 'giao_vien') redirect('/admin');
   const status = ['pending', 'done', 'skipped'].includes(searchParams.status ?? '') ? searchParams.status! : 'pending', mine = searchParams.mine === '1';
-  const f: Record<string, string | undefined> = { status, mine: mine ? '1' : undefined, loai: LOAI.some(([k]) => k === searchParams.loai) ? searchParams.loai : undefined, tu_dong: ['can_gui_tay', 'cho_n8n'].includes(searchParams.tu_dong ?? '') && status === 'pending' ? searchParams.tu_dong : undefined, qua_han: searchParams.qua_han === '1' && status === 'pending' ? '1' : undefined, sap_hoc: searchParams.sap_hoc === '1' && status === 'pending' ? '1' : undefined, owner: /^\d+$/.test(searchParams.owner ?? '') ? searchParams.owner : undefined, tim: (searchParams.tim ?? '').trim().slice(0, 60) || undefined };
+  const f: Record<string, string | undefined> = { status, mine: mine ? '1' : undefined, loai: LOAI.some(([k]) => k === searchParams.loai) ? searchParams.loai : undefined, tu_dong: ['can_gui_tay', 'cho_n8n', 'het_han'].includes(searchParams.tu_dong ?? '') && status === 'pending' ? searchParams.tu_dong : undefined, qua_han: searchParams.qua_han === '1' && status === 'pending' ? '1' : undefined, sap_hoc: searchParams.sap_hoc === '1' && status === 'pending' ? '1' : undefined, owner: /^\d+$/.test(searchParams.owner ?? '') ? searchParams.owner : undefined, tim: (searchParams.tim ?? '').trim().slice(0, 60) || undefined };
   const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]);
   const [r, oa] = await Promise.all([api<ListRes>(`/zalo-tasks?${qs}`), api<{ unlinked: Unlinked[]; windowHours: number }>('/zalo-oa/contacts')]);
   const items = r.data?.items ?? [], sum = r.data?.summary ?? { pending: 0, doneToday: 0, skippedToday: 0, overdue: 0 }, un = oa.data?.unlinked ?? [];
@@ -38,7 +38,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
   return (
     <>
       <PageHeader me={me} slug="bao-zalo" title="Báo khách qua Zalo" pending={shell.pending} />
-      <Alert tone="success">Tin cần báo cho học viên qua Zalo (khách chọn nhận qua Zalo, chưa cài/lâu không mở app, hoặc tin tự động gửi lỗi). Mỗi thẻ ghi rõ <strong>tình trạng gửi</strong>: <em>n8n sẽ tự gửi</em> thì không cần làm gì (tránh gửi trùng); <em>cần gửi tay</em> thì bấm <strong>Gửi ngay</strong> (OA miễn phí, ZBS tốn phí có hỏi lại), hoặc Sao chép → Mở Zalo → <em>Đã báo</em>.</Alert>
+      <Alert tone="success">Tin cần báo cho học viên qua Zalo (khách chọn nhận qua Zalo, chưa cài/lâu không mở app, hoặc tin tự động gửi lỗi). Mỗi thẻ ghi rõ <strong>tình trạng gửi</strong>: <em>n8n sẽ tự gửi</em> thì không cần làm gì (tránh gửi trùng); <em>cần gửi tay</em> thì bấm <strong>Gửi ngay</strong> (thử OA miễn phí trước, OA không được mới hỏi gửi ZBS có phí); <em>tin đã qua ngày</em> thì bấm Bỏ qua, hoặc Sao chép → Mở Zalo → <em>Đã báo</em>.</Alert>
       {pend ? (
         <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Link href={href('tu_dong', 'can_gui_tay')} className={cn('rounded-xl border-2 p-3', f.tu_dong === 'can_gui_tay' ? 'border-amber-500 bg-amber-100' : 'border-amber-300 bg-amber-50')}><div className="text-2xl font-bold text-amber-900">{c.can_gui_tay}</div><div className="text-[13px] font-semibold text-amber-900">Cần gửi tay</div><div className="text-xs text-amber-800">nhân viên phải xử lý</div></Link>
@@ -55,6 +55,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
       <nav aria-label="Loại tin" className="mb-2 flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-slate-500">Loại tin:</span>
         {LOAI.map(([k, l]) => <Link key={k} href={href('loai', k)} aria-current={f.loai === k ? 'true' : undefined} className={cn(chip, on(f.loai === k), !c.loai[k] && f.loai !== k && 'opacity-50')}>{l} ({c.loai[k] ?? 0})</Link>)}
+        {pend && c.het_han ? <Link href={href('tu_dong', 'het_han')} aria-current={f.tu_dong === 'het_han' ? 'true' : undefined} className={cn(chip, on(f.tu_dong === 'het_han'))}>Tin đã qua ngày ({c.het_han})</Link> : null}
         {pend ? <Link href={href('sap_hoc', '1')} aria-current={f.sap_hoc ? 'true' : undefined} className={cn(chip, on(!!f.sap_hoc))}>Sắp đến giờ học ({c.sap_hoc})</Link> : null}
       </nav>
       <form method="get" action="/admin/bao-zalo" className="mb-4 flex flex-wrap items-end gap-2 text-sm">

@@ -45,7 +45,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     const exams = await this.prisma.examSession.findMany({ where: { examDate: { gte: dateToDb(today) } }, select: { examDate: true, data: true } });
     for (const st of students) {
       const s = new Set<string>();
-      for (const x of await this.prisma.session.findMany({ where: { date: { gte: dateToDb(today) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: 'participant' } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])] }, select: { date: true, startTime: true } })) s.add(`${dbToDate(x.date)} ${x.startTime}`);
+      for (const x of await this.prisma.session.findMany({ where: { date: { gte: dateToDb(today) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])] }, select: { date: true, startTime: true } })) s.add(`${dbToDate(x.date)} ${x.startTime}`);
       for (const e of exams) { const d: any = e.data ?? {}; if ((Array.isArray(d.hoc_vien_ids) ? d.hoc_vien_ids : []).includes(st.id) && /^\d{2}:\d{2}$/.test(String(d.gio ?? ''))) s.add(`${dbToDate(e.examDate)} ${d.gio}`); }
       out.set(st.id, s);
     }

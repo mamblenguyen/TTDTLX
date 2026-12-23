@@ -239,7 +239,7 @@ export class SessionsService {
         if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể đổi lịch sang thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
       }
       const v = await this.validate(tx, u, input, id, relax);
-      if (moved) { const ps = await tx.sessionParticipant.findMany({ where: { sessionId: id, kind: 'participant' }, select: { studentId: true } }); const sids = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...ps.map((p: any) => p.studentId)])]; if (sids.length) ev = { suKien: 'doi', studentIds: sids, nguon: 'nhan_vien', cu: snapOf(cur) }; }
+      if (moved) { const ps = await tx.sessionParticipant.findMany({ where: { sessionId: id, kind: { in: ['participant', 'guest'] } }, select: { studentId: true } }); const sids = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...ps.map((p: any) => p.studentId)])]; if (sids.length) ev = { suKien: 'doi', studentIds: sids, nguon: 'nhan_vien', cu: snapOf(cur) }; }
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
       await tx.session.update({ where: { id }, data: { ...v.data, requestId: v.data.requestId ?? cur.requestId, participants: { create: v.participants } } });   // sửa/kéo lịch không làm mất liên kết với đơn đăng ký (sheet LLV dựa vào đó)
     });
