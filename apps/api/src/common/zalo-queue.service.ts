@@ -4,7 +4,8 @@ import { SettingsService } from './settings.service';
 import { AuditService } from './audit.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, isOffice } from '../auth/access';
-import { AutoState, QueueItem, QueueReason, REASON_LABEL, SOON_MINUTES, TIN_NHOM_LABEL, TinNhom, autoState, composeZaloText, isOverdue, mergeItems, minutesToNext, normChannel, tinKind, zaloChatLink } from './zalo-queue';
+import { PROGRESS_ALERT_TITLE } from './progress-alert';
+import { AutoState, itemPast, QueueItem, QueueReason, REASON_LABEL, SOON_MINUTES, TIN_NHOM_LABEL, TinNhom, autoState, composeZaloText, isOverdue, mergeItems, minutesToNext, normChannel, tinKind, zaloChatLink } from './zalo-queue';
 import { createHash } from 'crypto';
 import { openSecret } from './secret-box';
 import { NOTICE_SKIP_TYPES, normalizeN8nRules } from './n8n-jobs';
@@ -53,7 +54,7 @@ export class ZaloQueueService {
     const codes = new Map(rows.map((r) => [r.id, codeOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()] } }, select: { jobCode: true, ok: true, channel: true, error: true } });
     for (const r of rows) {
       const js = jobs.filter((j) => j.jobCode === codes.get(r.id)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error }));
-      out.set(r.id, autoState({ items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js }));
+      out.set(r.id, autoState({ deleted: !status.has(r.studentId), items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js }));
     }
     return out;
   }
@@ -80,19 +81,19 @@ export class ZaloQueueService {
     const auto = status === 'pending' ? await this.autoStates(rows, new Map(studentsArr.map((s) => [s.id, s.status]))) : new Map<number, AutoState>();
     const all = rows.map((r) => {
       const s = students.get(r.studentId), list = (r.items as unknown as QueueItem[]) ?? [], nextIn = next.get(r.studentId) ?? null;
-      const tin = list.map((x) => ({ ...tinKind(x), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '' }));
+      const nowV = nowVN(), tin = list.map((x) => ({ ...tinKind(x), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
       return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, text: composeZaloText(s?.fullName ?? '', list, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
         at: vn(r.createdAt), doneAt: r.doneAt ? vn(r.doneAt) : '', note: r.note ?? '', nextIn, soon: nextIn !== null && nextIn <= SOON_MINUTES, overdue: r.status === 'pending' && (isOverdue(r.createdAt, now) || (nextIn ?? Infinity) <= SOON_MINUTES), tuDong: auto.get(r.id) ?? null, giaZbs: (() => { const k = this.zbsKey(list); return k ? rulesNow.giaZbsLoai[k] ?? rulesNow.giaZbs : null; })(), lanGuiCuoi: r.status === 'pending' ? r.note ?? '' : '' };
     });
     // Số đếm cho từng bộ lọc (trên toàn bộ việc cùng trạng thái)
-    const counts = { total: all.length, can_gui_tay: all.filter((x) => x.tuDong?.state === 'can_gui_tay').length, cho_n8n: all.filter((x) => x.tuDong?.state === 'cho_n8n').length, qua_han: all.filter((x) => x.overdue).length, sap_hoc: all.filter((x) => x.soon).length,
+    const counts = { total: all.length, can_gui_tay: all.filter((x) => x.tuDong?.state === 'can_gui_tay').length, cho_n8n: all.filter((x) => x.tuDong?.state === 'cho_n8n').length, het_han: all.filter((x) => x.tuDong?.state === 'het_han').length, qua_han: all.filter((x) => x.overdue).length, sap_hoc: all.filter((x) => x.soon).length,
       loai: Object.fromEntries((Object.keys(TIN_NHOM_LABEL) as TinNhom[]).map((k) => [k, all.filter((x) => x.nhom.includes(k)).length])) as Record<TinNhom, number> };
     const owners = [...new Map(all.filter((x) => x.ownerId).map((x) => [x.ownerId, x.owner])).entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
     const tim = String(q.tim ?? '').trim().toLowerCase(), digits = tim.replace(/\D/g, '');
     let items = all.filter((x) => (!q.loai || x.nhom.includes(q.loai as TinNhom)) && (!q.tu_dong || x.tuDong?.state === q.tu_dong) && (q.qua_han !== '1' || x.overdue) && (q.sap_hoc !== '1' || x.soon) && (!q.owner || String(x.ownerId) === String(q.owner))
       && (!tim || x.name.toLowerCase().includes(tim) || x.code.toLowerCase().includes(tim) || (digits.length >= 3 && x.phone.replace(/\D/g, '').includes(digits))));
     // Đang chờ: việc cần gửi tay lên trước, rồi việc sắp đến giờ học, rồi việc chờ lâu nhất
-    if (status === 'pending') items = [...items].sort((a, b) => Number(b.tuDong?.state === 'can_gui_tay') - Number(a.tuDong?.state === 'can_gui_tay') || (a.nextIn ?? Infinity) - (b.nextIn ?? Infinity) || a.id - b.id);
+    if (status === 'pending') items = [...items].sort((a, b) => Number(b.tuDong?.state === 'can_gui_tay') - Number(a.tuDong?.state === 'can_gui_tay') || Number(a.tuDong?.state === 'het_han') - Number(b.tuDong?.state === 'het_han') || (a.nextIn ?? Infinity) - (b.nextIn ?? Infinity) || a.id - b.id);
     return { items: items.slice(0, 200), counts, owners, guiNhanh: !!rulesNow.guiNhanhWebhook, summary: await this.summary() };
   }
 
@@ -130,8 +131,8 @@ export class ZaloQueueService {
   /** Khóa giá ZBS của một việc: chỉ loại tin đã có mẫu ZBS (tin tiến độ, nhắc buổi học). null = chưa có mẫu, không gửi ZBS được. */
   private zbsKey(items: QueueItem[]): string | null {
     const nh = [...new Set(items.map((x) => tinKind(x).nhom))];
-    if (nh.length === 1 && nh[0] === 'tien_do') return 'thong_bao_tien_do';
-    if (nh.length === 1 && nh[0] === 'nhac_buoi') return 'nhac_buoi_hoc';
+    if (items.length && items.every((x) => x.title.trim() === PROGRESS_ALERT_TITLE)) return 'thong_bao_tien_do';   // mẫu ZBS tiến độ chỉ cho tin cảnh báo tiến độ
+    if (nh.length === 1 && nh[0] === 'nhac_buoi' && items.every((x) => x.type === 'reminder')) return 'nhac_buoi_hoc';
     return null;
   }
   private async n8nKey(): Promise<string> { const s = await this.settings.get<string>('n8n_hook_key', null); return s ? (openSecret(String(s)) ?? '') : ''; }
@@ -147,6 +148,7 @@ export class ZaloQueueService {
     if (!t || t.status !== 'pending') throw new NotFoundException('Việc này không còn chờ xử lý (có thể đã được báo).');
     const items = (t.items as unknown as QueueItem[]) ?? [], s = await this.prisma.student.findUnique({ where: { id: t.studentId }, select: { id: true, fullName: true, phone: true, profileCode: true } });
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
+    if (items.length && items.every((x) => itemPast(x, nowVN()))) throw new BadRequestException('Tin này nói về buổi học đã diễn ra, không gửi nữa. Bấm "Bỏ qua".');
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), zk = this.zbsKey(items), gia = zk ? rules.giaZbsLoai[zk] ?? rules.giaZbs : null;
     if (kenh === 'zbs') {
       if (!zk) throw new BadRequestException('Loại tin này chưa có mẫu ZBS, chỉ gửi được qua OA hoặc gửi tay.');

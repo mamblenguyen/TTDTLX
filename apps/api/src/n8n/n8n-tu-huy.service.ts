@@ -83,7 +83,7 @@ export class N8nTuHuyService {
     const sessions = await this.prisma.session.findMany({
       where: {
         date: { gte: dateToDb(today), lte: dateToDb(to) }, type: { in: ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] },
-        AND: [{ OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: 'participant' } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, type: 'Lý thuyết', participants: { none: { kind: 'participant' } } }] : [])] }, { participants: { none: { studentId: st.id, kind: 'excluded' } } }],
+        AND: [{ OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, type: 'Lý thuyết', participants: { none: { kind: 'participant' } } }] : [])] }, { participants: { none: { studentId: st.id, kind: 'excluded' } } }],
       },
       include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } }, attendance: { select: { id: true } } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     });

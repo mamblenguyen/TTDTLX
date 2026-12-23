@@ -100,7 +100,7 @@ export class N8nGuiThuService {
   private async zaloOf(id: number) { return this.prisma.zaloContact.findFirst({ where: { studentId: id }, orderBy: [{ following: 'desc' }, { lastInteractAt: 'desc' }, { id: 'desc' }] }); }
   private async upcoming(st: any) {
     const today = nowVN().date, hv = hvIdOf(st.id);
-    const rows = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(today), lte: dateToDb(addDays(today, 30)) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: 'participant' } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])] }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } }, pickups: true }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] });
+    const rows = await this.prisma.session.findMany({ where: { date: { gte: dateToDb(today), lte: dateToDb(addDays(today, 30)) }, OR: [{ studentId: st.id }, { participants: { some: { studentId: st.id, kind: { in: ['participant', 'guest'] } } } }, ...(st.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])] }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } }, pickups: true }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] });
     return rows.map((s) => { const loai = buoiLoai(s, String((s.data as any)?.mode ?? '') === 'online'); return loai ? { s, loai, ma_buoi: buoiCode(loai, hv, dbToDate(s.date), s.startTime) } : null; }).filter((x): x is NonNullable<typeof x> => !!x);
   }
   private async logs() {

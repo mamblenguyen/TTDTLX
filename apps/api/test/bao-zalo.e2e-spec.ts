@@ -8,6 +8,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
 import { PROGRESS_ALERT_TITLE } from '../src/common/progress-alert';
+import { addDays, dateToDb, nowVN } from '../src/common/time';
 
 /** Trang "Báo khách qua Zalo": mục đích từng tin, tình trạng gửi (n8n sẽ gửi / cần gửi tay), bộ lọc + số đếm, nút Gửi ngay (OA / ZBS có xác nhận phí). */
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-bao-zalo';
@@ -146,5 +147,31 @@ describe('Nút Gửi ngay', () => {
     await n8n().post('/api/n8n/da-gui').set('x-schedule-key', KEY).send({ request_id: rid(), ma_viec: v.ma_viec, hv_id: hv(sid), kenh: 'nhom', ok: true, loi: '', luc: new Date().toISOString() }).expect(200);
     const t = await prisma.zaloTask.findUniqueOrThrow({ where: { id: tid } });
     expect(t.status).toBe('done'); expect(t.note).toMatch(/nhóm nhân viên gửi tay/);
+  });
+});
+
+describe('Tin đã qua ngày và buổi lý thuyết theo lịch cố định', () => {
+  it('việc chỉ có tin về buổi đã diễn ra → "Tin đã qua ngày", không tính cần gửi tay, Gửi ngay bị chặn', async () => {
+    const sid = await mkHv('HV Tin Qua Ngày', '0911000010'), d = addDays(nowVN().date, -3).split('-').reverse().join('/');
+    const tid = await task(sid, [it_('reminder', 'Nhắc lịch học ngày mai', `Ngày mai (${d}) bạn có buổi sân thô 07:30–09:00`, 'p1', ago(80))]);
+    const before = (await admin.get('/api/zalo-tasks/count').expect(200)).body.can_gui_tay;
+    const b = await list(), t = byId(b, tid);
+    expect(t.tuDong.state).toBe('het_han'); expect(t.tin[0].da_qua).toBe(true); expect(b.counts.het_han).toBeGreaterThanOrEqual(1);
+    expect((await list('?tu_dong=het_han')).items.map((x: any) => x.id)).toContain(tid);
+    expect((await admin.post(`/api/zalo-tasks/${tid}/send`).send({ kenh: 'oa' }).expect(400)).body.message).toMatch(/đã diễn ra/);
+    expect((await admin.get('/api/zalo-tasks/count').expect(200)).body.can_gui_tay).toBe(before);
+  });
+
+  it('trang thử và "Lịch học sắp tới" (L1) thấy buổi lý thuyết của học viên lịch cố định (guest)', async () => {
+    const sid = await mkHv('HV Lý Thuyết Cố Định', '0911000011', { data: { hoSoThu: true } }), ngay = addDays(nowVN().date, 4);
+    const gv = await prisma.staff.create({ data: { fullName: 'Thầy Tùng', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } });
+    await prisma.session.create({ data: { type: 'Lý thuyết', category: 'ly_thuyet', date: dateToDb(ngay), startTime: '09:30', endTime: '12:30', teacherId: gv.id, location: 'Phòng học A', data: { mode: 'offline', theory: true } as any, participants: { create: [{ studentId: sid, kind: 'guest' }] } } });
+    const card = (await admin.get(`/api/n8n-gui-thu?hv_id=${hv(sid)}`).expect(200)).body;
+    expect(card.hoc_vien.buoi_sap_toi).toEqual([expect.objectContaining({ loai: 'lt_truc_tiep', ngay, bat_dau: '09:30', ma_buoi: `lt-${hv(sid)}-${ngay.replace(/-/g, '')}-0930` })]);
+    await admin.put('/api/n8n-rules').send({ tuHuyDoi: { bat: true, chiHoSo: '' } }).expect(200);
+    const z = '42031734656904999' + sid; await prisma.zaloContact.create({ data: { userId: z, studentId: sid, following: true } });
+    const l1 = (await n8n().get(`/api/n8n/hoc-vien?hv_id=${hv(sid)}&zalo_id=${z}`).set('x-schedule-key', KEY).expect(200)).body;
+    const lt = (l1.buoi ?? []).find((x: any) => x.loai === 'lt_truc_tiep');
+    expect(lt).toBeTruthy(); expect(lt.duoc_huy).toBe(false); expect(lt.ly_do_khong).toBeTruthy();
   });
 });
