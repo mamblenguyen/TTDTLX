@@ -1,6 +1,7 @@
 /** Hàng đợi "Cần báo Zalo" – quy tắc thuần hàm: khi nào một thông báo cho học viên phải để người sắp lịch báo tay qua Zalo. */
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
 import { zaloPhone } from './notify-delivery';
+import { addDays } from './time';
 
 /** Loại thông báo vào hàng đợi: lịch học (đặt/đổi/hủy), nhắc trước buổi học, nhắc học phí, nhắc hạn đóng đợt. */
 export const ZALO_QUEUE_TYPES = ['schedule', 'reminder', 'debt', 'installment'];
@@ -135,4 +136,49 @@ export function liveItems(items: QueueItem[], now: { date: string; minutes: numb
     }
     return true;
   });
+}
+
+/** Nhóm và mục đích của một tin trong hàng đợi "Cần báo Zalo" (để nhân viên biết gửi tin này để làm gì). */
+export type TinNhom = 'lich_moi' | 'doi_lich' | 'huy_lich' | 'nhac_buoi' | 'hoc_phi' | 'tien_do' | 'khac';
+export const TIN_NHOM_LABEL: Record<TinNhom, string> = { lich_moi: 'Lịch học mới', doi_lich: 'Đổi lịch', huy_lich: 'Hủy lịch', nhac_buoi: 'Nhắc buổi học', hoc_phi: 'Học phí', tien_do: 'Tiến độ học', khac: 'Thông báo khác' };
+const MUC_DICH: Record<TinNhom, string> = {
+  lich_moi: 'Báo học viên lịch học vừa được xếp để đi học đúng ngày giờ.',
+  doi_lich: 'Báo học viên lịch học đã đổi (ngày, giờ, giáo viên hoặc xe) để không đi nhầm lịch cũ.',
+  huy_lich: 'Báo học viên buổi học đã hủy để không đến trung tâm.',
+  nhac_buoi: 'Nhắc học viên buổi học sắp tới để không quên.',
+  hoc_phi: 'Nhắc học viên học phí còn nợ hoặc đến hạn đóng đợt.',
+  tien_do: 'Báo học viên đang chậm hoặc thiếu nội dung học để đăng ký học bù.',
+  khac: 'Thông báo khác của trung tâm.',
+};
+export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: string } {
+  const t = `${x.title} ${x.message}`, title = x.title.trim();
+  let nhom: TinNhom = 'khac';
+  if (x.type === 'reminder') nhom = 'nhac_buoi';
+  else if (x.type === 'debt' || x.type === 'installment') nhom = 'hoc_phi';
+  else if (title === PROGRESS_ALERT_TITLE) nhom = 'tien_do';
+  else if (x.type === 'schedule' && isCancelItem(x)) nhom = 'huy_lich';
+  else if (x.type === 'schedule' && /thay đổi|đổi lịch|đã đổi|Đổi lịch/i.test(title)) nhom = 'doi_lich';
+  else if (x.type === 'schedule' && (/mới|được xếp|đã xếp|lịch chính thức/i.test(t))) nhom = 'lich_moi';
+  return { nhom, nhan: TIN_NHOM_LABEL[nhom], muc_dich: MUC_DICH[nhom] };
+}
+
+/** Tình trạng gửi tự động của một việc "Cần báo Zalo" so với luồng n8n đang chạy. */
+export type AutoState = { state: 'can_gui_tay' | 'cho_n8n'; label: string; note: string };
+export function autoState(i: { items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
+  const tay = (note: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note });
+  if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
+  if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
+  const bq = i.jobs.find((j) => j.channel === 'bo_qua');
+  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo' } as Record<string, string>)[bq.error] ?? bq.error}).`);
+  const loi = i.jobs.find((j) => !j.ok);
+  if (loi) return tay(`n8n gửi lỗi${loi.error ? ': ' + loi.error : ''}.`);
+  const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);
+  if (notice.length) return i.thongBaoOn ? { state: 'cho_n8n', label: 'n8n sẽ gửi lúc 8h05', note: 'n8n gửi tự động ở lần chạy 8h05 tới. Không cần gửi tay, trừ khi gấp (gửi tay rồi thì bấm "Đã báo" để n8n không gửi lặp).' } : tay('Loại "Tin thông báo khác" đang tắt cho n8n.');
+  const rem = i.items.filter((x) => x.type === 'reminder');
+  if (rem.length && rem.length === i.items.length) {
+    const tomorrow = addDays(i.now.date, 1), ev = rem.map((x) => eventOf(`${x.title} ${x.message}`)).filter(Boolean) as { date: string }[];
+    if (i.nhacOn && ev.length && ev.every((e) => e.date === tomorrow) && i.now.minutes < 19 * 60) return { state: 'cho_n8n', label: 'n8n nhắc lúc 19h', note: 'n8n nhắc buổi học ngày mai lúc 19h hôm nay. Không cần gửi tay.' };
+    return tay('Nhắc buổi học: n8n không còn lượt nhắc tự động cho buổi này (đã qua 19h hôm trước hoặc nhắc buổi đang tắt).');
+  }
+  return tay(`Tin cũ hơn ${i.maxAgeHours} giờ: n8n không gửi nữa.`);
 }
