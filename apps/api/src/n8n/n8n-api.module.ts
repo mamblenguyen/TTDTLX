@@ -7,8 +7,9 @@ import { N8nApiController, N8nApiService, N8nKeyGuard, N8nRulesController } from
 import { N8nExtraService } from './n8n-extra.service';
 import { N8nTuHuyController, N8nTuHuyService } from './n8n-tu-huy.service';
 import { N8nXacNhanService } from './n8n-xac-nhan.service';
+import { N8nGuiThuController, N8nGuiThuService } from './n8n-gui-thu.service';
 import { N8nPreviewService, N8nStatusController, N8nStatusService } from './n8n-status.service';
 
 /** API cho n8n gọi vào (đặc tả "tích hợp với n8n"): /api/n8n/… xác thực bằng x-schedule-key. */
-@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController, N8nTuHuyController], providers: [N8nApiService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nTuHuyService, N8nXacNhanService, N8nKeyGuard] })
+@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController, N8nTuHuyController, N8nGuiThuController], providers: [N8nApiService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nTuHuyService, N8nXacNhanService, N8nGuiThuService, N8nKeyGuard] })
 export class N8nApiModule {}

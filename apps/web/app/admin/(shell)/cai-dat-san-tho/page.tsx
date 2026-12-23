@@ -91,6 +91,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
       {tab === 'llv' ? <SheetSyncCard /> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
       {tab === 'n8n-ket-noi' ? <><N8nHookCard /><N8nTestEnvNote /></> : null}
+      {tab.startsWith('n8n') ? <p className="mt-4 text-[13px] text-slate-600">Muốn thử từng tin Zalo với hồ sơ thử (không chờ 8h05 hay 19h): <Link href="/admin/thu-tin-zalo" className="font-semibold text-brand underline">Mở trang thử tin</Link> (chỉ quản trị cấp cao).</p> : null}
       {tab === 'n8n' ? <><N8nTestEnvNote /><N8nRulesCard /></> : null}
       {tab === 'n8n-tinh-trang' ? <><N8nStatusCard /><N8nPreviewCard /></> : null}
     </>
