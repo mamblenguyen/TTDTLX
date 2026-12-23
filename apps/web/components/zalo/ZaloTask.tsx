@@ -6,26 +6,59 @@ import { linkContactAction, zaloTaskAction } from '@/app/admin/(shell)/bao-zalo/
 import { Tag } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
+import { askConfirm } from '@/components/ui/dialog';
+import { useRouter } from 'next/navigation';
 
-export interface ZaloItem { id: number; name: string; code?: string; overdue: boolean; reasonLabel: string; phone?: string; owner?: string; count: number; at: string; nextIn: number | null; text: string; status: string; link?: string; doneAt?: string; note?: string }
+export interface TinItem { nhom: string; nhan: string; muc_dich: string; tieu_de: string; noi_dung: string; luc: string }
+export interface ZaloItem { id: number; name: string; code?: string; overdue: boolean; soon?: boolean; reasonLabel: string; phone?: string; owner?: string; studentStatus?: string; count: number; at: string; nextIn: number | null; text: string; status: string; link?: string; doneAt?: string; note?: string; tin?: TinItem[]; tuDong?: { state: 'can_gui_tay' | 'cho_n8n'; label: string; note: string } | null; giaZbs?: number | null; lanGuiCuoi?: string }
 function Go({ children, variant }: { children: string; variant?: 'primary' | 'secondary' }) { const { pending } = useFormStatus(); return <Button type="submit" size="sm" variant={variant} disabled={pending}>{children}</Button>; }
 
-/** Một mục cần báo tay qua Zalo: nội dung soạn sẵn, sao chép, mở Zalo, đánh dấu đã báo hoặc bỏ qua (kèm lý do). */
-export function ZaloTask({ t }: { t: ZaloItem }) {
-  const ref = useRef<HTMLTextAreaElement>(null), [copied, setCopied] = useState(false);
+/**
+ * Một mục cần báo qua Zalo: tình trạng gửi tự động (n8n sẽ gửi hay cần gửi tay), từng tin gửi để làm gì, nội dung soạn sẵn,
+ * nút Gửi ngay (OA, 1 chạm) và Gửi ZBS (tốn phí, có hộp xác nhận kèm giá), cùng các cách cũ: sao chép, mở Zalo, đánh dấu đã báo, bỏ qua.
+ */
+export function ZaloTask({ t, guiNhanh }: { t: ZaloItem; guiNhanh?: boolean }) {
+  const ref = useRef<HTMLTextAreaElement>(null), [copied, setCopied] = useState(false), router = useRouter();
+  const [sending, setSending] = useState<'' | 'oa' | 'zbs'>(''), [kq, setKq] = useState<{ ok: boolean; text: string } | null>(null);
   const copy = async () => { const el = ref.current; if (!el) return; el.select(); try { await navigator.clipboard.writeText(el.value); } catch { document.execCommand('copy'); } setCopied(true); setTimeout(() => setCopied(false), 1500); };
+  async function send(kenh: 'oa' | 'zbs') {
+    if (kenh === 'zbs' && !(await askConfirm(`Gửi tin ZBS cho ${t.name} theo số ${t.phone}?\nTin ZBS TỐN PHÍ khoảng ${t.giaZbs ?? '?'} đồng (trừ vào số dư ZBS của trung tâm).`))) return;
+    setSending(kenh); setKq(null);
+    const r = await fetch(`/api/zalo-tasks/${t.id}/send`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kenh, xac_nhan_phi: kenh === 'zbs' }) }), j = await r.json().catch(() => ({}));
+    setSending('');
+    if (r.ok && j.ok) { setKq({ ok: true, text: j.message || 'Đã gửi.' }); setTimeout(() => router.refresh(), 1200); }
+    else { setKq({ ok: false, text: j.message || j.loi || 'Chưa gửi được.' }); router.refresh(); }
+  }
+  const tay = t.tuDong?.state === 'can_gui_tay';
   return (
-    <section id={`zalo-${t.id}`} className="mb-4 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-      <h3 className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-800">{t.name}{t.code ? <small className="font-normal text-slate-500">{t.code}</small> : null}{t.overdue ? <Tag tone="bad">Quá hạn báo</Tag> : null}</h3>
-      <p className="my-2 text-slate-600"><Tag tone="info">{t.reasonLabel}</Tag> · {t.phone || 'chưa có số điện thoại'}{t.owner ? ` · phụ trách: ${t.owner}` : ''} · {t.count} thay đổi · từ {t.at}{t.nextIn !== null && t.nextIn <= 180 ? <strong> · học {t.nextIn <= 0 ? 'đang diễn ra' : `sau ${t.nextIn} phút`}</strong> : null}</p>
+    <section id={`zalo-${t.id}`} className={`mb-4 rounded-xl border bg-white p-4 text-sm ${t.status === 'pending' && tay ? 'border-amber-300' : 'border-slate-200'}`}>
+      <h3 className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-800">{t.name}{t.code ? <small className="font-normal text-slate-500">{t.code}</small> : null}{t.overdue ? <Tag tone="bad">Quá hạn báo</Tag> : null}{t.soon ? <Tag tone="warn">Sắp đến giờ học</Tag> : null}</h3>
+      <p className="my-2 text-slate-600"><Tag tone="info">{t.reasonLabel}</Tag> · {t.phone || 'chưa có số điện thoại'}{t.owner ? ` · phụ trách: ${t.owner}` : ''} · {t.count} tin · từ {t.at}{t.nextIn !== null && t.nextIn <= 180 ? <strong> · học {t.nextIn <= 0 ? 'đang diễn ra' : `sau ${t.nextIn} phút`}</strong> : null}</p>
+      {t.status === 'pending' && t.tuDong ? (
+        <div role="status" className={`mb-2 rounded-lg border px-3 py-2 ${tay ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-sky-200 bg-sky-50 text-sky-900'}`}><strong>Tình trạng gửi: {t.tuDong.label}.</strong> {t.tuDong.note}</div>
+      ) : null}
+      {t.tin?.length ? (
+        <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+          <div className="mb-1 text-[13px] font-bold text-slate-700">Tin này gửi để làm gì</div>
+          <ul className="m-0 list-none space-y-1 p-0">{t.tin.map((x, i) => <li key={i} className="text-[13px] text-slate-700"><Tag tone="neutral">{x.nhan}</Tag> <strong>{x.tieu_de}</strong>{x.luc ? <span className="text-slate-500"> · {x.luc}</span> : null}<span className="block text-xs text-slate-500">{x.muc_dich}</span></li>)}</ul>
+        </div>
+      ) : null}
       <textarea ref={ref} rows={Math.min(10, 3 + t.count)} readOnly defaultValue={t.text} aria-label="Nội dung tin" className="block w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2" />
       {t.status === 'pending' ? (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="secondary" onClick={copy}>{copied ? 'Đã sao chép' : 'Sao chép nội dung'}</Button>
-          {t.link ? <a className="inline-flex min-h-[34px] items-center rounded-lg border border-brand bg-brand px-3 text-xs font-semibold text-white" href={t.link} target="_blank" rel="noopener noreferrer">Mở Zalo</a> : <span className="text-[13px] text-danger">Thiếu/sai số điện thoại – không mở được Zalo.</span>}
-          <ConfirmForm action={zaloTaskAction} fields={{ act: 'done', id: t.id }} label="Đã báo" variant="primary" />
-          <form action={zaloTaskAction} className="flex flex-wrap items-center gap-2"><input type="hidden" name="act" value="skip" /><input type="hidden" name="id" value={t.id} /><input name="note" required maxLength={200} placeholder="Lý do bỏ qua" aria-label="Lý do bỏ qua" className="min-h-[34px] rounded-lg border border-slate-300 px-2.5 text-sm" /><Go variant="secondary">Bỏ qua</Go></form>
-        </div>
+        <>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {guiNhanh ? <Button size="sm" onClick={() => send('oa')} disabled={!!sending}>{sending === 'oa' ? 'Đang gửi qua OA…' : 'Gửi ngay qua Zalo OA (miễn phí)'}</Button> : <span className="text-xs text-slate-500">Nút Gửi ngay chưa dùng được: quản trị cần nhập webhook n8n ở đầu trang này.</span>}
+            {guiNhanh && t.giaZbs && t.phone ? <Button size="sm" variant="secondary" onClick={() => send('zbs')} disabled={!!sending}>{sending === 'zbs' ? 'Đang gửi ZBS…' : `Gửi ZBS (~${t.giaZbs.toLocaleString('vi-VN')}đ, tốn phí)`}</Button> : null}
+          </div>
+          {kq ? <p role="status" className={`mb-0 mt-2 font-semibold ${kq.ok ? 'text-emerald-700' : 'text-danger'}`}>{kq.ok ? '✓ ' : '✗ '}{kq.text}</p> : t.lanGuiCuoi ? <p className={`mb-0 mt-2 ${/lỗi/i.test(t.lanGuiCuoi) ? 'text-danger' : 'text-slate-600'}`}>Lần gửi gần nhất: {t.lanGuiCuoi}</p> : null}
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
+            <span className="text-xs text-slate-500">Hoặc gửi tay:</span>
+            <Button size="sm" variant="secondary" onClick={copy}>{copied ? 'Đã sao chép' : 'Sao chép nội dung'}</Button>
+            {t.link ? <a className="inline-flex min-h-[34px] items-center rounded-lg border border-brand bg-brand px-3 text-xs font-semibold text-white" href={t.link} target="_blank" rel="noopener noreferrer">Mở Zalo</a> : <span className="text-[13px] text-danger">Thiếu/sai số điện thoại – không mở được Zalo.</span>}
+            <ConfirmForm action={zaloTaskAction} fields={{ act: 'done', id: t.id }} label="Đã báo" variant="primary" />
+            <form action={zaloTaskAction} className="flex flex-wrap items-center gap-2"><input type="hidden" name="act" value="skip" /><input type="hidden" name="id" value={t.id} /><input name="note" required maxLength={200} placeholder="Lý do bỏ qua" aria-label="Lý do bỏ qua" className="min-h-[34px] rounded-lg border border-slate-300 px-2.5 text-sm" /><Go variant="secondary">Bỏ qua</Go></form>
+          </div>
+        </>
       ) : <p className="mb-0 mt-2 text-slate-500">{t.status === 'done' ? 'Đã báo' : 'Bỏ qua'} lúc {t.doneAt}{t.note ? ` · ${t.note}` : ''}</p>}
     </section>
   );

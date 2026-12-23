@@ -11,6 +11,7 @@ import { BookingService } from '../booking/booking.service';
 import { studentCanBeReminded, teacherCanBeReminded } from '../common/notify-delivery';
 import { InboxService } from './inbox.service';
 import { hoSoThuIds } from '../common/ho-so-thu';
+import { ZaloQueueService } from '../common/zalo-queue.service';
 import { PickupService } from '../sessions/pickup.service';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -21,7 +22,7 @@ const weekOf = (d: string) => { const dow = (new Date(d + 'T00:00:00Z').getUTCDa
 /** Các thẻ phụ của trang Tổng quan + số đơn chờ trên menu (flow_pending_counts, load_idle_card, finance_summary, home_tasks). */
 @Injectable()
 export class DashboardExtrasService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService, private pickup: PickupService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private booking: BookingService, private inbox: InboxService, private pickup: PickupService, private zaloQueue: ZaloQueueService) {}
 
   /** Gắn thông tin rước (học viên thầy phải đi rước, học viên cần rước) vào các buổi hiện trên Tổng quan. */
   private async withPickup(u: AuthUser, lists: any[][]) {
@@ -53,7 +54,7 @@ export class DashboardExtrasService {
     if (isStudent(u) || !u.entityId) return out;
     const admin = isAdmin(u), today = nowVN().date;
     if (isOffice(u)) {
-      out['bao-zalo'] = await this.prisma.zaloTask.count({ where: { status: 'pending' } });   // việc "Cần báo Zalo" đang chờ
+      out['bao-zalo'] = await this.zaloQueue.manualCount();   // việc "Cần báo Zalo" nhân viên phải gửi tay (không tính việc n8n sẽ tự gửi)
       Object.assign(out, await this.inbox.stepCounts(u).catch(() => ({})));                          // số việc từng bước Chờ xếp (không cộng vào total)
     }
     const push = (page: string, id: number, student: string, text: string) => { (out as any)[page]++; out.total++; if (out.items.length < 6) out.items.push({ id, student, text, page }); };
@@ -166,6 +167,7 @@ export class DashboardExtrasService {
       const [lich, pay] = await Promise.all([this.prisma.request.count({ where: { status: 'pending', requestType: { in: ['leave', 'makeup', 'reserve'] } } }), this.prisma.request.count({ where: { status: 'pending', requestType: 'payment' } })]);
       if (canAccess(u, 'lich-nghiep-vu') && lich) tasks.push({ n: lich, label: 'Duyệt xin nghỉ / học bù / bảo lưu', page: 'lich-nghiep-vu', kind: 'don' });
       if (pending['dang-ky-lich'] > 0) tasks.push({ n: pending['dang-ky-lich'], label: 'Duyệt đăng ký / đổi giờ thực hành', page: 'dang-ky-lich', kind: 'don' });
+      if (canAccess(u, 'bao-zalo') && pending['bao-zalo'] > 0) tasks.push({ n: pending['bao-zalo'], label: 'Báo khách qua Zalo: tin cần gửi tay', page: 'bao-zalo', kind: 'item' });
       if (canAccess(u, 'hoc-phi') && pay) tasks.push({ n: pay, label: 'Đối soát xác nhận chuyển khoản', page: 'yeu-cau', kind: 'don' });
       const defs: [string, string, () => Promise<number>][] = [
         ['ho-so-so', 'Giấy tờ chờ kiểm tra', () => this.prisma.document.count({ where: { status: 'pending' } })],

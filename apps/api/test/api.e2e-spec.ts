@@ -3182,7 +3182,9 @@ describe('Hàng đợi "Cần báo Zalo": học viên không dùng app để ng�
     expect(t).toMatchObject({ reason: 'no_push', count: 2, link: 'https://zalo.me/84900000001' });
     expect(t.text).toContain('Đổi giờ học'); expect(t.text).toContain('Nhắc học phí còn thiếu');
     expect(list.summary.pending).toBeGreaterThan(0);
-    expect((await sched.get('/api/dashboard/pending').expect(200)).body['bao-zalo']).toBeGreaterThan(0);
+    // huy hiệu menu chỉ đếm việc CẦN GỬI TAY (việc n8n sẽ tự gửi không tính)
+    expect((await sched.get('/api/dashboard/pending').expect(200)).body['bao-zalo']).toBe(list.counts.can_gui_tay);
+    expect(t.tuDong.state).toBe('cho_n8n'); expect(list.counts.can_gui_tay).toBe(list.items.filter((x: any) => x.tuDong?.state === 'can_gui_tay').length);
   });
 
   it('loại tin không thuộc lịch học/học phí và khách chọn "chỉ app" thì không vào hàng đợi', async () => {
