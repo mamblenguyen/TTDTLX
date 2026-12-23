@@ -13,6 +13,7 @@ import { BUOI_CODE_RE, BuoiLoai, buoiCode, buoiLoai } from '../common/n8n-jobs';
 import { hvIdOf, parseHvId } from '../common/n8n-api';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { kickSheetSync } from '../common/sheet-kick';
+import { SessSnap, emitLich, snapOf } from '../common/lich-bus';
 import { makeSanThoToken } from '../common/san-tho-link';
 import { jwtSecret } from '../auth/auth.service';
 import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
@@ -113,11 +114,14 @@ export class N8nTuHuyService {
   async doi(b: any) { return this.xuLy('doi', b); }
 
   /** Ghi mốc "mở link chọn lại" vào hồ sơ: các mục thực hành của loại buổi vừa đổi không bị quy tắc điều kiện khóa tới hết ngày `den`. */
-  private async moLinkDoi(studentId: number, loai: BuoiLoai, ngay: number) {
+  private async moLinkDoi(studentId: number, loai: BuoiLoai, ngay: number, cu: SessSnap) {
     const s = await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } }), d: any = s?.data && typeof s.data === 'object' ? { ...(s.data as any) } : {}, den = addDays(nowVN().date, ngay), cur: Record<string, string> = {};
     for (const [k, v] of Object.entries(d.doiBuoi ?? {})) if (String(v) >= nowVN().date) cur[k] = String(v);   // bỏ mốc đã hết hạn
     for (const k of LINK_ITEMS[loai] ?? []) cur[k] = den;
     d.doiBuoi = cur;
+    // Nhớ buổi cũ: khi học viên chọn xong buổi mới trên link, tin xác nhận gom thành một tin "đổi từ … sang …"
+    const cho: Record<string, any> = {}; for (const [k, v] of Object.entries(d.doiCho ?? {})) if (String((v as any)?.den) >= nowVN().date) cho[k] = v;
+    cho[loai] = { den, cu }; d.doiCho = cho;
     await this.prisma.student.update({ where: { id: studentId }, data: { data: d } });
   }
 
@@ -190,10 +194,11 @@ export class N8nTuHuyService {
     kickSheetSync();
     // Đổi: mở link chọn lịch cho loại buổi này trong `doiTrongNgay` ngày kể cả khi quy tắc đăng ký đang khóa (học viên đã từng có buổi); hết hạn thì tự đóng lại
     const cat = LINK_CAT[loai];
-    if (act === 'doi' && cat) await this.moLinkDoi(st.id, loai, rules.doiTrongNgay);
+    if (act === 'doi' && cat) await this.moLinkDoi(st.id, loai, rules.doiTrongNgay, snapOf(found));
+    emitLich({ suKien: 'huy', studentIds: [st.id], nguon: 'zalo', cu: snapOf(found) });   // gỡ tin lịch cũ của buổi này khỏi hàng đợi (không gửi webhook: n8n đã trả lời học viên)
     let link = '', hanLink = '', trangThai = '', ghiChu = '';
     if (cat) { try { const l = await this.sanTho.linkForN8n(st.id, cat, act === 'doi' ? rules.doiTrongNgay : undefined); link = l.url; hanLink = l.han; trangThai = l.state; ghiChu = l.state === 'open' ? '' : l.message; } catch { /* chưa cấu hình website */ } }
-    return { ok: true, ma_buoi: code, con_lai: await this.conLai(st.id, rules), link_chon_lich: link, han_link: hanLink, trang_thai_link: trangThai, ghi_chu_link: ghiChu, message: act === 'huy' ? `Trung tâm đã hủy buổi ${label} của Quý học viên.` : `Trung tâm đã hủy buổi ${label}.${link && trangThai === 'open' ? ' Quý học viên chọn buổi mới bằng link bên dưới.' : ' Quý học viên vui lòng liên hệ Trung tâm để xếp buổi mới.'}` };
+    return { ok: true, gui_xac_nhan: (await this.api.rules()).loaiBat.xac_nhan_lich === true, ma_buoi: code, con_lai: await this.conLai(st.id, rules), link_chon_lich: link, han_link: hanLink, trang_thai_link: trangThai, ghi_chu_link: ghiChu, message: act === 'huy' ? `Trung tâm đã hủy buổi ${label} của Quý học viên.` : `Trung tâm đã hủy buổi ${label}.${link && trangThai === 'open' ? ' Quý học viên chọn buổi mới bằng link bên dưới.' : ' Quý học viên vui lòng liên hệ Trung tâm để xếp buổi mới.'}` };
   }
 }
 

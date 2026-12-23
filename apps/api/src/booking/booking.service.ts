@@ -16,6 +16,7 @@ import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kind
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
 import { kickSheetSync } from '../common/sheet-kick';
+import { SessSnap, emitLich, snapOf } from '../common/lich-bus';
 export const SETTINGS = { leadMinutes: 120, horizonDays: 30, linkHorizonDays: 10, maxPending: 3, dayStart: '06:00', dayEnd: '20:00', step: 30, durations: Array.from({ length: 23 }, (_, i) => 60 + i * 30), defaultDuration: 60 };
 const PRACTICE = ['san_tho', 'sa_hinh', 'duong_truong', 'thi_thu'];
 const SAN_THO = 'san_tho';
@@ -388,6 +389,7 @@ export class BookingService {
   async review(u: AuthUser, id: number, body: { approve: boolean; stage: string; note?: string; teacherId?: number; vehicleId?: number }, opts: { silent?: boolean } = {}) {
     const note = String(body.note ?? '').trim();
     if (!body.approve && !note) throw new BadRequestException('Cần ghi ý kiến khi từ chối.');
+    let moveCu: SessSnap | undefined;   // buổi gốc trước khi đổi giờ (cho tin xác nhận)
     const result = await this.sessions.withLock(async (tx) => {
       const r = await tx.request.findUnique({ where: { id } });
       if (!r) throw new NotFoundException('Không tìm thấy yêu cầu.');
@@ -428,6 +430,7 @@ export class BookingService {
       } else {
         const cur = await tx.session.findUnique({ where: { id: srcId } });
         if (!cur || (await tx.attendance.count({ where: { sessionId: srcId } }))) return infeasible(['Lịch gốc đã thay đổi hoặc đã diễn ra sau khi gửi đề nghị.']);
+        moveCu = snapOf(cur);
         const hist = Array.isArray(cur.history) ? (cur.history as any[]) : []; hist.push({ request_id: id, at: now, from: p.from, to: p.to, reason: r.reason });
         await tx.session.update({ where: { id: srcId }, data: { date: dateToDb(slot.date), startTime: slot.start, endTime: slot.end, teacherId: slot.teacher, vehicleId: slot.vehicle, history: hist } });
         sessionId = srcId;
@@ -444,6 +447,7 @@ export class BookingService {
     else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
     if (result.kind === 'done') for (const sid of result.datMates) await this.notify.send('hoc_vien', sid, 'schedule', 'Buổi DAT của bạn có thêm bạn học ghép', `${label}. Hai học viên chia nhau giờ chạy trong buổi.`, `bk-${id}-ghep-${sid}`).catch(() => false);
     if (result.kind === 'done') kickSheetSync();   // buổi mới thành chính thức → ghi sang Google Sheet (nếu đã bật)
+    if (result.kind === 'done') { const s = await this.prisma.session.findUnique({ where: { id: (result as any).sessionId } }); if (s) emitLich({ suKien: p.kind === 'move' ? 'doi' : 'dang_ky', studentIds: [r.studentId], nguon: (p as any).auto ? 'link' : 'nhan_vien', moi: snapOf(s), ...(moveCu ? { cu: moveCu } : {}) }); }   // tin xác nhận (nếu bật)
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
     return { ok: true, result: result.kind, sessionId: (result as any).sessionId as number | undefined, errors: (result as any).errors as string[] | undefined };
   }

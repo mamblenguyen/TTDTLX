@@ -98,6 +98,16 @@ export function eventOf(text: string): { date: string; start: string } | null {
   const t = /(\d{1,2}):(\d{2})/.exec(text.slice(best.at + best.len));
   return { date: best.date, start: t ? `${t[1].padStart(2, '0')}:${t[2]}` : '' };
 }
+/** Loại buổi nhắc tới trong tin (để gắn mã buổi và nhận ra buổi được thay thế). */
+export function kindOfText(text: string): 'cam_ung' | 'sa_hinh' | 'dat' | 'san_tho' | 'lt' | '' {
+  if (/cảm ứng/i.test(text)) return 'cam_ung';
+  if (/sa hình/i.test(text)) return 'sa_hinh';
+  if (/DAT|đường trường/.test(text)) return 'dat';
+  if (/sân thô/i.test(text)) return 'san_tho';
+  if (/lý thuyết/i.test(text)) return 'lt';
+  return '';
+}
+const isNewItem = (x: QueueItem) => x.type === 'schedule' && /^(Lịch học thực hành mới|Lịch học mới|Giờ học đã được xếp|Lịch học đã thay đổi|Đổi lịch thực hành|Thầy \/ xe buổi học đã đổi)$/.test(x.title.trim());
 const isCancelItem = (x: QueueItem) => /đã được hủy|đã hủy/i.test(`${x.title} ${x.message}`);
 const isPlacedItem = (x: QueueItem) => !isCancelItem(x) && /đã được xếp|đã xếp|lịch chính thức/i.test(`${x.title} ${x.message}`);
 
@@ -105,7 +115,7 @@ const isPlacedItem = (x: QueueItem) => !isCancelItem(x) && /đã được xếp|
  * Tin còn giá trị để gửi cho học viên: bỏ tin lịch học (loại schedule) về buổi đã qua giờ bắt đầu (hoặc đã qua ngày nếu tin không nêu giờ) và tin "đã xếp"
  * của buổi đã có tin "đã hủy" (chỉ giữ tin hủy). Tin tiến độ, học phí và tin không nêu ngày luôn được giữ.
  */
-export function liveItems(items: QueueItem[], now: { date: string; minutes: number }): QueueItem[] {
+export function liveItems(items: QueueItem[], now: { date: string; minutes: number }, existing?: Set<string>): QueueItem[] {
   const ev = (x: QueueItem) => (x.type === 'schedule' && x.title !== PROGRESS_ALERT_TITLE ? eventOf(`${x.title} ${x.message}`) : null);
   const key = (e: { date: string; start: string }) => `${e.date} ${e.start}`;
   const cancelled = new Set(items.filter(isCancelItem).map(ev).filter((e): e is { date: string; start: string } => !!e).map(key));
@@ -114,6 +124,15 @@ export function liveItems(items: QueueItem[], now: { date: string; minutes: numb
     if (!e) return true;
     const mm = /^(\d{2}):(\d{2})$/.exec(e.start), started = e.date < now.date || (e.date === now.date && (mm ? +mm[1] * 60 + +mm[2] <= now.minutes : false)), pastDay = e.date < now.date;
     if (mm ? started : pastDay) return false;
-    return !(isPlacedItem(x) && cancelled.has(key(e)));
+    if (isPlacedItem(x) && cancelled.has(key(e))) return false;
+    if (!existing || !e.start) return true;
+    // Chỉ tin về buổi CÒN TỒN TẠI mới có giá trị: buổi đã bị hủy, đổi giờ hoặc xếp lại thì bỏ tin lịch cũ của buổi đó
+    if (isNewItem(x) && !existing.has(key(e))) return false;
+    if (isCancelItem(x)) {
+      if (items.some((y) => isNewItem(y) && ev(y) && key(ev(y)!) === key(e))) return false;   // học viên chưa từng nhận tin về buổi này: không báo "đã hủy"
+      const kind = kindOfText(`${x.title} ${x.message}`);
+      if (kind && items.some((y) => { const ey = isNewItem(y) ? ev(y) : null; return !!ey && ey.start !== '' && existing.has(key(ey)) && kindOfText(`${y.title} ${y.message}`) === kind; })) return false;   // đã có buổi mới thay thế: chỉ gửi lịch mới
+    }
+    return true;
   });
 }

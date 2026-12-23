@@ -990,3 +990,25 @@ model StudentSelfAction {
   @@index([createdAt])
   @@map("student_self_actions")
 }
+
+/// Tin xác nhận đăng ký / đổi / hủy buổi học gửi ngay cho n8n (webhook), có hàng dự phòng cho API 1 khi webhook lỗi.
+model XacNhanLich {
+  id        Int      @id @default(autoincrement())
+  maViec    String   @unique @map("ma_viec") @db.VarChar(120)
+  studentId Int      @map("student_id")
+  suKien    String   @map("su_kien") @db.VarChar(12) // dang_ky | doi | huy
+  nguon     String   @db.VarChar(12) // link | zalo | nhan_vien
+  moiKey    String   @default("") @map("moi_key") @db.VarChar(20) // "yyyy-mm-dd HH:MM" của buổi mới
+  cuKey     String   @default("") @map("cu_key") @db.VarChar(20)
+  payload   Json
+  status    String   @default("cho") @db.VarChar(12) // cho | da_gui | api1 | xong
+  attempts  Int      @default(0)
+  nextAt    DateTime? @map("next_at")
+  lastError String   @default("") @map("last_error") @db.VarChar(200)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([studentId, createdAt])
+  @@index([status, nextAt])
+  @@map("xac_nhan_lich")
+}
