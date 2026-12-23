@@ -184,6 +184,7 @@ describe('autoState', () => {
   it('nhắc buổi ngày mai: n8n nhắc 19h nếu chưa qua 19h; qua rồi thì cần gửi tay', () => {
     const rem = { ...base, items: [{ type: 'reminder', title: 'Nhắc lịch học ngày mai', message: 'Thực hành sân thô 24/12/2026 07:00–08:00', at, key: 'r' }] };
     expect(autoState(rem).label).toBe('n8n nhắc lúc 19h');
+    expect(autoState({ ...rem, items: [{ ...rem.items[0], message: 'Ngày mai (2026-12-24) bạn có buổi Thực hành 07:30-09:00' }] }).label).toBe('n8n nhắc lúc 19h');
     expect(autoState({ ...rem, now: { date: '2026-12-23', minutes: 20 * 60 } }).state).toBe('can_gui_tay');
   });
 });
@@ -193,6 +194,8 @@ describe('itemPast / tin đã qua ngày', () => {
   it('buổi đã diễn ra thì hết hạn; tin tiến độ, học phí không hết hạn', () => {
     expect(itemPast(it2('reminder', 'Nhắc lịch học ngày mai', 'Ngày mai (17/12/2026) bạn có buổi Lý thuyết 18:00-21:00'), now)).toBe(true);
     expect(itemPast(it2('schedule', 'Lịch học mới', 'Sân thô 23/12/2026 09:00–10:00'), now)).toBe(true);
+    expect(itemPast(it2('reminder', 'Nhắc lịch học ngày mai', 'Ngày mai (2026-12-17) bạn có buổi Lý thuyết 18:00-21:00 · https://zoom.us/j/1?pwd=a1:22'), now)).toBe(true);   // ngày dạng yyyy-mm-dd
+    expect(itemPast(it2('reminder', 'Nhắc lịch học ngày mai', 'Ngày mai (2026-12-24) bạn có buổi Thực hành 07:30-09:00'), now)).toBe(false);
     expect(itemPast(it2('schedule', 'Lịch học mới', 'Sân thô 23/12/2026 11:00–12:00'), now)).toBe(false);
     expect(itemPast(it2('schedule', PROGRESS_ALERT_TITLE, 'Ngày 10/12/2026 vắng'), now)).toBe(false);
     expect(itemPast(it2('debt', 'Nhắc học phí còn thiếu', 'hạn 10/12/2026'), now)).toBe(false);
