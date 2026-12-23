@@ -53,7 +53,7 @@ export class ZaloQueueService {
     const codes = new Map(rows.map((r) => [r.id, codeOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()] } }, select: { jobCode: true, ok: true, channel: true, error: true } });
     for (const r of rows) {
       const js = jobs.filter((j) => j.jobCode === codes.get(r.id)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error }));
-      out.set(r.id, autoState({ items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js }));
+      out.set(r.id, autoState({ deleted: !status.has(r.studentId), items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js }));
     }
     return out;
   }

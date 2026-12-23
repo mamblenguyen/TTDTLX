@@ -156,16 +156,17 @@ export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: 
   if (x.type === 'reminder') nhom = 'nhac_buoi';
   else if (x.type === 'debt' || x.type === 'installment') nhom = 'hoc_phi';
   else if (title === PROGRESS_ALERT_TITLE) nhom = 'tien_do';
-  else if (x.type === 'schedule' && isCancelItem(x)) nhom = 'huy_lich';
-  else if (x.type === 'schedule' && /thay đổi|đổi lịch|đã đổi|Đổi lịch/i.test(title)) nhom = 'doi_lich';
-  else if (x.type === 'schedule' && (/mới|được xếp|đã xếp|lịch chính thức/i.test(t))) nhom = 'lich_moi';
+  else if (x.type === 'schedule' && (isCancelItem(x) || /hủy/i.test(title))) nhom = 'huy_lich';
+  else if (x.type === 'schedule' && /đổi/i.test(title)) nhom = 'doi_lich';   // Đổi lịch thực hành, Lịch học đã thay đổi, Thầy / xe buổi học đã đổi, Đổi giờ học…
+  else if (x.type === 'schedule' && (/mới|được xếp|đã xếp|lịch chính thức|bạn học ghép/i.test(t) || /^Lịch (học|thực hành)/i.test(title))) nhom = 'lich_moi';   // gồm "Lịch học lý thuyết (…)"
   return { nhom, nhan: TIN_NHOM_LABEL[nhom], muc_dich: MUC_DICH[nhom] };
 }
 
 /** Tình trạng gửi tự động của một việc "Cần báo Zalo" so với luồng n8n đang chạy. */
 export type AutoState = { state: 'can_gui_tay' | 'cho_n8n'; label: string; note: string };
-export function autoState(i: { items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
+export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
   const tay = (note: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note });
+  if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
   const bq = i.jobs.find((j) => j.channel === 'bo_qua');

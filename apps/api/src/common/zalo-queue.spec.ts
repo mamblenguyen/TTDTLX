@@ -1,5 +1,5 @@
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
-import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, kindOfText, liveItems, mergeItems, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
+import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, kindOfText, liveItems, mergeItems, tinKind, autoState, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
 
 const now = new Date('2026-11-25T10:00:00Z');
 const base: QueueInput = { type: 'schedule', channel: 'auto', pushSent: 0, lastLogin: now, now, znsSent: false, znsTried: false };
@@ -152,5 +152,37 @@ describe('liveItems: chỉ gửi lịch mới (X1)', () => {
   });
   it('kindOfText nhận ra loại buổi', () => {
     expect(['Cảm ứng sa hình', 'Thực hành sa hình', 'đường trường (DAT)', 'sân thô', 'lý thuyết online', 'học phí'].map(kindOfText)).toEqual(['cam_ung', 'sa_hinh', 'dat', 'san_tho', 'lt', '']);
+  });
+});
+
+describe('tinKind: nhóm tin theo đúng tiêu đề hệ thống gửi', () => {
+  const k = (type: string, title: string, message = '') => tinKind({ type, title, message, at: '2026-12-23T01:00:00.000Z', key: title }).nhom;
+  it('lịch mới / đổi / hủy / nhắc / học phí / tiến độ / khác', () => {
+    for (const t of ['Lịch học thực hành mới', 'Lịch thực hành mới (2 buổi)', 'Lịch học mới', 'Giờ học đã được xếp', 'Lịch học lý thuyết (học online)', 'Lịch học lý thuyết (học trực tiếp)', 'Buổi DAT của bạn có thêm bạn học ghép']) expect([t, k('schedule', t)]).toEqual([t, 'lich_moi']);
+    for (const t of ['Đổi lịch thực hành', 'Lịch học đã thay đổi', 'Thầy / xe buổi học đã đổi', 'Đổi giờ học']) expect([t, k('schedule', t)]).toEqual([t, 'doi_lich']);
+    expect(k('schedule', 'Lịch học đã hủy')).toBe('huy_lich');
+    expect(k('reminder', 'Nhắc lịch học ngày mai')).toBe('nhac_buoi');
+    expect(k('debt', 'Nhắc học phí còn thiếu')).toBe('hoc_phi'); expect(k('installment', 'Nhắc hạn đóng học phí')).toBe('hoc_phi');
+    expect(k('schedule', PROGRESS_ALERT_TITLE)).toBe('tien_do');
+    expect(k('schedule', 'Học lý thuyết online 120 giờ')).toBe('khac'); expect(k('schedule', 'Bạn không còn thuộc lớp K12')).toBe('khac');
+  });
+});
+
+describe('autoState', () => {
+  const at = new Date().toISOString(), base = { items: [{ type: 'schedule', title: 'Lịch học mới', message: 'x', at, key: 'a' }], now: { date: '2026-12-23', minutes: 600 }, nowMs: Date.now(), thongBaoOn: true, nhacOn: true, maxAgeHours: 36, testBlocked: false, activeForN8n: true, jobs: [] as any[] };
+  it('mặc định n8n gửi 8h05; các lý do cần gửi tay theo thứ tự ưu tiên', () => {
+    expect(autoState(base).state).toBe('cho_n8n');
+    expect(autoState({ ...base, deleted: true, testBlocked: true }).note).toMatch(/đã bị xóa/);
+    expect(autoState({ ...base, testBlocked: true }).note).toMatch(/Môi trường thử/);
+    expect(autoState({ ...base, activeForN8n: false }).note).toMatch(/Đang học hoặc Chờ thi/);
+    expect(autoState({ ...base, jobs: [{ ok: false, channel: 'bo_qua', error: 'khong_co_zalo' }] }).note).toMatch(/không có Zalo/);
+    expect(autoState({ ...base, jobs: [{ ok: false, channel: 'oa', error: 'Hết hạn' }] }).note).toMatch(/gửi lỗi: Hết hạn/);
+    expect(autoState({ ...base, thongBaoOn: false }).state).toBe('can_gui_tay');
+    expect(autoState({ ...base, items: [{ ...base.items[0], at: new Date(Date.now() - 40 * 3600e3).toISOString() }] }).note).toMatch(/36 giờ/);
+  });
+  it('nhắc buổi ngày mai: n8n nhắc 19h nếu chưa qua 19h; qua rồi thì cần gửi tay', () => {
+    const rem = { ...base, items: [{ type: 'reminder', title: 'Nhắc lịch học ngày mai', message: 'Thực hành sân thô 24/12/2026 07:00–08:00', at, key: 'r' }] };
+    expect(autoState(rem).label).toBe('n8n nhắc lúc 19h');
+    expect(autoState({ ...rem, now: { date: '2026-12-23', minutes: 20 * 60 } }).state).toBe('can_gui_tay');
   });
 });
