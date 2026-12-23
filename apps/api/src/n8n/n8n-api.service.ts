@@ -83,7 +83,7 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich, guiThuWebhook: r.guiThuWebhook };
   }
   /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
@@ -112,6 +112,8 @@ export class N8nApiService {
     r.giaZbs = body?.giaZbs === undefined ? cur.giaZbs : normalizeN8nRules({ giaZbs: body.giaZbs }).giaZbs;
     // Kênh gửi và giá ZBS theo loại: gửi từng phần được, thiếu khóa thì giữ giá trị đang lưu.
     r.xacNhanLich = normalizeXacNhanLich({ ...cur.xacNhanLich, ...(body?.xacNhanLich && typeof body.xacNhanLich === 'object' ? body.xacNhanLich : {}) });
+    r.guiThuWebhook = body?.guiThuWebhook === undefined ? cur.guiThuWebhook : String(body.guiThuWebhook ?? '').trim().slice(0, 300);
+    if (r.guiThuWebhook) { const bad = hookUrlError(r.guiThuWebhook); if (bad) throw new BadRequestException(`Địa chỉ webhook trang thử tin: ${bad}`); }
     if (r.xacNhanLich.webhook) { const bad = hookUrlError(r.xacNhanLich.webhook); if (bad) throw new BadRequestException(`Địa chỉ webhook tin xác nhận lịch: ${bad}`); }
     // Tự hủy / đổi: gửi từng phần được (khóa thiếu giữ giá trị đang lưu); khi lưu "chiHoSo" trống thì áp cho mọi học viên.
     r.tuHuyDoi = normalizeTuHuyDoi({ ...cur.tuHuyDoi, ...(body?.tuHuyDoi && typeof body.tuHuyDoi === 'object' ? body.tuHuyDoi : {}) });
@@ -561,7 +563,7 @@ export class N8nApiService {
   }
 
   /** Số liệu DAT của học viên cho việc moi_dat: km, giờ, giờ chạy tối đã học và còn cần (theo chương trình học). */
-  private datStats(items: { row: any; value: number; hours: number }[]): Record<string, number> {
+  datStats(items: { row: any; value: number; hours: number }[]): Record<string, number> {
     const dt = items.find((x) => x.row.loai === 'duong_truong'), night = items.find((x) => x.row.loai === 'ban_dem');
     const kmRow = dt?.row.don_vi === 'km';
     const auto = items.find((x) => x.row.loai === 'xe_tu_dong'), km = kmRow ? dt!.value : 0, gio = dt ? dt.hours : 0, gioDem = night ? night.value : 0;

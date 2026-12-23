@@ -104,6 +104,8 @@ export const N8N_RULES = {
   kenhGui: normalizeKenhGui(null),
   /** Giá ZBS ước tính theo loại (đồng/tin). */
   giaZbsLoai: normalizeGiaZbsLoai(null),
+  /** Địa chỉ webhook n8n của trang "Thử tin Zalo" (trống = chưa gửi thử được). */
+  guiThuWebhook: '',
   /** Tin xác nhận đăng ký / đổi / hủy (loại `xac_nhan_lich`). */
   xacNhanLich: { ...XAC_NHAN_LICH_DEFAULT } as XacNhanLichCfg,
   /** Học viên tự hủy / tự đổi buổi qua Zalo. */
@@ -126,7 +128,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
-    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), xacNhanLich: normalizeXacNhanLich(r.xacNhanLich), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
+    boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), xacNhanLich: normalizeXacNhanLich(r.xacNhanLich), guiThuWebhook: String(r.guiThuWebhook ?? '').trim().slice(0, 300), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
     batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
   };
 }
