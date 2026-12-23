@@ -1,5 +1,5 @@
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
-import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, kindOfText, liveItems, mergeItems, tinKind, autoState, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
+import { ZALO_QUEUE_TYPES, composeZaloText, eventOf, kindOfText, liveItems, mergeItems, tinKind, autoState, itemPast, normChannel, queueReason, zaloChatLink, QueueInput } from './zalo-queue';
 
 const now = new Date('2026-11-25T10:00:00Z');
 const base: QueueInput = { type: 'schedule', channel: 'auto', pushSent: 0, lastLogin: now, now, znsSent: false, znsTried: false };
@@ -164,6 +164,7 @@ describe('tinKind: nhóm tin theo đúng tiêu đề hệ thống gửi', () => 
     expect(k('reminder', 'Nhắc lịch học ngày mai')).toBe('nhac_buoi');
     expect(k('debt', 'Nhắc học phí còn thiếu')).toBe('hoc_phi'); expect(k('installment', 'Nhắc hạn đóng học phí')).toBe('hoc_phi');
     expect(k('schedule', PROGRESS_ALERT_TITLE)).toBe('tien_do');
+    expect(k('reminder', 'Nhắc tiến độ thực hành')).toBe('tien_do'); expect(k('reminder', 'Hoàn thành lý thuyết — chuẩn bị học thực hành')).toBe('tien_do');
     expect(k('schedule', 'Học lý thuyết online 120 giờ')).toBe('khac'); expect(k('schedule', 'Bạn không còn thuộc lớp K12')).toBe('khac');
   });
 });
@@ -184,5 +185,21 @@ describe('autoState', () => {
     const rem = { ...base, items: [{ type: 'reminder', title: 'Nhắc lịch học ngày mai', message: 'Thực hành sân thô 24/12/2026 07:00–08:00', at, key: 'r' }] };
     expect(autoState(rem).label).toBe('n8n nhắc lúc 19h');
     expect(autoState({ ...rem, now: { date: '2026-12-23', minutes: 20 * 60 } }).state).toBe('can_gui_tay');
+  });
+});
+
+describe('itemPast / tin đã qua ngày', () => {
+  const now = { date: '2026-12-23', minutes: 10 * 60 }, it2 = (type: string, title: string, message: string) => ({ type, title, message, at: '2026-12-16T11:00:00.000Z', key: title + message });
+  it('buổi đã diễn ra thì hết hạn; tin tiến độ, học phí không hết hạn', () => {
+    expect(itemPast(it2('reminder', 'Nhắc lịch học ngày mai', 'Ngày mai (17/12/2026) bạn có buổi Lý thuyết 18:00-21:00'), now)).toBe(true);
+    expect(itemPast(it2('schedule', 'Lịch học mới', 'Sân thô 23/12/2026 09:00–10:00'), now)).toBe(true);
+    expect(itemPast(it2('schedule', 'Lịch học mới', 'Sân thô 23/12/2026 11:00–12:00'), now)).toBe(false);
+    expect(itemPast(it2('schedule', PROGRESS_ALERT_TITLE, 'Ngày 10/12/2026 vắng'), now)).toBe(false);
+    expect(itemPast(it2('debt', 'Nhắc học phí còn thiếu', 'hạn 10/12/2026'), now)).toBe(false);
+  });
+  it('autoState: mọi tin đã qua → het_han (ưu tiên trên mọi lý do khác); tin nhắc tiến độ qua app → cần gửi tay kèm lưu ý', () => {
+    const base = { now, nowMs: Date.parse('2026-12-23T03:00:00Z'), thongBaoOn: true, nhacOn: true, maxAgeHours: 36, testBlocked: true, activeForN8n: true, jobs: [] as any[] };
+    expect(autoState({ ...base, items: [it2('reminder', 'Nhắc lịch học ngày mai', 'Ngày mai (17/12/2026) 18:00')] }).state).toBe('het_han');
+    expect(autoState({ ...base, testBlocked: false, items: [it2('reminder', 'Nhắc tiến độ thực hành', 'Còn thiếu 2 buổi sân thô')] }).note).toMatch(/n8n không gửi loại tin này/);
   });
 });

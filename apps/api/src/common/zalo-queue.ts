@@ -153,7 +153,7 @@ const MUC_DICH: Record<TinNhom, string> = {
 export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: string } {
   const t = `${x.title} ${x.message}`, title = x.title.trim();
   let nhom: TinNhom = 'khac';
-  if (x.type === 'reminder') nhom = 'nhac_buoi';
+  if (x.type === 'reminder') nhom = /tiến độ|chuẩn bị học thực hành/i.test(title) ? 'tien_do' : 'nhac_buoi';   // "Nhắc tiến độ thực hành", "Hoàn thành lý thuyết — chuẩn bị học thực hành" là tin tiến độ
   else if (x.type === 'debt' || x.type === 'installment') nhom = 'hoc_phi';
   else if (title === PROGRESS_ALERT_TITLE) nhom = 'tien_do';
   else if (x.type === 'schedule' && (isCancelItem(x) || /hủy/i.test(title))) nhom = 'huy_lich';
@@ -163,9 +163,19 @@ export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: 
 }
 
 /** Tình trạng gửi tự động của một việc "Cần báo Zalo" so với luồng n8n đang chạy. */
-export type AutoState = { state: 'can_gui_tay' | 'cho_n8n'; label: string; note: string };
+export type AutoState = { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: string; note: string };
+/** Tin nói về một buổi học đã bắt đầu (hoặc đã qua ngày nếu tin không nêu giờ): không còn giá trị để gửi. */
+export function itemPast(x: QueueItem, now: { date: string; minutes: number }): boolean {
+  if ((x.type !== 'schedule' && x.type !== 'reminder') || x.title.trim() === PROGRESS_ALERT_TITLE) return false;
+  const e = eventOf(`${x.title} ${x.message}`); if (!e) return false;
+  const mm = /^(\d{2}):(\d{2})$/.exec(e.start);
+  return e.date < now.date || (e.date === now.date && !!mm && +mm[1] * 60 + +mm[2] <= now.minutes);
+}
+/** Tin nhắc qua app mà n8n không gửi (nhắc tiến độ thực hành, chuẩn bị học thực hành): không có buổi học cụ thể. */
+const isAppOnlyReminder = (x: QueueItem) => x.type === 'reminder' && /tiến độ|chuẩn bị học thực hành/i.test(x.title);
 export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
   const tay = (note: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note });
+  if (i.items.length && i.items.every((x) => itemPast(x, i.now))) return { state: 'het_han', label: 'Tin đã qua ngày', note: 'Buổi học trong tin đã diễn ra, không cần gửi nữa. Bấm "Bỏ qua" để dọn.' };
   if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
@@ -175,6 +185,7 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (loi) return tay(`n8n gửi lỗi${loi.error ? ': ' + loi.error : ''}.`);
   const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);
   if (notice.length) return i.thongBaoOn ? { state: 'cho_n8n', label: 'n8n sẽ gửi lúc 8h05', note: 'n8n gửi tự động ở lần chạy 8h05 tới. Không cần gửi tay, trừ khi gấp (gửi tay rồi thì bấm "Đã báo" để n8n không gửi lặp).' } : tay('Loại "Tin thông báo khác" đang tắt cho n8n.');
+  if (i.items.some(isAppOnlyReminder) && i.items.every((x) => x.type === 'reminder')) return tay('Tin nhắc tiến độ gửi qua app; n8n không gửi loại tin này. Lưu ý n8n có thể đã mời đăng ký sân thô/DAT, tránh nhắn trùng.');
   const rem = i.items.filter((x) => x.type === 'reminder');
   if (rem.length && rem.length === i.items.length) {
     const tomorrow = addDays(i.now.date, 1), ev = rem.map((x) => eventOf(`${x.title} ${x.message}`)).filter(Boolean) as { date: string }[];
