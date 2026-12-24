@@ -36,11 +36,11 @@ export class BookingService {
   constructor(private prisma: PrismaService, private sessions: SessionsService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private theory: TheoryService) {}
 
   /* ---------- tiến độ: hạng mục nào còn đặt được ---------- */
-  async planned(studentId: number) {
+  async planned(studentId: number, excludeSessionId = 0) {
     const out: Record<string, { sessions: number; hours: number }> = {};
     const add = (cat: string, minutes: number) => { const o = (out[cat] ??= { sessions: 0, hours: 0 }); o.sessions++; o.hours += minutes / 60; };
     const today = dateToDb(nowVN().date);
-    for (const s of await this.prisma.session.findMany({ where: { OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }], date: { gte: today }, type: 'Thực hành', attendance: { none: {} } }, include: { participants: true } })) add(s.category ?? 'thuc_hanh', (toMinutes(s.endTime) - toMinutes(s.startTime)) / (s.category === DAT ? Math.max(1, membersOf(s).length) : 1));   // DAT ghép: chia giờ cho số người trong buổi
+    for (const s of await this.prisma.session.findMany({ where: { ...(excludeSessionId ? { id: { not: excludeSessionId } } : {}), OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }], date: { gte: today }, type: 'Thực hành', attendance: { none: {} } }, include: { participants: true } })) add(s.category ?? 'thuc_hanh', (toMinutes(s.endTime) - toMinutes(s.startTime)) / (s.category === DAT ? Math.max(1, membersOf(s).length) : 1));   // DAT ghép: chia giờ cho số người trong buổi
     for (const r of await this.prisma.request.findMany({ where: { studentId, requestType: 'booking', status: 'pending' } })) { const p = r.proposedData as any; if (kindOf(p) === 'book') add(p.hang_muc, (toMinutes(p.to.gio_ket_thuc) - toMinutes(p.to.gio_bat_dau)) / (p.hang_muc === DAT ? await this.datShare(studentId, p.to) : 1)); }
     return out;
   }
@@ -53,13 +53,14 @@ export class BookingService {
     return Math.min(others.size + 1, g.max);
   }
 
-  async items(studentId: number) {
+  /** opts.excludeSessionId: không tính buổi này (đổi buổi qua Zalo: buổi cũ sẽ bỏ sau khi đặt được buổi mới); opts.allowCat: loại buổi đang đổi, không bị quy tắc điều kiện khóa (như đổi qua link). */
+  async items(studentId: number, opts: { excludeSessionId?: number; allowCat?: string } = {}) {
     const st = await this.prisma.student.findUnique({ where: { id: studentId } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     if (!ACTIVE_FOR_TRAINING.includes(st.status)) return { error: 'Hồ sơ của bạn chưa ở trạng thái đang học nên chưa tự đặt giờ được. Hãy liên hệ trung tâm.', items: {} as Record<string, any> };
     const pr = await this.progress.forStudent(studentId);
     if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa cấu hình nội dung học. Hãy liên hệ trung tâm.', items: {} };
-    const planned = await this.planned(studentId);
+    const planned = await this.planned(studentId, opts.excludeSessionId ?? 0);
     const items: Record<string, any> = {};
     const wantSanTho = (st.data as any)?.sanTho?.want;
     for (const cat of PRACTICE) {
@@ -91,6 +92,7 @@ export class BookingService {
     const acc = pa.unscheduled && pcfg.chuaCoLichLyThuyet === 'dong' && !early ? 'blocked' : pa.access, earlyDat = pcfg.earlyDat;
     // Học viên vừa đổi buổi qua Zalo: mục của loại buổi đó được chọn lại, không bị quy tắc điều kiện khóa (mốc hết hạn theo ngày, hồ sơ.doiBuoi)
     const doiOv = new Set(Object.entries(((st.data as any)?.doiBuoi ?? {}) as Record<string, string>).filter(([, den]) => String(den) >= nowVN().date).map(([k]) => k));
+    if (opts.allowCat) doiOv.add(opts.allowCat);
     if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = { ...it, status: 'locked', note: (acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
     // R7: link DAT chỉ mở khi đã xong lý thuyết; nếu có đăng ký sân thô thì phải xong sân thô; mục học online treo giờ (nếu có) phải được nhân viên xác nhận.
     if (items[DAT]?.status === 'open' && !doiOv.has(DAT)) {
@@ -270,11 +272,11 @@ export class BookingService {
   private slotLabel = async (to: any) => `${to.ngay.split('-').reverse().join('/')} · ${to.gio_bat_dau}–${to.gio_ket_thuc} · GV ${(await this.prisma.staff.findUnique({ where: { id: to.giao_vien_id } }))?.fullName ?? ''} · Xe ${(await this.prisma.vehicle.findUnique({ where: { id: to.xe_id } }))?.plateNumber ?? ''}`;
 
   /* ---------- gửi đề nghị ---------- */
-  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }, opts: { maxPending?: number; auto?: boolean } = {}) {
+  async createBooking(u: AuthUser, body: { hangMuc: string; slot: string; reason?: string }, opts: { maxPending?: number; auto?: boolean; excludeSessionId?: number; allowCat?: string; zalo?: boolean } = {}) {
     if (!isStudent(u)) throw new ForbiddenException('Chỉ học viên gửi yêu cầu.');
     const sid = u.entityId; const slot = parseSlot(body.slot);
     const id = await this.sessions.withLock(async (tx) => {
-      const state = await this.items(sid);
+      const state = await this.items(sid, { excludeSessionId: opts.excludeSessionId, allowCat: opts.allowCat });
       if (state.error) throw new BadRequestException(state.error);
       const item = state.items[body.hangMuc];
       if (!item) throw new BadRequestException('Hạng mục không thuộc chương trình học của bạn.');
@@ -287,7 +289,7 @@ export class BookingService {
       const st = await tx.student.findUnique({ where: { id: sid } });
       await this.assertStudentPick(tx, sid, slot);
       const owner = await this.ownerOf(sid);
-      const p = newProposal('book', { hang_muc: body.hangMuc, noi_dung: item.name, lop_id: st!.classId, ...(opts.auto ? { auto: true } : {}), teacher: slot.teacher, to: { ngay: slot.date, gio_bat_dau: slot.start, gio_ket_thuc: slot.end, giao_vien_id: slot.teacher, xe_id: slot.vehicle } }, new Date().toISOString(), owner);
+      const p = newProposal('book', { hang_muc: body.hangMuc, noi_dung: item.name, lop_id: st!.classId, ...(opts.auto ? { auto: true } : {}), ...(opts.zalo ? { zalo: true } : {}), teacher: slot.teacher, to: { ngay: slot.date, gio_bat_dau: slot.start, gio_ket_thuc: slot.end, giao_vien_id: slot.teacher, xe_id: slot.vehicle } }, new Date().toISOString(), owner);
       const r = await tx.request.create({ data: { studentId: sid, requestType: 'booking', dateFrom: dateToDb(slot.date), dateTo: dateToDb(slot.date), reason: String(body.reason ?? '').trim() || `Học viên tự chọn giờ: ${item.name}`, status: 'pending', proposedData: p } });
       return { id: r.id, p, owner, item };
     });
@@ -444,10 +446,11 @@ export class BookingService {
     else if (result.kind === 'rejected') await this.notify.send('hoc_vien', r.studentId, 'request', 'Đề nghị đặt/đổi giờ học bị từ chối', `${label}. ${note}`, `bk-${id}-no`);
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
-    else { await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`); await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
+    else { if (!(p as any).zalo) await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`);   // đặt qua Zalo: n8n đã nhắn kết quả, không gửi lặp
+      await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
     if (result.kind === 'done') for (const sid of result.datMates) await this.notify.send('hoc_vien', sid, 'schedule', 'Buổi DAT của bạn có thêm bạn học ghép', `${label}. Hai học viên chia nhau giờ chạy trong buổi.`, `bk-${id}-ghep-${sid}`).catch(() => false);
     if (result.kind === 'done') kickSheetSync();   // buổi mới thành chính thức → ghi sang Google Sheet (nếu đã bật)
-    if (result.kind === 'done') { const s = await this.prisma.session.findUnique({ where: { id: (result as any).sessionId } }); if (s) emitLich({ suKien: p.kind === 'move' ? 'doi' : 'dang_ky', studentIds: [r.studentId], nguon: (p as any).auto ? 'link' : 'nhan_vien', moi: snapOf(s), ...(moveCu ? { cu: moveCu } : {}) }); }   // tin xác nhận (nếu bật)
+    if (result.kind === 'done') { const s = await this.prisma.session.findUnique({ where: { id: (result as any).sessionId } }); if (s) emitLich({ suKien: p.kind === 'move' ? 'doi' : 'dang_ky', studentIds: [r.studentId], nguon: (p as any).zalo ? 'zalo' : (p as any).auto ? 'link' : 'nhan_vien', moi: snapOf(s), ...(moveCu ? { cu: moveCu } : {}) }); }   // tin xác nhận (nếu bật)
     await this.audit.log(u, 'review', 'dang-ky-lich', id);
     return { ok: true, result: result.kind, sessionId: (result as any).sessionId as number | undefined, errors: (result as any).errors as string[] | undefined };
   }

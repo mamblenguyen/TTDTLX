@@ -67,7 +67,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
   async handle(e: LichEvent) {
     await this.purgeStale(e.studentIds).catch((err) => this.log.warn(`Gỡ tin lịch cũ lỗi: ${String(err?.message ?? err).slice(0, 160)}`));   // luôn gỡ tin cũ của buổi đã đổi/hủy, kể cả khi tin xác nhận đang tắt
     const rules = await this.rules(); if (!rules.loaiBat.xac_nhan_lich) return;
-    if (e.nguon === 'zalo' && e.suKien === 'huy') return;   // n8n đã trả lời học viên ngay khi bấm nút (gui_xac_nhan)
+    if (e.nguon === 'zalo') return;   // hủy / đổi / đặt qua Zalo: n8n đã trả lời học viên ngay (gui_xac_nhan), không gửi webhook xác nhận lần nữa
     const cfg = rules.xacNhanLich, env = await this.testEnv.get(), today = nowVN().date;
     for (const sid of [...new Set(e.studentIds)]) {
       const st = await this.prisma.student.findUnique({ where: { id: sid }, select: { id: true, fullName: true, phone: true, licenseClass: true, status: true, data: true } });
