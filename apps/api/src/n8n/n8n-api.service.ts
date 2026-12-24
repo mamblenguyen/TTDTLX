@@ -158,6 +158,19 @@ export class N8nApiService {
    * API 8: n8n ghi Zalo ID khi học viên nhắn OA hoặc bấm nút. Khớp học viên theo hv_id hoặc 9 số cuối SĐT; trùng nhiều hồ sơ thì báo 409 kèm danh sách hv_id
    * (không tự đoán). Một Zalo ID chỉ gắn một học viên: đã gắn cho người khác thì 409, không cướp. `quan_tam: false` = học viên đã bỏ quan tâm OA.
    */
+  /**
+   * Zalo ID đang gắn hồ sơ khác: còn được chuyển sang hồ sơ `st` không?
+   * Được khi hồ sơ cũ đã bị xóa, hoặc đang Lưu trữ/Nghỉ và có cùng 9 số cuối SĐT với hồ sơ mới. Hồ sơ cũ đang hoạt động thì không.
+   */
+  private async zaloTransferable(ownerId: number, st: { id: number; phone: string | null }): Promise<{ ok: boolean; why: string }> {
+    if (!ownerId || ownerId === st.id) return { ok: true, why: '' };
+    const old = await this.prisma.student.findUnique({ where: { id: ownerId }, select: { id: true, status: true, phone: true, profileCode: true } });
+    if (!old) return { ok: true, why: `hồ sơ cũ #${ownerId} đã bị xóa` };
+    const last9 = (p: string | null) => String(p ?? '').replace(/\D/g, '').slice(-9);
+    if (['Lưu trữ', 'Nghỉ'].includes(old.status) && last9(old.phone).length === 9 && last9(old.phone) === last9(st.phone)) return { ok: true, why: `hồ sơ cũ ${old.profileCode || '#' + old.id} đang "${old.status}", cùng số điện thoại` };
+    return { ok: false, why: '' };
+  }
+
   async saveZaloId(b: any) {
     const zalo = String(b?.zalo_id ?? '').trim();
     if (!/^\d{5,30}$/.test(zalo)) throw err(400, 'du_lieu_sai', 'zalo_id phải là dãy số.');
@@ -165,7 +178,11 @@ export class N8nApiService {
     const st = await this.student(b?.hv_id, b?.sdt), follow = b?.quan_tam !== false;
     const at = b?.luc ? new Date(String(b.luc)) : new Date(), when = Number.isNaN(at.getTime()) ? new Date() : at;
     const c = await this.prisma.zaloContact.findUnique({ where: { userId: zalo } });
-    if (c && c.studentId !== 0 && c.studentId !== st.id) throw err(409, 'zalo_id_da_gan', 'Zalo ID này đã gắn cho học viên khác.');
+    if (c && c.studentId !== 0 && c.studentId !== st.id) {
+      const t = await this.zaloTransferable(c.studentId, st);
+      if (!t.ok) throw err(409, 'zalo_id_da_gan', 'Zalo ID này đã gắn cho học viên khác.');
+      await this.audit.log(SYSTEM, 'update', 'hoc-vien', st.id, `Chuyển Zalo ID sang hồ sơ này (${t.why})`).catch(() => undefined);
+    }
     if (!c) await this.prisma.zaloContact.create({ data: { userId: zalo, studentId: st.id, following: follow, lastInteractAt: when } });
     else await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId: st.id, following: follow, lastInteractAt: when } });
     return { ok: true, hv_id: hvIdOf(st.id) };
@@ -558,6 +575,8 @@ export class N8nApiService {
       // lastInteractAt để TRỐNG: đây chỉ là Zalo ID n8n tìm được, không phải lần học viên nhắn cho OA (mốc này quyết định còn trong cửa sổ được nhắn hay không)
       if (!c) await this.prisma.zaloContact.create({ data: { userId: zalo, studentId, following: true, lastInteractAt: null } });
       else if (c.studentId === 0 || c.studentId === studentId) await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId, following: true } });
+      else { const me = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, phone: true } }); const t = me ? await this.zaloTransferable(c.studentId, me) : { ok: false, why: '' };
+        if (t.ok) { await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId, following: true } }); await this.audit.log(SYSTEM, 'update', 'hoc-vien', studentId, `Chuyển Zalo ID sang hồ sơ này (${t.why})`).catch(() => undefined); } }
     }
     if (m[1] === 'xac_nhan_lich') await this.xacNhan.markDone(code);
     if (b.ok && ([...NOTICE_JOB_KINDS, 'nhac_buoi_hoc'] as readonly string[]).includes(m[1])) await this.closeNotice(code, studentId, kenh).catch(() => undefined);
