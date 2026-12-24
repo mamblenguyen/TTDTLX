@@ -16,8 +16,12 @@ export interface WeekCfg {
   hienThi: HienThi;
   /** Số ngày hiển thị khi hienThi = n_ngay (1–30). */
   soNgay: number;
+  /** Mỗi ngày tối đa 1 buổi (để "N buổi mỗi tuần" = N ngày học). */
+  moiNgay1: boolean;
+  /** Lần mời đầu gửi ngay khi đủ điều kiện (không chờ thứ đã tick); các lần sau theo thứ đã tick. */
+  moiDauNgay: boolean;
 }
-export const WEEK_CFG_DEFAULT: WeekCfg = { bat: false, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', soNgay: 10 };
+export const WEEK_CFG_DEFAULT: WeekCfg = { bat: false, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', soNgay: 10, moiNgay1: true, moiDauNgay: true };
 export const HIEN_THI_LABEL: Record<HienThi, string> = { tuan_sau: 'Chỉ tuần sau', tuan_nay_va_sau: 'Tuần này và tuần sau', n_ngay: 'Số ngày tới' };
 export const THU_LABEL = ['', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
@@ -31,6 +35,8 @@ export function normalizeWeekCfg(raw: unknown): WeekCfg {
     ngayMoi: thu.length ? thu : d.ngayMoi,
     hienThi: ['tuan_sau', 'tuan_nay_va_sau', 'n_ngay'].includes(r.hienThi) ? r.hienThi : d.hienThi,
     soNgay: ng >= 1 && ng <= 30 ? ng : d.soNgay,
+    moiNgay1: r.moiNgay1 === undefined ? d.moiNgay1 : r.moiNgay1 === true || r.moiNgay1 === 'true',
+    moiDauNgay: r.moiDauNgay === undefined ? d.moiDauNgay : r.moiDauNgay === true || r.moiDauNgay === 'true',
   };
 }
 
@@ -51,4 +57,15 @@ export function weeksIn(from: string, until: string): string[] {
   const out: string[] = [];
   for (let w = weekStart(from); w <= until; w = addDays(w, 7)) out.push(w);
   return out;
+}
+
+/**
+ * Khoảng ngày của một LINK MỜI đã tạo (gắn theo tin mời, không theo ngày mở link): link theo tuần hết hạn đúng ngày cuối khoảng chọn
+ * (Chủ nhật), nên từ ngày hết hạn suy ra khoảng: "chỉ tuần sau" = Thứ 2 → Chủ nhật của tuần đó; "tuần này + tuần sau" = 2 tuần tới ngày hết hạn.
+ * Link không theo mẫu đó (link cũ, hạn khác) → null (dùng khoảng tính theo hôm nay).
+ */
+export function windowFromExp(c: WeekCfg, today: string, exp: string): { from: string; until: string } | null {
+  if (c.hienThi === 'n_ngay' || isoDow(exp) !== 7 || exp < today) return null;
+  const from = c.hienThi === 'tuan_sau' ? addDays(exp, -6) : addDays(exp, -13);
+  return { from: from < today ? today : from, until: exp };
 }

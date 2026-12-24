@@ -12,6 +12,9 @@ import { theoryFinished } from '../common/theory';
 import { ACTIVE_FOR_TRAINING } from '../common/constants';
 import { studentCanBeReminded } from '../common/notify-delivery';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
+import { PRACTICE_CONFIG_KEY, normalizePracticeConfig } from '../common/practice';
+import { normalizeN8nRules } from '../common/n8n-jobs';
+import { inviteStreak } from '../common/week-streak';
 
 const STATE_KEY = 'progress_alert_state';
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? s.data : {});
@@ -35,6 +38,9 @@ export class ProgressAlertService {
     const classIds = [...new Set(students.map((s) => s.classId).filter((x): x is number => !!x))];
     const classEnd = new Map((classIds.length ? await this.prisma.class.findMany({ where: { id: { in: classIds } }, select: { id: true, endDate: true } }) : []).map((k) => [k.id, k.endDate ? dbToDate(k.endDate) : null]));
     const rows: AlertRow[] = [];
+    // Chọn lịch theo tuần đang bật cho loại nào (và số lần mời tối đa) để báo học viên đã ngừng được mời vì không chọn
+    const pcfg = normalizePracticeConfig(await this.settings.get(PRACTICE_CONFIG_KEY, null)), maxMoi = normalizeN8nRules(await this.settings.get('n8n_rules', null)).maxReminders;
+    const tuanCats = ([['san_tho', 'sân thô', pcfg.tuanSanTho], ['duong_truong', 'DAT', pcfg.tuanDat], ['sa_hinh', 'sa hình', pcfg.tuanSaHinh]] as const).filter(([, , w]) => w.bat);
     const one = async (s: (typeof students)[number]): Promise<AlertRow | null> => {
       if (!studentCanBeReminded(s.status)) return null;
       const d = dataOf(s), th = d.theory as { mode?: string; startDate?: string; endDate?: string; endTime?: string } | undefined;
@@ -67,7 +73,9 @@ export class ProgressAlertService {
         onlineOpen: !!online && !online.ok, onlineNeed: online ? Number(online.row.so_luong) : 0, onlineHours: online ? Number(online.value) : 0,
         classEnd: s.classId ? classEnd.get(s.classId) ?? null : null, missing: thieu,
         tkChuaCo: (d.tkTreoGio as any)?.trang_thai === 'chua_co',
+        khongChon: [],
       };
+      for (const [cat, ten] of tuanCats) { const k = await inviteStreak(this.prisma, s.id, cat); if (k.streak >= maxMoi) facts.khongChon!.push({ ten, lan: k.streak }); }
       const issues = evaluateAlerts(facts, today, c);
       return issues.length ? { id: s.id, name: s.fullName, code: s.profileCode ?? '', ownerId: s.ownerId, ownerName: s.owner?.fullName ?? '', issues, thieu } : null;
     };

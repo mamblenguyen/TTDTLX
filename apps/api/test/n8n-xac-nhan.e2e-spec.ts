@@ -202,6 +202,14 @@ describe('Chọn lịch DAT theo tuần (link học viên tự đặt)', () => {
     const r = (await n8n().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'duong_truong', parts: [part(days[0]), part(days[1])] }).expect(201)).body;
     expect(r.ok).toBe(1); expect(r.results.find((x: any) => !x.ok).message).toMatch(/đã có đủ 1 buổi/);
     expect((await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body).toMatchObject({ maxPick: 0, maxReason: 'tuan' });
+    // 2.1: 2 buổi/tuần nhưng mỗi ngày tối đa 1 buổi: 2 khối cùng ngày thì nhận 1
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 2, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
+    const d2 = days.find((d) => d.date !== days[0].date && d.items.length >= 2);
+    if (d2) {
+      const p = (st: string) => `${d2.date}|${st < '12:00' ? 'sang' : st < '17:00' ? 'chieu' : 'toi'}`;
+      const r2 = (await n8n().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'duong_truong', parts: [p(d2.items[0].start), p(d2.items[1].start)] }).expect(201)).body;
+      expect(r2.ok).toBe(1); expect(r2.results.find((x: any) => !x.ok).message).toMatch(/mỗi ngày tối đa 1 buổi/);
+    }
     await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200);
     const off = (await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body;
     expect(off.tuan).toBeNull(); expect(off.from).toBe(nowVN().date); expect(off.maxPick).toBeGreaterThan(0);

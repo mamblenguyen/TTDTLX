@@ -133,3 +133,11 @@ describe('báo nhân viên qua Zalo (nhóm)', () => {
     expect(all.split('\n')[0]).toBe('Học viên chậm tiến độ (3)'); expect(all).toContain('Người phụ trách: Cô Lan'); expect(all).toContain('Người phụ trách: Quản trị'); expect(all).toContain('• Chi');
   });
 });
+
+describe('cảnh báo không chọn lịch (chọn theo tuần)', () => {
+  it('đã dừng mời vì không chọn → báo nhân viên', () => {
+    const f: any = { vangLienTiep: 0, theoryStart: null, theoryEnd: null, theoryDone: false, hasNeeds: false, needsText: '', practiceUpcoming: 0, lastActive: null, baseline: null, upcomingSoon: false, onlineOpen: false, onlineNeed: 0, onlineHours: 0, classEnd: null, missing: [], tkChuaCo: false, khongChon: [{ ten: 'sân thô', lan: 5 }] };
+    const out = evaluateAlerts(f, '2027-01-10', normalizeSchedule({}).progressAlert);
+    expect(out.map((x) => x.kind)).toEqual(['khong_chon_lich']); expect(out[0].staff).toMatch(/5 tuần không chọn lịch sân thô/);
+  });
+});

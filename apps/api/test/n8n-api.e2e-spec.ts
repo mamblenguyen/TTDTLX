@@ -214,6 +214,13 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
       const w = mine(await jobs(d3), ids.a);
       expect(w.map((x: any) => x.loai)).toEqual(['moi_san_tho']);
       expect(w[0].du_lieu).toMatchObject({ tuan_tu: addDays(weekStart(d3), 7), tuan_den: addDays(weekStart(d3), 13), so_buoi_toi_da_tuan: 1 });
+      // 2.7: mời liên tiếp đủ 5 lần mà không chọn → dừng; có chọn (buổi mới) → đếm lại từ 0, mời tiếp (lan vẫn tăng)
+      const fake = []; for (let i = 0; i < 4; i++) fake.push((await prisma.n8nJob.create({ data: { jobCode: `moi_san_tho:${hv}:fake${i}`, studentId: ids.a, kind: 'moi_san_tho', channel: 'oa', ok: true, sentAt: new Date(Date.now() - (10 - i) * 86400e3) } })).id);
+      expect(mine(await jobs(d3), ids.a).filter((x: any) => x.loai === 'moi_san_tho')).toHaveLength(0);
+      const booked = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(today(), 20) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } });
+      const again = mine(await jobs(d3), ids.a).filter((x: any) => x.loai === 'moi_san_tho');
+      expect(again).toHaveLength(1); expect(again[0].lan).toBeGreaterThan(5);
+      await prisma.session.delete({ where: { id: booked.id } }); await prisma.n8nJob.deleteMany({ where: { id: { in: fake } } });
       await admin.put('/api/practice/config').send({ tuanSanTho: { bat: true, soBuoi: 1, ngayMoi: [other], hienThi: 'tuan_sau' } }).expect(200);
       expect(mine(await jobs(d3), ids.a).filter((x: any) => x.loai === 'moi_san_tho')).toHaveLength(0);   // không phải ngày mời
       await admin.put('/api/practice/config').send({ tuanSanTho: { bat: false } }).expect(200);

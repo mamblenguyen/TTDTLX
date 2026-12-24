@@ -4,7 +4,7 @@ import { ProgressAlertConfig } from './notify-schedule';
 /** Tiêu đề tin tiến độ gửi học viên; hàng đợi báo Zalo giữ nguyên xuống dòng cho tin có tiêu đề này. */
 export const PROGRESS_ALERT_TITLE = 'Nhắc tiến độ học';
 
-export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa' | 'thu';   // 'thu': tin gửi thử, không do tiêu chí nào sinh ra
+export type AlertKind = 'ly_thuyet_vang' | 'cho_thuc_hanh' | 'lau_khong_hoc' | 'treo_gio' | 'sap_het_khoa' | 'khong_chon_lich' | 'thu';   // 'thu': tin gửi thử, không do tiêu chí nào sinh ra
 
 export interface AlertFacts {
   /** Số buổi lý thuyết đã qua mà học viên được GHI vắng (lý thuyết mặc định không điểm danh, không ghi thì không tính), liên tiếp từ buổi gần nhất. */
@@ -33,6 +33,8 @@ export interface AlertFacts {
   missing: string[];
   /** Học viên đã báo "chưa có tài khoản" treo giờ. */
   tkChuaCo: boolean;
+  /** Chọn lịch theo tuần: loại buổi đã mời liên tiếp đủ số lần tối đa mà học viên không chọn (đã dừng mời). */
+  khongChon?: { ten: string; lan: number }[];
 }
 
 export interface AlertIssue { kind: AlertKind; student: string; staff: string }
@@ -63,6 +65,7 @@ export function evaluateAlerts(f: AlertFacts, today: string, c: ProgressAlertCon
     const d = daysBetween(today, f.classEnd);
     if (d >= 0 && d <= c.hetKhoaDays) out.push({ kind: 'sap_het_khoa', student: `Khóa học kết thúc ngày ${dmy(f.classEnd)} (còn ${d} ngày).`, staff: `khóa kết thúc ${dmy(f.classEnd)} (còn ${d} ngày), còn thiếu ${f.missing.length} nội dung bắt buộc` });
   }
+  for (const k of f.khongChon ?? []) out.push({ kind: 'khong_chon_lich', student: `Đã ${k.lan} lần được mời chọn lịch ${k.ten} mà chưa chọn. Vui lòng chọn lịch hoặc liên hệ trung tâm.`, staff: `${k.lan} tuần không chọn lịch ${k.ten} (đã dừng mời, cần gọi học viên)` });
   return out;
 }
 
