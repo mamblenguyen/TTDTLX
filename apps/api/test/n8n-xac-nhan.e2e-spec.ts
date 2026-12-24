@@ -10,6 +10,7 @@ import { addDays, dateToDb, nowVN } from '../src/common/time';
 import { buoiCode } from '../src/common/n8n-jobs';
 import http from 'http';
 import { N8nXacNhanService } from '../src/n8n/n8n-xac-nhan.service';
+import { weekStart } from '../src/common/week-booking';
 
 /** Yêu cầu BE 22/12 (R1, R6, R7, R8, R9, R12, R13): việc mới mặc định TẮT, bật từng loại, hồ sơ thử, link thực hành, bằng về. */
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
@@ -186,3 +187,23 @@ describe('X2: tin xác nhận đăng ký / đổi / hủy', () => {
   });
 });
 function dbToDateStr(d: Date) { return d.toISOString().slice(0, 10); }
+
+describe('Chọn lịch DAT theo tuần (link học viên tự đặt)', () => {
+  it('trang chọn chỉ hiện khoảng tuần, mỗi tuần tối đa 1 buổi (BE chặn buổi thứ 2), tắt lại thì như cũ', async () => {
+    const M = await mkHv('HV Chọn Theo Tuần', '0955880099', { curriculumSnapshot: { rows: [row('duong_truong', 40, 'gio')] } as any, data: { theory: { startDate: addDays(nowVN().date, -40), endDate: addDays(nowVN().date, -3) } } });
+    const ws = weekStart(nowVN().date), from = addDays(ws, 7), until = addDays(ws, 13);
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau' } }).expect(200);
+    const t = (await get(`/api/n8n/link-thuc-hanh?hv_id=${hv(M)}&cat=dat`).expect(200)).body.t as string;
+    const info = (await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body;
+    expect(info).toMatchObject({ state: 'open', from, until, tuan: { so_buoi: 1, tu: from, den: until }, maxPick: 1 });
+    const days = (await n8n().get(`/api/san-tho-public/${t}/days?cat=duong_truong`).expect(200)).body.days as any[];
+    expect(days.length).toBeGreaterThan(1); expect(days.every((d) => d.date >= from && d.date <= until)).toBe(true);
+    const part = (d: any) => `${d.date}|${d.items[0].start < '12:00' ? 'sang' : d.items[0].start < '17:00' ? 'chieu' : 'toi'}`;
+    const r = (await n8n().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'duong_truong', parts: [part(days[0]), part(days[1])] }).expect(201)).body;
+    expect(r.ok).toBe(1); expect(r.results.find((x: any) => !x.ok).message).toMatch(/đã có đủ 1 buổi/);
+    expect((await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body).toMatchObject({ maxPick: 0, maxReason: 'tuan' });
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200);
+    const off = (await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body;
+    expect(off.tuan).toBeNull(); expect(off.from).toBe(nowVN().date); expect(off.maxPick).toBeGreaterThan(0);
+  });
+});

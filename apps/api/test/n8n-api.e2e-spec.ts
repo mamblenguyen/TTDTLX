@@ -9,6 +9,7 @@ import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, nowVN } from '../src/common/time';
 import { DEFAULT_THEORY, theoryDates } from '../src/common/theory';
 import { N8nApiService, KEY_FAIL_PER_IP } from '../src/n8n/n8n-api.service';
+import { isoDow, weekStart } from '../src/common/week-booking';
 
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
 const prisma = new PrismaClient();
@@ -206,6 +207,18 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     expect(j[0]).toMatchObject({ ma_viec: `moi_san_tho:${hv}:2`, loai: 'moi_san_tho', doi_tuong: 'hoc_vien', lan: 2 });   // lần 1 đã báo gửi ở test trước
     expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 3 });   // khóa ghi 2–3 buổi: cần tối đa 3
     expect(j[0].du_lieu.link).toMatch(/^http:\/\/localhost:3000\/admin\/dang-ky-san-tho\?t=/); expect(j[0].du_lieu.han_link).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    {   // Chọn theo tuần (sân thô): chỉ mời vào thứ đã cài; du_lieu có tuần được chọn; tắt lại thì như cũ
+      const admin = request.agent(app.getHttpServer()); await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+      const d3 = addDays(today(), 3), other = (isoDow(d3) % 7) + 1;
+      await admin.put('/api/practice/config').send({ tuanSanTho: { bat: true, soBuoi: 1, ngayMoi: [isoDow(d3)], hienThi: 'tuan_sau' } }).expect(200);
+      const w = mine(await jobs(d3), ids.a);
+      expect(w.map((x: any) => x.loai)).toEqual(['moi_san_tho']);
+      expect(w[0].du_lieu).toMatchObject({ tuan_tu: addDays(weekStart(d3), 7), tuan_den: addDays(weekStart(d3), 13), so_buoi_toi_da_tuan: 1 });
+      await admin.put('/api/practice/config').send({ tuanSanTho: { bat: true, soBuoi: 1, ngayMoi: [other], hienThi: 'tuan_sau' } }).expect(200);
+      expect(mine(await jobs(d3), ids.a).filter((x: any) => x.loai === 'moi_san_tho')).toHaveLength(0);   // không phải ngày mời
+      await admin.put('/api/practice/config').send({ tuanSanTho: { bat: false } }).expect(200);
+      expect(mine(await jobs(d3), ids.a).map((x: any) => x.loai)).toEqual(['moi_san_tho']);
+    }
     await n8n().get(`/api/san-tho-public/${j[0].du_lieu.link.split('t=')[1]}`).expect(200);
     // đã xong sân thô (2 buổi đã kết thúc) mà chưa treo giờ → sau 15 ngày hỏi treo giờ
     const base = addDays(today(), -30);

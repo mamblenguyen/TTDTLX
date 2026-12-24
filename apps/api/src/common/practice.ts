@@ -1,4 +1,5 @@
 /** Xếp thực hành sau lý thuyết: tính phần còn thiếu theo nội dung học và gợi ý giờ rảnh (thầy + xe + học viên). Hàm thuần, không đụng CSDL. */
+import { WEEK_CFG_DEFAULT, WeekCfg, normalizeWeekCfg } from './week-booking';
 import { RowSession, SlotLite, StudentCtx, TeacherLite, VehicleLite, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors, offHit } from './rules';
 import type { ProgressItem } from './progress';
 
@@ -108,10 +109,13 @@ export const DAT = 'duong_truong';
 export const canJoinSession = (c: unknown): boolean => isGroupCategory(c) || String(c) === DAT;
 /** sanThoAuto: bật thì Xếp trọn gói và Chạy tự động toàn bộ tự xếp sân thô cho mọi học viên còn thiếu (trừ người đã ghi rõ không học). */
 export interface PracticeConfig {
+  /** Chọn lịch theo tuần trên link học viên tự đặt: sân thô / DAT (cấu hình riêng). */
+  tuanSanTho: WeekCfg;
+  tuanDat: WeekCfg;
   /** Sân thô cần điểm danh: bật = chỉ buổi điểm danh "có mặt" mới tính đã học; tắt (mặc định, như trước) = buổi đã qua giờ kết thúc, không bị ghi vắng, tự tính đã học. */
   sanThoCanDiemDanh: boolean;
   sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number; /** Cho học viên đang học sớm (chưa xong lý thuyết) cũng được xếp đường trường (DAT) như sân thô và sa hình. */ earlyDat: boolean; /** Link sân thô của học viên: xếp được là thành buổi chính thức ngay (không qua người sắp lịch duyệt). */ sanThoLinkAuto: boolean; /** Số học viên tối đa một buổi DAT học viên tự đặt (ghép cùng hạng, chia giờ); 1 = không ghép. */ datMax: number; /** Hồ sơ chưa có lịch lý thuyết trong hệ thống: 'dong' = chưa mở link thực hành, 'mo' = giữ như cũ (mở). */ chuaCoLichLyThuyet: 'dong' | 'mo'; /** Link DAT chỉ mở khi học viên có đăng ký sân thô đã học xong sân thô. */ datCanXongSanTho: boolean }
-export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { sanThoCanDiemDanh: false, sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'dong', datCanXongSanTho: true };
+export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { tuanSanTho: { ...WEEK_CFG_DEFAULT }, tuanDat: { ...WEEK_CFG_DEFAULT }, sanThoCanDiemDanh: false, sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'dong', datCanXongSanTho: true };
 export const PRACTICE_CONFIG_KEY = 'practice_config';
 /** Link đăng ký sân thô của học viên: một BUỔI là cả khối giờ cố định, một thầy + một xe phụ trách, các học viên (tối đa sanThoMax) chia nhau học trong khối. */
 export const SAN_THO_BLOCKS = [
@@ -122,7 +126,7 @@ export const SAN_THO_BLOCKS = [
 export function normalizePracticeConfig(raw: unknown): PracticeConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {};
   const max = Math.trunc(Number(r.sanThoMax)), dat = Math.trunc(Number(r.datMax)), dur = Math.trunc(Number(r.sanThoDuration)), proposeDays = r.sanThoProposeDays === '' || r.sanThoProposeDays == null ? NaN : Math.trunc(Number(r.sanThoProposeDays));
-  return { sanThoCanDiemDanh: r.sanThoCanDiemDanh === true || r.sanThoCanDiemDanh === 'true', sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration, sanThoAuto: r.sanThoAuto === true || r.sanThoAuto === 'true', sanThoPropose: r.sanThoPropose === undefined ? DEFAULT_PRACTICE_CONFIG.sanThoPropose : r.sanThoPropose === true || r.sanThoPropose === 'true', sanThoProposeDays: proposeDays >= 0 && proposeDays <= 14 ? proposeDays : DEFAULT_PRACTICE_CONFIG.sanThoProposeDays, earlyDat: r.earlyDat === true || r.earlyDat === 'true', sanThoLinkAuto: r.sanThoLinkAuto === true || r.sanThoLinkAuto === 'true', datMax: dat >= 1 && dat <= 3 ? dat : DEFAULT_PRACTICE_CONFIG.datMax, chuaCoLichLyThuyet: r.chuaCoLichLyThuyet === 'mo' ? 'mo' : 'dong', datCanXongSanTho: r.datCanXongSanTho === undefined ? DEFAULT_PRACTICE_CONFIG.datCanXongSanTho : r.datCanXongSanTho === true || r.datCanXongSanTho === 'true' };
+  return { tuanSanTho: normalizeWeekCfg(r.tuanSanTho), tuanDat: normalizeWeekCfg(r.tuanDat), sanThoCanDiemDanh: r.sanThoCanDiemDanh === true || r.sanThoCanDiemDanh === 'true', sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration, sanThoAuto: r.sanThoAuto === true || r.sanThoAuto === 'true', sanThoPropose: r.sanThoPropose === undefined ? DEFAULT_PRACTICE_CONFIG.sanThoPropose : r.sanThoPropose === true || r.sanThoPropose === 'true', sanThoProposeDays: proposeDays >= 0 && proposeDays <= 14 ? proposeDays : DEFAULT_PRACTICE_CONFIG.sanThoProposeDays, earlyDat: r.earlyDat === true || r.earlyDat === 'true', sanThoLinkAuto: r.sanThoLinkAuto === true || r.sanThoLinkAuto === 'true', datMax: dat >= 1 && dat <= 3 ? dat : DEFAULT_PRACTICE_CONFIG.datMax, chuaCoLichLyThuyet: r.chuaCoLichLyThuyet === 'mo' ? 'mo' : 'dong', datCanXongSanTho: r.datCanXongSanTho === undefined ? DEFAULT_PRACTICE_CONFIG.datCanXongSanTho : r.datCanXongSanTho === true || r.datCanXongSanTho === 'true' };
 }
 export type SanThoWant = 'yes' | 'no' | '';
 export const normWant = (v: unknown): SanThoWant => (v === 'yes' || v === 'no' ? v : '');

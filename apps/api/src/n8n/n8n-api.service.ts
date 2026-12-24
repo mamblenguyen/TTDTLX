@@ -18,6 +18,7 @@ import { N8nXacNhanService } from './n8n-xac-nhan.service';
 import { hookUrlError } from '../common/n8n-payload';
 import { normalizeXacNhanLich } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
+import { isoDow } from '../common/week-booking';
 import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
@@ -348,7 +349,7 @@ export class N8nApiService {
       const tkIn = tkOn && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
-      let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null;
+      let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: { ok: boolean; du: Record<string, any> } | null = null, tuanSt: { ok: boolean; du: Record<string, any> } | null = null;
       const mayCu = bat('moi_cam_ung') && due(hh, 'moi_cam_ung', ngay, rules) > 0;
       if ((facts.hasTheory && mayInvite) || mayAskTreo || mayDat || mayAskTk || mayCu) {
         const pr = await this.progress.forStudent(st.id);
@@ -360,6 +361,7 @@ export class N8nApiService {
         if (mayAskTk) facts.tkLan = dueTk(tkFacts(facts.treoGioDone), ngay, rules);
         if (facts.treoGioDone === true && due(hh, 'moi_dat', ngay, rules) > 0) {
           try { datLink = await this.sanTho.linkForN8n(st.id, 'duong_truong'); facts.dat = { open: datLink.state === 'open' }; } catch { /* chưa cấu hình website */ }
+          if (facts.dat?.open) { tuanDat = await this.weekGate(st.id, 'duong_truong', ngay); if (!tuanDat.ok) facts.dat = { open: false }; }
           if (datLink?.state === 'open') datStats = this.datStats(pr!.items);
         }
         if (facts.sanThoDone) {
@@ -367,6 +369,7 @@ export class N8nApiService {
           facts.sanThoDoneDate = last ? dbToDate(last.date) : null;
         } else if (facts.theoryStart && addDays(facts.theoryStart, rules.sanThoAfterTheoryDays) <= ngay) {
           try { link = await this.sanTho.linkForN8n(st.id); facts.sanTho = { open: link.state === 'open', daHoc: link.da_hoc, daXep: link.da_xep, can: link.can }; } catch { /* chưa cấu hình website: bỏ qua việc mời sân thô */ }
+          if (facts.sanTho?.open) { tuanSt = await this.weekGate(st.id, 'san_tho', ngay); if (!tuanSt.ok) facts.sanTho = { ...facts.sanTho, open: false }; }
         }
       }
       const skip = skipMap.get(st.id);
@@ -375,14 +378,14 @@ export class N8nApiService {
       if (!job) return null;
       const hv = hvIdOf(st.id);
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
-      if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han };
+      if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han, ...(tuanSt?.du ?? {}) };
       if (job.loai === 'hoi_treo_gio') row.du_lieu = { ngay_xong_san_tho: facts.sanThoDoneDate, ngay_ly_thuyet_dau: facts.theoryStart, hoc_san_tho: facts.sanThoRegistered !== false };
       if (job.loai === 'moi_sa_hinh' && linkSh) row.du_lieu = { da_hoc: linkSh.daHoc, da_xep: linkSh.daXep, can: linkSh.can, link: linkSh.url, han_link: linkSh.han };
       if (job.loai === 'moi_cam_ung' && linkCu) row.du_lieu = { gio_da_hoc: linkCu.gioDaHoc, gio_can: linkCu.gioCan, link: linkCu.url, han_link: linkCu.han };
       if (job.loai === 'bo_sung_ho_so') row.du_lieu = { giay_to_thieu: facts.boSung ?? [] };
       if (job.loai === 'kham_suc_khoe_het_han') row.du_lieu = { han: facts.khamHan };
       if (job.loai === TK_JOB) row.du_lieu = { link: tkActiveLink(tk), link_khac: tkOtherLink(tk), ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
-      if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han };
+      if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han, ...(tuanDat?.du ?? {}) };
       return row;
     };
     // Chạy song song từng nhóm nhỏ cho nhanh (mỗi học viên vài truy vấn); giữ nguyên thứ tự kết quả.
@@ -470,6 +473,18 @@ export class N8nApiService {
    * Việc nhắn NHÓM nhân viên (một việc mỗi ngày): buổi sân thô 7 ngày gần nhất đã qua giờ kết thúc mà còn học viên chưa được điểm danh.
    * Chỉ có khi bật "Sân thô cần điểm danh" (khi tắt, buổi đã qua tự tính là đã học nên không cần nhắc). Báo đã gửi qua API 2 thì không trả lại.
    */
+  /**
+   * Chọn lịch theo tuần (nếu bật cho loại này): chỉ mời vào các thứ đã cài và khi khoảng tuần được chọn còn chỗ.
+   * du: trường thêm vào du_lieu (tuan_tu, tuan_den, so_buoi_toi_da_tuan); rỗng khi không bật.
+   */
+  private async weekGate(studentId: number, cat: string, ngay: string): Promise<{ ok: boolean; du: Record<string, any> }> {
+    const win = await this.sanTho.windowOf(cat, ngay);
+    if (!win.week) return { ok: true, du: {} };
+    const du = { tuan_tu: win.from, tuan_den: win.until, so_buoi_toi_da_tuan: win.week.soBuoi };
+    if (!win.week.ngayMoi.includes(isoDow(ngay))) return { ok: false, du };
+    return { ok: (await this.sanTho.weekRoom(studentId, cat, win.week, win.from, win.until)) > 0, du };
+  }
+
   private async sanThoChuaDiemDanh(ngay: string): Promise<any | null> {
     if (!(await this.progress.sanThoCanDiemDanh())) return null;
     const now = nowVN(), env = await this.testEnv.get(), from = addDays(ngay, -7);
