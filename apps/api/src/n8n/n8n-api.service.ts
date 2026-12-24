@@ -18,7 +18,7 @@ import { N8nXacNhanService } from './n8n-xac-nhan.service';
 import { hookUrlError } from '../common/n8n-payload';
 import { normalizeXacNhanLich } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
-import { normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
+import { TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -86,7 +86,7 @@ export class N8nApiService {
   /** Màn hình CMS: tất cả mốc ở một chỗ. Mốc sân thô và số ngày nhắc buổi học được lưu ở cài đặt gốc của chúng (lịch lý thuyết, lịch gửi thông báo), thẻ này đọc và ghi thẳng vào đó. */
   async rulesView() {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: { ...(await this.tkConfig()), matKhau: '', coMatKhau: true }, treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich, guiThuWebhook: r.guiThuWebhook, guiNhanhWebhook: r.guiNhanhWebhook };
+    return { remindEveryDays: r.remindEveryDays, maxReminders: r.maxReminders, sanThoAfterTheoryDays: (await this.theory.config()).earlyAfterDays, treoGioAfterSanThoDays: r.treoGioAfterSanThoDays, docWarnDays: r.docWarnDays, noticeMaxAgeHours: r.noticeMaxAgeHours, nhacLichTruocNgay: (await this.jobs.scheduleConfig()).classReminder.daysBefore, hoiTkTreoGioDays: r.hoiTkTreoGioDays, hoiLaiTkDays: r.hoiLaiTkDays, tkTreoGio: await (async () => { const c = await this.tkConfig(); return { ...c, matKhau: '', coMatKhau: true, laMacDinh: c.matKhau === TK_DEFAULT.matKhau }; })(), treoGioSauLyThuyetNgay: r.treoGioSauLyThuyetNgay, loaiBat: r.loaiBat, boQuaNgay: r.boQuaNgay, giaZbs: r.giaZbs, kenhGui: r.kenhGui, giaZbsLoai: r.giaZbsLoai, tuHuyDoi: r.tuHuyDoi, xacNhanLich: r.xacNhanLich, guiThuWebhook: r.guiThuWebhook, guiNhanhWebhook: r.guiNhanhWebhook };
   }
   /** Cấu hình hỏi tài khoản học treo giờ (link, mật khẩu mặc định, công tắc, hồ sơ thử). */
   async tkConfig(): Promise<TkConfig> { return normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); }
@@ -354,7 +354,8 @@ export class N8nApiService {
         const pr = await this.progress.forStudent(st.id);
         if (mayCu && pr) { try { linkCu = await this.extra.camUng(st.id, pr.items); if (linkCu) facts.camUng = { open: linkCu.open, gioDaHoc: linkCu.gioDaHoc, gioCan: linkCu.gioCan }; } catch { /* chưa cấu hình website */ } }
         const rows = pr?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
-        facts.sanThoDone = rows.length > 0 && rows.every((x) => x.ok);
+        // Xong sân thô = học đủ số buổi TỐI ĐA của mục (khóa ghi 4–6 thì 6), cùng mốc với điều kiện mở link DAT
+        facts.sanThoDone = rows.length > 0 && rows.every((x) => x.value + 1e-4 >= Math.max(Number(x.row.so_luong) || 0, Number((x.row as any).toi_da) || 0));
         const treo = pr?.items.find((x) => x.row.loai === 'ly_thuyet_online'); facts.treoGioDone = treo ? treo.ok : null;
         if (mayAskTk) facts.tkLan = dueTk(tkFacts(facts.treoGioDone), ngay, rules);
         if (facts.treoGioDone === true && due(hh, 'moi_dat', ngay, rules) > 0) {

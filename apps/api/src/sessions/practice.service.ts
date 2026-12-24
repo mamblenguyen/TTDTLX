@@ -12,7 +12,7 @@ import { SettingsService } from '../common/settings.service';
 import { INACTIVE_STATUSES, SESSION_CATEGORIES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { offRangesOf, sessionConflicts, teacherIssues, vehicleErrors, vehicleTraits } from '../common/rules';
-import { PracticeAccess, categoryAllowed, practiceAccess, theoryFinished } from '../common/theory';
+import { PracticeAccess, categoryAllowed, earlyByDays, practiceAccess, theoryFinished } from '../common/theory';
 import { createHash } from 'crypto';
 import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT_KM_PER_HOUR, planPackage, planLabel, sessionsToPlan } from '../common/practice-plan';
 import { isDate, toMinutes } from '../common/time';
@@ -223,10 +223,16 @@ export class PracticeService {
   }
 
   /** Học viên đã xong chuỗi lý thuyết theo lịch, còn đang học (Prisma tự lọc theo chi nhánh người xem). */
-  private async finishedTheory(where: Record<string, any> = {}) {
+  /** Học viên tới mốc mời sân thô: đã xong lý thuyết, hoặc đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu (tuần học thứ 2). */
+  private async sanThoReadyTheory() {
+    const cfg = await this.theory.config(), now = nowVN();
+    const rows = await this.finishedTheory({}, true);
+    return rows.filter((r) => theoryFinished(dataOf(r).theory, now) || earlyByDays(cfg, dataOf(r).theory, now));
+  }
+  private async finishedTheory(where: Record<string, any> = {}, all = false) {
     const cfg = await this.theory.config(), now = nowVN();
     const rows = await this.prisma.student.findMany({ where: { licenseClass: { in: cfg.licenses }, status: { notIn: DONE_STATUSES }, ...where }, orderBy: { id: 'asc' }, take: 2000, select: { id: true, fullName: true, profileCode: true, licenseClass: true, classId: true, ownerId: true, phone: true, province: true, data: true, class: { select: { name: true } }, owner: { select: { fullName: true } } } });
-    return rows.filter((r) => theoryFinished(dataOf(r).theory, now));
+    return all ? rows : rows.filter((r) => theoryFinished(dataOf(r).theory, now));
   }
 
   /**
@@ -238,7 +244,7 @@ export class PracticeService {
     const rows = await this.prisma.student.findMany({ where: { status: { notIn: DONE_STATUSES }, ...where }, orderBy: { id: 'asc' }, take: 2000, select: { id: true, fullName: true, profileCode: true, licenseClass: true, classId: true, ownerId: true, phone: true, province: true, status: true, data: true, class: { select: { name: true } }, owner: { select: { fullName: true } } } });
     const out: ((typeof rows)[number] & { access: PracticeAccess })[] = [];
     for (const r of rows) {
-      const d = dataOf(r), a = practiceAccess(cfg, r.licenseClass, d.theory, d.practiceEarly === true, now);
+      const d = dataOf(r), a = practiceAccess(cfg, r.licenseClass, d.theory, d.practiceEarly === true || earlyByDays(cfg, d.theory, now), now);   // học sớm: bật tay, hoặc đủ ngày kể từ buổi lý thuyết đầu (như link học viên tự đặt)
       if (a.access === 'blocked' || a.unscheduled) continue;   // chưa có lịch lý thuyết trong hệ thống: không tự vào danh sách chờ (như trước)
       if ((a.access === 'early' || a.noTheory) && !ACTIVE.includes(r.status)) continue;   // học sớm / hạng không có lý thuyết: phải đang học
       out.push({ ...r, access: a.access });
@@ -249,7 +255,7 @@ export class PracticeService {
   private async accessOf(studentId: number): Promise<PracticeAccess> {
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { licenseClass: true, status: true, data: true } });
     if (!st) return 'blocked';
-    const d = dataOf(st), a = practiceAccess(await this.theory.config(), st.licenseClass, d.theory, d.practiceEarly === true, nowVN());
+    const tc = await this.theory.config(), d = dataOf(st), a = practiceAccess(tc, st.licenseClass, d.theory, d.practiceEarly === true || earlyByDays(tc, d.theory, nowVN()), nowVN());
     if ((a.access === 'early' || a.noTheory) && !ACTIVE.includes(st.status)) return 'blocked';
     return a.access;
   }
@@ -474,15 +480,19 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       if (!st || DONE_STATUSES.includes(st.status) || !left || (await this.hasUpcoming(sid, cat)) || (await this.pendingBooking(sid, cat))) { delete store[key]; changed = true; }
     }
     const week = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));   // thứ Hai của tuần này
-    for (const cat of PROP_CATS) for (const r of await this.finishedTheory()) {
+    const tcfg = await this.theory.config(), nowT = nowVN(), finished = await this.finishedTheory(), sanThoRows = await this.sanThoReadyTheory();
+    for (const cat of PROP_CATS) for (const r of cat === SAN_THO ? sanThoRows : finished) {
       const d = dataOf(r), th = d.theory ?? {}, end = String(th.endDate ?? '');
+      // Sân thô từ tuần học thứ 2: chưa xong lý thuyết thì mốc là buổi lý thuyết đầu + earlyAfterDays (không cộng thêm "sau khi xong lý thuyết N ngày")
+      const thDone = theoryFinished(th, nowT), sanBase = thDone ? end : (isDate(String(th.startDate ?? '')) ? addDays(String(th.startDate), tcfg.earlyAfterDays) : '');
       if (!isDate(end) || store[pkey(cat, r.id)] || d.sanTho?.want === 'no' && cat === SAN_THO) continue;
       if (cat === SAN_THO ? d.sanTho?.proposeOff === true : d.proposeOff?.[cat] === true) continue;
       const left = await this.leftOf(r.id, cat);
       if (!left) continue;
       if (!(await this.prereqDone(r, cat)) || (await this.hasUpcoming(r.id, cat)) || (await this.pendingBooking(r.id, cat))) continue;
       const delay = cat === SAN_THO ? (Number.isInteger(d.sanTho?.delayDays) && d.sanTho.delayDays >= 0 ? d.sanTho.delayDays : cfg.sanThoProposeDays) : 0;
-      const from = cat === SAN_THO && addDays(end, delay) > today ? addDays(end, delay) : addDays(today, 1);
+      const sanFrom = cat === SAN_THO && isDate(sanBase) ? (thDone ? addDays(sanBase, delay) : sanBase) : '';
+      const from = sanFrom && sanFrom > today ? sanFrom : addDays(today, 1);
       const plan = await this.planPreview(SYSTEM_USER, { studentIds: [r.id], days: 14, only: [cat], ...(cat === SAN_THO ? { sanThoIds: [r.id] } : { counts: { [r.id]: { [cat]: Math.min(PROPOSAL_MAX_COUNT, left) } } }), fromDate: from }).catch(() => null);
       const items = (plan?.items ?? []).filter((x: any) => x.category === cat);
       const owner = r.ownerId ? ['sap_lich', r.ownerId] as const : ['admin', 0] as const, lb = PROP_LABEL[cat];
