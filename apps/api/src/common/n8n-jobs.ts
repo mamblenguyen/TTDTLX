@@ -203,6 +203,8 @@ export interface StudentFacts {
   camUng?: { open: boolean; gioDaHoc: number; gioCan: number } | null;
   /** Học viên đang học sân thô mà chưa xong (khóa có sân thô, không báo "không học", còn đang được mời sân thô): chưa mời sa hình. */
   sanThoChuaXong?: boolean;
+  /** Chọn lịch theo tuần đang bật cho loại mời này: ngày mời / dừng mời đã xét ở chỗ khác (theo số tuần liên tiếp không chọn), bỏ giới hạn tổng số lần mời. */
+  moiTuan?: Partial<Record<'moi_san_tho' | 'moi_dat' | 'moi_sa_hinh', boolean>>;
   /** Tên giấy tờ bắt buộc còn thiếu (rỗng = đủ). */
   boSung?: string[];
   /** Hạn giấy khám sức khỏe nếu đã hết hạn hoặc còn trong số ngày cảnh báo; null nếu không. */
@@ -229,7 +231,10 @@ export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N
  * `bat`: công tắc từng loại (loại đang tắt bị bỏ qua để không che việc kế tiếp). Việc báo tin (thi, bằng) và tin thông báo không tính vào giới hạn này.
  */
 export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES, bat: (kind: string) => boolean = () => true): { loai: StudentJobKind | typeof TK_JOB; lan: number } | null {
-  const ask = (loai: StudentJobKind) => { const lan = due(h, loai, today, rules); return lan ? { loai, lan } : null; };
+  const ask = (loai: StudentJobKind) => {
+    if (f.moiTuan?.[loai as 'moi_san_tho']) { const x = h[loai]; if (x && daysBetween(x.lastOk, today) < rules.remindEveryDays) return null; return { loai, lan: (x?.count ?? 0) + 1 }; }
+    const lan = due(h, loai, today, rules); return lan ? { loai, lan } : null;
+  };
   if (bat('bo_sung_ho_so') && f.boSung?.length) { const j = ask('bo_sung_ho_so'); if (j) return j; }
   if (bat('kham_suc_khoe_het_han') && f.khamHan) { const j = ask('kham_suc_khoe_het_han'); if (j) return j; }
   if (bat('moi_ly_thuyet') && f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) { const j = ask('moi_ly_thuyet'); if (j) return j; }

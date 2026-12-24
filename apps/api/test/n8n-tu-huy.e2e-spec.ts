@@ -312,3 +312,28 @@ describe('API A + API B: đổi / đặt buổi ngay trong tin nhắn Zalo', () 
     expect(r).toMatchObject({ ok: true, ket_qua: 'da_dat', buoi_moi: { loai: 'san_tho', ngay: s.ngay, bat_dau: s.bat_dau }, con_lai_doi: 2 });
   });
 });
+
+describe('Chọn theo tuần + đổi qua tin nhắn (bổ sung 2.4, 2.5)', () => {
+  const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
+  const ZW = '4203173465690420041';
+  it('tuần đã vượt giới hạn (xếp sẵn 2 buổi): đổi sang ngày khác CÙNG tuần vẫn được; đặt thêm trong tuần đó → tuan_du', async () => {
+    const w = (await prisma.student.create({ data: { fullName: 'HV Tuần Vượt', status: 'Đang học', licenseClass: 'B', phone: '0955777041', curriculumSnapshot: { rows: [row('duong_truong', 40, 'gio')] } as any, data: { theory: { startDate: addDays(nowVN().date, -40), endDate: addDays(nowVN().date, -3) } } } })).id;
+    await prisma.zaloContact.create({ data: { userId: ZW, studentId: w, following: true } });
+    await setRules({ bat: true, chiHoSo: '', soLanDoi: 3 });
+    // tuần sau: 2 buổi DAT xếp sẵn (Thứ 3, Thứ 5 tuần sau, 14:00)
+    const { weekStart } = await import('../src/common/week-booking');
+    const ws = addDays(weekStart(nowVN().date), 7), t3 = addDays(ws, 1), t5 = addDays(ws, 3);
+    const mk = async (d: string, key: string) => { const s2 = await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(d), startTime: '14:00', endTime: '15:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: w } }); sess[key] = { id: s2.id, date: d, time: '14:00', code: buoiCode('dat', hv(w), d, '14:00') }; };
+    await mk(t3, 'w1'); await mk(t5, 'w2');
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
+    const dat = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${ws}&den_ngay=${addDays(ws, 6)}`).expect(200)).body;
+    expect(dat).toMatchObject({ duoc_chon: false, ma_ly_do: 'tuan_du' }); expect(dat.ly_do_khong).toMatch(/đã có đủ 1 buổi dat/i);
+    const doi = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${ws}&den_ngay=${addDays(ws, 6)}&ma_buoi_doi=${sess.w1.code}&zalo_id=${ZW}`).expect(200)).body;
+    expect(doi.duoc_chon).toBe(true);
+    const cand = doi.buoi_trong.find((x: any) => x.ngay !== t3 && x.ngay !== t5);
+    expect(cand).toBeTruthy(); expect(cand.ngay >= ws && cand.ngay <= addDays(ws, 6)).toBe(true);
+    const r = (await post('/api/n8n/lich-hoc/doi-buoi', { request_id: rid(), hv_id: hv(w), ma_buoi_cu: sess.w1.code, ma_slot_moi: cand.ma_slot, zalo_id: ZW }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, ket_qua: 'da_doi', buoi_moi: { ngay: cand.ngay } });
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200);
+  });
+});
