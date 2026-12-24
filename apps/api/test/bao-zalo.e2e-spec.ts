@@ -189,3 +189,32 @@ describe('Nội dung gửi bỏ tin đã qua', () => {
     expect(got[0].body.noi_dung).not.toContain('Nhắc lịch học ngày mai');
   });
 });
+
+describe('Z1–Z3: Zalo ID của hồ sơ đã xóa / lưu trữ', () => {
+  const zid = (p: any) => n8n().post('/api/n8n/zalo-id').set('x-schedule-key', KEY).send({ request_id: rid(), ...p });
+  it('Z2: xóa vĩnh viễn hồ sơ có Zalo ID → gỡ Zalo ID; hồ sơ mới cùng SĐT gắn lại được ngay', async () => {
+    const a = await mkHv('HV Xóa Có Zalo', '0911000021'), z = '4203173465690500021';
+    await prisma.zaloContact.create({ data: { userId: z, studentId: a, following: true } });
+    await admin.post(`/api/students/${a}/delete`).send({ confirm: '1' }).expect(201);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: z } })).studentId).toBe(0);
+    const b = await mkHv('HV Tạo Lại', '0911000021');
+    expect((await zid({ hv_id: hv(b), zalo_id: z }).expect(200)).body).toEqual({ ok: true, hv_id: hv(b) });
+  });
+  it('Z3: Zalo ID còn dính hồ sơ đã xóa (dữ liệu cũ) → chuyển được, có ghi nhật ký', async () => {
+    const z = '4203173465690500022'; await prisma.zaloContact.create({ data: { userId: z, studentId: 987654, following: true } });
+    const b = await mkHv('HV Mồ Côi', '0911000022');
+    await zid({ hv_id: hv(b), zalo_id: z }).expect(200);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: z } })).studentId).toBe(b);
+    expect(await prisma.auditLog.count({ where: { entityId: b, entityTitle: { contains: 'Chuyển Zalo ID' } } })).toBe(1);
+  });
+  it('Z3: hồ sơ cũ Lưu trữ/Nghỉ cùng 9 số cuối SĐT → chuyển; khác SĐT hoặc hồ sơ cũ đang học → 409', async () => {
+    const z1 = '4203173465690500023', z2 = '4203173465690500024', z3 = '4203173465690500025';
+    const old1 = await mkHv('HV Cũ Lưu Trữ', '0911000023', { status: 'Lưu trữ' }), old2 = await mkHv('HV Cũ Nghỉ Khác Số', '0911000099', { status: 'Nghỉ' }), old3 = await mkHv('HV Cũ Đang Học', '0911000024');
+    await prisma.zaloContact.createMany({ data: [{ userId: z1, studentId: old1, following: true }, { userId: z2, studentId: old2, following: true }, { userId: z3, studentId: old3, following: true }] });
+    const nw = await mkHv('HV Mới', '+84 911 000 023'), nw2 = await mkHv('HV Mới 2', '0911000024');
+    await zid({ hv_id: hv(nw), zalo_id: z1 }).expect(200);
+    expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: z1 } })).studentId).toBe(nw);
+    expect((await zid({ hv_id: hv(nw), zalo_id: z2 }).expect(409)).body.code).toBe('zalo_id_da_gan');    // khác số điện thoại
+    expect((await zid({ hv_id: hv(nw2), zalo_id: z3 }).expect(409)).body.code).toBe('zalo_id_da_gan');   // hồ sơ cũ đang học
+  });
+});
