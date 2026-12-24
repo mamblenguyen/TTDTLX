@@ -202,6 +202,13 @@ describe('Chọn lịch DAT theo tuần (link học viên tự đặt)', () => {
     const r = (await n8n().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'duong_truong', parts: [part(days[0]), part(days[1])] }).expect(201)).body;
     expect(r.ok).toBe(1); expect(r.results.find((x: any) => !x.ok).message).toMatch(/đã có đủ 1 buổi/);
     expect((await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body).toMatchObject({ maxPick: 0, maxReason: 'tuan' });
+    // Đổi qua L3 (buổi cũ ở tuần KHÁC): tuần đã đủ thì vẫn không cho chọn; buổi cũ CÙNG tuần thì cho chọn 1
+    const setCho = async (date: string) => { const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: M } })).data; await prisma.student.update({ where: { id: M }, data: { data: { ...cur, doiCho: { dat: { den: addDays(nowVN().date, 7), cu: { date, start: '07:30', end: '11:00', type: 'Thực hành', category: 'duong_truong' } } } } } }); };
+    await setCho(addDays(from, -3));
+    expect((await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body).toMatchObject({ maxPick: 0, maxReason: 'tuan' });
+    await setCho(addDays(from, 2));
+    expect((await n8n().get(`/api/san-tho-public/${t}?cat=duong_truong`).expect(200)).body.maxPick).toBe(1);
+    await setCho('2000-01-01');
     // 2.1: 2 buổi/tuần nhưng mỗi ngày tối đa 1 buổi: 2 khối cùng ngày thì nhận 1
     await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 2, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
     const d2 = days.find((d) => d.date !== days[0].date && d.items.length >= 2);
