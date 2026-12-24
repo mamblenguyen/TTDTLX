@@ -196,7 +196,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     const hv = ids.a.toString(36);
     const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
     const st0 = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } });
-    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [row('san_tho', 2, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('duong_truong', 10, 'gio'), row('ban_dem', 3, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
+    await prisma.student.update({ where: { id: ids.a }, data: { curriculumSnapshot: { rows: [{ ...row('san_tho', 2, 'buoi'), toi_da: 3 }, row('ly_thuyet_online', 120, 'gio'), row('duong_truong', 10, 'gio'), row('ban_dem', 3, 'gio')] } } });   // không bật "học sớm" thủ công: sau 7 ngày hệ thống tự mở sân thô
     // trang sân thô tính "mở/đóng" theo ngày thật nên đặt buổi lý thuyết đầu lùi về quá khứ
     const setStart = async (n: number) => { const cur = await prisma.student.findUniqueOrThrow({ where: { id: ids.a } }); const d: any = cur.data; await prisma.student.update({ where: { id: ids.a }, data: { data: { ...d, theory: { ...d.theory, startDate: addDays(today(), -n), endDate: addDays(today(), 40) } } } }); };
     await setStart(6); expect(mine(await jobs(addDays(today(), 3)), ids.a)).toHaveLength(0);              // chưa đủ 7 ngày
@@ -204,7 +204,7 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     const j = mine(await jobs(addDays(today(), 3)), ids.a);   // lần 1 đã báo gửi hôm nay → ngày thử là 3 ngày sau
     expect(j).toHaveLength(1);
     expect(j[0]).toMatchObject({ ma_viec: `moi_san_tho:${hv}:2`, loai: 'moi_san_tho', doi_tuong: 'hoc_vien', lan: 2 });   // lần 1 đã báo gửi ở test trước
-    expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 });
+    expect(j[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 3 });   // khóa ghi 2–3 buổi: cần tối đa 3
     expect(j[0].du_lieu.link).toMatch(/^http:\/\/localhost:3000\/admin\/dang-ky-san-tho\?t=/); expect(j[0].du_lieu.han_link).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await n8n().get(`/api/san-tho-public/${j[0].du_lieu.link.split('t=')[1]}`).expect(200);
     // đã xong sân thô (2 buổi đã kết thúc) mà chưa treo giờ → sau 15 ngày hỏi treo giờ
@@ -213,8 +213,11 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
       const s = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(base, i) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } });
       await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: ids.a, kind: 'participant' } });
     }
+    // S5: mới học 2/3 (đủ tối thiểu, chưa đủ tối đa) → chưa coi là xong sân thô, chưa hỏi treo giờ
+    expect(mine(await jobs(), ids.a).filter((x: any) => x.loai === 'hoi_treo_gio')).toHaveLength(0);
+    { const s3 = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(base, 2) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } }); await prisma.sessionParticipant.create({ data: { sessionId: s3.id, studentId: ids.a, kind: 'participant' } }); }
     const t1 = mine(await jobs(), ids.a);
-    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 1), hoc_san_tho: true } });
+    expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 2), hoc_san_tho: true } });
     // DAT chỉ mở khi đã xong lý thuyết: đặt chuỗi lý thuyết đã kết thúc
     const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;
     await prisma.student.update({ where: { id: ids.a }, data: { onlineHours: 120, data: { ...cur, theory: { ...cur.theory, startDate: addDays(today(), -50), endDate: addDays(today(), -8) } } } });   // đã treo giờ xong → mời DAT
@@ -471,7 +474,7 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
 
 describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   const today = () => nowVN().date;
-  const TK_OFF = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, chiHoSo: '' };
+  const TK_OFF = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: '' };
   const LINK = 'https://hoc.example.vn/treo-gio';
   const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
   const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio');
@@ -513,7 +516,7 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
     await ag.put('/api/theory/config').send({ online: on0 }).expect(200);
     expect((await rules()).tkTreoGio).toEqual(TK_OFF);
     const ok = await save({}, { enabled: true, link: LINK, matKhau: '  123456 ', chiHoSo: ` ${s1.toString(36).toUpperCase()}, zz!! ` });
-    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, link2: '', dangDung: 1, matKhau: '', coMatKhau: true, chiHoSo: s1.toString(36) });
+    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: s1.toString(36) });
     expect(ok.body).toMatchObject({ sanThoAfterTheoryDays: 7, remindEveryDays: 3 });   // các mốc khác giữ nguyên khi chỉ đổi phần này
   });
 
