@@ -263,7 +263,9 @@ export class StudentFormService {
       };
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
-      if (status === 'Đang học' && !(before?.curriculumSnapshot)) {   // chốt lộ trình khi bắt đầu học, hoặc ngay khi có lớp/khóa học sau đó
+      // Lộ trình đã chốt thuộc khóa cũ mà hồ sơ đổi sang khóa khác (vd. B số tự động → B số sàn): chốt lại theo khóa mới, nếu không số km/giờ DAT gửi học viên sẽ sai
+      const snapStale = !!courseId && !!before?.curriculumSnapshot && Number((before.curriculumSnapshot as any)?.courseId) > 0 && Number((before.curriculumSnapshot as any).courseId) !== Number(courseId);
+      if ((status === 'Đang học' && !(before?.curriculumSnapshot)) || (snapStale && ['Đang học', 'Chờ thi'].includes(status))) {   // chốt lộ trình khi bắt đầu học, hoặc ngay khi có lớp/khóa học sau đó
         const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId, currentLicense: row.currentLicense, classId: row.classId, licenseClass: row.licenseClass });
         if (rows.length) row.curriculumSnapshot = { rows, takenAt: new Date().toISOString(), courseId, by: u.entityId };
       }
@@ -322,7 +324,7 @@ export class StudentFormService {
         else if (r.changed) theoryNote = ` Đã xếp lại ${r.sessions.length} buổi lý thuyết (${String(r.modeLabel).toLowerCase()}).`;
       } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
     }
-    const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo.' : '';
+    const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo, không gửi được tin ZBS và không tra được Zalo của học viên.' : '';
     return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote };
   }
 

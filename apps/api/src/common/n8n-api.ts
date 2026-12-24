@@ -22,10 +22,13 @@ export function onlineLicenseOk(license: string | null | undefined, currentLicen
   return l === 'B' || l === 'C1' || String(currentLicense ?? '').trim() !== '';
 }
 
-/** Đã đóng học phí lần 1 chưa: có lịch đóng thì đủ khoản đầu; không có lịch thì chỉ cần đã đóng khoản nào đó; chưa đặt học phí thì coi là đạt. */
+/** Đã đóng học phí lần 1 chưa (theo TỔNG tiền đã thu, không theo nhãn đợt của phiếu): có lịch đóng thì tổng đã thu ≥ đợt đầu; không có lịch thì chỉ cần đã đóng khoản nào đó; chưa đặt học phí thì coi là đạt. */
 export function firstInstallmentPaid(total: number, paid: number, schedule: { date?: string; amount?: number }[]): boolean {
   if (!(total > 0)) return true;
-  const first = [...(Array.isArray(schedule) ? schedule : [])].filter((x) => Number(x?.amount) > 0).sort((a, b) => String(a.date ?? '').localeCompare(String(b.date ?? '')))[0];
+  // Đợt 1 = đợt có hạn sớm nhất; đợt chưa định ngày xếp CUỐI (như lịch lưu trên hồ sơ).
+  // Trước đây đợt chưa định ngày (chuỗi rỗng) bị xếp lên đầu và bị coi là đợt 1 (lỗi hồ sơ 4t3k).
+  const rows = (Array.isArray(schedule) ? schedule : []).filter((x) => Number(x?.amount) > 0);
+  const first = [...rows.filter((x) => x.date).sort((a, b) => String(a.date).localeCompare(String(b.date))), ...rows.filter((x) => !x.date)][0];
   const need = first ? Math.min(Number(first.amount), total) : 1;
   return paid + 0.5 >= need;
 }

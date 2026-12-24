@@ -216,5 +216,8 @@ describe('Z1–Z3: Zalo ID của hồ sơ đã xóa / lưu trữ', () => {
     expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: z1 } })).studentId).toBe(nw);
     expect((await zid({ hv_id: hv(nw), zalo_id: z2 }).expect(409)).body.code).toBe('zalo_id_da_gan');    // khác số điện thoại
     expect((await zid({ hv_id: hv(nw2), zalo_id: z3 }).expect(409)).body.code).toBe('zalo_id_da_gan');   // hồ sơ cũ đang học
+    // học nâng hạng: hồ sơ cũ đã cấp GPLX cùng số → chuyển
+    const z4 = '4203173465690500026', old4 = await mkHv('HV Đã Có Bằng', '0911000026', { status: 'Đã cấp GPLX' }); await prisma.zaloContact.create({ data: { userId: z4, studentId: old4, following: true } });
+    const nw4 = await mkHv('HV Nâng Hạng', '0911000026'); await zid({ hv_id: hv(nw4), zalo_id: z4 }).expect(200);
   });
 });
