@@ -10,7 +10,7 @@ const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '' };
 interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
 const TH0: TuHuy = { bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
 const TH_LOAI: [string, string][] = [['dat', 'DAT'], ['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['cam_ung', 'Cảm ứng']];
-interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string }
+interface Tk { enabled: boolean; link: string; link2: string; dangDung: 1 | 2; matKhau: string; chiHoSo: string; laMacDinh?: boolean }
 const TK0: Tk = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
 type Field = { k: keyof Rules; label: string; hint: string; min: number; max: number };
 const GROUPS: { title: string; note: string; fields: Field[] }[] = [
@@ -147,6 +147,7 @@ export function N8nRulesCard() {
           <p className="-mt-1 mb-0 text-xs font-normal text-slate-500 sm:col-span-2">Chọn link đang dùng: tin gửi học viên dùng link này, link còn lại gửi kèm cho n8n để ghi thêm nếu cần. Đây là website của Bộ để học viên tự học treo giờ, KHÔNG phải link Zoom lý thuyết với giáo viên. Nhập đủ <b>http://</b> hoặc <b>https://</b>. Tin đã gửi không tự đổi link khi anh đổi lựa chọn.</p>
           <label className="block text-[13px] font-bold text-slate-700">Mật khẩu mặc định gửi kèm tin
             <input type="password" autoComplete="new-password" value={tk.matKhau} onChange={(e) => setTk({ ...tk, matKhau: e.target.value })} maxLength={60} placeholder="Đã lưu. Để trống = giữ nguyên, nhập để đổi" className={`${input} mt-1 font-normal`} />
+            {tk.laMacDinh !== undefined && !tk.matKhau ? <span className="mt-0.5 block text-xs font-normal text-slate-700">{tk.laMacDinh ? <>Đang dùng mật khẩu <b>mặc định 123456</b> (tin gửi học viên ghi 123456). Nhập mật khẩu khác để đổi.</> : <>Đang dùng <b>mật khẩu riêng</b> đã lưu (ô để trống để giấu mật khẩu).</>}</span> : null}
             <span className="mt-0.5 block text-xs font-normal text-slate-500">Tên đăng nhập trên website của Bộ là số CCCD trong hồ sơ học viên (hồ sơ chưa có CCCD thì tin không có tên đăng nhập).</span></label>
           <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)
             <input type="text" value={tk.chiHoSo} onChange={(e) => setTk({ ...tk, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên đủ điều kiện" className={`${input} mt-1 font-normal`} />
