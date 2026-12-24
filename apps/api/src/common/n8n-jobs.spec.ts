@@ -165,3 +165,12 @@ describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 
     expect(pickStudentJob(F(base), T3, { hoi_treo_gio: { count: 1, lastOk: '2026-12-21' } }, N8N_RULES)).toBeNull();          // vừa nhắc: chờ 3 ngày
   });
 });
+
+describe('mời sa hình chỉ khi đã xong sân thô', () => {
+  it('đang học sân thô chưa xong → không mời sa hình; xong (hoặc không học sân thô) → mời', () => {
+    const f: any = { paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, saHinh: { open: true, daHoc: 0, daXep: 0, can: 4 } };
+    expect(pickStudentJob({ ...f, sanThoChuaXong: true }, '2027-01-10', {})).toBeNull();
+    expect(pickStudentJob({ ...f, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
+    expect(pickStudentJob(f, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
+  });
+});

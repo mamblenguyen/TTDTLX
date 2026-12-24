@@ -10,7 +10,7 @@ interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string } | null }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string; mot_ngay?: boolean; ngay_moi?: string } | null }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
@@ -88,7 +88,8 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
   const label = (key: string) => { const [d, k] = key.split('|'); return `${weekdayOf(d)} ${dmy(d).slice(0, 5)} · ${PARTS.find((x) => x.key === k)?.label ?? ''}`; };
   const pickedSorted = useMemo(() => [...picked].sort((x, y) => x.localeCompare(y)), [picked]);
   const pickedOn = (d: string) => picked.filter((p) => p.split('|')[0] === d).length;
-  const toggle = (slot: string) => { setResults(null); setPicked((p) => (p.includes(slot) ? p.filter((x) => x !== slot) : p.length >= cap ? p : [...p, slot])); };
+  // Mỗi ngày tối đa 1 buổi (chọn theo tuần): chọn buổi khác cùng ngày thì thay buổi đã chọn của ngày đó
+  const toggle = (slot: string) => { setResults(null); setPicked((p) => { if (p.includes(slot)) return p.filter((x) => x !== slot); const day = slot.split('|')[0], rest = info.tuan?.mot_ngay ? p.filter((x) => x.split('|')[0] !== day) : p; return rest.length >= cap ? rest : [...rest, slot]; }); };
 
   async function save() {
     setBusy(true); setMsg(null);
@@ -116,8 +117,8 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
-      {info.tuan ? <p className="mb-1 mt-0 rounded-lg border border-sky-200 bg-sky-50 p-2 text-[13px] text-sky-900">Chọn lịch cho <b>{dmy(info.tuan.tu)} – {dmy(info.tuan.den)}</b>: mỗi tuần tối đa <b>{info.tuan.so_buoi} buổi</b>.</p> : null}
-      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : capWhy === 'tuan' && info.tuan ? `Bạn đã chọn đủ ${info.tuan.so_buoi} buổi ${T.name} cho tuần ${dmy(info.tuan.tu)}–${dmy(info.tuan.den)} (mỗi tuần tối đa ${info.tuan.so_buoi} buổi). Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo.` : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
+      {info.tuan ? <p className="mb-1 mt-0 rounded-lg border border-sky-200 bg-sky-50 p-2 text-[13px] text-sky-900">Chọn lịch cho <b>{dmy(info.tuan.tu)} – {dmy(info.tuan.den)}</b>: mỗi tuần tối đa <b>{info.tuan.so_buoi} buổi</b>{info.tuan.mot_ngay ? ', mỗi ngày 1 buổi' : ''}.</p> : null}
+      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : capWhy === 'tuan' && info.tuan ? `Tuần ${dmy(info.tuan.tu)} – ${dmy(info.tuan.den)} bạn đã có đủ ${info.tuan.so_buoi} buổi ${T.name}. Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo${info.tuan.ngay_moi ? ` vào ${info.tuan.ngay_moi}` : ''}.` : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
       <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : cat === 'duong_truong' ? '; có thể học ghép với một bạn cùng hạng, hai người chia giờ trong buổi' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (

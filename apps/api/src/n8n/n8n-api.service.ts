@@ -19,6 +19,7 @@ import { hookUrlError } from '../common/n8n-payload';
 import { normalizeXacNhanLich } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
+import { inviteStreak } from '../common/week-streak';
 import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
@@ -323,6 +324,9 @@ export class N8nApiService {
     const hasSanTho = new Set<number>(), anySanTho = new Set<number>();   // đã có buổi diễn ra / có buổi bất kỳ (kể cả sắp tới)
     for (const r of sanThoRows) { const past = dbToDate(r.date) <= ngay; for (const id of [...(r.studentId ? [r.studentId] : []), ...r.participants.map((p) => p.studentId)]) { anySanTho.add(id); if (past) hasSanTho.add(id); } }
     const viec: any[] = [];
+    // Chọn lịch theo tuần: loại mời đang bật thì bỏ giới hạn TỔNG số lần mời (dừng theo số tuần liên tiếp không chọn, xét ở weekGate)
+    const tuanOn: Record<string, boolean> = { moi_san_tho: !!(await this.sanTho.windowOf('san_tho', ngay)).week, moi_dat: !!(await this.sanTho.windowOf('duong_truong', ngay)).week, moi_sa_hinh: !!(await this.sanTho.windowOf('sa_hinh', ngay)).week };
+    const dueW = (h: JobHistory, k: 'moi_san_tho' | 'moi_dat' | 'moi_sa_hinh') => (tuanOn[k] ? !h[k] || daysBetween(h[k]!.lastOk, ngay) >= rules.remindEveryDays : due(h, k, ngay, rules) > 0);
     const evalStudent = async (st: (typeof students)[number]) => {
       const d = dataOf(st), th = d.theory as { mode?: string; startDate?: string } | undefined, p = payBy.get(st.id);
       const paid = paidAmount(d.openingPaid, Number(p?._sum.amount ?? 0), p?._count._all ?? 0, d.paidLegacy);
@@ -332,24 +336,32 @@ export class N8nApiService {
         theoryStart: th?.startDate && isDate(th.startDate) ? th.startDate : null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, treoGioReported: !!(d.treoGio as any)?.trang_thai,
         sanThoRegistered: anySanTho.has(st.id) && (d.sanTho as any)?.want !== 'no',
       };
+      let tuanSh: { ok: boolean; du: Record<string, any>; tuan: boolean } | null = null;
       let linkSh: Awaited<ReturnType<N8nExtraService['saHinh']>> | null = null, linkCu: Awaited<ReturnType<N8nExtraService['camUng']>> = null;
       // Chỉ tra cứu tiến độ thực hành (nặng) khi có khả năng đến hạn nhắc: đã có lịch lý thuyết, đủ ngày và chưa vừa nhắc/đủ số lần.
       let link: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, datStats: Record<string, number> | null = null;
       const hh = hist.get(st.id) ?? {};
-      const mayInvite = bat('moi_san_tho') && !!facts.theoryStart && daysBetween(facts.theoryStart, ngay) >= rules.sanThoAfterTheoryDays && due(hh, 'moi_san_tho', ngay, rules) > 0;
+      const mayInvite = bat('moi_san_tho') && !!facts.theoryStart && daysBetween(facts.theoryStart, ngay) >= rules.sanThoAfterTheoryDays && dueW(hh, 'moi_san_tho');
       const mayAskTreo = bat('hoi_treo_gio') && due(hh, 'hoi_treo_gio', ngay, rules) > 0 && (hasSanTho.has(st.id) || (!facts.sanThoRegistered && !!facts.theoryStart && daysBetween(facts.theoryStart, ngay) >= rules.treoGioSauLyThuyetNgay));   // không học sân thô: tính từ buổi lý thuyết đầu (R8)
-      const mayDat = bat('moi_dat') && Number(st.onlineHours) > 0 && due(hh, 'moi_dat', ngay, rules) > 0;   // đã có giờ học online mới có thể đã treo giờ xong
+      const mayDat = bat('moi_dat') && Number(st.onlineHours) > 0 && dueW(hh, 'moi_dat');   // đã có giờ học online mới có thể đã treo giờ xong
       // Việc mới (mặc định tắt): chỉ tra cứu khi đã bật và đến hạn nhắc.
       if (bat('bo_sung_ho_so') && due(hh, 'bo_sung_ho_so', ngay, rules) > 0) facts.boSung = await this.extra.boSung(st.id);
       if (bat('kham_suc_khoe_het_han') && due(hh, 'kham_suc_khoe_het_han', ngay, rules) > 0) facts.khamHan = this.extra.khamHan(st, ngay, rules.docWarnDays);
-      if (bat('moi_sa_hinh') && due(hh, 'moi_sa_hinh', ngay, rules) > 0) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; } catch { /* chưa cấu hình website */ } }
+      if (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh')) {
+        // Sa hình chỉ mời khi đã xong sân thô (đủ số buổi tối đa). Không chặn khi: khóa không có sân thô, học viên báo không học sân thô,
+        // hoặc đã mời sân thô đủ số lần mà học viên không đăng ký (tránh kẹt mãi).
+        const prSh = await this.progress.forStudent(st.id), stRows = prSh?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
+        const xongSt = stRows.every((x) => x.value + 1e-4 >= Math.max(Number(x.row.so_luong) || 0, Number((x.row as any).toi_da) || 0));
+        facts.sanThoChuaXong = stRows.length > 0 && !xongSt && (d.sanTho as any)?.want !== 'no' && (hh.moi_san_tho?.count ?? 0) < rules.maxReminders;
+      }
+      if (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh')) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; if (facts.saHinh.open) { tuanSh = await this.weekGate(st.id, 'sa_hinh', ngay, rules.maxReminders); if (!tuanSh.ok) facts.saHinh = { ...facts.saHinh, open: false }; if (tuanSh.tuan) facts.moiTuan = { ...facts.moiTuan, moi_sa_hinh: true }; } } catch { /* chưa cấu hình website */ } }
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
       const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: facts.theoryStart, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
       const tkIn = tkOn && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
-      let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: { ok: boolean; du: Record<string, any> } | null = null, tuanSt: { ok: boolean; du: Record<string, any> } | null = null;
+      let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: { ok: boolean; du: Record<string, any>; tuan: boolean } | null = null, tuanSt: { ok: boolean; du: Record<string, any>; tuan: boolean } | null = null;
       const mayCu = bat('moi_cam_ung') && due(hh, 'moi_cam_ung', ngay, rules) > 0;
       if ((facts.hasTheory && mayInvite) || mayAskTreo || mayDat || mayAskTk || mayCu) {
         const pr = await this.progress.forStudent(st.id);
@@ -359,9 +371,9 @@ export class N8nApiService {
         facts.sanThoDone = rows.length > 0 && rows.every((x) => x.value + 1e-4 >= Math.max(Number(x.row.so_luong) || 0, Number((x.row as any).toi_da) || 0));
         const treo = pr?.items.find((x) => x.row.loai === 'ly_thuyet_online'); facts.treoGioDone = treo ? treo.ok : null;
         if (mayAskTk) facts.tkLan = dueTk(tkFacts(facts.treoGioDone), ngay, rules);
-        if (facts.treoGioDone === true && due(hh, 'moi_dat', ngay, rules) > 0) {
+        if (facts.treoGioDone === true && dueW(hh, 'moi_dat')) {
           try { datLink = await this.sanTho.linkForN8n(st.id, 'duong_truong'); facts.dat = { open: datLink.state === 'open' }; } catch { /* chưa cấu hình website */ }
-          if (facts.dat?.open) { tuanDat = await this.weekGate(st.id, 'duong_truong', ngay); if (!tuanDat.ok) facts.dat = { open: false }; }
+          if (facts.dat?.open) { tuanDat = await this.weekGate(st.id, 'duong_truong', ngay, rules.maxReminders); if (!tuanDat.ok) facts.dat = { open: false }; if (tuanDat.tuan) facts.moiTuan = { ...facts.moiTuan, moi_dat: true }; }
           if (datLink?.state === 'open') datStats = this.datStats(pr!.items);
         }
         if (facts.sanThoDone) {
@@ -369,7 +381,7 @@ export class N8nApiService {
           facts.sanThoDoneDate = last ? dbToDate(last.date) : null;
         } else if (facts.theoryStart && addDays(facts.theoryStart, rules.sanThoAfterTheoryDays) <= ngay) {
           try { link = await this.sanTho.linkForN8n(st.id); facts.sanTho = { open: link.state === 'open', daHoc: link.da_hoc, daXep: link.da_xep, can: link.can }; } catch { /* chưa cấu hình website: bỏ qua việc mời sân thô */ }
-          if (facts.sanTho?.open) { tuanSt = await this.weekGate(st.id, 'san_tho', ngay); if (!tuanSt.ok) facts.sanTho = { ...facts.sanTho, open: false }; }
+          if (facts.sanTho?.open) { tuanSt = await this.weekGate(st.id, 'san_tho', ngay, rules.maxReminders); if (!tuanSt.ok) facts.sanTho = { ...facts.sanTho, open: false }; if (tuanSt.tuan) facts.moiTuan = { ...facts.moiTuan, moi_san_tho: true }; }
         }
       }
       const skip = skipMap.get(st.id);
@@ -380,7 +392,7 @@ export class N8nApiService {
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
       if (job.loai === 'moi_san_tho' && link) row.du_lieu = { da_hoc: link.da_hoc, da_xep: link.da_xep, can: link.can, link: link.url, han_link: link.han, ...(tuanSt?.du ?? {}) };
       if (job.loai === 'hoi_treo_gio') row.du_lieu = { ngay_xong_san_tho: facts.sanThoDoneDate, ngay_ly_thuyet_dau: facts.theoryStart, hoc_san_tho: facts.sanThoRegistered !== false };
-      if (job.loai === 'moi_sa_hinh' && linkSh) row.du_lieu = { da_hoc: linkSh.daHoc, da_xep: linkSh.daXep, can: linkSh.can, link: linkSh.url, han_link: linkSh.han };
+      if (job.loai === 'moi_sa_hinh' && linkSh) row.du_lieu = { da_hoc: linkSh.daHoc, da_xep: linkSh.daXep, can: linkSh.can, link: linkSh.url, han_link: linkSh.han, ...(tuanSh?.du ?? {}) };
       if (job.loai === 'moi_cam_ung' && linkCu) row.du_lieu = { gio_da_hoc: linkCu.gioDaHoc, gio_can: linkCu.gioCan, link: linkCu.url, han_link: linkCu.han };
       if (job.loai === 'bo_sung_ho_so') row.du_lieu = { giay_to_thieu: facts.boSung ?? [] };
       if (job.loai === 'kham_suc_khoe_het_han') row.du_lieu = { han: facts.khamHan };
@@ -477,12 +489,15 @@ export class N8nApiService {
    * Chọn lịch theo tuần (nếu bật cho loại này): chỉ mời vào các thứ đã cài và khi khoảng tuần được chọn còn chỗ.
    * du: trường thêm vào du_lieu (tuan_tu, tuan_den, so_buoi_toi_da_tuan); rỗng khi không bật.
    */
-  private async weekGate(studentId: number, cat: string, ngay: string): Promise<{ ok: boolean; du: Record<string, any> }> {
+  private async weekGate(studentId: number, cat: string, ngay: string, maxReminders = 5): Promise<{ ok: boolean; du: Record<string, any>; tuan: boolean }> {
     const win = await this.sanTho.windowOf(cat, ngay);
-    if (!win.week) return { ok: true, du: {} };
+    if (!win.week) return { ok: true, du: {}, tuan: false };
     const du = { tuan_tu: win.from, tuan_den: win.until, so_buoi_toi_da_tuan: win.week.soBuoi };
-    if (!win.week.ngayMoi.includes(isoDow(ngay))) return { ok: false, du };
-    return { ok: (await this.sanTho.weekRoom(studentId, cat, win.week, win.from, win.until)) > 0, du };
+    const { streak, total } = await inviteStreak(this.prisma, studentId, cat);
+    if (streak >= maxReminders) return { ok: false, du, tuan: true };   // mời liên tiếp đủ số lần mà không chọn: dừng (cảnh báo tiến độ báo nhân viên)
+    const first = win.week.moiDauNgay && total === 0;   // lần mời đầu gửi ngay khi đủ điều kiện, không chờ thứ đã tick
+    if (!first && !win.week.ngayMoi.includes(isoDow(ngay))) return { ok: false, du, tuan: true };
+    return { ok: (await this.sanTho.weekRoom(studentId, cat, win.week, win.from, win.until)) > 0, du, tuan: true };
   }
 
   private async sanThoChuaDiemDanh(ngay: string): Promise<any | null> {

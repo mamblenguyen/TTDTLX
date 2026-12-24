@@ -226,22 +226,27 @@ export class N8nTuHuyService {
     const no = (ly: string) => ({ ...base, duoc_chon: false, ly_do_khong: ly });
     if (loai === 'cam_ung') return no(`Buổi cảm ứng do Trung tâm xếp lịch. ${LIEN_HE}`);
     const cat = API_CAT[loai];
-    let exclude = 0;
+    let exclude = 0, doiTu = '';
     if (String(q?.ma_buoi_doi ?? '').trim()) {
-      try { const o = await this.timBuoi('doi', { ma_buoi: q.ma_buoi_doi, hv_id: q.hv_id, zalo_id: q.zalo_id }); if (LINK_CAT[o.loai] !== cat) return no('Buổi muốn đổi khác loại với buổi cần tìm.'); exclude = o.found.id; }
+      try { const o = await this.timBuoi('doi', { ma_buoi: q.ma_buoi_doi, hv_id: q.hv_id, zalo_id: q.zalo_id }); if (LINK_CAT[o.loai] !== cat) return no('Buổi muốn đổi khác loại với buổi cần tìm.'); exclude = o.found.id; doiTu = o.ngay; }
       catch (e) { return no(msgOf(e)); }
     }
     const why = await this.sanTho.n8nIneligible(st.id, cat, { excludeSessionId: exclude, allowCat: exclude ? cat : undefined });
     if (why) return no(why);
-    const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude);
+    const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude, doiTu);
     const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
     const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom }));
     // Ngày gần nhất còn trống (tối đa 3), tính từ tu_ngay, trong khoảng được chọn
     const gan: string[] = [];
     if (!buoi.length) for (let d = tu > r.window.from ? tu : r.window.from; d <= r.window.until && gan.length < 3; d = addDays(d, 1)) {
-      if ((await this.sanTho.n8nFreeBlocks(st.id, cat, d, d, '', exclude)).items.length) gan.push(d);
+      if ((await this.sanTho.n8nFreeBlocks(st.id, cat, d, d, '', exclude, doiTu)).items.length) gan.push(d);
     }
     const ly = buoi.length ? '' : r.from > r.until ? `Chỉ chọn được lịch từ ${dmy(r.window.from)} đến ${dmy(r.window.until)}.` : '';
+    // Mọi tuần trong khoảng hỏi đều đã đủ buổi và không còn ngày nào khác: báo rõ lý do
+    if (!buoi.length && !gan.length && r.tuanDu.length && r.window.week) {
+      const w0 = r.tuanDu[0], ten = TEN_LOAI[CAT_LOAI[cat]].toLowerCase();
+      return { ...base, ...dc, duoc_chon: false, ma_ly_do: 'tuan_du', ly_do_khong: `Tuần ${dmy(w0)} – ${dmy(addDays(w0, 6))} Quý học viên đã có đủ ${r.window.week.soBuoi} buổi ${ten} (mỗi tuần tối đa ${r.window.week.soBuoi} buổi).` };
+    }
     return { ...base, duoc_chon: true, ly_do_khong: ly, ...dc, buoi_trong: buoi, ngay_gan_nhat_con_trong: gan };
   }
 
@@ -269,7 +274,7 @@ export class N8nTuHuyService {
     }
     const exclude = o?.found.id ?? 0;
     let placed: any;
-    try { placed = await this.sanTho.n8nPlace(st.id, cat, date, part, { excludeSessionId: exclude, allowCat: o ? cat : undefined }); }
+    try { placed = await this.sanTho.n8nPlace(st.id, cat, date, part, { excludeSessionId: exclude, allowCat: o ? cat : undefined, doiTu: o?.ngay }); }
     catch (e) { const msg = msgOf(e); return fail(/hết chỗ|không còn trống|vừa/i.test(msg) ? 'het_cho' : /trùng/i.test(msg) ? 'trung_lich' : 'khong_duoc_chon', msg); }
     const sess = placed.sessionId ? await this.prisma.session.findUnique({ where: { id: placed.sessionId }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } } } }) : null;
     const hv = hvIdOf(st.id), loai = CAT_LOAI[cat];
