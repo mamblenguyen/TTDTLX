@@ -175,3 +175,17 @@ describe('Tin đã qua ngày và buổi lý thuyết theo lịch cố định', 
     expect(lt).toBeTruthy(); expect(lt.duoc_huy).toBe(false); expect(lt.ly_do_khong).toBeTruthy();
   });
 });
+
+describe('Nội dung gửi bỏ tin đã qua', () => {
+  it('việc có tin đã qua + tin còn giá trị: nội dung soạn sẵn và Gửi ngay chỉ gồm tin còn giá trị', async () => {
+    const sid = await mkHv('HV Tin Lẫn', '0911000012'), d = addDays(nowVN().date, -2).split('-').reverse().join('/');
+    const tid = await task(sid, [it_('reminder', 'Nhắc lịch học ngày mai', `Ngày mai (${d}) bạn có buổi sân thô 07:30–09:00`, 'm1', ago(60)), it_('debt', 'Nhắc học phí còn thiếu', 'Còn nợ 1.500.000đ', 'm2')]);
+    const t = byId(await list(), tid);
+    expect(t.tuDong.state).not.toBe('het_han'); expect(t.soTinGui).toBe(1); expect(t.count).toBe(2);
+    expect(t.text).toContain('Nhắc học phí còn thiếu'); expect(t.text).not.toContain('Nhắc lịch học ngày mai');
+    got.length = 0; reply = { status: 200, body: { ok: true, kenh: 'oa' } };
+    expect((await admin.post(`/api/zalo-tasks/${tid}/send`).send({ kenh: 'oa' }).expect(201)).body.ok).toBe(true);
+    expect(got[0].body.cac_tin).toEqual([expect.objectContaining({ nhom: 'hoc_phi', tieu_de: 'Nhắc học phí còn thiếu' })]);
+    expect(got[0].body.noi_dung).not.toContain('Nhắc lịch học ngày mai');
+  });
+});

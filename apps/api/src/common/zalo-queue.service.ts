@@ -81,8 +81,8 @@ export class ZaloQueueService {
     const auto = status === 'pending' ? await this.autoStates(rows, new Map(studentsArr.map((s) => [s.id, s.status]))) : new Map<number, AutoState>();
     const all = rows.map((r) => {
       const s = students.get(r.studentId), list = (r.items as unknown as QueueItem[]) ?? [], nextIn = next.get(r.studentId) ?? null;
-      const nowV = nowVN(), tin = list.map((x) => ({ ...tinKind(x), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
-      return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, text: composeZaloText(s?.fullName ?? '', list, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
+      const nowV = nowVN(), live = list.filter((x) => !itemPast(x, nowV)), textItems = live.length ? live : list, tin = list.map((x) => ({ ...tinKind(x), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
+      return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, soTinGui: live.length, text: composeZaloText(s?.fullName ?? '', textItems, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
         at: vn(r.createdAt), doneAt: r.doneAt ? vn(r.doneAt) : '', note: r.note ?? '', nextIn, soon: nextIn !== null && nextIn <= SOON_MINUTES, overdue: r.status === 'pending' && (isOverdue(r.createdAt, now) || (nextIn ?? Infinity) <= SOON_MINUTES), tuDong: auto.get(r.id) ?? null, giaZbs: (() => { const k = this.zbsKey(list); return k ? rulesNow.giaZbsLoai[k] ?? rulesNow.giaZbs : null; })(), lanGuiCuoi: r.status === 'pending' ? r.note ?? '' : '' };
     });
     // Số đếm cho từng bộ lọc (trên toàn bộ việc cùng trạng thái)
@@ -146,9 +146,10 @@ export class ZaloQueueService {
     const kenh = b?.kenh === 'zbs' ? 'zbs' : 'oa';
     const t = await this.prisma.zaloTask.findUnique({ where: { id } });
     if (!t || t.status !== 'pending') throw new NotFoundException('Việc này không còn chờ xử lý (có thể đã được báo).');
-    const items = (t.items as unknown as QueueItem[]) ?? [], s = await this.prisma.student.findUnique({ where: { id: t.studentId }, select: { id: true, fullName: true, phone: true, profileCode: true } });
+    let items = (t.items as unknown as QueueItem[]) ?? []; const s = await this.prisma.student.findUnique({ where: { id: t.studentId }, select: { id: true, fullName: true, phone: true, profileCode: true } });
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
     if (items.length && items.every((x) => itemPast(x, nowVN()))) throw new BadRequestException('Tin này nói về buổi học đã diễn ra, không gửi nữa. Bấm "Bỏ qua".');
+    items = items.filter((x) => !itemPast(x, nowVN()));   // tin về buổi đã diễn ra không gửi
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), zk = this.zbsKey(items), gia = zk ? rules.giaZbsLoai[zk] ?? rules.giaZbs : null;
     if (kenh === 'zbs') {
       if (!zk) throw new BadRequestException('Loại tin này chưa có mẫu ZBS, chỉ gửi được qua OA hoặc gửi tay.');
