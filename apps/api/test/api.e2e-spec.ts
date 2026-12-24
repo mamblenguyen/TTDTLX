@@ -850,6 +850,16 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
       expect(JSON.stringify((s2.curriculumSnapshot as any).rows)).not.toBe(keepRows);
       rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
       expect((await upd({ trang_thai: 'Đang học', course_id: snap.courseId })).status).toBe(201);   // trả lại khóa cũ để các bước sau giữ nguyên
+      // K3: đổi "Hạng GPLX đang có" → chốt lại theo dòng DAT áp dụng cho hạng mới
+      const c3 = await prisma.course.create({ data: { title: 'Nâng hạng thử (B)', licenseClass: 'B', curriculum: [{ id: 'tu-b', ten: 'DAT', loai: 'duong_truong', so_luong: 328, don_vi: 'km', bat_buoc: true, ap_dung_tu: ['B'] }, { id: 'tu-c1', ten: 'DAT', loai: 'duong_truong', so_luong: 210, don_vi: 'km', bat_buoc: true, ap_dung_tu: ['C1'] }] as any } });
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+      expect((await upd({ trang_thai: 'Đang học', course_id: c3.id, gplx_cu_hang: 'B' })).status).toBe(201);
+      expect(((await prisma.student.findUniqueOrThrow({ where: { id } })).curriculumSnapshot as any).rows.map((r: any) => r.so_luong)).toEqual([328]);
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+      expect((await upd({ trang_thai: 'Đang học', course_id: c3.id, gplx_cu_hang: 'C1' })).status).toBe(201);
+      expect(((await prisma.student.findUniqueOrThrow({ where: { id } })).curriculumSnapshot as any).rows.map((r: any) => r.so_luong)).toEqual([210]);
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+      expect((await upd({ trang_thai: 'Đang học', course_id: snap.courseId, gplx_cu_hang: '' })).status).toBe(201);
       rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     }
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision;

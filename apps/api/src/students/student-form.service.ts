@@ -263,8 +263,11 @@ export class StudentFormService {
       };
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
-      // Lộ trình đã chốt thuộc khóa cũ mà hồ sơ đổi sang khóa khác (vd. B số tự động → B số sàn): chốt lại theo khóa mới, nếu không số km/giờ DAT gửi học viên sẽ sai
-      const snapStale = !!courseId && !!before?.curriculumSnapshot && Number((before.curriculumSnapshot as any)?.courseId) > 0 && Number((before.curriculumSnapshot as any).courseId) !== Number(courseId);
+      // Lộ trình đã chốt thuộc khóa cũ (hoặc hạng GPLX cũ) mà hồ sơ đổi sang khóa khác (vd. B số tự động → B số sàn): chốt lại theo khóa mới, nếu không số km/giờ DAT gửi học viên sẽ sai
+      const courseChanged = !!courseId && !!before?.curriculumSnapshot && Number((before.curriculumSnapshot as any)?.courseId) > 0 && Number((before.curriculumSnapshot as any).courseId) !== Number(courseId);
+      // Đổi "Hạng GPLX đang có" (nâng hạng): dòng DAT áp dụng theo hạng cũ thay đổi (vd. từ B 328 km → từ C1 210 km) nên cũng chốt lại
+      const licChanged = !!before?.curriculumSnapshot && String(before.currentLicense ?? '') !== String(row.currentLicense ?? '');
+      const snapStale = courseChanged || licChanged;
       if ((status === 'Đang học' && !(before?.curriculumSnapshot)) || (snapStale && ['Đang học', 'Chờ thi'].includes(status))) {   // chốt lộ trình khi bắt đầu học, hoặc ngay khi có lớp/khóa học sau đó
         const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId, currentLicense: row.currentLicense, classId: row.classId, licenseClass: row.licenseClass });
         if (rows.length) row.curriculumSnapshot = { rows, takenAt: new Date().toISOString(), courseId, by: u.entityId };
