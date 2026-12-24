@@ -37,7 +37,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
   // Google trả về sau khi kết nối (?oauth=…) thì mở đúng tab sheet lịch học
   const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'google' : 'quy-tac');
-  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number; chuaCoLichLyThuyet?: string; datCanXongSanTho?: boolean }>('/practice/config');
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number; chuaCoLichLyThuyet?: string; datCanXongSanTho?: boolean; sanThoCanDiemDanh?: boolean }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
@@ -60,6 +60,8 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
                 <label className="grid gap-1 font-bold text-slate-700">Tối đa học viên mỗi buổi<select name="sanThoMax" defaultValue={c.sanThoMax} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
                 <label className="grid gap-1 font-bold text-slate-700">Thời lượng gợi ý<select name="sanThoDuration" defaultValue={c.sanThoDuration} disabled={!admin} className={`${sel} font-normal`}>{[60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} phút</option>)}</select></label>
               </div>
+              <label className={`${check} mt-2`}><input type="checkbox" name="sanThoCanDiemDanh" value="1" defaultChecked={c.sanThoCanDiemDanh === true} disabled={!admin} className={box} />Sân thô cần điểm danh</label>
+              <p className="mb-0 mt-1 text-xs text-slate-500"><b>Tắt</b> (mặc định): buổi sân thô đã qua giờ kết thúc, không bị ghi vắng và không bị hủy thì tự tính là đã học, không cần điểm danh. <b>Bật</b>: chỉ buổi được điểm danh <em>có mặt</em> mới tính đã học; buổi đã qua mà chưa điểm danh sẽ được báo nhóm nhân viên mỗi sáng (việc n8n "Báo nhóm nhân viên buổi sân thô chưa điểm danh", bật ở Loại tin). Áp cho tiến độ trên hồ sơ, mời sân thô, xong sân thô (hỏi 120 giờ, mở DAT).</p>
             </fieldset>
             <fieldset className={group}>
               <legend className={legend}>Tự xếp và đề xuất sân thô</legend>

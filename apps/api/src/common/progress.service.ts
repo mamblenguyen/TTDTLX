@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { SettingsService } from './settings.service';
+import { PRACTICE_CONFIG_KEY, normalizePracticeConfig } from './practice';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurriculumRow, applyTheory, metricsOf, overallPercent, progressOf, rowsForStudent } from './progress';
 import { dateToDb, dbToDate, nowVN, toMinutes } from './time';
@@ -6,7 +8,9 @@ import { theoryFinished } from './theory';
 
 @Injectable()
 export class ProgressService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, @Optional() private settings?: SettingsService) {}
+  /** Công tắc "Sân thô cần điểm danh" (Cài đặt → Quy tắc xếp lịch). */
+  async sanThoCanDiemDanh(): Promise<boolean> { return this.settings ? normalizePracticeConfig(await this.settings.get(PRACTICE_CONFIG_KEY, null)).sanThoCanDiemDanh : false; }
 
   /** Nội dung học áp dụng cho học viên: bản chốt lúc ghi danh (nếu có), ngược lại theo khóa học. */
   async curriculumFor(student: { curriculumSnapshot: any; courseId: number | null; currentLicense: string | null; classId: number | null; licenseClass?: string | null }): Promise<CurriculumRow[]> {
@@ -45,10 +49,11 @@ export class ProgressService {
   }
 
   /**
-   * Sân thô KHÔNG cần giáo viên điểm danh: buổi đã xếp cho học viên và đã kết thúc thì tự tính là đã học (đủ thời lượng buổi).
+   * Công tắc "Sân thô cần điểm danh" TẮT (mặc định): sân thô KHÔNG cần giáo viên điểm danh: buổi đã xếp cho học viên và đã kết thúc thì tự tính là đã học (đủ thời lượng buổi).
    * Buổi đã có điểm danh của học viên này thì bỏ qua ở đây (điểm danh có mặt đã được tính, vắng thì không tính).
    */
   private async sanThoDone(studentId: number) {
+    if (await this.sanThoCanDiemDanh()) return [];   // bật "cần điểm danh": chỉ tính buổi điểm danh có mặt (đã có trong att)
     const now = nowVN();
     const rows = await this.prisma.session.findMany({
       where: { type: 'Thực hành', category: 'san_tho', date: { lte: dateToDb(now.date) }, attendance: { none: { studentId } }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] },

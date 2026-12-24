@@ -172,6 +172,30 @@ describe('C1 + C3: loaiBat đủ mã, bo_qua chuyển sang việc kế tiếp', 
     expect(mine(await jobs(), dang, 'moi_cam_ung')).toHaveLength(0);   // còn đang học lý thuyết: thực hành chưa mở
     await setBat({ moi_cam_ung: false });
   });
+  it('D1–D5: công tắc "Sân thô cần điểm danh": tắt = buổi đã qua tự tính; bật = chỉ tính có mặt, báo nhóm buổi chưa điểm danh; có nhật ký; n8n-rules trả trạng thái', async () => {
+    const c = (await prisma.course.create({ data: { title: 'B (sân thô 2 buổi)', licenseClass: 'B', curriculum: [{ id: 'st', ten: 'Sân thô', loai: 'san_tho', so_luong: 2, don_vi: 'buoi', bat_buoc: false }] as any } })).id;
+    const sid = (await prisma.student.create({ data: { fullName: 'HV Điểm Danh Sân Thô', status: 'Đang học', licenseClass: 'B', courseId: c, phone: '0955000018', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) } } } })).id;
+    const gv = await prisma.staff.create({ data: { fullName: 'Thầy Sân Thô', role: 'giao_vien' } });
+    const ss = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(nowVN().date, -2) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: sid, teacherId: gv.id } });
+    await prisma.sessionParticipant.create({ data: { sessionId: ss.id, studentId: sid, kind: 'participant' } });
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoCanDiemDanh).toBe(false);   // mặc định tắt = như trước
+    expect((await link(sid, 'san_tho')).da_hoc).toBe(1);   // buổi đã qua, chưa điểm danh: vẫn tính
+    await setBat({ san_tho_chua_diem_danh: true });
+    expect((await jobs()).viec.filter((v: any) => v.loai === 'san_tho_chua_diem_danh')).toHaveLength(0);   // tắt công tắc: không báo
+    await admin.put('/api/practice/config').send({ sanThoCanDiemDanh: true }).expect(200);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoCanDiemDanh).toBe(true);
+    expect(await prisma.auditLog.count({ where: { entityTitle: { contains: 'Bật "Sân thô cần điểm danh"' } } })).toBe(1);
+    expect((await link(sid, 'san_tho')).da_hoc).toBe(0);   // bật: chưa điểm danh thì chưa tính
+    const j = (await jobs()).viec.filter((v: any) => v.loai === 'san_tho_chua_diem_danh');
+    expect(j).toHaveLength(1); expect(j[0]).toMatchObject({ doi_tuong: 'nhom', hv_id: '', du_lieu: { so_buoi: 1 } });
+    expect(j[0].du_lieu.tin_nhan).toContain('HV Điểm Danh Sân Thô'); expect(j[0].du_lieu.cac_buoi[0]).toMatchObject({ bat_dau: '08:00', giao_vien: 'Thầy Sân Thô' });
+    await daGui({ request_id: rid(), ma_viec: j[0].ma_viec, kenh: 'nhom', ok: true }).expect(200);
+    expect((await jobs()).viec.filter((v: any) => v.loai === 'san_tho_chua_diem_danh')).toHaveLength(0);   // đã báo hôm nay
+    await prisma.attendance.create({ data: { sessionId: ss.id, studentId: sid, attendanceStatus: 'co_mat', hours: 2 } });
+    expect((await link(sid, 'san_tho')).da_hoc).toBe(1);   // điểm danh có mặt: tính
+    await admin.put('/api/practice/config').send({ sanThoCanDiemDanh: false }).expect(200);
+    await setBat({ san_tho_chua_diem_danh: false });
+  });
   it('tắt hoi_tk_treo_gio thì không còn việc loại đó (dù tkTreoGio bật)', async () => {
     const LINK = 'https://hoc.example.vn/a';
     await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: true, link: LINK, dangDung: 1, chiHoSo: '' }, loaiBat: { hoi_tk_treo_gio: false } }).expect(200);
