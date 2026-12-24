@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Injectable, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, Injectable, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -25,6 +25,16 @@ const LINK_CAT: Partial<Record<BuoiLoai, string>> = { dat: 'duong_truong', san_t
 /** Mục thực hành (khóa của booking.items) được mở lại khi học viên đổi buổi loại này. */
 const LINK_ITEMS: Partial<Record<BuoiLoai, string[]>> = { dat: ['duong_truong'], san_tho: ['san_tho'], sa_hinh: ['sa_hinh'], cam_ung: ['sa_hinh', 'cam_ung'] };
 const LIEN_HE = 'Quý học viên vui lòng liên hệ Trung tâm.';
+/** API A/B: loại buổi n8n gửi → hạng mục đặt lịch (cảm ứng do trung tâm xếp, không tự đặt). */
+const API_CAT: Record<string, string> = { san_tho: 'san_tho', sa_hinh: 'sa_hinh', dat: 'duong_truong' };
+const SLOT_PREFIX: Record<string, string> = { san_tho: 'st', sa_hinh: 'sh', duong_truong: 'dat' };
+const PREFIX_CAT: Record<string, string> = { st: 'san_tho', sh: 'sa_hinh', dat: 'duong_truong' };
+const CAT_LOAI: Record<string, BuoiLoai> = { san_tho: 'san_tho', sa_hinh: 'sa_hinh', duong_truong: 'dat' };
+const KHUNG = ['sang', 'chieu', 'toi'];
+/** Mã khối giờ còn trống: <st|sh|dat>-<yyyymmdd>-<sang|chieu|toi>. */
+const SLOT_ID_RE = /^(st|sh|dat)-(\d{8})-(sang|chieu|toi)$/;
+const isoD = (x: string) => `${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6)}`;
+const msgOf = (e: unknown) => (e instanceof HttpException ? String((e.getResponse() as any)?.message ?? e.message) : String((e as any)?.message ?? e));
 const SYS: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Học viên tự hủy qua Zalo', username: 'n8n', superAdmin: false, modulePermissions: null };
 const vnTs = (date: string, hm: string) => Date.parse(`${date}T${hm}:00+07:00`);
 const vnIso = (ts: number) => new Date(ts + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00';
@@ -134,7 +144,8 @@ export class N8nTuHuyService {
     } catch { return false; }
   }
 
-  private async xuLy(act: 'huy' | 'doi', b: any) {
+  /** Tìm và kiểm tra buổi học viên muốn hủy / đổi (L2, L3, API B): đúng học viên, đúng loại được tự hủy/đổi, hạn giờ, số lượt. */
+  private async timBuoi(act: 'huy' | 'doi', b: any) {
     const verb = act === 'huy' ? 'hủy' : 'đổi', rules = (await this.api.rules()).tuHuyDoi;
     const code = String(b?.ma_buoi ?? '').trim(), m = BUOI_CODE_RE.exec(code);
     if (!m) throw err(400, 'du_lieu_sai', 'ma_buoi không hợp lệ.');
@@ -158,9 +169,12 @@ export class N8nTuHuyService {
       const codeErr = !rules.loaiDuocHuy.includes(loai) ? 'loai_khong_duoc_huy' : found.attendance.length || vnTs(ngay, gio) <= Date.now() ? 'da_dien_ra' : conAct <= 0 ? 'het_luot' : 'qua_han_huy';
       throw err(409, codeErr, ly);
     }
-    const reason = String(b?.ly_do ?? '').trim().slice(0, 300);
-    // Đổi: phải còn buổi trống cùng loại thì mới hủy buổi cũ (không để học viên mất buổi mà không có chỗ chọn lại)
-    if (act === 'doi' && !(await this.coLichTrong(st.id, loai, rules.doiTrongNgay))) throw err(409, 'khong_co_lich_trong', `Hiện chưa còn buổi trống cùng loại trong ${rules.doiTrongNgay} ngày tới nên Trung tâm chưa hủy buổi cũ của Quý học viên. ${LIEN_HE}`);
+    return { verb, rules, code, st, verified, hv, loai, ngay, gio, found };
+  }
+
+  /** Bỏ học viên khỏi buổi cũ (buổi nhóm giữ người còn lại), ghi lượt, rút đề nghị liên quan, nhật ký, báo giáo viên, ghi sheet. */
+  private async boBuoi(act: 'huy' | 'doi', o: Awaited<ReturnType<N8nTuHuyService['timBuoi']>>, b: any, reason: string, gvMsg?: string) {
+    const { verb, code, st, loai, ngay, gio, found } = o;
     let rec;
     try { rec = await this.prisma.studentSelfAction.create({ data: { studentId: st.id, action: act, maBuoi: code, loai, buoiDate: dateToDb(ngay), buoiStart: gio, reason, requestId: String(b?.request_id ?? '').slice(0, 100), source: String(b?.nguon ?? 'zalo').slice(0, 20) } }); }
     catch { throw err(409, 'da_huy', 'Buổi này đã được hủy trước đó.'); }
@@ -190,12 +204,111 @@ export class N8nTuHuyService {
     }
     const label = `${TEN_LOAI[loai]} ${found.startTime}–${found.endTime} ngày ${dmy(ngay)}`;
     await this.audit.log(SYS, 'delete', 'lich-hoc', found.id, `Học viên ${st.fullName} tự ${verb} qua Zalo: ${label}${reason ? ` (${reason})` : ''}`).catch(() => undefined);
-    if (found.teacherId) await this.notify.send('giao_vien', found.teacherId, 'schedule', `Học viên tự ${verb} buổi`, `${st.fullName} đã tự ${act === 'huy' ? 'hủy' : 'đổi lịch (hủy buổi này để chọn buổi mới)'} ${label}${con ? ` (buổi còn ${con} học viên)` : ''}.${reason ? ` Lý do: ${reason}.` : ''}`, `tu-huy-${rec.id}`).catch(() => false);
+    if (found.teacherId) await this.notify.send('giao_vien', found.teacherId, 'schedule', `Học viên tự ${verb} buổi`, gvMsg ?? `${st.fullName} đã tự ${act === 'huy' ? 'hủy' : 'đổi lịch (hủy buổi này để chọn buổi mới)'} ${label}${con ? ` (buổi còn ${con} học viên)` : ''}.${reason ? ` Lý do: ${reason}.` : ''}`, `tu-huy-${rec.id}`).catch(() => false);
     kickSheetSync();
+    emitLich({ suKien: 'huy', studentIds: [st.id], nguon: 'zalo', cu: snapOf(found) });   // gỡ tin lịch cũ của buổi này khỏi hàng đợi (không gửi webhook: n8n đã trả lời học viên)
+    return { label };
+  }
+
+  /**
+   * API A: các khối giờ còn trống (Sáng / Chiều / Tối) học viên được chọn, theo đúng luật trang chọn lịch.
+   * Có `ma_buoi_doi` (+ `zalo_id`): kiểm tra luôn quyền đổi buổi đó (hạn đổi, số lượt) và không tính buổi đó vào số buổi đã xếp.
+   */
+  async buoiTrong(q: any) {
+    const loai = String(q?.loai ?? ''), tu = String(q?.tu_ngay ?? ''), den = String(q?.den_ngay ?? '') || tu, khung = String(q?.khung ?? '');
+    if (!String(q?.hv_id ?? '').trim()) throw err(400, 'du_lieu_sai', 'Cần hv_id.');
+    if (!['san_tho', 'sa_hinh', 'cam_ung', 'dat'].includes(loai)) throw err(400, 'du_lieu_sai', 'loai chỉ nhận san_tho, sa_hinh, cam_ung hoặc dat.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tu) || !/^\d{4}-\d{2}-\d{2}$/.test(den) || den < tu) throw err(400, 'du_lieu_sai', 'tu_ngay, den_ngay phải có dạng YYYY-MM-DD và den_ngay không trước tu_ngay.');
+    if (den > addDays(tu, 9)) throw err(400, 'du_lieu_sai', 'Chỉ tìm tối đa 10 ngày một lần.');
+    if (khung && !KHUNG.includes(khung)) throw err(400, 'du_lieu_sai', 'khung chỉ nhận sang, chieu hoặc toi.');
+    const { st } = await this.resolve({ hv_id: q.hv_id }), hv = hvIdOf(st.id), rules = (await this.api.rules()).tuHuyDoi;
+    const base = { ok: true, hv_id: hv, loai, con_lai_doi: (await this.conLai(st.id, rules)).doi, buoi_trong: [] as any[], ngay_gan_nhat_con_trong: [] as string[] };
+    const no = (ly: string) => ({ ...base, duoc_chon: false, ly_do_khong: ly });
+    if (loai === 'cam_ung') return no(`Buổi cảm ứng do Trung tâm xếp lịch. ${LIEN_HE}`);
+    const cat = API_CAT[loai];
+    let exclude = 0;
+    if (String(q?.ma_buoi_doi ?? '').trim()) {
+      try { const o = await this.timBuoi('doi', { ma_buoi: q.ma_buoi_doi, hv_id: q.hv_id, zalo_id: q.zalo_id }); if (LINK_CAT[o.loai] !== cat) return no('Buổi muốn đổi khác loại với buổi cần tìm.'); exclude = o.found.id; }
+      catch (e) { return no(msgOf(e)); }
+    }
+    const why = await this.sanTho.n8nIneligible(st.id, cat, { excludeSessionId: exclude, allowCat: exclude ? cat : undefined });
+    if (why) return no(why);
+    const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude);
+    const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
+    const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom }));
+    // Ngày gần nhất còn trống (tối đa 3), tính từ tu_ngay, trong khoảng được chọn
+    const gan: string[] = [];
+    if (!buoi.length) for (let d = tu > r.window.from ? tu : r.window.from; d <= r.window.until && gan.length < 3; d = addDays(d, 1)) {
+      if ((await this.sanTho.n8nFreeBlocks(st.id, cat, d, d, '', exclude)).items.length) gan.push(d);
+    }
+    const ly = buoi.length ? '' : r.from > r.until ? `Chỉ chọn được lịch từ ${dmy(r.window.from)} đến ${dmy(r.window.until)}.` : '';
+    return { ...base, duoc_chon: true, ly_do_khong: ly, ...dc, buoi_trong: buoi, ngay_gan_nhat_con_trong: gan };
+  }
+
+  /**
+   * API B: đổi buổi cũ sang một khối giờ, hoặc đặt thêm buổi (không có ma_buoi_cu). NGUYÊN KHỐI: đặt được buổi mới (xếp luôn) mới bỏ buổi cũ;
+   * đặt lỗi thì giữ buổi cũ. Tính 1 lượt đổi. Không gửi webhook xác nhận (n8n nhắn kết quả).
+   */
+  async doiDat(b: any) {
+    const slotId = String(b?.ma_slot_moi ?? '').trim(), m = SLOT_ID_RE.exec(slotId);
+    if (!String(b?.hv_id ?? '').trim()) throw err(400, 'du_lieu_sai', 'Cần hv_id.');
+    if (!m) throw err(400, 'du_lieu_sai', 'ma_slot_moi không hợp lệ (dạng st-20261229-chieu).');
+    const cat = PREFIX_CAT[m[1]], date = isoD(m[2]), part = m[3], cu = String(b?.ma_buoi_cu ?? '').trim();
+    const fail = (ma_loi: string, ly_do: string) => ({ ok: false, ma_loi, ly_do });
+    let o: Awaited<ReturnType<N8nTuHuyService['timBuoi']>> | null = null, st: any;
+    if (cu) {
+      try { o = await this.timBuoi('doi', { ma_buoi: cu, hv_id: b.hv_id, zalo_id: b.zalo_id }); }
+      catch (e) { const c = String((e as any)?.getResponse?.()?.code ?? ''), msg = msgOf(e); return fail(c === 'het_luot' ? 'het_luot_doi' : c === 'qua_han_huy' || c === 'da_dien_ra' ? 'qua_han_doi' : c === 'khong_thay_buoi' || c === 'du_lieu_sai' || c === 'da_huy' ? 'khong_tim_thay' : c || 'khong_duoc_chon', msg); }
+      if (LINK_CAT[o.loai] !== cat) return fail('khong_duoc_chon', 'Buổi mới phải cùng loại với buổi muốn đổi.');
+      st = o.st;
+    } else {
+      const r = await this.resolve({ hv_id: b.hv_id, zalo_id: b.zalo_id }), rules = (await this.api.rules()).tuHuyDoi;
+      if (!this.inScope(rules, hvIdOf(r.st.id))) return fail('khong_duoc_chon', `Tính năng đặt lịch qua tin nhắn chưa áp dụng. ${LIEN_HE}`);
+      if (!r.verified) return fail('khong_duoc_chon', `Trung tâm cần xác minh tài khoản Zalo của Quý học viên trước khi đặt lịch. ${LIEN_HE}`);
+      st = r.st;
+    }
+    const exclude = o?.found.id ?? 0;
+    let placed: any;
+    try { placed = await this.sanTho.n8nPlace(st.id, cat, date, part, { excludeSessionId: exclude, allowCat: o ? cat : undefined }); }
+    catch (e) { const msg = msgOf(e); return fail(/hết chỗ|không còn trống|vừa/i.test(msg) ? 'het_cho' : /trùng/i.test(msg) ? 'trung_lich' : 'khong_duoc_chon', msg); }
+    const sess = placed.sessionId ? await this.prisma.session.findUnique({ where: { id: placed.sessionId }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } } } }) : null;
+    const hv = hvIdOf(st.id), loai = CAT_LOAI[cat];
+    if (o) {
+      const moi = `${TEN_LOAI[loai]} ${placed.start}–${placed.end} ngày ${dmy(date)}`;
+      try { await this.boBuoi('doi', o, b, 'Đổi qua tin nhắn Zalo', `${st.fullName} đã đổi buổi ${TEN_LOAI[o.loai]} ${o.found.startTime}–${o.found.endTime} ngày ${dmy(o.ngay)} sang ${moi} (qua tin nhắn Zalo).`); }
+      catch (e) {   // không bỏ được buổi cũ (vừa điểm danh…): gỡ buổi mới, giữ nguyên buổi cũ
+        if (sess) await this.goHocVien(sess.id, st.id).catch(() => undefined);
+        return fail('khong_duoc_chon', msgOf(e));
+      }
+    }
+    const rules = (await this.api.rules()).tuHuyDoi, con = await this.conLai(st.id, rules);
+    return {
+      ok: true, ket_qua: o ? 'da_doi' : 'da_dat', ma_buoi_cu: cu || undefined,
+      buoi_moi: { ma_buoi: buoiCode(loai, hv, date, placed.start), loai: cat === 'duong_truong' ? 'dat' : cat, ngay: date, bat_dau: placed.start, ket_thuc: placed.end, giao_vien: placed.teacher, xe: placed.vehicle, dia_diem: sess?.location || sess?.class?.location || '', hoc_cung: placed.members > 1 ? placed.members - 1 : 0 },
+      con_lai_doi: con.doi, con_lai_huy: con.huy,
+    };
+  }
+
+  /** Gỡ học viên khỏi một buổi (hoàn tác buổi vừa xếp khi đổi không trọn). */
+  private async goHocVien(sessionId: number, studentId: number) {
+    await this.sessions.withLock(async (tx) => {
+      const cur = await tx.session.findUnique({ where: { id: sessionId }, include: { participants: true } }); if (!cur) return;
+      const members = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...cur.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])].filter((x) => x !== studentId);
+      if (!members.length) await tx.session.delete({ where: { id: cur.id } });
+      else { await tx.sessionParticipant.deleteMany({ where: { sessionId: cur.id, studentId } }); if (cur.studentId === studentId) await tx.session.update({ where: { id: cur.id }, data: { studentId: null } }); }
+    });
+    kickSheetSync();
+  }
+
+  private async xuLy(act: 'huy' | 'doi', b: any) {
+    const o = await this.timBuoi(act, b), { rules, code, st, loai, found } = o;
+    const reason = String(b?.ly_do ?? '').trim().slice(0, 300);
+    // Đổi: phải còn buổi trống cùng loại thì mới hủy buổi cũ (không để học viên mất buổi mà không có chỗ chọn lại)
+    if (act === 'doi' && !(await this.coLichTrong(st.id, loai, rules.doiTrongNgay))) throw err(409, 'khong_co_lich_trong', `Hiện chưa còn buổi trống cùng loại trong ${rules.doiTrongNgay} ngày tới nên Trung tâm chưa hủy buổi cũ của Quý học viên. ${LIEN_HE}`);
+    const { label } = await this.boBuoi(act, o, b, reason);
     // Đổi: mở link chọn lịch cho loại buổi này trong `doiTrongNgay` ngày kể cả khi quy tắc đăng ký đang khóa (học viên đã từng có buổi); hết hạn thì tự đóng lại
     const cat = LINK_CAT[loai];
     if (act === 'doi' && cat) await this.moLinkDoi(st.id, loai, rules.doiTrongNgay, snapOf(found));
-    emitLich({ suKien: 'huy', studentIds: [st.id], nguon: 'zalo', cu: snapOf(found) });   // gỡ tin lịch cũ của buổi này khỏi hàng đợi (không gửi webhook: n8n đã trả lời học viên)
     let link = '', hanLink = '', trangThai = '', ghiChu = '';
     if (cat) { try { const l = await this.sanTho.linkForN8n(st.id, cat, act === 'doi' ? rules.doiTrongNgay : undefined); link = l.url; hanLink = l.han; trangThai = l.state; ghiChu = l.state === 'open' ? '' : l.message; } catch { /* chưa cấu hình website */ } }
     return { ok: true, gui_xac_nhan: (await this.api.rules()).loaiBat.xac_nhan_lich === true, ma_buoi: code, con_lai: await this.conLai(st.id, rules), link_chon_lich: link, han_link: hanLink, trang_thai_link: trangThai, ghi_chu_link: ghiChu, message: act === 'huy' ? `Trung tâm đã hủy buổi ${label} của Quý học viên.` : `Trung tâm đã hủy buổi ${label}.${link && trangThai === 'open' ? ' Quý học viên chọn buổi mới bằng link bên dưới.' : ' Quý học viên vui lòng liên hệ Trung tâm để xếp buổi mới.'}` };
@@ -210,6 +323,14 @@ export class N8nTuHuyController {
   @Get('hoc-vien') tra(@Query('zalo_id') zalo: string, @Query('sdt') sdt: string) { return this.s.tra({ zalo_id: zalo, sdt }); }
   @Post('doi-buoi') async doi(@Body() b: any, @Res({ passthrough: true }) res: any) {
     const r = await this.api.once(b?.request_id, 'doi-buoi', () => this.s.doi(b), 200);
+    res.status(r.status);
+    return r.body;
+  }
+  /** API A: buổi còn trống học viên được chọn. */
+  @Get('lich-hoc/buoi-trong') buoiTrong(@Query() q: any) { return this.s.buoiTrong(q); }
+  /** API B: đổi / đặt vào một khối giờ cụ thể (nguyên khối), chống gửi lặp theo request_id. */
+  @Post('lich-hoc/doi-buoi') async doiDat(@Body() b: any, @Res({ passthrough: true }) res: any) {
+    const r = await this.api.once(b?.request_id, 'lich-hoc-doi-buoi', () => this.s.doiDat(b), 200);
     res.status(r.status);
     return r.body;
   }

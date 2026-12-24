@@ -3317,7 +3317,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
 
   it('cấu hình chỉ quản trị viên sửa; mục sân thô là tự chọn, không tính "còn thiếu bắt buộc"', async () => {
     await sched.put('/api/practice/config').send({ sanThoMax: 3 }).expect(403);
-    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'mo', datCanXongSanTho: true, sanThoCanDiemDanh: false });
+    expect((await admin.put('/api/practice/config').send({ sanThoMax: 3, sanThoDuration: 90 }).expect(200)).body.config).toEqual({ sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'mo', datCanXongSanTho: true, sanThoCanDiemDanh: false, tuanSanTho: { bat: false, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', soNgay: 10 }, tuanDat: { bat: false, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', soNgay: 10 } });
     const me = (await sched.get('/api/practice/queue').expect(200)).body.items.find((x: any) => x.id === X);
     expect(me.needs.map((n: any) => n.loai)).toEqual(['sa_hinh']);
     expect(me.sanTho).toMatchObject({ done: 0, min: 4, max: 6, want: '', open: true });

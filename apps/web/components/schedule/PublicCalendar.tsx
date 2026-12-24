@@ -10,7 +10,7 @@ interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string } | null }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
@@ -28,7 +28,8 @@ const CAT_TEXT: Record<LinkCat, { name: string; Name: string }> = { san_tho: { n
 
 export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { token: string; info: PublicInfo; initialDate?: string; cat?: LinkCat }) {
   const T = CAT_TEXT[cat];
-  const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') ? initialDate! : info.today;
+  const first = info.from && info.from > info.today ? info.from : info.today;   // ngày đầu được chọn
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(initialDate ?? '') && initialDate! >= first ? initialDate! : first;
   const [anchor, setAnchor] = useState(start), [sel, setSel] = useState(start);
   const [events, setEvents] = useState<Ev[]>([]), [loading, setLoading] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const [free, setFree] = useState<Record<string, Slot[]>>({}), [dayErr, setDayErr] = useState(''), [loadingFree, setLoadingFree] = useState(false);
@@ -49,7 +50,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
   }, [api, range]);
   useEffect(() => { void load(); }, [load]);
 
-  const inWindow = (d: string) => d >= info.today && d <= info.until;
+  const inWindow = (d: string) => d >= first && d <= info.until;
   const list = (d: string) => events.filter((e) => e.date === d).sort((a, b) => a.start.localeCompare(b.start));
   const pick = (d: string) => setSel(d);
   const go = (n: number) => { const a = addMonths(anchor, n); setAnchor(a); setSel(a); };
@@ -64,7 +65,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
 
   /** Giờ trống của các ngày đang hiện trên lịch (trong hạn đăng ký): gọi một lần cho cả khoảng. */
   const loadFree = useCallback(async () => {
-    const from = range[0] > info.today ? range[0] : info.today, to = range[1] < info.until ? range[1] : info.until;
+    const from = range[0] > first ? range[0] : first, to = range[1] < info.until ? range[1] : info.until;
     if (from > to) return;
     setLoadingFree(true); setDayErr('');
     try {
@@ -73,7 +74,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
       else setDayErr(j.message || 'Không tải được giờ trống.');
     } catch { setDayErr('Không kết nối được. Vui lòng thử lại.'); }
     setLoadingFree(false);
-  }, [api, range, info.today, info.until]);
+  }, [api, range, first, info.until]);
   useEffect(() => { void loadFree(); }, [loadFree]);
 
   /** Khung giờ còn trống của một ngày; giáo viên do hệ thống tự chọn (buổi ghép nhóm trước, rồi thầy ít buổi hơn). */
@@ -115,7 +116,8 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
       {info.note ? <p className="text-[13px] text-slate-600">{info.note}</p> : null}
       {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
 
-      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
+      {info.tuan ? <p className="mb-1 mt-0 rounded-lg border border-sky-200 bg-sky-50 p-2 text-[13px] text-sky-900">Chọn lịch cho <b>{dmy(info.tuan.tu)} – {dmy(info.tuan.den)}</b>: mỗi tuần tối đa <b>{info.tuan.so_buoi} buổi</b>.</p> : null}
+      {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : capWhy === 'tuan' && info.tuan ? `Bạn đã chọn đủ ${info.tuan.so_buoi} buổi ${T.name} cho tuần ${dmy(info.tuan.tu)}–${dmy(info.tuan.den)} (mỗi tuần tối đa ${info.tuan.so_buoi} buổi). Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo.` : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
       <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : cat === 'duong_truong' ? '; có thể học ghép với một bạn cùng hạng, hai người chia giờ trong buổi' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
@@ -160,7 +162,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
         <strong className="mb-2 block">{weekdayOf(sel)}, {dmy(sel).slice(0, 5)}</strong>
         {list(sel).length ? <ul className="m-0 mb-3 list-none space-y-1.5 p-0">{list(sel).map(row)}</ul> : null}
         {(() => {
-          if (!inWindow(sel)) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Chỉ đăng ký được từ {dmy(info.today)} đến {dmy(info.until)}.</p>;
+          if (!inWindow(sel)) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Chỉ đăng ký được từ {dmy(first)} đến {dmy(info.until)}.</p>;
           if (free[sel] === undefined) return <p className="m-0 text-slate-500">Đang tải giờ trống…</p>;
           const avail = partsOf(sel);
           if (!avail.length) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Ngày này không còn giờ trống, bạn chọn ngày khác (ô viền xanh) nhé.</p>;
