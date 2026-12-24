@@ -29,6 +29,10 @@ describe('API n8n: hàm thuần', () => {
     expect(firstInstallmentPaid(10_000_000, 0, [])).toBe(false);
     expect(firstInstallmentPaid(10_000_000, 1, [])).toBe(true);
     expect(firstInstallmentPaid(2_000_000, 2_000_000, [{ date: '2026-01-01', amount: 9_000_000 }])).toBe(true);
+    // 4t3k: đợt 1 500.000 có hạn, đợt 2 15.000.000 chưa định ngày; đã thu 8.000.000 (nhiều phiếu, nhãn đợt nào cũng được) → đủ đợt 1
+    expect(firstInstallmentPaid(15_500_000, 8_000_000, [{ date: '2026-12-24', amount: 500_000 }, { date: '', amount: 15_000_000 }])).toBe(true);
+    expect(firstInstallmentPaid(15_500_000, 8_000_000, [{ date: '', amount: 15_000_000 }, { date: '2026-12-24', amount: 500_000 }])).toBe(true);
+    expect(firstInstallmentPaid(15_500_000, 400_000, [{ date: '2026-12-24', amount: 500_000 }, { date: '', amount: 15_000_000 }])).toBe(false);
   });
   it('so khóa', () => {
     expect(sameKey('abc', 'abc')).toBe(true);

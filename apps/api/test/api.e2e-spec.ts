@@ -839,6 +839,19 @@ describe('Học viên: lưu hồ sơ theo luồng gốc (thêm/sửa, kiểm tra
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     const ok = await upd({ trang_thai: 'Đang học' }); expect(ok.status).toBe(201);
     const snap = await prisma.student.findUniqueOrThrow({ where: { id } }); expect(snap.curriculumSnapshot).not.toBeNull(); // chốt lộ trình khi bắt đầu học
+    {   // N1/N2: đổi sang khóa khác cùng hạng → lộ trình chốt lại theo khóa mới (km DAT đúng khóa)
+      const c2 = await prisma.course.create({ data: { title: 'Học và thi sát hạch B số sàn (thử)', licenseClass: 'B', curriculum: [{ id: 'dat-san', ten: 'Thực hành đường trường (DAT)', loai: 'duong_truong', so_luong: 810, don_vi: 'km', gio_kem: 20, bat_buoc: true }] as any } });
+      const keepRows = JSON.stringify((snap.curriculumSnapshot as any).rows);
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+      expect((await upd({ trang_thai: 'Đang học', course_id: c2.id })).status).toBe(201);
+      const s2 = await prisma.student.findUniqueOrThrow({ where: { id } });
+      expect(s2.courseId).toBe(c2.id); expect((s2.curriculumSnapshot as any).courseId).toBe(c2.id);
+      expect((s2.curriculumSnapshot as any).rows.find((r: any) => r.loai === 'duong_truong')).toMatchObject({ so_luong: 810, gio_kem: 20 });
+      expect(JSON.stringify((s2.curriculumSnapshot as any).rows)).not.toBe(keepRows);
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+      expect((await upd({ trang_thai: 'Đang học', course_id: snap.courseId })).status).toBe(201);   // trả lại khóa cũ để các bước sau giữ nguyên
+      rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
+    }
     rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     await prisma.student.update({ where: { id }, data: { curriculumSnapshot: { rows: [{ id: 'bb', ten: 'Bắt buộc thử', loai: 'sa_hinh', so_luong: 2, don_vi: 'buoi', bat_buoc: true }] } } }); rev = (await admin.get(`/api/students/${id}/form`)).body.revision;
     const blocked = await upd({ trang_thai: 'Chờ thi' }); expect(blocked.status).toBe(400); expect(blocked.body.message).toBe('Chưa hoàn thành nội dung học: Bắt buộc thử (0/2 buổi)');   // tiến độ vẫn chặn
