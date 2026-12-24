@@ -16,6 +16,7 @@ import { BookingService, SETTINGS } from './booking.service';
 import { DEMO_TOKEN, demoBook, demoBookMany, demoBookParts, demoCalendar, demoDays, demoInfo, demoSlots } from './link-demo';
 
 /** Link công khai: đăng ký sân thô, sa hình (cảm ứng), DAT; ghép rước xe ở ghep-ruoc-public.service.ts. */
+import { WeekCfg, bookingWindow, weekStart, weeksIn } from '../common/week-booking';
 const CAT = 'san_tho';
 /** Các hạng mục đăng ký được bằng link riêng; mỗi hạng mục một trang (san_tho: nhóm tối đa 3; sa_hinh: một kèm một; duong_truong: DAT). Cả ba dùng 3 khối giờ cố định. */
 export const LINK_CATS: Record<string, { label: string; page: string; title: string }> = {
@@ -85,14 +86,16 @@ export class SanThoPublicService {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     if (token === DEMO_TOKEN) return demoInfo(CAT);
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
-    const today = nowVN().date, until = addDays(today, SETTINGS.linkHorizonDays);
+    const today = nowVN().date, win = await this.windowOf(CAT), until = win.until, from = win.from;
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
     if (it.status !== 'open') return closed(String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500));
-    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, until, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), ...(await this.maxPick(u, it)) };
+    const mp = await this.maxPick(u, it), tuan = win.week ? { so_buoi: win.week.soBuoi, tu: from, den: until } : null;
+    if (win.week) { const room = await this.weekRoom(u.entityId, CAT, win.week, from, until); if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
+    return { name: last, state: 'open' as const, message: '', note: String(it.note ?? ''), today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), ...mp };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
@@ -102,6 +105,41 @@ export class SanThoPublicService {
     const pending = await this.prisma.request.count({ where: { studentId: u.entityId, requestType: 'booking', status: 'pending' } });
     const byPending = Math.max(0, MAX_BATCH - pending), n = Math.min(MAX_BATCH, byQuota, byPending);
     return { maxPick: n, maxReason: n > 0 ? '' : byQuota <= byPending ? 'full' : 'pending' };
+  }
+
+  /** Cấu hình chọn theo tuần của loại link (chỉ sân thô và DAT); null = không giới hạn theo tuần. */
+  private async weekCfg(cat: string): Promise<WeekCfg | null> {
+    const c = await this.sessions.practiceConfig(), w = cat === CAT ? c.tuanSanTho : cat === 'duong_truong' ? c.tuanDat : null;
+    return w && w.bat ? w : null;
+  }
+  /** Khoảng ngày được chọn trên link: theo tuần (nếu bật) hoặc như cũ (hôm nay → linkHorizonDays ngày tới). */
+  async windowOf(cat: string, today = nowVN().date): Promise<{ from: string; until: string; week: WeekCfg | null }> {
+    const w = await this.weekCfg(cat);
+    if (!w) return { from: today, until: addDays(today, SETTINGS.linkHorizonDays), week: null };
+    const x = bookingWindow(w, today);
+    return { from: x.from < today ? today : x.from, until: x.until, week: w };
+  }
+  /** Số buổi (đã xếp + đề nghị chờ duyệt) của học viên ở loại `cat` trong tuần bắt đầu `ws` (Thứ 2). */
+  async weekUsed(studentId: number, cat: string, ws: string): Promise<number> {
+    const we = addDays(ws, 6);
+    const n = await this.prisma.session.count({ where: { type: 'Thực hành', category: cat, date: { gte: dateToDb(ws), lte: dateToDb(we) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] } });
+    const reqs = await this.prisma.request.findMany({ where: { studentId, requestType: 'booking', status: 'pending' }, select: { proposedData: true } });
+    const p = reqs.filter((r) => { const d: any = r.proposedData ?? {}; return d.hang_muc === cat && d.kind !== 'cancel' && d.to?.ngay >= ws && d.to?.ngay <= we; }).length;
+    return n + p;
+  }
+  /** Còn chọn được bao nhiêu buổi trong khoảng [from, until] theo giới hạn tuần (cộng các tuần). */
+  async weekRoom(studentId: number, cat: string, w: WeekCfg, from: string, until: string): Promise<number> {
+    let room = 0;
+    for (const ws of weeksIn(from, until)) room += Math.max(0, w.soBuoi - (await this.weekUsed(studentId, cat, ws)));
+    return room;
+  }
+  /** Chặn khi tuần của ngày đó đã đủ số buổi (BE kiểm tra lại, không tin giao diện). */
+  private async assertWeek(studentId: number, cat: string, date: string) {
+    const w = await this.weekCfg(cat); if (!w) return;
+    const win = await this.windowOf(cat);
+    if (date < win.from || date > win.until) throw new BadRequestException(`Chỉ chọn được lịch từ ${dmy(win.from)} đến ${dmy(win.until)}.`);
+    const ws = weekStart(date);
+    if ((await this.weekUsed(studentId, cat, ws)) >= w.soBuoi) throw new BadRequestException(`Tuần ${dmy(ws)}–${dmy(addDays(ws, 6))} bạn đã có đủ ${w.soBuoi} buổi ${LINK_CATS[cat].label} (mỗi tuần tối đa ${w.soBuoi} buổi).`);
   }
 
   private async pendingList(u: AuthUser, cat?: string) {
@@ -129,7 +167,9 @@ export class SanThoPublicService {
 
   /** Mọi khung giờ sân thô còn trống của một ngày, theo đúng quy tắc của học viên đăng nhập (chưa gộp theo giờ). */
   private async rawSlots(u: AuthUser, date: string, CAT: string) {
-    const r: any = await this.booking.slots(u, { date, hang_muc: CAT, blocks: BLOCKS });
+    const win = await this.windowOf(CAT);
+    if (win.week && (date < win.from || date > win.until)) return { slots: [] as any[], message: `Chỉ chọn được lịch từ ${dmy(win.from)} đến ${dmy(win.until)}.`, rows: [] as any[] };
+    const r: any = await this.booking.slots(u, { date, hang_muc: CAT, blocks: BLOCKS, until: win.until });
     return { slots: (r.slots ?? []) as any[], message: String(r.message ?? ''), rows: (r.rows ?? []) as any[] };
   }
 
@@ -164,8 +204,8 @@ export class SanThoPublicService {
   async days(token: string, catIn: unknown, from: string, to?: string) {
     const CAT = this.catOf(catIn);
     if (token === DEMO_TOKEN) return demoDays(CAT, from, to);
-    const u = await this.userOf(token), today = nowVN().date, until = addDays(today, SETTINGS.linkHorizonDays);
-    const start = isDate(from) && from >= today ? from : today;
+    const u = await this.userOf(token), today = nowVN().date, win = await this.windowOf(CAT), until = win.until;
+    const start = isDate(from) && from >= win.from ? from : win.from;
     const dates: string[] = [];
     const cap = isDate(to ?? '') && to! >= start ? MAX_DAYS_RANGE : DAYS_PER_PAGE, last = isDate(to ?? '') && to! >= start ? (to! < until ? to! : until) : until;
     for (let d = start; d <= last && dates.length < cap; d = addDays(d, 1)) dates.push(d);
@@ -191,6 +231,7 @@ export class SanThoPublicService {
     const raw = await this.rawSlots(u, date, CAT);
     if (!raw.slots.some((x) => `${x.teacher}|${x.vehicle}|${x.date}|${x.start}|${x.end}` === slot)) throw new BadRequestException('Khung giờ này không còn trống. Vui lòng chọn giờ khác.');
     if ((await this.pendingList(u, CAT)).some((x) => x.date === date && x.start === start)) throw new BadRequestException('Bạn đã gửi đề nghị cho khung giờ này, đang chờ duyệt.');
+    await this.assertWeek(u.entityId, CAT, date);
     try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: `Đăng ký ${L} qua liên kết riêng` }, { maxPending: MAX_BATCH }); }
     catch (e: any) { if (e instanceof ForbiddenException) throw new BadRequestException(e.message); throw e; }
     await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký ${L} qua liên kết: ${dmy(date)} ${start}`).catch(() => undefined);
@@ -250,6 +291,7 @@ export class SanThoPublicService {
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
   private async placePart(u: AuthUser, key: string, date: string, part: string, auto: boolean, CAT: string) {
+    await this.assertWeek(u.entityId, CAT, date);
     const L = LINK_CATS[CAT].label, pending = await this.pendingList(u, CAT);
     let lastMsg = 'Buổi này đã hết giờ trống.';
     for (let round = 0; round < 3; round++) {
@@ -305,8 +347,10 @@ export class SanThoPublicService {
   /** Cho nhân viên: link của một học viên. */
   /** Cho n8n (API 4): link + tình trạng đăng ký sân thô của học viên, cùng điều kiện với trang công khai. */
   async linkForN8n(studentId: number, catIn: unknown = CAT, days?: number) {
-    const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
-    const { token, exp } = makeSanThoToken(studentId, jwtSecret(), Date.now(), days);
+    const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label, win = await this.windowOf(CAT);
+    // Chọn theo tuần: link còn hạn tới hết ngày cuối của khoảng được chọn (link mời Thứ 6 dùng được cả tuần sau)
+    const linkDays = win.week ? Math.max(days ?? 0, daysBetween(nowVN().date, win.until) + 1) : days;
+    const { token, exp } = makeSanThoToken(studentId, jwtSecret(), Date.now(), linkDays || undefined);
     const origin = String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '');
     if (!origin) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
     const r = await this.booking.items(studentId);

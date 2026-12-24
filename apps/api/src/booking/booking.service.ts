@@ -172,9 +172,9 @@ export class BookingService {
   }
 
   /** Bảng giờ theo giáo viên cho 1 ngày: mỗi ô còn trống hoặc lý do không chọn được. source > 0: đổi giờ buổi đó. */
-  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string; blocks?: { start: string; end: string }[] }) {
+  async slots(u: AuthUser, q: { date: string; duration?: string; source?: string; hang_muc?: string; blocks?: { start: string; end: string }[]; until?: string }) {
     const studentId = u.entityId; const source = Number(q.source ?? 0);
-    const today = nowVN().date, days = q.blocks ? SETTINGS.linkHorizonDays : SETTINGS.horizonDays, until = addDays(today, days);   // blocks = link riêng: xếp trước ít ngày hơn ứng dụng
+    const today = nowVN().date, days = q.blocks ? SETTINGS.linkHorizonDays : SETTINGS.horizonDays, until = q.blocks && q.until && isDate(q.until) && q.until <= addDays(today, SETTINGS.horizonDays) ? q.until : addDays(today, days);   // link chọn theo tuần: tới hết tuần được chọn   // blocks = link riêng: xếp trước ít ngày hơn ứng dụng
     if (!isDate(q.date) || q.date < today || q.date > until) return { teachers: [], rows: [], slots: [], message: `Chỉ chọn được trong ${days} ngày tới.` };
     let duration = Number(q.duration ?? 0); let cur: any = null;
     if (source) {

@@ -1,8 +1,9 @@
-# BE trả lời: sân thô từ tuần học thứ 2 và công tắc điểm danh sân thô (24/12/2026)
+# BE trả lời: sân thô từ tuần học thứ 2, công tắc điểm danh sân thô, chọn lịch theo tuần (24/12/2026)
 
 Trả lời hai yêu cầu:
 - `YEU-CAU-BE-SAN-THO-THEO-TUAN-2-24-12-2026`, mục S1–S8: **đã lên production** (PR #283, #285).
-- `YEU-CAU-BE-CONG-TAC-DIEM-DANH-SAN-THO-24-12-2026`, mục D1–D5: xem phần D bên dưới.
+- `YEU-CAU-BE-CONG-TAC-DIEM-DANH-SAN-THO-24-12-2026`, mục D1–D5: **đã lên production** (PR #287).
+- Chọn lịch sân thô / DAT **theo tuần** (trung tâm yêu cầu, cấu hình riêng sân thô và DAT): xem phần E.
 
 ## Vì sao n8n không thấy `moi_san_tho` cho 4t3l
 
@@ -47,6 +48,54 @@ Báo đã gửi bằng API 2 (`kenh: "nhom"`, `ok: true`) thì hôm đó không 
 
 **Sa hình, cảm ứng, DAT:** giữ như cũ (theo điểm danh / báo cáo của giáo viên), không thêm công tắc chung. Các mục này cần số giờ, km thật do giáo viên ghi, nên không tự tính được như sân thô.
 
+## Phần E: chọn lịch theo tuần (sân thô và DAT cấu hình riêng)
+
+**Mặc định TẮT cho cả hai:** khi chưa bật, mọi thứ chạy như cũ. Trung tâm bật ở **Cài đặt → Xếp lịch và tích hợp → Quy tắc xếp lịch → "Chọn lịch theo tuần (link học viên tự đặt)"**.
+
+### E1. Cài đặt (riêng cho Sân thô và DAT)
+
+| Cài đặt | Giá trị | Mặc định |
+|---|---|---|
+| Chọn lịch theo tuần | Bật / Tắt | Tắt |
+| Tối đa buổi mỗi tuần | 1–7 | 1 |
+| Gửi tin mời chọn lịch vào | Tick một hoặc nhiều thứ (T2 … CN) | Thứ 6 |
+| Lịch hiển thị trên trang chọn | Chỉ tuần sau / Tuần này và tuần sau / Số ngày tới (7, 10, 14, 21, 30) | Chỉ tuần sau |
+
+Tuần tính từ **Thứ 2 → Chủ nhật**. Một "buổi" là một khối giờ (Sáng 7h30–11h / Chiều 13h–17h / Tối 17h30–20h30), như trước.
+
+### E2. Trang chọn lịch (link)
+
+- Chỉ hiện các ngày trong khoảng "Lịch hiển thị". Ví dụ "Chỉ tuần sau", mở link ngày Thứ 6 25/12 thì hiện **28/12 – 03/01**. Trang ghi rõ: "Chọn lịch cho 28/12 – 03/01: mỗi tuần tối đa N buổi".
+- Mỗi tuần chọn tối đa **N buổi**, tính cả buổi **đã xếp** và buổi **đang chờ duyệt**. BE **kiểm tra lại khi lưu**: chọn quá thì buổi đó báo *"Tuần dd/mm–dd/mm bạn đã có đủ N buổi … (mỗi tuần tối đa N buổi)"*, các buổi hợp lệ vẫn được nhận.
+- Chọn đủ thì trang báo *"Bạn đã chọn đủ N buổi … cho tuần …. Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo."*
+- **Hạn link:** tới hết ngày cuối của khoảng được chọn (link mời Thứ 6 dùng được hết tuần sau), không còn cố định 7 ngày.
+- Hủy buổi (L2) thì tuần đó trống lại một chỗ, chọn lại được trên link. Đổi buổi (L3) chọn buổi mới trên link nên cũng theo giới hạn tuần.
+
+### E3. Tin mời trong API 1 (`moi_san_tho`, `moi_dat`)
+
+- Khi bật: chỉ có việc mời **vào các thứ đã tick**, và chỉ khi khoảng được chọn **còn chỗ** (tuần sau chưa đủ N buổi). Ngày khác thì không có việc mời.
+- Nhắc lại: mỗi tuần một lần vào ngày mời (thay cho 3 ngày một lần). "Tối đa 5 lần" nay tương ứng **5 tuần liên tiếp** không chọn thì dừng mời.
+- `du_lieu` **thêm** 3 trường (chỉ khi bật; không đổi trường cũ):
+
+| Trường | Ý nghĩa |
+|---|---|
+| `tuan_tu` | Ngày đầu được chọn (YYYY-MM-DD), ví dụ Thứ 2 tuần sau |
+| `tuan_den` | Ngày cuối được chọn, ví dụ Chủ nhật tuần sau |
+| `so_buoi_toi_da_tuan` | Số buổi tối đa mỗi tuần |
+
+➜ n8n soạn câu kiểu: "Mời bạn chọn lịch học **sân thô tuần sau (dd/mm – dd/mm)**, mỗi tuần **N buổi**. Link: …".
+
+### E4. Giữ nguyên
+
+- Điều kiện mở link: sân thô từ tuần học thứ 2 (hoặc học sớm); DAT khi xong lý thuyết, xong sân thô (nếu có đăng ký), đủ 120 giờ.
+- DAT ghép tối đa 2 người; buổi tối chỉ thầy dạy tối; tối đa học viên mỗi buổi sân thô.
+- **Nhân viên** xếp tay, Xếp trọn gói, tự đề xuất: **không bị giới hạn theo tuần** (để xếp bù, xếp gấp trước ngày thi).
+- Sa hình, cảm ứng: không đổi.
+
+### E5. Lưu ý thời gian khóa học
+
+1 buổi/tuần làm khóa dài hơn. Ví dụ B số sàn: sân thô 6 tuần; DAT 20 giờ khoảng 6 buổi nếu học một mình, khoảng 12 buổi nếu ghép 2 người. Nên cài sân thô và DAT khác nhau, ví dụ sân thô 1, DAT 2 buổi/tuần.
+
 ## Kiểm thử
 
 - e2e: khóa sân thô 2–3 buổi, học viên đã học 2 buổi (đủ tối thiểu) → chưa hỏi 120 giờ; học đủ 3 → hỏi 120 giờ. Tin mời sân thô ghi `can` = 3.
@@ -55,9 +104,13 @@ Báo đã gửi bằng API 2 (`kenh: "nhom"`, `ok: true`) thì hôm đó không 
 - S6 (tự đề xuất lịch) chưa có kiểm thử tự động: việc này cần dựng đủ thầy, xe, lịch trống. Đã kiểm tra lại code.
 - Toàn bộ unit và e2e đạt.
 
+- e2e (E): bật chọn theo tuần cho DAT → trang chỉ hiện tuần sau, `maxPick` = 1; chọn 2 buổi cùng tuần thì nhận 1, buổi thứ 2 báo "đã có đủ 1 buổi"; đủ thì `maxReason` = `tuan`; tắt lại như cũ. API 1: bật cho sân thô → `moi_san_tho` chỉ có vào thứ đã tick, có `tuan_tu`, `tuan_den`, `so_buoi_toi_da_tuan`; thứ khác không có; tắt lại như cũ.
+- Unit (E): tính thứ, đầu tuần, khoảng hiển thị, chuẩn hóa cấu hình.
+
 ## n8n thử lại với 4t3l
 
 1. Trang sân thô của 4t3l (lấy link qua API 4, `cat=san_tho`): mở, chọn được buổi từ hôm nay.
 2. API 1 `ngay=2027-01-03`: có `moi_san_tho` cho 4t3l.
 3. Sau khi 4t3l học đủ 6 buổi sân thô (ngày thật): 15 ngày sau có `hoi_treo_gio`.
 4. Công tắc điểm danh: đọc `sanThoCanDiemDanh` ở `GET /api/n8n-rules`. Muốn nhận tin báo nhóm thì trung tâm bật cả công tắc "Sân thô cần điểm danh" và loại việc `san_tho_chua_diem_danh`.
+5. Chọn lịch theo tuần: khi trung tâm bật, đọc `tuan_tu`, `tuan_den`, `so_buoi_toi_da_tuan` trong `du_lieu` của `moi_san_tho` / `moi_dat` để soạn tin; tin mời chỉ có vào thứ đã cài.

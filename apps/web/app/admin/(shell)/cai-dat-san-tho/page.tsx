@@ -29,6 +29,23 @@ const GROUPS: { title: string; tabs: (readonly [string, string])[] }[] = [
 const TABS = GROUPS.flatMap((g) => g.tabs);
 const group = 'rounded-lg border border-slate-200 p-3';
 const legend = 'px-1 text-[13px] font-extrabold uppercase text-brand';
+type Tuan = { bat: boolean; soBuoi: number; ngayMoi: number[]; hienThi: 'tuan_sau' | 'tuan_nay_va_sau' | 'n_ngay'; soNgay: number };
+const TUAN0: Tuan = { bat: false, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', soNgay: 10 };
+const THU: [number, string][] = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [7, 'CN']];
+/** Nhóm cài đặt "chọn lịch theo tuần" cho một loại link (sân thô / DAT). */
+function TuanFields({ k, label, t, admin, sel, check, box }: { k: string; label: string; t: Tuan; admin: boolean; sel: string; check: string; box: string }) {
+  return (
+    <div className="grid gap-2 rounded-lg border border-slate-200 p-3">
+      <label className={check}><input type="checkbox" name={`${k}_bat`} value="1" defaultChecked={t.bat} disabled={!admin} className={box} />{label}: chọn lịch theo tuần</label>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid w-fit gap-1 font-bold text-slate-700">Tối đa buổi mỗi tuần<select name={`${k}_soBuoi`} defaultValue={t.soBuoi} disabled={!admin} className={`${sel} font-normal`}>{[1, 2, 3, 4, 5, 6, 7].map((n) => <option key={n} value={n}>{n} buổi</option>)}</select></label>
+        <label className="grid w-fit gap-1 font-bold text-slate-700">Lịch hiển thị trên trang chọn<select name={`${k}_hienThi`} defaultValue={t.hienThi} disabled={!admin} className={`${sel} font-normal`}><option value="tuan_sau">Chỉ tuần sau</option><option value="tuan_nay_va_sau">Tuần này và tuần sau</option><option value="n_ngay">Số ngày tới</option></select></label>
+        <label className="grid w-fit gap-1 font-bold text-slate-700">Số ngày tới (khi chọn "Số ngày tới")<select name={`${k}_soNgay`} defaultValue={t.soNgay} disabled={!admin} className={`${sel} font-normal`}>{[7, 10, 14, 21, 30].map((n) => <option key={n} value={n}>{n} ngày</option>)}</select></label>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-[13px]"><span className="font-bold text-slate-700">Gửi tin mời chọn lịch vào:</span>{THU.map(([n, l]) => <label key={n} className="flex items-center gap-1"><input type="checkbox" name={`${k}_ngayMoi`} value={n} defaultChecked={t.ngayMoi.includes(n)} disabled={!admin} className={box} />{l}</label>)}</div>
+    </div>
+  );
+}
 const check = 'flex items-start gap-2 font-bold text-slate-700';
 const box = 'mt-0.5 size-4 shrink-0 accent-brand';
 
@@ -37,7 +54,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
   if (!isAdmin(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên được đổi cấu hình sân thô.', type: 'error' }));
   // Google trả về sau khi kết nối (?oauth=…) thì mở đúng tab sheet lịch học
   const tab = TABS.find(([k]) => k === searchParams.tab)?.[0] ?? (searchParams.oauth ? 'google' : 'quy-tac');
-  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number; chuaCoLichLyThuyet?: string; datCanXongSanTho?: boolean; sanThoCanDiemDanh?: boolean }>('/practice/config');
+  const r = await api<{ sanThoMax: number; sanThoDuration: number; sanThoAuto?: boolean; sanThoPropose?: boolean; sanThoProposeDays?: number; earlyDat?: boolean; sanThoLinkAuto?: boolean; datMax?: number; chuaCoLichLyThuyet?: string; datCanXongSanTho?: boolean; sanThoCanDiemDanh?: boolean; tuanSanTho?: Tuan; tuanDat?: Tuan }>('/practice/config');
   const c = r.data ?? { sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false }, admin = true;
   return (
     <>
@@ -83,6 +100,14 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
                 <label className={check}><input type="checkbox" name="earlyDat" value="1" defaultChecked={!!c.earlyDat} disabled={!admin} className={box} />Cho học viên học sớm (chưa xong lý thuyết) được xếp cả DAT (nhân viên xếp lịch; link học viên vẫn chờ xong lý thuyết)</label>
                 <label className={check}><input type="checkbox" name="datCanXongSanTho" value="1" defaultChecked={c.datCanXongSanTho !== false} disabled={!admin} className={box} />Link DAT chỉ mở khi học viên có đăng ký sân thô đã học xong sân thô</label>
                 <label className="grid w-fit gap-1 font-bold text-slate-700">Hồ sơ chưa có lịch lý thuyết trong hệ thống<select name="chuaCoLichLyThuyet" defaultValue={c.chuaCoLichLyThuyet === 'mo' ? 'mo' : 'dong'} disabled={!admin} className={`${sel} font-normal`}><option value="dong">Chưa mở link thực hành (khuyến nghị)</option><option value="mo">Vẫn mở như trước</option></select></label>
+              </div>
+            </fieldset>
+            <fieldset className={group}>
+              <legend className={legend}>Chọn lịch theo tuần (link học viên tự đặt)</legend>
+              <p className="mb-2 mt-0 text-xs text-slate-500">Bật cho loại nào thì trang chọn lịch của loại đó chỉ hiện các ngày theo "Lịch hiển thị", mỗi tuần (Thứ 2 → Chủ nhật) chọn tối đa số buổi đã cài (tính cả buổi đã xếp và buổi đang chờ duyệt), và tin mời chọn lịch (n8n) chỉ gửi vào các thứ đã tick. Điều kiện cũ vẫn giữ (xong lý thuyết / học sớm, xong sân thô mới mở DAT…). Nhân viên xếp tay, Xếp trọn gói không bị giới hạn. Tắt = như trước.</p>
+              <div className="grid gap-3">
+                <TuanFields k="tuanSanTho" label="Sân thô" t={c.tuanSanTho ?? TUAN0} admin={admin} sel={sel} check={check} box={box} />
+                <TuanFields k="tuanDat" label="DAT" t={c.tuanDat ?? TUAN0} admin={admin} sel={sel} check={check} box={box} />
               </div>
             </fieldset>
             {admin ? <div><Button type="submit">Lưu quy tắc</Button></div> : null}
