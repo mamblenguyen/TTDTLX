@@ -159,6 +159,19 @@ describe('C1 + C3: loaiBat đủ mã, bo_qua chuyển sang việc kế tiếp', 
     expect(mine(await jobs(), ids.sh)).toHaveLength(0);   // sa hình đang bị bỏ qua, cảm ứng đang tắt
     await setBat({ moi_sa_hinh: false });
   });
+  it('K2: khóa nâng hạng (không sa hình) có cảm ứng → mời cảm ứng khi đã được học thực hành; link trống; khóa chưa mở thực hành thì không mời', async () => {
+    const c = (await prisma.course.create({ data: { title: 'Nâng hạng B lên C (thử)', licenseClass: 'C', curriculum: [
+      { id: 'dt-b', ten: 'DAT', loai: 'duong_truong', so_luong: 210, don_vi: 'km', bat_buoc: true, ap_dung_tu: ['B'] },
+      { id: 'cu', ten: 'Cảm ứng', loai: 'cam_ung', so_luong: 2, don_vi: 'gio', bat_buoc: true },
+    ] as any } })).id;
+    const done = (await prisma.student.create({ data: { fullName: 'HV Nâng Hạng Xong LT', status: 'Đang học', licenseClass: 'C', currentLicense: 'B', courseId: c, phone: '0955000016', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) } } } })).id;
+    const dang = (await prisma.student.create({ data: { fullName: 'HV Nâng Hạng Đang LT', status: 'Đang học', licenseClass: 'C', currentLicense: 'B', courseId: c, phone: '0955000017', data: { theory: { endDate: addDays(nowVN().date, 20), startDate: addDays(nowVN().date, -5) } } } })).id;
+    await setBat({ moi_cam_ung: true });
+    const a = mine(await jobs(), done, 'moi_cam_ung');
+    expect(a).toHaveLength(1); expect(a[0].du_lieu).toMatchObject({ gio_da_hoc: 0, gio_can: 2, link: '' });
+    expect(mine(await jobs(), dang, 'moi_cam_ung')).toHaveLength(0);   // còn đang học lý thuyết: thực hành chưa mở
+    await setBat({ moi_cam_ung: false });
+  });
   it('tắt hoi_tk_treo_gio thì không còn việc loại đó (dù tkTreoGio bật)', async () => {
     const LINK = 'https://hoc.example.vn/a';
     await admin.put('/api/n8n-rules').send({ tkTreoGio: { enabled: true, link: LINK, dangDung: 1, chiHoSo: '' }, loaiBat: { hoi_tk_treo_gio: false } }).expect(200);

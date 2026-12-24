@@ -57,8 +57,13 @@ export class N8nExtraService {
   async camUng(studentId: number, items: { row: { loai: string; so_luong: number }; value: number; ok: boolean }[]) {
     const it = items.find((p) => p.row.loai === 'cam_ung');
     if (!it || it.ok) return null;
-    const st = await this.booking.items(studentId), sh = (st.items as Record<string, any>).sa_hinh, l = await this.sanTho.linkForN8n(studentId, 'sa_hinh');
-    return { open: !st.error && !!sh && sh.status !== 'locked', gioDaHoc: Math.round(it.value * 100) / 100, gioCan: Number(it.row.so_luong), url: l.url, han: l.han };
+    const st = await this.booking.items(studentId), bk = st.items as Record<string, any>, sh = bk.sa_hinh;
+    const base = { gioDaHoc: Math.round(it.value * 100) / 100, gioCan: Number(it.row.so_luong) };
+    if (sh) { const l = await this.sanTho.linkForN8n(studentId, 'sa_hinh'); return { ...base, open: !st.error && sh.status !== 'locked', url: l.url, han: l.han }; }
+    // Khóa không có sa hình (nâng hạng, bằng C…): cảm ứng do nhân viên xếp buổi mô phỏng. Mời khi học viên đã được học thực hành
+    // (có mục thực hành không bị khóa, vd. DAT đã mở); không có trang tự đăng ký nên link trống, tin ghi "liên hệ trung tâm".
+    const open = !st.error && Object.values(bk).some((x: any) => x && x.status !== 'locked');
+    return { ...base, open, url: '', han: '' };
   }
 
   /** Học viên đã được `classReminder` gửi thông báo đẩy thành công cho các buổi này: Map<mã buổi, tập mã học viên>. */
