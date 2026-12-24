@@ -65,8 +65,8 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
               <legend className={legend}>Tự xếp và đề xuất sân thô</legend>
               <div className="grid gap-2">
                 <label className={check}><input type="checkbox" name="sanThoAuto" value="1" defaultChecked={!!c.sanThoAuto} disabled={!admin} className={box} />Tự xếp sân thô cho mọi học viên</label>
-                <label className={check}><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className={box} />Tự đề xuất sân thô khi học viên xong lý thuyết (Sắp lịch duyệt)</label>
-                <label className="grid w-fit gap-1 font-bold text-slate-700">Bắt đầu sau khi xong lý thuyết<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
+                <label className={check}><input type="checkbox" name="sanThoPropose" value="1" defaultChecked={c.sanThoPropose !== false} disabled={!admin} className={box} />Tự đề xuất sân thô từ tuần học thứ 2 (buổi lý thuyết đầu + số ngày "học sớm" ở Lịch lý thuyết), hoặc khi học viên xong lý thuyết (Sắp lịch duyệt)</label>
+                <label className="grid w-fit gap-1 font-bold text-slate-700">Học viên đã xong lý thuyết: bắt đầu sau<select name="sanThoProposeDays" defaultValue={c.sanThoProposeDays ?? 2} disabled={!admin} className={`${sel} font-normal`}>{[0, 1, 2, 3, 4, 5, 7].map((n) => <option key={n} value={n}>{n === 0 ? 'Ngay hôm sau' : `${n} ngày`}</option>)}</select></label>
               </div>
             </fieldset>
             <fieldset className={group}>
