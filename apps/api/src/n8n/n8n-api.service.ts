@@ -347,8 +347,8 @@ export class N8nApiService {
       // Việc mới (mặc định tắt): chỉ tra cứu khi đã bật và đến hạn nhắc.
       if (bat('bo_sung_ho_so') && due(hh, 'bo_sung_ho_so', ngay, rules) > 0) facts.boSung = await this.extra.boSung(st.id);
       if (bat('kham_suc_khoe_het_han') && due(hh, 'kham_suc_khoe_het_han', ngay, rules) > 0) facts.khamHan = this.extra.khamHan(st, ngay, rules.docWarnDays);
-      if (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh')) {
-        // Sa hình chỉ mời khi đã xong sân thô (đủ số buổi tối đa). Không chặn khi: khóa không có sân thô, học viên báo không học sân thô,
+      if ((bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh')) || (bat('moi_cam_ung') && due(hh, 'moi_cam_ung', ngay, rules) > 0)) {
+        // Sa hình và cảm ứng sa hình chỉ mời khi đã xong sân thô (đủ số buổi tối đa). Không chặn khi: khóa không có sân thô, học viên báo không học sân thô,
         // hoặc đã mời sân thô đủ số lần mà học viên không đăng ký (tránh kẹt mãi).
         const prSh = await this.progress.forStudent(st.id), stRows = prSh?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
         const xongSt = stRows.every((x) => x.value + 1e-4 >= Math.max(Number(x.row.so_luong) || 0, Number((x.row as any).toi_da) || 0));

@@ -247,6 +247,7 @@ export class N8nTuHuyService {
       const w0 = r.tuanDu[0], ten = TEN_LOAI[CAT_LOAI[cat]].toLowerCase();
       return { ...base, ...dc, duoc_chon: false, ma_ly_do: 'tuan_du', ly_do_khong: `Tuần ${dmy(w0)} – ${dmy(addDays(w0, 6))} Quý học viên đã có đủ ${r.window.week.soBuoi} buổi ${ten} (mỗi tuần tối đa ${r.window.week.soBuoi} buổi).` };
     }
+    if (!buoi.length && r.from > r.until) return { ...base, ...dc, duoc_chon: false, ma_ly_do: 'ngoai_khoang', ly_do_khong: ly, ngay_gan_nhat_con_trong: gan };   // ngày hỏi nằm ngoài khoảng được chọn
     return { ...base, duoc_chon: true, ly_do_khong: ly, ...dc, buoi_trong: buoi, ngay_gan_nhat_con_trong: gan };
   }
 

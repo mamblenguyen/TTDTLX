@@ -328,6 +328,8 @@ describe('Chọn theo tuần + đổi qua tin nhắn (bổ sung 2.4, 2.5)', () =
     await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
     const dat = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${ws}&den_ngay=${addDays(ws, 6)}`).expect(200)).body;
     expect(dat).toMatchObject({ duoc_chon: false, ma_ly_do: 'tuan_du' }); expect(dat.ly_do_khong).toMatch(/đã có đủ 1 buổi dat/i);
+    const ngoai = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${addDays(ws, 21)}&den_ngay=${addDays(ws, 22)}`).expect(200)).body;   // ngày hỏi ngoài khoảng mời
+    expect(ngoai).toMatchObject({ duoc_chon: false, ma_ly_do: 'ngoai_khoang', buoi_trong: [] }); expect(ngoai.ly_do_khong).toMatch(/Chỉ chọn được lịch từ/);
     const doi = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${ws}&den_ngay=${addDays(ws, 6)}&ma_buoi_doi=${sess.w1.code}&zalo_id=${ZW}`).expect(200)).body;
     expect(doi.duoc_chon).toBe(true);
     const cand = doi.buoi_trong.find((x: any) => x.ngay !== t3 && x.ngay !== t5);
