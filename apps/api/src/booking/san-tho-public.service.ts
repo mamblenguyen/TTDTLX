@@ -94,9 +94,9 @@ export class SanThoPublicService {
     if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
     if (it.status !== 'open') return closed(String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500));
     const mp = await this.maxPick(u, it), tuan = win.week ? { so_buoi: win.week.soBuoi, tu: from, den: until, mot_ngay: win.week.moiNgay1, ngay_moi: win.week.ngayMoi.map((n) => THU_LABEL[n]).join(', ') } : null;
-    if (win.week) { let room = await this.weekRoom(u.entityId, CAT, win.week, from, until); if (!room && (await this.doiTuOf(u.entityId, CAT))) room = 1; if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
+    if (win.week) { let room = await this.weekRoom(u.entityId, CAT, win.week, from, until); const dt = await this.doiTuOf(u.entityId, CAT); if (!room && dt && weeksIn(from, until).includes(weekStart(dt))) room = 1; /* đổi buổi (L3) sang ngày khác CÙNG tuần với buổi cũ: vẫn chọn được 1 buổi */ if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
     // Tuần đã đủ: tiến độ khóa ghi riêng (không để "còn đăng ký thêm được N buổi" như thể chọn được ngay)
-    const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '')}` : String(it.note ?? '');
+    const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('CÒN ĐĂNG KÝ THÊM ĐƯỢC', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
     return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), ...mp };
   }
 

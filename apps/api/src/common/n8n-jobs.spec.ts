@@ -172,5 +172,8 @@ describe('mời sa hình chỉ khi đã xong sân thô', () => {
     expect(pickStudentJob({ ...f, sanThoChuaXong: true }, '2027-01-10', {})).toBeNull();
     expect(pickStudentJob({ ...f, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
     expect(pickStudentJob(f, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
+    const c: any = { ...f, saHinh: null, camUng: { open: true, gioDaHoc: 0, gioCan: 2 } };   // cảm ứng sa hình: cùng điều kiện
+    expect(pickStudentJob({ ...c, sanThoChuaXong: true }, '2027-01-10', {})).toBeNull();
+    expect(pickStudentJob({ ...c, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_cam_ung', lan: 1 });
   });
 });
