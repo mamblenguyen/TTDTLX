@@ -37,6 +37,9 @@ import { Put } from '@nestjs/common';
 import { ACTIVE_FOR_TRAINING } from '../common/constants';
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 
+/** Hồ sơ chưa vào học (chưa chuyển "Đang học"): đã đóng đủ đợt 1 thì vẫn được mời / đăng ký lý thuyết và nhắc buổi lý thuyết (T1). */
+const PRE_STUDY = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'];
+const preStudy = (st: { status: string }) => PRE_STUDY.includes(st.status);
 const SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'n8n (Zalo)', username: 'n8n', superAdmin: false, modulePermissions: null };
 export const err = (status: number, code: string, message: string, extra: Record<string, unknown> = {}) => new HttpException({ message, code, ...extra }, status);
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? s.data : {});
@@ -160,14 +163,14 @@ export class N8nApiService {
    */
   /**
    * Zalo ID đang gắn hồ sơ khác: còn được chuyển sang hồ sơ `st` không?
-   * Được khi hồ sơ cũ đã bị xóa, hoặc đang Lưu trữ/Nghỉ và có cùng 9 số cuối SĐT với hồ sơ mới. Hồ sơ cũ đang hoạt động thì không.
+   * Được khi hồ sơ cũ đã bị xóa, hoặc đang Lưu trữ/Nghỉ/Đã thi đạt/Đã cấp GPLX (học viên học nâng hạng) và có cùng 9 số cuối SĐT với hồ sơ mới. Hồ sơ cũ đang hoạt động thì không.
    */
   private async zaloTransferable(ownerId: number, st: { id: number; phone: string | null }): Promise<{ ok: boolean; why: string }> {
     if (!ownerId || ownerId === st.id) return { ok: true, why: '' };
     const old = await this.prisma.student.findUnique({ where: { id: ownerId }, select: { id: true, status: true, phone: true, profileCode: true } });
     if (!old) return { ok: true, why: `hồ sơ cũ #${ownerId} đã bị xóa` };
     const last9 = (p: string | null) => String(p ?? '').replace(/\D/g, '').slice(-9);
-    if (['Lưu trữ', 'Nghỉ'].includes(old.status) && last9(old.phone).length === 9 && last9(old.phone) === last9(st.phone)) return { ok: true, why: `hồ sơ cũ ${old.profileCode || '#' + old.id} đang "${old.status}", cùng số điện thoại` };
+    if (['Lưu trữ', 'Nghỉ', 'Đã thi đạt', 'Đã cấp GPLX'].includes(old.status) && last9(old.phone).length === 9 && last9(old.phone) === last9(st.phone)) return { ok: true, why: `hồ sơ cũ ${old.profileCode || '#' + old.id} đang "${old.status}", cùng số điện thoại` };
     return { ok: false, why: '' };
   }
 
@@ -289,7 +292,8 @@ export class N8nApiService {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? today : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const cfg = await this.theory.config(), rules = await this.rules(), bat = (k: string) => rules.loaiBat[k] !== false, thu = await this.extra.thuIds();
-    const students = await this.prisma.student.findMany({ where: { status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
+    // Hồ sơ chưa vào học: chỉ xét mời lý thuyết (T1)
+    const students = await this.prisma.student.findMany({ where: { status: { in: [...ACTIVE_FOR_TRAINING, ...PRE_STUDY] } }, select: { status: true, id: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
     const ids = students.map((s) => s.id);
     // n8n đã báo "bỏ qua" (trong boQuaNgay ngày): loại việc đó của học viên được bỏ qua để việc xếp kế tiếp được chọn (không chặn các tin khác).
     const skipMap = new Map<number, Set<string>>();
@@ -365,8 +369,8 @@ export class N8nApiService {
         }
       }
       const skip = skipMap.get(st.id);
-      if (skip?.has('hoi_tk_treo_gio')) facts.tkLan = 0;
-      const job = pickStudentJob(facts, ngay, hh, rules, (k) => bat(k) && !skip?.has(k));
+      if (skip?.has('hoi_tk_treo_gio') || preStudy(st)) facts.tkLan = 0;
+      const job = pickStudentJob(facts, ngay, hh, rules, (k) => bat(k) && !skip?.has(k) && (!preStudy(st) || k === 'moi_ly_thuyet'));
       if (!job) return null;
       const hv = hvIdOf(st.id);
       const row: any = { ma_viec: `${job.loai}:${hv}:${job.lan}`, loai: job.loai, doi_tuong: 'hoc_vien', hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: job.lan, du_lieu: {} };
@@ -384,7 +388,7 @@ export class N8nApiService {
     for (let i = 0; i < students.length; i += 8) for (const r of await Promise.all(students.slice(i, i + 8).map(evalStudent))) if (r) viec.push(r);
     // Giấy tờ sắp hết hạn: nhắn nhóm quản lý một lần cho mỗi (học viên, ngày hết hạn). Nguồn như bộ quét hạn giấy tờ của hệ thống: ngày hạn giấy khám sức khỏe trong hồ sơ (gks_han) và tệp giấy tờ đã nộp.
     const docs = await this.prisma.document.findMany({ where: { ownerType: 'student', status: 'valid', expiryDate: { gte: dateToDb(ngay), lte: dateToDb(addDays(ngay, rules.docWarnDays)) } }, select: { ownerId: true, documentType: true, expiryDate: true }, orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }] });
-    const byStudent = new Map(students.map((s) => [s.id, s]));
+    const byStudent = new Map(students.filter((s) => !preStudy(s)).map((s) => [s.id, s]));
     const grouped = new Map<string, { st: (typeof students)[number]; han: string; names: string[] }>();
     const add = (st: (typeof students)[number], han: string, name: string) => {
       if (!isDate(han) || han < ngay || han > addDays(ngay, rules.docWarnDays)) return;
@@ -393,7 +397,7 @@ export class N8nApiService {
       grouped.set(key, g);
     };
     for (const x of docs) { const st = byStudent.get(x.ownerId); if (st && x.expiryDate) add(st, dbToDate(x.expiryDate), x.documentType); }
-    for (const st of students) { const gks = String(dataOf(st).gks_han ?? ''); if (gks) add(st, gks, 'Giấy khám sức khỏe'); }
+    for (const st of students) { if (preStudy(st)) continue; const gks = String(dataOf(st).gks_han ?? ''); if (gks) add(st, gks, 'Giấy khám sức khỏe'); }
     const codeOf = (g: { st: { id: number }; han: string }) => `het_han_giay_to:${hvIdOf(g.st.id)}:${g.han}`;
     const sent = grouped.size ? new Set((await this.prisma.n8nJob.findMany({ where: { ok: true, kind: 'het_han_giay_to', jobCode: { in: [...grouped.values()].map(codeOf) } }, select: { jobCode: true } })).map((j) => j.jobCode)) : new Set<string>();
     for (const g of bat('het_han_giay_to') ? grouped.values() : []) {
@@ -423,7 +427,7 @@ export class N8nApiService {
     const cfg = await this.theory.config(), when = ngay === today ? 'hôm nay' : ngay === addDays(today, 1) ? 'ngày mai' : 'ngày ' + ngay.split('-').reverse().join('/');
     const mem = new Map<number, number[]>(); for (const s of sessions) mem.set(s.id, ((await this.attendance.membersOf(s.id)) as { id: number }[]).map((m) => m.id));
     const sids = [...new Set([...mem.values()].flat())];
-    const students = new Map((sids.length ? await this.prisma.student.findMany({ where: { id: { in: sids }, status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, licenseClass: true, classId: true, courseId: true } }) : []).map((x) => [x.id, x]));
+    const students = new Map((sids.length ? await this.prisma.student.findMany({ where: { id: { in: sids }, status: { in: [...ACTIVE_FOR_TRAINING, ...PRE_STUDY] } }, select: { id: true, fullName: true, phone: true, licenseClass: true, classId: true, courseId: true } }) : []).map((x) => [x.id, x]));
     const zalo = new Map<number, string>(); for (const z of sids.length ? await this.prisma.zaloContact.findMany({ where: { studentId: { in: sids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }) : []) if (!zalo.has(z.studentId)) zalo.set(z.studentId, z.userId);
     const courseTitle = new Map((await this.prisma.course.findMany({ select: { id: true, title: true } })).map((c) => [c.id, c.title]));
     const classCourse = new Map((await this.prisma.class.findMany({ where: { id: { in: [...new Set([...students.values()].map((x) => x.classId).filter((x): x is number => !!x))] } }, select: { id: true, courseId: true } })).map((c) => [c.id, c.courseId]));

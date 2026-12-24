@@ -167,6 +167,16 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     expect(mine(await jobs(addDays(today(), 3)), e)).toHaveLength(0);
   });
 
+  it('H1 + T1: hồ sơ chưa vào học, đóng nhiều phiếu (đợt 2 chưa định ngày) đủ đợt 1 → có moi_ly_thuyet ngay, chỉ việc này; đăng ký được', async () => {
+    const k = (await prisma.student.create({ data: { fullName: 'HV Hai Phiếu', status: 'Mới tiếp nhận', licenseClass: 'B', phone: '0933000777', tuitionTotal: 15_500_000, feeSchedule: [{ date: today(), amount: 500_000 }, { date: '', amount: 15_000_000 }], data: { gks_han: addDays(today(), 5) } } })).id, hv = k.toString(36);
+    expect(mine(await jobs(), k)).toHaveLength(0);   // chưa đóng
+    await prisma.payment.create({ data: { receiptCode: 'PT-H1-1', studentId: k, amount: 1_000_000, paidDate: new Date(), data: { allocation: [{ installment: 1, amount: 1_000_000 }], ghi_chu: 'đợt 1 — Đóng trước khi tạo hồ sơ' } } });
+    await prisma.payment.create({ data: { receiptCode: 'PT-H1-2', studentId: k, amount: 7_000_000, paidDate: new Date(), data: { allocation: [{ installment: 2, amount: 7_000_000 }], ghi_chu: 'đợt 2' } } });
+    const j = mine(await jobs(), k);
+    expect(j.map((x: any) => x.loai)).toEqual(['moi_ly_thuyet']);   // không có việc khác (giấy khám sắp hết hạn…) cho hồ sơ chưa vào học
+    expect((await post('/api/n8n/ly-thuyet/dang-ky', { hv_id: hv, hinh_thuc: 'truc_tiep', request_id: newRid() }).expect(201)).body.cac_buoi.length).toBeGreaterThan(0);
+  });
+
   it('API 2: kiểm tra dữ liệu và không cướp Zalo ID của học viên khác', async () => {
     const hv = ids.a.toString(36), ok = { ma_viec: `moi_san_tho:${hv}:1`, hv_id: hv, kenh: 'zbs', ok: true };
     expect((await post('/api/n8n/da-gui', { ...ok, request_id: newRid(), ma_viec: 'tuy_tien' }).expect(400)).body.code).toBe('du_lieu_sai');
