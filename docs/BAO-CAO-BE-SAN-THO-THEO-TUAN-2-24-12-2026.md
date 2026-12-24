@@ -1,11 +1,15 @@
 # BE trả lời: sân thô từ tuần học thứ 2, điểm danh sân thô, chọn lịch theo tuần, đổi / đặt buổi qua tin nhắn (24/12/2026)
 
-Trả lời hai yêu cầu:
-- `YEU-CAU-BE-SAN-THO-THEO-TUAN-2-24-12-2026`, mục S1–S8: **đã lên production** (PR #283, #285).
-- `YEU-CAU-BE-CONG-TAC-DIEM-DANH-SAN-THO-24-12-2026`, mục D1–D5: **đã lên production** (PR #287).
-- Chọn lịch sân thô / DAT **theo tuần** (trung tâm yêu cầu, cấu hình riêng sân thô và DAT): xem phần E.
-- `YEU-CAU-BE-DOI-DAT-BUOI-QUA-TIN-NHAN-24-12-2026` (API A, API B): xem phần F.
-- Phần E và F **lên production cùng một lần** (PR #289).
+File này gom **4 nội dung**, **tất cả đã lên production** ngày 24/12/2026:
+
+| Phần | Nội dung | Yêu cầu gốc | PR |
+|---|---|---|---|
+| S1–S8 | Sân thô từ tuần học thứ 2 | `YEU-CAU-BE-SAN-THO-THEO-TUAN-2-24-12-2026` | #283, #285 |
+| D | Công tắc "Sân thô cần điểm danh" | `YEU-CAU-BE-CONG-TAC-DIEM-DANH-SAN-THO-24-12-2026` | #287 |
+| E | Chọn lịch sân thô / DAT theo tuần (cấu hình riêng, mặc định tắt) | Trung tâm yêu cầu trực tiếp | #289 |
+| F | Đổi / đặt buổi ngay trong tin nhắn Zalo (API A, API B) | `YEU-CAU-BE-DOI-DAT-BUOI-QUA-TIN-NHAN-24-12-2026` | #289 |
+
+Không đổi tên, không xóa trường API nào; chỉ thêm trường và API mới.
 
 ## Vì sao n8n không thấy `moi_san_tho` cho 4t3l
 
@@ -71,7 +75,7 @@ Tuần tính từ **Thứ 2 → Chủ nhật**. Một "buổi" là một khối 
 - Mỗi tuần chọn tối đa **N buổi**, tính cả buổi **đã xếp** và buổi **đang chờ duyệt**. BE **kiểm tra lại khi lưu**: chọn quá thì buổi đó báo *"Tuần dd/mm–dd/mm bạn đã có đủ N buổi … (mỗi tuần tối đa N buổi)"*, các buổi hợp lệ vẫn được nhận.
 - Chọn đủ thì trang báo *"Bạn đã chọn đủ N buổi … cho tuần …. Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo."*
 - **Hạn link:** tới hết ngày cuối của khoảng được chọn (link mời Thứ 6 dùng được hết tuần sau), không còn cố định 7 ngày.
-- Hủy buổi (L2) thì tuần đó trống lại một chỗ, chọn lại được trên link. Đổi buổi (L3) chọn buổi mới trên link nên cũng theo giới hạn tuần.
+- Hủy buổi (L2) thì tuần đó trống lại một chỗ, chọn lại được trên link. Đổi buổi (L3) chọn buổi mới trên link nên cũng theo giới hạn tuần. Đổi / đặt qua tin nhắn (API A, API B ở phần F) cũng theo giới hạn tuần; khi đổi, buổi cũ không bị tính vào tuần của nó.
 
 ### E3. Tin mời trong API 1 (`moi_san_tho`, `moi_dat`)
 
@@ -94,7 +98,13 @@ Tuần tính từ **Thứ 2 → Chủ nhật**. Một "buổi" là một khối 
 - **Nhân viên** xếp tay, Xếp trọn gói, tự đề xuất: **không bị giới hạn theo tuần** (để xếp bù, xếp gấp trước ngày thi).
 - Sa hình, cảm ứng: không đổi.
 
-### E5. Lưu ý thời gian khóa học
+### E5. Mời sa hình chỉ khi đã xong sân thô (bổ sung, PR riêng)
+
+Khi bật chọn theo tuần, các ngày không phải ngày mời sân thô không còn việc `moi_san_tho`, nên học viên chuyển sang việc kế tiếp là **mời sa hình** dù chưa xong sân thô. Trung tâm chốt: **`moi_sa_hinh` chỉ có khi học viên đã xong sân thô** (đủ số buổi tối đa của khóa).
+
+Vẫn mời sa hình khi: khóa **không có** sân thô; học viên **báo không học** sân thô; hoặc đã **mời sân thô đủ số lần tối đa** (5) mà học viên không đăng ký, để không kẹt mãi. Trang đăng ký sa hình không đổi.
+
+### E6. Lưu ý thời gian khóa học
 
 1 buổi/tuần làm khóa dài hơn. Ví dụ B số sàn: sân thô 6 tuần; DAT 20 giờ khoảng 6 buổi nếu học một mình, khoảng 12 buổi nếu ghép 2 người. Nên cài sân thô và DAT khác nhau, ví dụ sân thô 1, DAT 2 buổi/tuần.
 
@@ -184,22 +194,19 @@ Mã `ma_slot_moi` sai dạng: HTTP 400 `du_lieu_sai`. Thiếu `request_id`: HTTP
 - Buổi nhóm: chỉ bỏ học viên này khỏi buổi cũ, người còn lại giữ buổi.
 - **Ghi sheet LLV** và **báo giáo viên** như khi đổi trên web. Thầy buổi cũ nhận "… đã đổi buổi … sang … (qua tin nhắn Zalo)"; thầy buổi mới nhận "Có buổi thực hành mới".
 - **Không gửi webhook xác nhận (WF13)** cho đổi / đặt qua tin nhắn; **không gửi tin "Giờ học đã được xếp"** cho học viên (để học viên không nhận 2 tin, và tin không vào hàng đợi 8h05). ➜ n8n nhắn kết quả cho học viên.
-- **Lưu ý khi thử với 4t3l:** ô "Chỉ áp cho hồ sơ" của "Học viên tự hủy lịch" trên CMS cần có **4t3l** (lần kiểm tra trước đang là 4t3j), nếu không API B trả `khong_duoc_chon` "chưa áp dụng".
+- **Khi thử với 4t3l:** công tắc "Học viên tự hủy lịch" đang **bật**, ô "Chỉ áp cho hồ sơ" đang là **4t3l** (đọc trên production 24/12), nên 4t3l thử API B được ngay. Hồ sơ khác cần thêm vào ô này, hoặc để trống để áp cho mọi học viên.
 - Luồng cũ L3 (`POST /api/n8n/doi-buoi`: hủy buổi cũ rồi mở link) **vẫn giữ nguyên**. n8n chọn dùng API B khi học viên đã nói rõ ngày mới.
 
 ## Kiểm thử
 
-- e2e: khóa sân thô 2–3 buổi, học viên đã học 2 buổi (đủ tối thiểu) → chưa hỏi 120 giờ; học đủ 3 → hỏi 120 giờ. Tin mời sân thô ghi `can` = 3.
-- e2e: cấu hình hỏi tài khoản trả thêm `laMacDinh`.
-- e2e (D): công tắc tắt → buổi sân thô đã qua chưa điểm danh được tính, không có việc báo nhóm; bật → không tính, có `san_tho_chua_diem_danh` đúng buổi, giáo viên, học viên; báo đã gửi thì hết; điểm danh có mặt → tính; có nhật ký; `n8n-rules` trả `sanThoCanDiemDanh`.
-- S6 (tự đề xuất lịch) chưa có kiểm thử tự động: việc này cần dựng đủ thầy, xe, lịch trống. Đã kiểm tra lại code.
-- Toàn bộ unit và e2e đạt.
+| Phần | Kiểm thử tự động |
+|---|---|
+| S | e2e: khóa sân thô 2–3 buổi, học viên đã học 2 buổi (đủ tối thiểu) → chưa hỏi 120 giờ; đủ 3 → hỏi 120 giờ; tin mời sân thô ghi `can` = 3. Cấu hình hỏi tài khoản trả thêm `laMacDinh`. S6 (tự đề xuất lịch) chưa có kiểm thử tự động (cần dựng đủ thầy, xe, lịch trống); đã kiểm tra lại code |
+| D | e2e: công tắc tắt → buổi sân thô đã qua chưa điểm danh được tính, không có việc báo nhóm; bật → không tính, có `san_tho_chua_diem_danh` đúng buổi, giáo viên, học viên; báo đã gửi thì hết; điểm danh có mặt → tính; có nhật ký; `n8n-rules` trả `sanThoCanDiemDanh` |
+| E | Unit: đang học sân thô chưa xong thì không mời sa hình; xong hoặc không học sân thô thì mời. Unit: tính thứ, đầu tuần, khoảng hiển thị, chuẩn hóa cấu hình. e2e: bật cho DAT → trang chỉ hiện tuần sau, `maxPick` = 1; chọn 2 buổi cùng tuần thì nhận 1, buổi thứ 2 báo "đã có đủ 1 buổi"; đủ thì `maxReason` = `tuan`; tắt lại như cũ. API 1: bật cho sân thô → `moi_san_tho` chỉ có vào thứ đã tick, có `tuan_tu`, `tuan_den`, `so_buoi_toi_da_tuan`; thứ khác không có |
+| F | e2e: API A trả khối giờ đúng khoảng ngày, đúng mã slot, lọc theo khung; cảm ứng / chưa xác minh Zalo → không được chọn; dữ liệu sai → 400. API B đổi: buổi mới có, buổi cũ mất, trừ 1 lượt đổi, không gửi tin "Giờ học đã được xếp", L1 thấy buổi mới; gửi lại cùng `request_id` không đổi lần 2. API B lỗi (ngoài khoảng ngày, khác loại, sai mã buổi cũ): giữ nguyên buổi cũ, không trừ lượt. Đặt thêm: cần Zalo đã xác minh, trả `da_dat`. L2/L3 cũ vẫn đạt |
 
-- e2e (E): bật chọn theo tuần cho DAT → trang chỉ hiện tuần sau, `maxPick` = 1; chọn 2 buổi cùng tuần thì nhận 1, buổi thứ 2 báo "đã có đủ 1 buổi"; đủ thì `maxReason` = `tuan`; tắt lại như cũ. API 1: bật cho sân thô → `moi_san_tho` chỉ có vào thứ đã tick, có `tuan_tu`, `tuan_den`, `so_buoi_toi_da_tuan`; thứ khác không có; tắt lại như cũ.
-- Unit (E): tính thứ, đầu tuần, khoảng hiển thị, chuẩn hóa cấu hình.
-
-- e2e (F): API A trả khối giờ đúng khoảng ngày, đúng mã slot, lọc theo khung; cảm ứng / chưa xác minh Zalo → không được chọn; dữ liệu sai → 400. API B đổi: buổi mới có, buổi cũ mất, trừ 1 lượt đổi, không gửi tin "Giờ học đã được xếp", L1 thấy buổi mới; gửi lại cùng `request_id` không đổi lần 2. API B lỗi (ngoài khoảng ngày, khác loại, sai mã buổi cũ): giữ nguyên buổi cũ, không trừ lượt. Đặt thêm: cần Zalo đã xác minh, trả `da_dat`.
-- L2/L3 cũ vẫn đạt sau khi tách phần dùng chung.
+Kết quả lần chạy cuối (trước khi release #290): **unit 545/545, e2e 523/523, web 33/33, build đạt**; CI của PR và release đều xanh.
 
 ## n8n thử lại với 4t3l
 

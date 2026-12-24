@@ -342,6 +342,13 @@ export class N8nApiService {
       // Việc mới (mặc định tắt): chỉ tra cứu khi đã bật và đến hạn nhắc.
       if (bat('bo_sung_ho_so') && due(hh, 'bo_sung_ho_so', ngay, rules) > 0) facts.boSung = await this.extra.boSung(st.id);
       if (bat('kham_suc_khoe_het_han') && due(hh, 'kham_suc_khoe_het_han', ngay, rules) > 0) facts.khamHan = this.extra.khamHan(st, ngay, rules.docWarnDays);
+      if (bat('moi_sa_hinh') && due(hh, 'moi_sa_hinh', ngay, rules) > 0) {
+        // Sa hình chỉ mời khi đã xong sân thô (đủ số buổi tối đa). Không chặn khi: khóa không có sân thô, học viên báo không học sân thô,
+        // hoặc đã mời sân thô đủ số lần mà học viên không đăng ký (tránh kẹt mãi).
+        const prSh = await this.progress.forStudent(st.id), stRows = prSh?.items.filter((x) => x.row.loai === 'san_tho') ?? [];
+        const xongSt = stRows.every((x) => x.value + 1e-4 >= Math.max(Number(x.row.so_luong) || 0, Number((x.row as any).toi_da) || 0));
+        facts.sanThoChuaXong = stRows.length > 0 && !xongSt && (d.sanTho as any)?.want !== 'no' && (hh.moi_san_tho?.count ?? 0) < rules.maxReminders;
+      }
       if (bat('moi_sa_hinh') && due(hh, 'moi_sa_hinh', ngay, rules) > 0) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; } catch { /* chưa cấu hình website */ } }
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
