@@ -70,6 +70,7 @@ export class StudentDeleteService {
         const feeIds = (Array.isArray(d.extra_fees) ? d.extra_fees : []).map((f: any) => Number(f.id) || 0).filter(Boolean);
         if (feeIds.length) await tx.obligation.updateMany({ where: { id: { in: feeIds }, settledAmount: 0 }, data: { status: 'cancelled' } });
         await tx.payment.deleteMany({ where: { studentId: id } });
+        await tx.zaloContact.updateMany({ where: { studentId: id }, data: { studentId: 0 } });   // gỡ Zalo ID để hồ sơ mới (cùng người) gắn lại được
         await tx.student.delete({ where: { id } });
         return { message: `Đã xóa vĩnh viễn hồ sơ ${s.fullName}. Bản sao được lưu trong lịch sử thay đổi.` };
       } finally { await tx.$queryRaw`SELECT RELEASE_LOCK(${lock}) AS l`; }
