@@ -247,7 +247,7 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
     const noSanTho = f.sanThoRegistered === false && !!f.theoryStart && daysBetween(f.theoryStart, today) >= rules.treoGioSauLyThuyetNgay;
     if (afterSanTho || noSanTho) { const j = ask('hoi_treo_gio'); if (j) return j; }
   }
-  if (bat('moi_cam_ung') && f.camUng && f.camUng.open && f.camUng.gioDaHoc < f.camUng.gioCan) { const j = ask('moi_cam_ung'); if (j) return j; }
+  if (bat('moi_cam_ung') && !f.sanThoChuaXong && f.camUng && f.camUng.open && f.camUng.gioDaHoc < f.camUng.gioCan) { const j = ask('moi_cam_ung'); if (j) return j; }
   if (bat('moi_dat') && f.treoGioDone === true && f.dat?.open) { const j = ask('moi_dat'); if (j) return j; }
   return null;
 }
