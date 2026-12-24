@@ -103,7 +103,8 @@ describe('X1: chỉ gửi lịch mới, gỡ tin của buổi cũ', () => {
 });
 
 describe('X2: tin xác nhận đăng ký / đổi / hủy', () => {
-  const setup = async () => { gotHooks.length = 0; hookStatus = 200; await setRules({ loaiBat: { xac_nhan_lich: true }, xacNhanLich: { dangKy: true, doi: true, huy: true, webhook: `http://127.0.0.1:${hookPort}/hook` }, tuHuyDoi: { bat: true, chiHoSo: '' } }); };
+  const setup = async () => { await new Promise((r) => setTimeout(r, 600)); gotHooks.length = 0;   // chờ việc nền (tin hủy của buổi vừa xóa ở test trước) chạy xong rồi mới bật lại
+    hookStatus = 200; await setRules({ loaiBat: { xac_nhan_lich: true }, xacNhanLich: { dangKy: true, doi: true, huy: true, webhook: `http://127.0.0.1:${hookPort}/hook` }, tuHuyDoi: { bat: true, chiHoSo: '' } }); };
   let L = 0, doneRow: any;
   it('cài đặt: mặc định tắt, kênh chi_oa_bo_qua; webhook sai bị từ chối; tắt thì chọn buổi trên link không gọi webhook', async () => {
     const r = (await admin.get('/api/n8n-rules').expect(200)).body;
