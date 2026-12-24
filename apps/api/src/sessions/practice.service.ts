@@ -196,9 +196,10 @@ export class PracticeService {
 
   async saveConfig(u: AuthUser, b: any) {
     if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được đổi cấu hình.');
-    const cfg = normalizePracticeConfig({ ...(await this.config()), ...(b ?? {}) });
+    const before = await this.config(), cfg = normalizePracticeConfig({ ...before, ...(b ?? {}) });
     await this.settings.set(u, PRACTICE_CONFIG_KEY, cfg);
     await this.audit.log(u, 'config', 'xep-thuc-hanh', 0, 'Cấu hình sân thô');
+    if (before.sanThoCanDiemDanh !== cfg.sanThoCanDiemDanh) await this.audit.log(u, 'config', 'xep-thuc-hanh', 0, cfg.sanThoCanDiemDanh ? 'Bật "Sân thô cần điểm danh"' : 'Tắt "Sân thô cần điểm danh" (buổi đã qua tự tính đã học)');
     return { message: `Đã lưu: buổi sân thô tối đa ${cfg.sanThoMax} học viên, thời lượng gợi ý ${cfg.sanThoDuration} phút; ${cfg.sanThoAuto ? 'tự xếp sân thô cho mọi học viên' : 'chỉ xếp sân thô cho người chọn học'}.`, config: cfg };
   }
 
