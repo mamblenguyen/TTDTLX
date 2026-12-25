@@ -7,18 +7,31 @@ import { SettingsService } from '../common/settings.service';
 import { TestEnv, testAllowsHv } from '../common/test-env';
 import { hvIdOf } from '../common/n8n-api';
 import { dbToDate } from '../common/time';
-import { GHEP_RUOC_KEY, normalizeGhepRuoc, rideCode } from '../common/ghep-ruoc';
+import { GHEP_RUOC_KEY, normalizeGhepRuoc, rideCode, tinhOf } from '../common/ghep-ruoc';
+import { needsPickup, noPickup } from '../common/pickup';
 
 export const GHEP_RUOC_JOB = 'ghep_ruoc' as const;
 export const CHO_GHEP_RUOC_JOB = 'cho_ghep_ruoc_qua_han' as const;
 const dmy = (d: string) => d.split('-').reverse().join('/');
-export const pointOut = (p: { code: string; name: string; address: string; area: string; province?: string; lat: number; lng: number; note: string }) => ({ ma: p.code, ten: p.name, dia_chi: p.address, tinh: p.province ?? '', khu_vuc: p.area, lat: p.lat, lng: p.lng, ghi_chu: p.note });
+/** Điểm đón gửi n8n; chưa chọn tỉnh thì trả tỉnh mặc định (`md`, Ghép rước DAT → Cài đặt) cho khớp với CMS. */
+export const pointOut = (p: { code: string; name: string; address: string; area: string; province?: string; lat: number; lng: number; note: string }, md: string) => ({ ma: p.code, ten: p.name, dia_chi: p.address, tinh: tinhOf(p.province, { diemDenMacDinh: md }), khu_vuc: p.area, lat: p.lat, lng: p.lng, ghi_chu: p.note });
+
+/** Yêu cầu chờ ghép rước DAT của hồ sơ đã đổi sang văn phòng tỉnh hoặc "Không rước": chuyển sang Hủy kèm ghi chú. */
+export async function cancelIneligibleRides(prisma: PrismaService): Promise<number> {
+  let n = 0;
+  for (const r of await prisma.datRide.findMany({ where: { status: 'cho' }, include: { student: { select: { province: true, data: true } } } })) {
+    const why = noPickup(r.student.data) ? 'Hồ sơ đổi sang Không rước' : needsPickup(r.student.province) ? `Hồ sơ đổi sang văn phòng ${String(r.student.province).trim()} (không có rước DAT)` : '';
+    if (!why) continue;
+    await prisma.datRide.update({ where: { id: r.id }, data: { status: 'huy', ghiChu: `${r.ghiChu ? r.ghiChu + ' · ' : ''}Tự hủy: ${why}`.slice(0, 500) } }); n++;
+  }
+  return n;
+}
 
 /** Rước đã xếp theo khóa "buổi:học viên" (API 6 nhắc buổi học ghi kèm giờ đón, điểm đón). */
-export async function ridesForSessions(prisma: PrismaService, sessionIds: number[]): Promise<Map<string, { gio_don: string; diem_don: ReturnType<typeof pointOut> | null; ma_ghep: string }>> {
+export async function ridesForSessions(prisma: PrismaService, sessionIds: number[], md = 'Cần Thơ'): Promise<Map<string, { gio_don: string; diem_don: ReturnType<typeof pointOut> | null; ma_ghep: string }>> {
   const out = new Map<string, any>();
   if (!sessionIds.length) return out;
-  for (const r of await prisma.datRide.findMany({ where: { sessionId: { in: sessionIds }, status: 'da_xep' }, include: { point: true } })) out.set(`${r.sessionId}:${r.studentId}`, { gio_don: r.gioDon, diem_don: r.point ? pointOut(r.point) : null, ma_ghep: rideCode(r.id) });
+  for (const r of await prisma.datRide.findMany({ where: { sessionId: { in: sessionIds }, status: 'da_xep' }, include: { point: true } })) out.set(`${r.sessionId}:${r.studentId}`, { gio_don: r.gioDon, diem_don: r.point ? pointOut(r.point, md) : null, ma_ghep: rideCode(r.id) });
   return out;
 }
 
@@ -26,6 +39,7 @@ export async function ridesForSessions(prisma: PrismaService, sessionIds: number
 export async function overdueRideJob(prisma: PrismaService, settings: SettingsService, env: TestEnv, ngay: string): Promise<any | null> {
   const cfg = normalizeGhepRuoc(await settings.get(GHEP_RUOC_KEY, null));
   if (!cfg.bat) return null;
+  await cancelIneligibleRides(prisma);
   const rows = (await prisma.datRide.findMany({ where: { status: 'cho', createdAt: { lte: new Date(Date.now() - cfg.gioCanhBao * 3600e3) } }, include: { student: { select: { fullName: true, licenseClass: true } } }, orderBy: { id: 'asc' } })).filter((r) => testAllowsHv(env, hvIdOf(r.studentId)));
   if (!rows.length) return null;
   const code = `${CHO_GHEP_RUOC_JOB}:all:${ngay.replace(/-/g, '')}`;

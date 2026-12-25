@@ -16,6 +16,8 @@ import { ProgressService } from '../common/progress.service';
 import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { N8nXacNhanService } from './n8n-xac-nhan.service';
 import { CHO_GHEP_RUOC_JOB, GHEP_RUOC_JOB, overdueRideJob, ridesForSessions } from './ghep-ruoc-dat.data';
+import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
+import { pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
 import { normalizeXacNhanLich } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
@@ -444,7 +446,8 @@ export class N8nApiService {
     const rl = await this.rules(), loaiBat = rl.loaiBat, thu = await this.extra.thuIds();
     if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: [] as any[] };
     const sessions = await this.prisma.session.findMany({ where: { date: dateToDb(ngay), type: { in: ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] } }, include: { class: { select: { name: true, location: true } }, teacher: { select: { fullName: true, phone: true } }, vehicle: { select: { plateNumber: true } }, pickups: { select: { studentId: true, address: true } } }, orderBy: [{ startTime: 'asc' }, { id: 'asc' }] });
-    const ruocBy = await ridesForSessions(this.prisma, sessions.filter((s) => s.category === 'duong_truong').map((s) => s.id));   // ghép rước DAT đã xếp
+    const tinhBy = new Map((await pickupRideInfos(this.prisma, { sourceId: { in: sessions.map((s) => s.id) }, kind: { in: ['san_tho', 'cam_ung'] } })).map((x) => [`${x.sourceId}:${x.studentId}`, x]));   // rước học viên văn phòng tỉnh đi học sân thô / cảm ứng
+    const ruocBy = await ridesForSessions(this.prisma, sessions.filter((s) => s.category === 'duong_truong').map((s) => s.id), normalizeGhepRuoc(await this.settings.get(GHEP_RUOC_KEY, null)).diemDenMacDinh);   // ghép rước DAT đã xếp
     const cfg = await this.theory.config(), when = ngay === today ? 'hôm nay' : ngay === addDays(today, 1) ? 'ngày mai' : 'ngày ' + ngay.split('-').reverse().join('/');
     const mem = new Map<number, number[]>(); for (const s of sessions) mem.set(s.id, ((await this.attendance.membersOf(s.id)) as { id: number }[]).map((m) => m.id));
     const sids = [...new Set([...mem.values()].flat())];
@@ -462,21 +465,23 @@ export class N8nApiService {
         const hv = hvIdOf(id), pick = s.pickups.find((p) => p.studentId === id)?.address;
         const diaDiem = loai === 'lt_online' ? '' : loai === 'dat' ? String(pick || s.location || s.class?.location || '') : String(s.location || (theory ? cfg.offline.place : '') || s.class?.location || '');
         const du = { ngay, loai, bat_dau: s.startTime, ket_thuc: s.endTime, dia_diem: diaDiem, link_hoc: loai === 'lt_online' ? String(sd.joinUrl || cfg.online.joinUrl || '') : '', giao_vien: s.teacher?.fullName ?? '', xe: s.vehicle?.plateNumber ?? '', link_xac_nhan: theory ? await this.theory.confirmUrl(id).catch(() => '') : '' };
-        const ruoc = loai === 'dat' ? ruocBy.get(`${s.id}:${id}`) : undefined, sdtGv = loai === 'dat' ? s.teacher?.phone ?? '' : undefined;
+        const ruoc = loai === 'dat' ? ruocBy.get(`${s.id}:${id}`) : undefined, sdtGv = loai === 'dat' ? s.teacher?.phone ?? '' : undefined, rt = loai === 'san_tho' || loai === 'cam_ung' ? tinhBy.get(`${s.id}:${id}`) : undefined;
         const tinRuoc = ruoc ? `\nĐón lúc ${ruoc.gio_don}${ruoc.diem_don ? ` tại ${ruoc.diem_don.ten}${ruoc.diem_don.dia_chi ? ' (' + ruoc.diem_don.dia_chi + ')' : ''}` : ''}${sdtGv ? `. Thầy ${du.giao_vien}: ${sdtGv}` : ''}` : '';
-        rows.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zalo.get(id) ?? '', hang: hangLabel(st.licenseClass, courseTitle.get(st.courseId ?? classCourse.get(st.classId ?? 0) ?? 0)), loai, bat_dau: du.bat_dau, ket_thuc: du.ket_thuc, dia_diem: du.dia_diem, link_hoc: du.link_hoc, giao_vien: du.giao_vien, xe: du.xe, link_xac_nhan: du.link_xac_nhan, tin_nhan: buoiText(st.fullName, when, du) + tinRuoc, da_nhac_qua_app: !!nhac.get(s.id)?.has(id), ho_so_thu: thu.has(id), ...(sdtGv !== undefined ? { sdt_giao_vien: sdtGv } : {}), ...(ruoc ? { ruoc: { gio_don: ruoc.gio_don, diem_don: ruoc.diem_don, sdt_giao_vien: sdtGv, ma_ghep: ruoc.ma_ghep } } : {}) });
+        rows.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zalo.get(id) ?? '', hang: hangLabel(st.licenseClass, courseTitle.get(st.courseId ?? classCourse.get(st.classId ?? 0) ?? 0)), loai, bat_dau: du.bat_dau, ket_thuc: du.ket_thuc, dia_diem: du.dia_diem, link_hoc: du.link_hoc, giao_vien: du.giao_vien, xe: du.xe, link_xac_nhan: du.link_xac_nhan, tin_nhan: buoiText(st.fullName, when, du) + tinRuoc + (rt ? `\n${pickupLine(rt)}` : ''), da_nhac_qua_app: !!nhac.get(s.id)?.has(id), ho_so_thu: thu.has(id), ...(sdtGv !== undefined ? { sdt_giao_vien: sdtGv } : {}), ...(ruoc ? { ruoc: { kieu: 'ghep_ruoc_dat', gio_don: ruoc.gio_don, diem_don: ruoc.diem_don, sdt_giao_vien: sdtGv, ma_ghep: ruoc.ma_ghep } } : rt ? { ruoc: pickupRuocOut(rt) } : {}) });
       }
     }
     if (loaiBat.buoi_thi !== false) {   // buổi thi (đợt sát hạch / thi tốt nghiệp): lấy từ đợt thi
       const ex = await this.extra.examRows(ngay), exIds = [...new Set(ex.map((e) => e.studentId))];
+      const thiBy = new Map((ex.length ? await pickupRideInfos(this.prisma, { kind: 'thi', sourceId: { in: [...new Set(ex.map((e) => e.examId))] } }) : []).map((x) => [`${x.sourceId}:${x.studentId}`, x]));
       const exStudents = new Map((exIds.length ? await this.prisma.student.findMany({ where: { id: { in: exIds }, status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, licenseClass: true, courseId: true } }) : []).map((x) => [x.id, x]));
       const exZalo = new Map<number, string>(); for (const z of exIds.length ? await this.prisma.zaloContact.findMany({ where: { studentId: { in: exIds }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }) : []) if (!exZalo.has(z.studentId)) exZalo.set(z.studentId, z.userId);
       for (const e of ex) {
         const st = exStudents.get(e.studentId); if (!st) continue;
         const hv = hvIdOf(st.id), du = { ngay, loai: 'thi' as const, bat_dau: e.gio, ket_thuc: '', dia_diem: e.diaDiem, giao_vien: '', xe: '', link_hoc: '' };
-        rows.push({ ma_buoi: buoiCode('thi', hv, ngay, e.gio || '00:00'), hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: exZalo.get(st.id) ?? '', hang: hangLabel(st.licenseClass, courseTitle.get(st.courseId ?? 0)), loai: 'thi', loai_thi: e.loaiThi, bat_dau: e.gio, ket_thuc: '', dia_diem: e.diaDiem, link_hoc: '', giao_vien: '', xe: '', link_xac_nhan: '', giay_to_mang_theo: e.giayTo, tin_nhan: buoiText(st.fullName, when, du) + (e.giayTo.length ? `\nGiấy tờ mang theo: ${e.giayTo.join(', ')}` : ''), da_nhac_qua_app: false, ho_so_thu: thu.has(st.id) });
+        rows.push({ ma_buoi: buoiCode('thi', hv, ngay, e.gio || '00:00'), hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: exZalo.get(st.id) ?? '', hang: hangLabel(st.licenseClass, courseTitle.get(st.courseId ?? 0)), loai: 'thi', loai_thi: e.loaiThi, bat_dau: e.gio, ket_thuc: '', dia_diem: e.diaDiem, link_hoc: '', giao_vien: '', xe: '', link_xac_nhan: '', giay_to_mang_theo: e.giayTo, tin_nhan: buoiText(st.fullName, when, du) + (e.giayTo.length ? `\nGiấy tờ mang theo: ${e.giayTo.join(', ')}` : '') + (thiBy.get(`${e.examId}:${st.id}`) ? `\n${pickupLine(thiBy.get(`${e.examId}:${st.id}`)!)}` : ''), da_nhac_qua_app: false, ho_so_thu: thu.has(st.id), ...(thiBy.get(`${e.examId}:${st.id}`) ? { ruoc: pickupRuocOut(thiBy.get(`${e.examId}:${st.id}`)!) } : {}) });
       }
     }
+    if (loaiBat.ghep_ruoc === true) rows.push(...(await this.donRuocRows(ngay, when, thu)));   // ngày đón khác ngày học: nhắc riêng ngày đón (chỉ khi bật loại tin ghép rước)
     const skippedB = await this.boQuaCodes(rows.map((r) => r.ma_buoi), rl.boQuaNgay);
     const sent = rows.length ? new Set([...(await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode), ...skippedB]) : new Set<string>();
     const env = await this.testEnv.get();
@@ -598,6 +603,28 @@ export class N8nApiService {
     if (!task || this.noticeHash(this.noticeItems(task.items, maxAge)) !== m[2]) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
     await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { status: 'done', doneBy: 0, doneAt: new Date(), note: kenh === 'gui_tay' || kenh === 'nhom' ? 'n8n đã chuyển nhóm nhân viên gửi tay (xem nhóm Zalo nhân viên)' : `n8n đã báo khách qua Zalo${kenh ? ' (' + kenh.toUpperCase() + ')' : ''}` } });
     await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, kenh === 'gui_tay' || kenh === 'nhom' ? 'n8n chuyển nhóm nhân viên gửi tay' : 'n8n đã báo khách qua Zalo').catch(() => undefined);
+  }
+
+  /**
+   * API 6: học viên văn phòng tỉnh được đón vào ngày `ngay` để đi học (sân thô / cảm ứng / thi) vào một ngày SAU đó: một dòng `loai: "don_ruoc"`
+   * (mã dr-<hv>-<ngày>-<giờ đón>) để tin 19h hôm trước nhắc giờ đón. Đón cùng ngày học thì dòng đón đã nằm trong tin của buổi học.
+   */
+  private async donRuocRows(ngay: string, when: string, thu: Set<number>): Promise<any[]> {
+    const infos = (await pickupRideInfos(this.prisma, { datSession: { date: dateToDb(ngay) } })).filter((x) => x.ngayHoc !== ngay);
+    if (!infos.length) return [];
+    const ids = [...new Set(infos.map((x) => x.studentId))];
+    const sts = new Map((await this.prisma.student.findMany({ where: { id: { in: ids }, status: { in: ACTIVE_FOR_TRAINING } }, select: { id: true, fullName: true, phone: true, licenseClass: true } })).map((x) => [x.id, x]));
+    const zalo = new Map<number, string>(); for (const z of await this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } })) if (!zalo.has(z.studentId)) zalo.set(z.studentId, z.userId);
+    const TEN: Record<string, string> = { san_tho: 'học sân thô', cam_ung: 'học cảm ứng', thi: 'đi thi' }, dmy = (d: string) => d.split('-').reverse().join('/');
+    const out: any[] = [];
+    for (const x of infos) {
+      const st = sts.get(x.studentId); if (!st) continue;
+      const hv = hvIdOf(st.id), day = dmy(ngay);
+      const tin = [`Chào ${st.fullName}, trung tâm nhắc lịch đón ${when} (${day}):`, `• ${pickupLine(x)}`, ...(x.xe ? [`• Xe: ${x.xe}`] : []), `• Đón để ${TEN[x.kind] ?? 'đi học'} ngày ${dmy(x.ngayHoc)}`, ...(x.gioVe ? [`• Dự kiến về tới trung tâm lúc ${x.gioVe}`] : [])].join('\n');
+      out.push({ ma_buoi: `dr-${hv}-${ngay.replace(/-/g, '')}-${(x.gioDon || '00:00').replace(':', '')}`, hv_id: hv, ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zalo.get(st.id) ?? '', hang: hangLabel(st.licenseClass, undefined), loai: 'don_ruoc', bat_dau: x.gioDon, ket_thuc: x.gioVe, dia_diem: x.diaChi, link_hoc: '', giao_vien: x.giaoVien, xe: x.xe, link_xac_nhan: '', sdt_giao_vien: x.sdtGiaoVien,
+        ruoc: pickupRuocOut(x), buoi_hoc: { loai: x.kind, ngay: x.ngayHoc }, tin_nhan: tin, da_nhac_qua_app: false, ho_so_thu: thu.has(st.id) });
+    }
+    return out;
   }
 
   /** Mã việc n8n đã báo "bo_qua" trong `days` ngày gần nhất (hết hạn thì việc được tạo lại nếu học viên còn đúng điều kiện). */

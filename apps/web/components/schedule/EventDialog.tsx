@@ -1,6 +1,6 @@
 'use client';
 
-import { PickupBox } from '@/components/schedule/PickupBox';
+import { DatRideBox, PickupBox } from '@/components/schedule/PickupBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calendarWriteAction, theoryRosterAction, type CalResult } from '@/app/admin/(shell)/lich-ca-nhan/actions';
 import { Button } from '@/components/ui/Button';
@@ -95,6 +95,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
         {event?.changed ? <p className="mb-2 mt-0 rounded-lg bg-amber-50 px-3 py-2 text-[13px] font-semibold text-amber-900">✱ LỊCH VỪA ĐỔI ({event.changed.at}{event.changed.by ? ` · bởi ${event.changed.by}` : ''}): {event.changed.parts.join('; ')}.</p> : null}
         <p className="mb-3 mt-0 text-[13px] text-slate-500">{note}</p>
         <PickupBox pickups={event?.pickups} source={event?.pickup_source} student={cfg.student} />
+        <DatRideBox rides={event?.dat_rides} student={cfg.student} />
         {err ? <div role="alert" className="mb-3 rounded-lg bg-danger-soft px-3.5 py-2.5 text-[13px] text-danger">{err}</div> : null}
         {theory ? <div className="mb-3 flex gap-1 border-b border-slate-200">{([['info', 'Thông tin buổi'], ['students', 'Học viên']] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setTab(k)} className={cn('-mb-px border-b-2 px-3 py-2 text-sm font-semibold', tab === k ? 'border-brand text-brand' : 'border-transparent text-slate-500')}>{l}</button>)}</div> : null}
         {theory && tab === 'students' ? <TheoryStudents id={event!.id} /> : (

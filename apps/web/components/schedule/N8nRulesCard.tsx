@@ -42,13 +42,16 @@ const LOAI: [string, string, string][] = [
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
   ['xac_nhan_lich', 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)', 'Mới. Gửi ngay qua webhook khi học viên chọn, đổi hoặc hủy buổi; cấu hình ở khối bên dưới.'],
+  ['ghep_ruoc', 'Báo học viên khi xếp / sửa / hủy rước (gửi ngay)', 'Mới. Cả trang Ghép rước DAT và Chờ xếp rước; cùng webhook với tin xác nhận lịch. Bật thêm dòng nhắc ngày đón trong API buổi học.'],
+  ['san_tho_chua_diem_danh', 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh', 'Chỉ khi bật "Sân thô cần điểm danh" (Cài đặt sân thô).'],
+  ['cho_ghep_ruoc_qua_han', 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn', 'Mới. Số giờ chờ cài ở Ghép rước DAT → Cài đặt.'],
   ['hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online treo giờ chưa', 'Cần bật thêm ở khối bên dưới.'], ['nhac_buoi_hoc', 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', ''], ['canh_bao_tien_do', 'Báo nhóm nhân viên học viên chậm tiến độ', 'Cần bật thêm ở Cài đặt → Lịch gửi thông báo.'],
 ];
 /** Loại tin gửi học viên có chọn kênh gửi: [mã loại ở bảng công tắc, [khóa kênh, nhãn]...]. Tin báo nhóm nhân viên không có kênh. */
 const KENH: Record<string, [string, string][]> = {
   moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_sa_hinh: [['moi_sa_hinh', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_cam_ung: [['moi_cam_ung', '']], moi_dat: [['moi_dat', '']],
   bo_sung_ho_so: [['bo_sung_ho_so', '']], kham_suc_khoe_het_han: [['kham_suc_khoe_het_han', '']], thong_bao: [['thong_bao_tien_do', 'Tin tiến độ'], ['thong_bao_khac', 'Tin khác']],
-  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']],
+  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']],
 };
 const KENH_OPT: [string, string][] = [['oa_zbs', 'OA + ZBS (tốn phí)'], ['chi_oa', 'Chỉ OA'], ['chi_oa_bo_qua', 'Chỉ OA, bỏ qua']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';

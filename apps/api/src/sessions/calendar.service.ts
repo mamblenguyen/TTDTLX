@@ -17,7 +17,7 @@ import { SessionInput, SessionsService } from './sessions.service';
 import { PickupService } from './pickup.service';
 import { TheoryService } from './theory.service';
 import { SettingsService } from '../common/settings.service';
-import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
+import { GHEP_RUOC_KEY, normalizeGhepRuoc, rideCode } from '../common/ghep-ruoc';
 import { confirmState } from '../common/theory';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -88,7 +88,26 @@ export class CalendarService {
 
   private async eventById(u: AuthUser, id: number) {
     const r = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
-    return r ? this.toEvent(u, r, await this.scope.visibleClassIds(u), (await this.pickup.infoFor(u, [r])).get(r.id)) : null;
+    if (!r) return null;
+    const e = await this.toEvent(u, r, await this.scope.visibleClassIds(u), (await this.pickup.infoFor(u, [r])).get(r.id));
+    const dr = (await this.datRides(u, [r])).get(r.id); if (dr) e.dat_rides = dr;
+    return e;
+  }
+
+  /**
+   * Ghép rước DAT của từng buổi DAT: học viên được đón, giờ đón, điểm đón. Nhân viên / thầy thấy đủ (kể cả SĐT học viên được đón);
+   * học viên chỉ thấy lượt rước của chính mình (không lộ người cùng xe).
+   */
+  private async datRides(u: AuthUser, rows: any[]): Promise<Map<number, any[]>> {
+    const out = new Map<number, any[]>(), ids = rows.filter((r) => r.category === 'duong_truong').map((r) => r.id);
+    if (!ids.length) return out;
+    const list = await this.prisma.datRide.findMany({ where: { sessionId: { in: ids }, status: { in: ['da_xep', 'cho'] }, ...(isStudent(u) ? { studentId: u.entityId } : {}) }, include: { point: true, student: { select: { fullName: true, phone: true } } }, orderBy: { id: 'asc' } });
+    for (const x of list) {
+      const p = x.point, item = { ma_ghep: rideCode(x.id), trang_thai: x.status, gio_don: x.gioDon, tra_loi: x.traLoi, diem_don: p ? { ten: p.name, dia_chi: p.address, tinh: p.province, lat: p.lat, lng: p.lng, ghi_chu: p.note } : null,
+        ...(isStudent(u) ? {} : { hoc_vien: x.student.fullName, sdt: x.student.phone ?? '' }) };
+      (out.get(x.sessionId!) ?? out.set(x.sessionId!, []).get(x.sessionId!)!).push(item);
+    }
+    return out;
   }
 
   /** Một buổi + token mới (form Thêm/Sửa buổi học của màn Điểm danh). */
@@ -110,7 +129,8 @@ export class CalendarService {
     const rows = events.length ? await this.prisma.session.findMany({ where: { id: { in: events } }, include: CalendarService.INCLUDE, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }) : [];
     const evs = [];
     const pk = await this.pickup.infoFor(u, rows);
-    for (const r of rows) evs.push(await this.toEvent(u, r, visible, pk.get(r.id)));
+    const dr = await this.datRides(u, rows);
+    for (const r of rows) { const e = await this.toEvent(u, r, visible, pk.get(r.id)); const x = dr.get(r.id); if (x) e.dat_rides = x; evs.push(e); }
     // hạng của từng buổi (lớp + học viên tham gia) để lọc lịch theo nhiều hạng
     const stuIds = [...new Set(evs.flatMap((e: any) => [...(e.participants ?? []), e.student_id]).filter((n: number) => n > 0))] as number[], clsIds = [...new Set(evs.map((e: any) => e.class_id).filter((n: number) => n > 0))] as number[];
     const stuLic = new Map((stuIds.length ? await this.prisma.student.findMany({ where: { id: { in: stuIds } }, select: { id: true, licenseClass: true } }) : []).map((s) => [s.id, s.licenseClass]));
