@@ -14,6 +14,10 @@ export const PICKUP_MIN = 10, PICKUP_MAX = 360, PICKUP_DEFAULT = 90;
 /** Tên thầy/cô kèm danh xưng, không thêm "Thầy" nếu tên đã có sẵn danh xưng. */
 export const teacherTitle = (name: string): string => (/^(Thầy|Cô)\s/i.test(String(name).trim()) ? String(name).trim() : 'Thầy ' + String(name).trim());
 export const needsPickup = (province: unknown): boolean => String(province ?? '').trim().length > 0;
+/** Hồ sơ ghi "Không rước" (học viên tự đi): không vào danh sách chờ rước sân thô / cảm ứng / thi, không được ghép rước DAT. */
+export const noPickup = (data: unknown): boolean => !!data && typeof data === 'object' && (data as any).ruoc === 'khong';
+/** Luồng rước theo nơi đăng ký (ô tỉnh trống = Cần Thơ). */
+export const pickupFlowLabel = (province: unknown, data: unknown): string => noPickup(data) ? 'Không rước (học viên tự đi)' : needsPickup(province) ? `Văn phòng ${String(province).trim()}: rước khi học sân thô, cảm ứng và đi thi (DAT học tại nơi đăng ký)` : 'Đăng ký ở Cần Thơ: rước khi học DAT (khi học viên xin), sân thô và cảm ứng tự đi';
 export const cleanProvince = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
 
 /** Hạng mục buổi học nào cần rước: sân thô và cảm ứng (lý thuyết, sa hình, DAT thì không). */

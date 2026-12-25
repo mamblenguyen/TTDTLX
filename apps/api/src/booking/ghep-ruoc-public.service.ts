@@ -11,7 +11,7 @@ import { jwtSecret } from '../auth/auth.service';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { checkSanThoToken } from '../common/san-tho-link';
 import { dateToDb, dbToDate, nowVN } from '../common/time';
-import { PICKUP_KIND_LABEL, PickupKind, needsPickup } from '../common/pickup';
+import { PICKUP_KIND_LABEL, PickupKind, needsPickup, noPickup } from '../common/pickup';
 import { PickupService } from '../sessions/pickup.service';
 
 const SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (ghép rước qua liên kết)', username: 'ghep-ruoc-link', superAdmin: false, modulePermissions: null };
@@ -34,7 +34,7 @@ export class GhepRuocPublicService {
     const r = checkSanThoToken(token, jwtSecret());
     if (!r.ok) throw bad();
     this.throttle(String(token));
-    const st = await this.prisma.student.findUnique({ where: { id: r.studentId }, select: { id: true, fullName: true, status: true, province: true, address: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: r.studentId }, select: { id: true, fullName: true, status: true, province: true, address: true, data: true } });
     if (!st || INACTIVE_STATUSES.includes(st.status)) throw bad();
     return st;
   }
@@ -54,6 +54,7 @@ export class GhepRuocPublicService {
   async info(token: string) {
     const st = await this.student(token), name = st.fullName.trim().replace(/\s+/g, ' ');
     const closed = (message: string) => ({ name, state: 'closed' as const, message, address: '', requests: [] as any[] });
+    if (noPickup(st.data)) return closed('Hồ sơ của bạn ghi tự đi, không có rước. Nếu cần được rước, vui lòng liên hệ trung tâm.');
     if (!needsPickup(st.province)) return closed('Trang này chỉ dành cho học viên ở tỉnh cần trung tâm rước. Nếu bạn cần được rước, vui lòng liên hệ trung tâm.');
     const requests = await this.requestsOf(st.id);
     if (!requests.length) return closed('Hiện bạn chưa có buổi sân thô, cảm ứng hoặc thi nào cần rước. Khi có lịch, bạn quay lại trang này để chọn buổi DAT đi cùng.');
@@ -86,9 +87,10 @@ export class GhepRuocPublicService {
 
   /** Cho n8n (API 4, cat=ghep_ruoc): tình trạng link ghép rước. */
   async stateForN8n(studentId: number) {
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, province: true, status: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, province: true, status: true, data: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     if (INACTIVE_STATUSES.includes(st.status)) return { state: 'closed' as const, message: 'Hồ sơ đang bảo lưu, nghỉ hoặc đã lưu trữ.', da_xep: 0, can: 0 };
+    if (noPickup(st.data)) return { state: 'closed' as const, message: 'Hồ sơ ghi học viên tự đi, không có rước.', da_xep: 0, can: 0 };
     if (!needsPickup(st.province)) return { state: 'closed' as const, message: 'Học viên không ở tỉnh nên không có rước xe.', da_xep: 0, can: 0 };
     const rs = await this.requestsOf(studentId), matched = rs.filter((r) => r.dat).length;
     return rs.length ? { state: 'open' as const, message: '', da_xep: matched, can: rs.length } : { state: 'closed' as const, message: 'Chưa có buổi sân thô, cảm ứng hoặc thi nào cần rước.', da_xep: 0, can: 0 };

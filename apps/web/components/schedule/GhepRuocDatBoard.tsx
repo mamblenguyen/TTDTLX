@@ -141,7 +141,7 @@ function Points({ say }: { say: Say }) {
 
 function Config({ say }: { say: Say }) {
   const [c, setC] = useState<any | null>(null);
-  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '' }); }); }, []);
+  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '', vanPhong: (r.data.vanPhong ?? []).join('\n') }); }); }, []);
   async function save() { const r = await call('/config', 'PUT', c); say(r.ok ? { t: 'Đã lưu cài đặt ghép rước DAT.' } : { t: r.message, bad: true }); }
   if (!c) return <Card>Đang tải…</Card>;
   const N = (k: string, label: string) => <label className="text-xs font-semibold">{label}<input className={input} inputMode="decimal" value={String(c[k] ?? '')} onChange={(e) => setC({ ...c, [k]: e.target.value })} /></label>;
@@ -152,6 +152,7 @@ function Config({ say }: { say: Say }) {
         {N('banKinhKm', 'Bán kính tối đa tới điểm đón (km)')}{N('phutDuPhong', 'Phút dự phòng')}{N('gioCanhBao', 'Chờ quá bao nhiêu giờ thì báo nhóm')}
         {N('tocDo', 'Tốc độ trung bình (km/h)')}{N('tocDoXa', 'Tốc độ liên tỉnh (km/h)')}{N('nguongXaKm', 'Quãng dài hơn (km) thì tính liên tỉnh')}
         {N('heSoDuong', 'Hệ số đường bộ (× đường chim bay)')}
+        <label className="text-xs font-semibold sm:row-span-2">Văn phòng tỉnh (mỗi dòng một tỉnh; hiện ở ô "Nơi đăng ký" trên hồ sơ học viên)<textarea className={`${input} min-h-[90px] py-1.5`} value={c.vanPhong} onChange={(e) => setC({ ...c, vanPhong: e.target.value })} /></label>
         <label className="text-xs font-semibold sm:col-span-2">Tọa độ trung tâm (nơi xe xuất phát; dán link Google Maps hoặc "vĩ độ, kinh độ")<input className={input} value={c.trung_tam} onChange={(e) => setC({ ...c, trung_tam: e.target.value })} /></label>
       </div>
       <p className="mb-0 mt-3 text-xs text-slate-500">Giờ đón = giờ bắt đầu buổi + thời gian xe từ trung tâm tới điểm đón (học viên đang lái chạy quãng đi đón; thầy báo km như bình thường, km tính cho người lái). Chưa nhập tọa độ trung tâm thì giờ đón = giờ bắt đầu buổi.</p>

@@ -14,7 +14,7 @@ import { testAllowsHv } from '../common/test-env';
 import { AuditService } from '../common/audit.service';
 import { NotifyService } from '../common/notify.service';
 import { INACTIVE_STATUSES } from '../common/constants';
-import { needsPickup } from '../common/pickup';
+import { PICKUP_KIND_LABEL, needsPickup, noPickup, pickupFlowLabel } from '../common/pickup';
 import { hvIdOf, parseHvId } from '../common/n8n-api';
 import { buoiCode, normalizeN8nRules } from '../common/n8n-jobs';
 import { addDays, dateToDb, dbToDate, isDate, nowVN, toMinutes } from '../common/time';
@@ -71,7 +71,7 @@ export class GhepRuocDatService {
   private async studentOf(q: any, needZalo: boolean) {
     const hv = String(q?.hv_id ?? '').trim().toLowerCase(), id = parseHvId(hv);
     if (!id) throw err(400, 'du_lieu_sai', 'Cần hv_id hợp lệ.');
-    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, fullName: true, phone: true, status: true, province: true, licenseClass: true, ownerId: true } });
+    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, fullName: true, phone: true, status: true, province: true, licenseClass: true, ownerId: true, data: true } });
     if (!st || !testAllowsHv(await this.testEnv.get(), hvIdOf(id))) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên.');
     if (needZalo) {
       const z = String(q?.zalo_id ?? '').trim();
@@ -82,9 +82,10 @@ export class GhepRuocDatService {
     return st;
   }
   /** Lý do không được ghép rước DAT ('' = được). */
-  private async notAllowed(st: { status: string; province: string | null }, cfg: GhepRuocCfg): Promise<string> {
+  private async notAllowed(st: { status: string; province: string | null; data?: unknown }, cfg: GhepRuocCfg): Promise<string> {
     if (!cfg.bat) return 'Trung tâm chưa mở đăng ký rước khi học DAT qua Zalo. Quý học viên liên hệ trung tâm để được hỗ trợ.';
     if (INACTIVE_STATUSES.includes(st.status)) return 'Hồ sơ đang bảo lưu, nghỉ hoặc đã lưu trữ nên chưa xếp rước được.';
+    if (noPickup(st.data)) return 'Hồ sơ của Quý học viên ghi tự đi, không có rước. Cần rước xin liên hệ trung tâm để cập nhật.';
     if (needsPickup(st.province)) return 'Học viên đăng ký ở văn phòng tỉnh học DAT tại nơi đăng ký nên không có rước DAT. Trung tâm vẫn rước khi học sân thô, cảm ứng và đi thi.';
     return '';
   }
@@ -294,6 +295,21 @@ export class GhepRuocDatService {
     await this.xacNhan.send(row.id);
   }
 
+  /** Trang chi tiết học viên: nơi đăng ký, có rước hay không, luồng rước, các chuyến ghép rước DAT và các lượt rước sân thô / cảm ứng / thi. */
+  async studentPanel(id: number) {
+    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, province: true, data: true } });
+    if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+    await this.syncStale(id);
+    const rides = await this.prisma.datRide.findMany({ where: { studentId: id }, orderBy: { id: 'desc' }, take: 30, select: { id: true, createdAt: true, viTri: true } });
+    const pk = await this.prisma.pickupRequest.findMany({ where: { studentId: id }, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: 30, include: { datSession: { include: { teacher: { select: { fullName: true, phone: true } }, vehicle: { select: { plateNumber: true } } } } } });
+    return {
+      noi_dang_ky: needsPickup(st.province) ? String(st.province) : 'Cần Thơ', ruoc: noPickup(st.data) ? 'khong' : 'co', luong: pickupFlowLabel(st.province, st.data),
+      ghep_ruoc_dat: await Promise.all(rides.map(async (r) => ({ ma_ghep: rideCode(r.id), tao_luc: r.createdAt, vi_tri: r.viTri, ...(await this.rideOut(r.id)) }))),
+      ruoc_tinh: pk.map((p) => ({ loai: PICKUP_KIND_LABEL[p.kind as keyof typeof PICKUP_KIND_LABEL] ?? p.kind, ngay: dbToDate(p.date), noi_dung: p.label, dia_chi_don: p.address ?? '', ghi_chu: p.note ?? '',
+        buoi_dat: p.datSession ? { ngay: dbToDate(p.datSession.date), bat_dau: p.datSession.startTime, ket_thuc: p.datSession.endTime, giao_vien: p.datSession.teacher?.fullName ?? '', sdt_giao_vien: p.datSession.teacher?.phone ?? '', xe: p.datSession.vehicle?.plateNumber ?? '' } : null })),
+    };
+  }
+
   /* ---------- Trang CMS "Ghép rước DAT" ---------- */
   async list(tab: string) {
     await this.syncStale();
@@ -357,6 +373,7 @@ export class GhepRuocDatController {
   @Get('points') points() { return this.s.points(true); }
   @Post('points') addPoint(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.savePoint(u, 0, b); }
   @Put('points/:id') savePoint(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.savePoint(u, id, b); }
+  @Get('student/:id') student(@Param('id', ParseIntPipe) id: number) { return this.s.studentPanel(id); }
   @Get('rides') list(@Query('tab') tab: string) { return this.s.list(String(tab ?? 'cho')); }
   @Get('rides/:id/suggest') suggest(@Param('id', ParseIntPipe) id: number, @Query('linh_hoat') lh: string) { return this.s.suggest(id, lh === '1'); }
   @Post('rides/:id/assign') assign(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.staffAssign(u, id, b); }
