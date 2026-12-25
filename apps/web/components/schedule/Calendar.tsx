@@ -44,7 +44,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   const stuSel = cfg.student || stuId === null ? null : { id: stuId };
   const hangOptions = useMemo(() => LICENSES.filter((h) => events.some((e) => e.hang?.includes(h))), [events]);
   const [dialog, setDialog] = useState<{ event: CalEvent | null; day: string; time: string } | null>(null), [busy, setBusy] = useState(false), [status, setStatus] = useState<{ t: string; bad?: boolean }>({ t: '' });
-  const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void; yesLabel?: string; alt?: { label: string; run: () => void } } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; suggest?: Suggest; retry?: (patch: Record<string, string>) => void } | null>(null), [confirm, setConfirm] = useState<{ parts: (string | { hl: string })[]; yes: () => void; yesLabel?: string; alt?: { label: string; run: () => void }; quiet?: { label: string; run: () => void } } | null>(null);
   const [mobile, setMobile] = useState(false), [selDay, setSelDay] = useState(cfg.today), drag = useRef<CalEvent | null>(null), resizing = useRef(false), opened = useRef(false);
   const [book, setBook] = useState<{ day: string; time: string } | null>(null), [move, setMove] = useState<{ id: number; day: string } | null>(null);
   const inRange = (d: string) => !!panel && d >= panel.today && d <= panel.until, canMove = (e: CalEvent) => !!panel?.moves[String(e.id)];
@@ -212,14 +212,14 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
       <p className="mb-0 mt-3 text-xs text-slate-500">Lịch đã điểm danh được khóa đổi/hủy. Trên điện thoại, bấm buổi rồi sửa ngày/giờ thay cho kéo thả.</p>
 
       {dialog ? <EventDialog canMove={canMove} onMove={(e) => { setDialog(null); setMove({ id: e.id, day: '' }); }} refresh={() => router.refresh()} key={dialog.event?.id ?? `new-${dialog.day}-${dialog.time}`} cfg={cfg} event={dialog.event} seed={seed} busy={busy} send={send} onClose={() => setDialog(null)}
-        onDelete={(e) => setConfirm({ parts: [`Hủy buổi ${e.class_name} ngày `, { hl: `${display(e.date)} ${e.start}–${e.end}` }, '?'], yes: () => { void send('delete', { id: String(e.id), revision: e.revision ?? '' }); } })} /> : null}
+        onDelete={(e) => setConfirm({ parts: [`Hủy buổi ${e.class_name} ngày `, { hl: `${display(e.date)} ${e.start}–${e.end}` }, '? Học viên sẽ nhận thông báo hủy (app và Zalo nếu đang bật).'], yesLabel: 'Hủy và báo học viên', yes: () => { void send('delete', { id: String(e.id), revision: e.revision ?? '' }); }, quiet: { label: 'Hủy, không báo học viên', run: () => { void send('delete', { id: String(e.id), revision: e.revision ?? '', khong_bao: '1' }); } } })} /> : null}
       {book && panel ? <BookDialog key={`b-${book.day}-${book.time}`} p={panel} init={book} onClose={() => setBook(null)} /> : null}
       {move && panel ? <MoveDialog key={`m-${move.id}-${move.day}`} p={panel} id={move.id} day={move.day} onClose={() => setMove(null)} /> : null}
       {cfg.student && panel ? <MyRequests p={panel} /> : null}
       <dialog ref={confirmRef} onClose={() => setConfirm(null)} className="w-[min(460px,calc(100vw-24px))] rounded-xl border-0 p-5 shadow-2xl backdrop:bg-slate-900/50">
         <h2 className="mb-2 mt-0 text-base font-bold">Xác nhận thay đổi lịch</h2>
         <p className="mb-4 mt-0 text-sm">{confirm?.parts.map((p, i) => (typeof p === 'string' ? p : <mark key={i} className="rounded bg-amber-200 px-1 font-semibold">{p.hl}</mark>))}</p>
-        <div className="flex gap-2">{confirm?.alt ? <Button onClick={() => { const y = confirm?.alt?.run; confirmRef.current?.close(); y?.(); }}>{confirm.alt.label}</Button> : null}<Button variant={confirm?.alt ? 'secondary' : 'primary'} onClick={() => { const y = confirm?.yes; confirmRef.current?.close(); y?.(); }}>{confirm?.yesLabel ?? 'Đồng ý'}</Button><Button variant="secondary" onClick={() => confirmRef.current?.close()}>Không</Button></div>
+        <div className="flex flex-wrap gap-2">{confirm?.alt ? <Button onClick={() => { const y = confirm?.alt?.run; confirmRef.current?.close(); y?.(); }}>{confirm.alt.label}</Button> : null}<Button variant={confirm?.alt ? 'secondary' : 'primary'} onClick={() => { const y = confirm?.yes; confirmRef.current?.close(); y?.(); }}>{confirm?.yesLabel ?? 'Đồng ý'}</Button>{confirm?.quiet ? <Button variant="secondary" onClick={() => { const y = confirm?.quiet?.run; confirmRef.current?.close(); y?.(); }}>{confirm.quiet.label}</Button> : null}<Button variant="secondary" onClick={() => confirmRef.current?.close()}>Không</Button></div>
       </dialog>
       <dialog ref={noticeRef} onClose={() => setNotice(null)} role="alertdialog" className="w-[min(480px,calc(100vw-24px))] rounded-xl border-0 p-5 shadow-2xl backdrop:bg-slate-900/50">
         <h2 className="mb-2 mt-0 text-base font-bold">Không thể thực hiện</h2><p className="mb-3 mt-0 whitespace-pre-line text-sm">{notice?.text}</p>

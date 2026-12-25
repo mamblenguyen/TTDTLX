@@ -9,6 +9,7 @@ import { testAllowsHv } from '../common/test-env';
 import { hvIdOf } from '../common/n8n-api';
 import { buoiCode, buoiLoai } from '../common/n8n-jobs';
 import { remainText } from '../common/progress-alert';
+const DON_VI: Record<string, string> = { buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' };
 import { scheduleBalance } from '../common/fee-schedule';
 import { paidAmount } from '../common/student-rules';
 import { EXAM_PARTS } from '../common/class-rules';
@@ -85,12 +86,14 @@ export class N8nTomTatService {
       include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } }, attendance: { where: { studentId: st.id }, select: { attendanceStatus: true } } },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 400,
     });
-    const cac_buoi: any[] = [];
+    const cac_buoi: any[] = [], sanThoDd = await this.progress.sanThoCanDiemDanh();
     for (const s of rows) {
       const online = String((s.data as any)?.mode ?? '') === 'online', loai = buoiLoai(s, online), ngay = dbToDate(s.date);
       if (!loai) continue;
       const a = s.attendance[0]?.attendanceStatus, sap = vnTs(ngay, s.endTime || s.startTime) > Date.now();
-      const trang_thai = a === 'co_mat' ? 'da_hoc' : a === 'vang' ? 'vang' : a ? String(a) : sap ? 'sap_hoc' : 'chua_diem_danh';
+      /* S1: buổi lý thuyết đã qua giờ tính là đã học theo ngày (không cần điểm danh); sân thô cũng vậy khi tắt "Sân thô cần điểm danh" */
+      const theoNgay = loai === 'lt_online' || loai === 'lt_truc_tiep' || (loai === 'san_tho' && !sanThoDd);
+      const trang_thai = a === 'co_mat' ? 'da_hoc' : a === 'vang' ? 'vang' : a ? String(a) : sap ? 'sap_hoc' : theoNgay ? 'da_hoc' : 'chua_diem_danh';
       cac_buoi.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), loai, ngay, bat_dau: s.startTime, ket_thuc: s.endTime, giao_vien: s.teacher?.fullName ?? '', dia_diem: online ? 'Online' : s.location || s.class?.location || '', xe: s.vehicle?.plateNumber ?? '', trang_thai, _cat: s.category ?? '' });
     }
     const exams = (await this.prisma.examSession.findMany({ orderBy: { examDate: 'asc' } })).filter((e) => ((e.data as any)?.hoc_vien_ids ?? []).includes(st.id));
@@ -105,20 +108,27 @@ export class N8nTomTatService {
     // Tiến độ từng phần
     const lt = byLoai('ly_thuyet'), onl = byLoai('ly_thuyet_online'), sto = byLoai('san_tho'), sh = byLoai('sa_hinh'), cu = byLoai('cam_ung'), dt = byLoai('duong_truong');
     const th = d.theory ?? {}, ngayMoSom = tcfg.earlyAfterDays > 0 && isDate(th.startDate) ? addDays(th.startDate, tcfg.earlyAfterDays) : null;
-    const muc = (cat: string) => { const it = bki[cat]; return { mo: it?.status === 'open', ly_do_chua_mo: it && it.status !== 'open' && it.status !== 'done' && it.status !== 'full' ? String(it.note ?? '').split(' — Tiến độ:')[0] || null : null, ...(it?.ngay_mo ? { ngay_mo: it.ngay_mo } : {}) }; };
+    const lyDo = (it: any) => String(it?.ly_do ?? String(it?.note ?? '').split(' — Tiến độ:')[0]);
+    const muc = (cat: string) => { const it = bki[cat]; return { mo: it?.status === 'open', ly_do_chua_mo: it && it.status !== 'open' && it.status !== 'done' && it.status !== 'full' ? lyDo(it) || null : null, ...(it?.ngay_mo ? { ngay_mo: it.ngay_mo } : {}) }; };
+    /* Lý thuyết: số buổi đã học = max(buổi điểm danh có mặt, buổi đã qua giờ theo lịch và không bị ghi vắng); xong chuỗi thì đủ */
+    const ltCan = lt ? Number(lt.row.so_luong) : 0, ltQua = cac_buoi.filter((b) => (b.loai === 'lt_online' || b.loai === 'lt_truc_tiep') && b.trang_thai === 'da_hoc').length;
+    const ltDaHoc = lt ? (lt.ok ? Math.max(ltCan, r2(lt.value)) : Math.min(ltCan, Math.max(r2(lt.value), ltQua))) : 0;
+    const ltMode = th.mode ?? d.theoryChoice?.mode ?? null, ltTen = ltMode === 'online' ? 'Lý thuyết học online theo lịch' : lt?.row.ten ?? 'Lý thuyết';
     const treoAt = [...(Array.isArray(d.events) ? d.events : [])].reverse().find((e: any) => e?.changes?.['Giờ học online']);
     const tk = String(d.tkTreoGio?.trang_thai ?? '');
     const sanThoDangKy = d.sanTho?.want !== 'no';
     const dat = this.api.datStats(items);
+    /* Tin mời sa hình chỉ gửi khi đã xong sân thô (nếu học viên có học sân thô): báo rõ để trả lời không mâu thuẫn với ngay_mo */
+    const saHinhChoSanTho = !!(sto && sanThoDangKy && sh && !sh.ok && sto.value + 1e-4 < Math.max(Number(sto.row.so_luong), Number((sto.row as any).toi_da) || 0));
     const tien_do = {
-      ly_thuyet: lt ? { hinh_thuc: th.mode ?? d.theoryChoice?.mode ?? null, da_hoc: r2(lt.value), can: Number(lt.row.so_luong), xong: !!lt.ok, ngay_bat_dau: isDate(th.startDate) ? th.startDate : null, ngay_ket_thuc: isDate(th.endDate) ? th.endDate : null } : null,
+      ly_thuyet: lt ? { hinh_thuc: ltMode, ten: ltTen, da_hoc: ltDaHoc, da_diem_danh: r2(lt.value), can: ltCan, xong: !!lt.ok, ngay_bat_dau: isDate(th.startDate) ? th.startDate : null, ngay_ket_thuc: isDate(th.endDate) ? th.endDate : null } : null,
       treo_gio: onl ? { can_gio: Number(onl.row.so_luong), gio_da_ghi_nhan: r2(onl.value), da_xac_nhan_du: !!onl.ok, ngay_xac_nhan: onl.ok && treoAt?.at ? new Date(treoAt.at).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }) : null, da_co_tai_khoan: tk === 'da_co' || tk === 'da_cap' ? true : tk === 'chua_co' ? false : null } : null,
       san_tho: sto ? { dang_ky: sanThoDangKy, da_hoc: r2(sto.value), da_xep: daXep('san_tho'), can: Math.max(Number(sto.row.so_luong), Number((sto.row as any).toi_da) || 0), toi_thieu: Number(sto.row.so_luong), xong: sto.value + 1e-4 >= Math.max(Number(sto.row.so_luong), Number((sto.row as any).toi_da) || 0), ...(sanThoDangKy ? muc('san_tho') : { mo: false, ly_do_chua_mo: 'Học viên đã báo không học sân thô' }) } : null,
-      sa_hinh: sh ? { da_hoc: r2(sh.value), da_xep: daXep('sa_hinh'), can: Number(sh.row.so_luong), xong: !!sh.ok, ...muc('sa_hinh') } : null,
-      cam_ung: cu ? { da_hoc: r2(cu.value), can: Number(cu.row.so_luong), xong: !!cu.ok, mo: bki.sa_hinh ? bki.sa_hinh.status !== 'locked' : false } : null,
+      sa_hinh: sh ? { da_hoc: r2(sh.value), da_xep: daXep('sa_hinh'), can: Number(sh.row.so_luong), don_vi: DON_VI[sh.row.don_vi] ?? sh.row.don_vi, xong: !!sh.ok, ...muc('sa_hinh'), cho_xong_san_tho: saHinhChoSanTho, ...(saHinhChoSanTho ? { ghi_chu_moi: 'Trung tâm gửi tin mời chọn lịch sa hình sau khi học viên học xong sân thô.' } : {}) } : null,
+      cam_ung: cu ? { da_hoc: r2(cu.value), can: Number(cu.row.so_luong), don_vi: DON_VI[cu.row.don_vi] ?? cu.row.don_vi, ...(cu.row.gio_kem ? { gio_can: Number(cu.row.gio_kem), gio_da: r2(cu.hours) } : {}), xong: !!cu.ok, mo: bki.sa_hinh ? bki.sa_hinh.status !== 'locked' : false } : null,
       dat: dt ? { km_da: dat.km, km_can: dat.km_can, gio_da: dat.gio, gio_can: dat.gio_can, gio_dem_da: dat.gio_dem, gio_dem_can: dat.gio_dem_can, gio_so_tu_dong_da: dat.gio_so_tu_dong_da_hoc, gio_so_tu_dong_can: dat.gio_so_tu_dong_can, da_xep: daXep('duong_truong'), xong: !!dt.ok, ...muc('duong_truong') } : null,
     };
-    const con_thieu = items.filter((p) => p.row.bat_buoc && !p.ok && p.row.loai !== 'thi').map((p) => remainText(p as any));
+    const con_thieu = items.filter((p) => p.row.bat_buoc && !p.ok && p.row.loai !== 'thi').map((p) => p.row.loai === 'ly_thuyet' ? remainText({ ...p, row: { ...p.row, ten: ltTen }, value: ltDaHoc } as any) : remainText(p as any));
 
     // Giai đoạn + bước tiếp theo
     let giai_doan = 'thuc_hanh';
@@ -134,9 +144,9 @@ export class N8nTomTatService {
     const sapThi = exams.map((e) => ({ e, ngay: dbToDate(e.examDate) })).find((x) => x.ngay >= today);
     const next = (cat: string) => { const it = bki[cat]; if (!it || it.status === 'done' || it.status === 'full') return ''; const ten = TEN_MUC[cat];
       if (it.status === 'open') return `Đăng ký học ${ten} (đã mở đăng ký)`;
-      return it.ngay_mo ? `Học ${ten} từ ${dmy(it.ngay_mo)} (mở đăng ký sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày)` : `Chưa đăng ký được ${ten}: ${String(it.note ?? '').split(' — Tiến độ:')[0]}`; };
+      return it.ngay_mo ? `Học ${ten} từ ${dmy(it.ngay_mo)} (mở đăng ký sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày)` : `Chưa đăng ký được ${ten}: ${lyDo(it)}`; };
     const buoc_tiep_theo = giai_doan === 'da_co_bang' ? null : giai_doan === 'da_thi_dat' ? 'Chờ nhận bằng' : giai_doan === 'ho_so' ? 'Hoàn thiện hồ sơ với trung tâm' : giai_doan === 'tam_dung' ? 'Liên hệ trung tâm để học tiếp' : giai_doan === 'cho_thi' ? (sapThi ? `Thi ngày ${dmy(sapThi.ngay)}` : 'Chờ trung tâm xếp lịch thi')
-      : giai_doan === 'ly_thuyet' ? (sanThoDangKy && next('san_tho')) || `Học xong lý thuyết (${r2(lt!.value)}/${lt!.row.so_luong} buổi)`
+      : giai_doan === 'ly_thuyet' ? (sanThoDangKy && next('san_tho')) || `Học xong lý thuyết (${ltDaHoc}/${ltCan} buổi)`
       : next({ san_tho: 'san_tho', sa_hinh: 'sa_hinh', dat: 'duong_truong' }[giai_doan] ?? '') || (con_thieu[0] ?? null);
 
     // Thi

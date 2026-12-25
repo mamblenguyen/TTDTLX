@@ -1,6 +1,7 @@
 /** Lịch lý thuyết cố định: tự xếp 6 buổi liên tiếp khi học viên chọn online/trực tiếp, xác nhận tham gia, gửi Zalo kèm link học. */
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpException, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { zaloOaFollowUrl } from '../common/zalo-oa-box';
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeText } from '../common/fee-schedule';
 import { dayFull } from '../common/schedule-change';
@@ -310,7 +311,7 @@ export class TheoryService {
     const st = await this.studentByToken(token), t = await this.joinTarget(st.id);
     const last = st.fullName.trim().split(/\s+/).pop() ?? '';
     const state = !t.view ? 'none' : t.view.done ? 'confirmed' : 'open';
-    return { name: last, state, session: t.view };
+    return { name: last, state, session: t.view, zalo_oa: await zaloOaFollowUrl(this.prisma, this.settings, st.id) };
   }
 
   async publicConfirm(token: string) {

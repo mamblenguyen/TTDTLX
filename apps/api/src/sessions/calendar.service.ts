@@ -153,7 +153,8 @@ export class CalendarService {
   }
 
   /** calendar_notice(): báo học viên của lớp và giáo viên liên quan. */
-  private async notice(id: number, before: any, after: any, action: 'create' | 'save' | 'move' | 'delete', extra = '') {
+  /** khongBao: chỉ báo giáo viên, không báo học viên (nhân viên chọn "Hủy, không báo học viên"). */
+  private async notice(id: number, before: any, after: any, action: 'create' | 'save' | 'move' | 'delete', extra = '', khongBao = false) {
     try {
       const label = { create: 'Lịch học mới', save: 'Lịch học đã thay đổi', move: 'Lịch học đã thay đổi', delete: 'Lịch học đã hủy' }[action];
       const m = after ?? before, cls = await this.prisma.class.findUnique({ where: { id: m.classId ?? 0 }, select: { name: true } });
@@ -164,7 +165,7 @@ export class CalendarService {
       if (extra) msg += ' ' + extra;
       if (before && after && action !== 'delete') msg += ` Lịch cũ: ${when(before)}. Vui lòng sắp xếp thời gian đến học đúng lịch mới.`;
       const src = `calendar-${id}-${randomBytes(6).toString('hex')}`;
-      for (const classId of [...new Set([before?.classId, after?.classId].filter(Boolean))] as number[]) {
+      if (!khongBao) for (const classId of [...new Set([before?.classId, after?.classId].filter(Boolean))] as number[]) {
         const ids = new Set((await this.prisma.student.findMany({ where: { classId, status: { notIn: INACTIVE_STATUSES } }, select: { id: true } })).map((s) => s.id));
         for (const st of [before, after]) if (st?.classId === classId) for (const g of st.guests ?? []) ids.add(g);
         for (const sid of ids) {
@@ -175,12 +176,12 @@ export class CalendarService {
       // học viên học trực tiếp trong buổi (thực hành không thuộc lớp nào): người tham gia + học viên của buổi, trừ người đã báo theo lớp ở trên
       const direct = new Set<number>();
       for (const st of [before, after]) if (st && !st.classId) { for (const id of st.participants ?? []) direct.add(id); for (const id of st.guests ?? []) direct.add(id); if (st.studentId) direct.add(st.studentId); }
-      if (direct.size) {
+      if (direct.size && !khongBao) {
         const ok = new Set((await this.prisma.student.findMany({ where: { id: { in: [...direct] }, status: { notIn: INACTIVE_STATUSES } }, select: { id: true } })).map((x) => x.id));
         for (const sid of ok) await this.notify.send('hoc_vien', sid, 'schedule', label, msg, `${src}-hv-${sid}`);
       }
       // buổi DAT bị hủy: học viên đang được rước theo buổi đó cần biết để sắp xếp lại
-      if (action === 'delete') for (const sid of before?.pickupStudents ?? []) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước cần sắp xếp lại', `Buổi DAT ${when(before)} đã hủy nên lượt rước của bạn trong ngày đó chưa còn. Trung tâm sẽ sắp xếp lại và báo bạn.`, `${src}-pk-${sid}`);
+      if (action === 'delete' && !khongBao) for (const sid of before?.pickupStudents ?? []) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước cần sắp xếp lại', `Buổi DAT ${when(before)} đã hủy nên lượt rước của bạn trong ngày đó chưa còn. Trung tâm sẽ sắp xếp lại và báo bạn.`, `${src}-pk-${sid}`);
       for (const t of [...new Set([before?.teacherId, after?.teacherId].filter(Boolean))] as number[]) await this.notify.send('giao_vien', t, 'schedule', label, msg, `${src}-gv-${t}`);
     } catch (e) { console.error('Thông báo lịch lỗi:', (e as Error).message); }
   }
@@ -224,7 +225,7 @@ export class CalendarService {
     }
     let input: SessionInput | null = null;
     try {
-      if (action === 'delete') { await this.sessions.remove(u, id, { quiet: true }); await this.notice(id, beforeSnap, null, 'delete'); return id; }
+      if (action === 'delete') { const kb = String(b.khong_bao ?? '') === '1'; await this.sessions.remove(u, id, { quiet: true, khongBao: kb }); await this.notice(id, beforeSnap, null, 'delete', '', kb); return id; }
       input = this.toInput(b);
       if (!input.teacherId) { const k = input.classId ? await this.prisma.class.findUnique({ where: { id: input.classId }, select: { theoryTeacherId: true, practiceTeacherId: true } }) : null; input.teacherId = isOffice(u) ? (input.type === 'Thực hành' ? k?.practiceTeacherId : k?.theoryTeacherId) ?? 0 : u.entityId; }
       if (action === 'move') {

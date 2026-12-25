@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { zaloOaFollowUrl } from '../common/zalo-oa-box';
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly, Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -87,17 +88,21 @@ export class SanThoPublicService {
     if (token === DEMO_TOKEN) return demoInfo(CAT);
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, win = await this.windowOf(CAT, today, { exp: u.linkExp }), until = win.until, from = win.from;
-    const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[] });
+    const zalo_oa = await zaloOaFollowUrl(this.prisma, this.settings, u.entityId);   // khung mời quan tâm OA (học viên chưa gắn Zalo)
+    const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[], zalo_oa });
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
     if (it.status !== 'open') return closed(String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500));
-    const mp = await this.maxPick(u, it), tuan = win.week ? { so_buoi: win.week.soBuoi, tu: from, den: until, mot_ngay: win.week.moiNgay1, ngay_moi: win.week.ngayMoi.map((n) => THU_LABEL[n]).join(', ') } : null;
-    if (win.week) { let room = await this.weekRoom(u.entityId, CAT, win.week, from, until); const dt = await this.doiTuOf(u.entityId, CAT); if (!room && dt && weeksIn(from, until).includes(weekStart(dt))) room = 1; /* đổi buổi (L3) sang ngày khác CÙNG tuần với buổi cũ: vẫn chọn được 1 buổi */ if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
+    const mp = await this.maxPick(u, it), tuan = win.week ? { so_buoi: win.week.soBuoi, tu: from, den: until, mot_ngay: win.week.moiNgay1, ngay_moi: win.week.ngayMoi.map((n) => THU_LABEL[n]).join(', '), con: {} as Record<string, number> } : null;
+    /* tuan_con: số buổi còn chọn được của từng tuần trong khoảng (khóa = Thứ 2 đầu tuần) để trang ẩn ô Sáng/Chiều/Tối của tuần đã đủ */
+    const tuanCon: Record<string, number> = {};
+    if (win.week) { const dt = await this.doiTuOf(u.entityId, CAT); for (const ws of weeksIn(from, until)) tuanCon[ws] = dt && weekStart(dt) === ws ? Math.max(1, win.week.soBuoi - (await this.weekUsed(u.entityId, CAT, ws))) : Math.max(0, win.week.soBuoi - (await this.weekUsed(u.entityId, CAT, ws))); let room = Object.values(tuanCon).reduce((a, b) => a + b, 0); if (!room && dt && weeksIn(from, until).includes(weekStart(dt))) room = 1; /* đổi buổi (L3) sang ngày khác CÙNG tuần với buổi cũ: vẫn chọn được 1 buổi */ if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
+    if (tuan) tuan.con = tuanCon;
     // Tuần đã đủ: tiến độ khóa ghi riêng (không để "còn đăng ký thêm được N buổi" như thể chọn được ngay)
     const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('CÒN ĐĂNG KÝ THÊM ĐƯỢC', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
-    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), ...mp };
+    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, ...mp };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
@@ -424,7 +429,7 @@ export class SanThoPublicService {
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return { ...base, state: 'closed' as const, message: `Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}.`, da_hoc: 0, da_xep: 0, can: 0 };
     const s = it.stats ?? {};
-    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need), ...(it.ngay_mo ? { ngay_mo: String(it.ngay_mo) } : {}) };
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.ly_do || it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), tien_do: String(it.tien_do ?? (it.status === 'open' ? it.note ?? '' : '')).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need), ...(it.ngay_mo ? { ngay_mo: String(it.ngay_mo) } : {}) };
   }
 
   async linkFor(studentId: number, catIn?: unknown) {

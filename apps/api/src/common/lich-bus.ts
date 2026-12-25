@@ -4,7 +4,8 @@ import { dbToDate } from './time';
 export interface SessSnap { id?: number; date: string; start: string; end: string; type: string; category: string | null; classId: number | null; teacherId: number | null; vehicleId: number | null; location: string; online: boolean }
 export type LichSuKien = 'dang_ky' | 'doi' | 'huy';
 /** Học viên đăng ký / đổi / hủy buổi thành công. nguon: link (học viên chọn trên link), zalo (n8n gọi), nhan_vien (nhân viên trên web). */
-export interface LichEvent { suKien: LichSuKien; studentIds: number[]; nguon: 'link' | 'zalo' | 'nhan_vien'; moi?: SessSnap; cu?: SessSnap }
+/** khongBao: nhân viên chọn "Hủy, không báo học viên" (dọn hồ sơ thử, nhập nhầm): chỉ gỡ tin lịch cũ, không gửi tin xác nhận. */
+export interface LichEvent { suKien: LichSuKien; studentIds: number[]; nguon: 'link' | 'zalo' | 'nhan_vien'; moi?: SessSnap; cu?: SessSnap; khongBao?: boolean }
 
 let handler: ((e: LichEvent) => void) | null = null;
 export const onLich = (fn: ((e: LichEvent) => void) | null) => { handler = fn; };

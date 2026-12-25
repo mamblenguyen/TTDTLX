@@ -10,6 +10,7 @@ function make(startOffsetMin: number, enrolledAt = '2026-11-30T01:00:00.000Z') {
   const created: any[] = [];
   const prisma: any = {
     student: { findUnique: async () => ({ id: 5, fullName: 'Nguyễn Văn Dũng', status: 'Đang học', data: { theory: { mode: 'online', enrolledAt, endDate: '2999-01-01', endTime: '10:00' } } }) },
+    zaloContact: { findFirst: async () => null },
     sessionParticipant: { findMany: async () => [{ kind: 'guest', sessionId: 77, session }, ...created.map((c) => ({ kind: 'confirmed', sessionId: c.sessionId, session }))], createMany: async ({ data }: any) => { created.push(...data); } },
   };
   const svc = new TheoryService(prisma, { get: async () => null } as any, {} as any, {} as any, {} as any, {} as any);
