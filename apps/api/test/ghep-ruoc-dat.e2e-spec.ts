@@ -195,6 +195,23 @@ describe('Ghép rước DAT', () => {
     await admin.put(`/api/ghep-ruoc-dat/points/${p.id}`).send({ ten: p.name, tinh: 'Vĩnh Long', toa_do: '10.055, 105.755', bat: false }).expect(200);   // tắt để không ảnh hưởng test sau
   });
 
+  it('trang Lịch: buổi DAT có rước hiện học viên được đón, giờ đón, điểm đón; học viên chỉ thấy lượt của mình', async () => {
+    const d6 = addDays(today, 6);
+    const s6 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(d6), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
+    const r = (await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${s6}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true });
+    const ev = (await admin.get(`/api/calendar/config?ngay=${d6}`).expect(200)).body.events.find((e: any) => e.id === s6);
+    expect(ev.dat_rides).toEqual([expect.objectContaining({ ma_ghep: r.ma_ghep, trang_thai: 'da_xep', gio_don: r.gio_don, hoc_vien: 'HV Được Rước B', sdt: '0955888002', diem_don: expect.objectContaining({ ten: 'Bến Ninh Kiều' }) })]);
+    // học viên A (đang lái) và B đăng nhập xem lịch
+    const login = async (sid: number, user: string) => { await prisma.account.create({ data: { username: user, passwordHash: hashPassword(PW), role: 'hoc_vien', entityId: sid } }); const ag = request.agent(app.getHttpServer()); await ag.post('/api/auth/login').send({ username: user, password: PW }).expect(200); return ag; };
+    const evOf = async (ag: ReturnType<typeof request.agent>) => (await ag.get(`/api/calendar/config?ngay=${d6}`).expect(200)).body.events.find((e: any) => e.id === s6);
+    const eb = await evOf(await login(ids.b, 'hv-duoc-ruoc-b'));
+    expect(eb.dat_rides).toEqual([expect.objectContaining({ gio_don: r.gio_don, diem_don: expect.objectContaining({ ten: 'Bến Ninh Kiều' }) })]);
+    expect(eb.dat_rides[0].hoc_vien).toBeUndefined(); expect(eb.dat_rides[0].sdt).toBeUndefined();
+    const ea = await evOf(await login(ids.a, 'hv-dang-lai-a'));
+    expect(ea.dat_rides).toBeUndefined();   // học viên đang lái không thấy thông tin người được đón
+  });
+
   it('buổi DAT bị hủy: rước đã xếp quay về Chờ', async () => {
     const s3 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(addDays(today, 3)), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
     const r = (await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${s3}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body;

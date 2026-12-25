@@ -1,4 +1,5 @@
 import { dmy } from '@/lib/format';
+import type { DatRideItem } from '@/lib/calendar';
 
 export interface PickupItem {
   arriveAt?: string; pickupAt?: string; learnAt?: string;   // giờ về tới trung tâm, giờ đón tại nhà (ước lượng), giờ học của học viên
@@ -70,4 +71,27 @@ export function PickupBox({ pickups, source, student = false }: { pickups?: Pick
 }
 
 /** Dấu hiệu nhỏ trên ô lịch / danh sách: buổi này có rước. */
-export const hasPickup = (e: { pickups?: unknown[]; pickup_source?: unknown[]; pickupSource?: unknown[]; pickup?: unknown }): boolean => !!(e.pickups?.length || e.pickup_source?.length || e.pickupSource?.length || e.pickup);
+export const hasPickup = (e: { pickups?: unknown[]; pickup_source?: unknown[]; pickupSource?: unknown[]; pickup?: unknown; dat_rides?: unknown[] }): boolean => !!(e.pickups?.length || e.pickup_source?.length || e.pickupSource?.length || e.pickup || e.dat_rides?.length);
+
+/** Dòng ngắn trên ô buổi DAT: giờ đón, điểm đón (ghép rước DAT đã xếp). */
+export const datRideLine = (e: { dat_rides?: DatRideItem[] }): string => (e.dat_rides ?? []).filter((r) => r.trang_thai === 'da_xep' && r.gio_don).map((r) => `Đón ${r.gio_don}${r.diem_don ? ` tại ${r.diem_don.ten}` : ''}${r.hoc_vien ? ` (${r.hoc_vien})` : ''}`).join(' · ');
+
+const TRA_LOI: Record<string, string> = { dong_y: 'đã đồng ý', doi_diem_don: 'xin đổi điểm đón', khong_di: 'không đi' };
+/** Hộp "Ghép rước DAT" trong chi tiết buổi DAT (học viên Cần Thơ được đón tại điểm đón chung, học ghép với học viên đang lái). */
+export function DatRideBox({ rides, student = false }: { rides?: DatRideItem[]; student?: boolean }) {
+  if (!rides?.length) return null;
+  return (
+    <div className="mb-3 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-[13px] text-sky-950">
+      <h3 className="mb-1 mt-0 text-[14px] font-bold">🚗 {student ? 'Trung tâm đón bạn' : 'Ghép rước DAT: đón học viên'}</h3>
+      <ul className="m-0 list-none space-y-1 p-0">{rides.map((r) => (
+        <li key={r.ma_ghep}>
+          {r.hoc_vien ? <><b>{r.hoc_vien}</b>{r.sdt ? <> · <a className="text-brand hover:underline" href={`tel:${r.sdt}`}>{r.sdt}</a></> : null} · </> : null}
+          {r.trang_thai === 'da_xep' && r.gio_don ? <>Đón lúc <b>{r.gio_don}</b>{r.diem_don ? <> tại <b>{r.diem_don.ten}</b>{r.diem_don.dia_chi ? ` (${r.diem_don.dia_chi})` : ''}{r.diem_don.ghi_chu ? ` · ${r.diem_don.ghi_chu}` : ''} · <a className="text-brand hover:underline" href={`https://www.google.com/maps?q=${r.diem_don.lat},${r.diem_don.lng}`} target="_blank" rel="noopener noreferrer">bản đồ</a></> : null}</> : <span className="text-amber-800">Đang chờ trung tâm chọn điểm đón</span>}
+          {!student && r.tra_loi ? <span className="text-slate-600"> · Học viên {TRA_LOI[r.tra_loi] ?? r.tra_loi}</span> : null}
+          {!student ? <span className="text-slate-500"> · {r.ma_ghep}</span> : null}
+        </li>
+      ))}</ul>
+      {!student ? <p className="mb-0 mt-1 text-xs text-slate-600">Km quãng đi đón tính cho học viên đang lái, không tính cho học viên được đón.</p> : null}
+    </div>
+  );
+}
