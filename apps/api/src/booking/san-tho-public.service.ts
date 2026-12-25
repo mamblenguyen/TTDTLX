@@ -360,6 +360,31 @@ export class SanThoPublicService {
     return { accountId: 0, role: 'hoc_vien', entityId: st.id, name: st.fullName, username: 'n8n-zalo', superAdmin: false, modulePermissions: null, classId: st.classId };
   }
   /** Lý do không được chọn (rỗng = được): điều kiện học viên + khoảng ngày được chọn. */
+  /** Lý do ngày này không đặt thêm được buổi (giới hạn tuần, mỗi ngày 1 buổi, ngoài khoảng được chọn); '' = được. */
+  async weekBlock(studentId: number, cat: string, date: string): Promise<string> {
+    try { await this.assertWeek(studentId, this.catOf(cat), date); return ''; } catch (e: any) { if (e instanceof BadRequestException) return String(e.message); throw e; }
+  }
+  /**
+   * Ghép rước DAT: đặt học viên vào ĐÚNG một buổi DAT ghép có sẵn (theo luật của trang chọn lịch: điều kiện mở DAT, khoảng được chọn,
+   * giới hạn tuần, mỗi ngày 1 buổi, cùng hạng, còn chỗ). Lỗi thì ném BadRequestException với câu gửi được cho học viên.
+   */
+  async joinDatSession(studentId: number, sessionId: number): Promise<void> {
+    const s = await this.prisma.session.findUnique({ where: { id: sessionId } });
+    if (!s || s.category !== 'duong_truong' || !s.teacherId || !s.vehicleId) throw new BadRequestException('Không tìm thấy buổi DAT này.');
+    const why = await this.ineligibleReason(studentId, 'duong_truong');
+    if (why) throw new BadRequestException(why);
+    const date = dbToDate(s.date);
+    await this.assertWeek(studentId, 'duong_truong', date);
+    const u = await this.studentUser(studentId);
+    const r = await this.booking.createBooking(u, { hangMuc: 'duong_truong', slot: `${s.teacherId}|${s.vehicleId}|${date}|${s.startTime}|${s.endTime}`, reason: 'Ghép rước DAT qua Zalo' }, { maxPending: MAX_BATCH, auto: true, zalo: true });
+    const ap = await this.booking.autoApprove(r.id);
+    if (!ap.ok) throw new BadRequestException((ap.errors ?? []).join(' ') || 'Buổi này đã hết chỗ.');
+    if (ap.sessionId !== sessionId) {   // không ghép được vào đúng buổi (vừa bị chiếm / khác hạng): bỏ buổi mới tạo, báo hết chỗ
+      if (ap.sessionId) await this.sessions.remove({ accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (ghép rước DAT)', username: 'ghep-ruoc-dat', superAdmin: true, modulePermissions: null }, ap.sessionId, { quiet: true, khongBao: true }).catch(() => undefined);
+      throw new BadRequestException('Buổi này đã hết chỗ.');
+    }
+    await this.audit.log(u, 'create', 'dang-ky-lich', studentId, `Ghép rước DAT: vào buổi ${dmy(date)} ${s.startTime}–${s.endTime}`).catch(() => undefined);
+  }
   async n8nIneligible(studentId: number, cat: string, opts: { excludeSessionId?: number; allowCat?: string } = {}): Promise<string> {
     return (await this.ineligibleReason(studentId, this.catOf(cat), opts)) ?? '';
   }

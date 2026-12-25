@@ -22,6 +22,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { StudentFormService } from '../students/student-form.service';
 import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 import { N8nExtraService } from './n8n-extra.service';
+import { GhepRuocDatService } from './ghep-ruoc-dat.service';
 
 const NOTIFY_KEY = 'dtlx_qldt_notify_settings';
 const dmy = (d: string) => d.split('-').reverse().join('/');
@@ -42,7 +43,7 @@ const TEN_MUC: Record<string, string> = { san_tho: 'sân thô', sa_hinh: 'sa hì
 @Injectable()
 export class N8nTomTatService {
   constructor(private prisma: PrismaService, private api: N8nApiService, private extra: N8nExtraService, private progress: ProgressService, private booking: BookingService,
-    private theory: TheoryService, private sessions: SessionsService, private settings: SettingsService, private testEnv: TestEnvService, private mref: ModuleRef) {}
+    private theory: TheoryService, private sessions: SessionsService, private settings: SettingsService, private testEnv: TestEnvService, private mref: ModuleRef, private ghepRuoc: GhepRuocDatService) {}
   private form() { return this.mref.get(StudentFormService, { strict: false }); }
 
   private async resolve(q: any) {
@@ -168,6 +169,7 @@ export class N8nTomTatService {
       hoc_phi, giai_doan, giai_doan_ten: GIAI_DOAN[giai_doan], buoc_tiep_theo, tien_do, con_thieu, thi, nhan_bang,
       giay_to_thieu: await this.extra.boSung(st.id).catch(() => []), kham_suc_khoe_het_han: isDate(String(d.gks_han ?? '')) ? String(d.gks_han) : null,
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },
+      ghep_ruoc: await this.ghepRuoc.summary(st.id).catch(() => []),
       cac_buoi: cac_buoi.map(({ _cat, ...b }) => b),
     };
   }
@@ -185,6 +187,7 @@ export class N8nTomTatService {
       chon_lich_theo_tuan: { san_tho: tuan(p.tuanSanTho), dat: tuan(p.tuanDat), sa_hinh: tuan(p.tuanSaHinh) },
       tu_huy_doi: { truoc_gio: rules.tuHuyDoi.huyTruocGio, so_lan_huy: rules.tuHuyDoi.soLanHuy, so_lan_doi: rules.tuHuyDoi.soLanDoi },
       dia_diem_sa_hinh: s('contact_sa_hinh_place'), dia_diem_thi: s('contact_exam_place'),
+      ghep_ruoc: await this.ghepRuoc.infoForN8n(),
     };
   }
 }
