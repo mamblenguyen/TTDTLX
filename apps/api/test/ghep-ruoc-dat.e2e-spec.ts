@@ -1,0 +1,165 @@
+import { TEST_DB } from './test-db'; // phải import đầu tiên: đổi DATABASE_URL sang database _test
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaClient } from '@prisma/client';
+import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.config';
+import { hashPassword } from '../src/auth/auth.service';
+import { addDays, dateToDb, nowVN } from '../src/common/time';
+
+/** Ghép rước khi học DAT (yêu cầu 25/12): R1–R4, W1 (qua API 1 khi chưa có webhook), API 6, tóm tắt, trang nhân viên, việc chờ quá hạn. */
+const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
+const prisma = new PrismaClient();
+let app: INestApplication, admin: ReturnType<typeof request.agent>;
+const ids: Record<string, number> = {};
+async function truncateAll() {
+  const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT DATABASE() AS db`;
+  if (!/_test$/.test(db) || db !== TEST_DB) throw new Error(`Từ chối xóa dữ liệu: database hiện tại là "${db}".`);
+  const tables = await prisma.$queryRaw<{ t: string }[]>`SELECT TABLE_NAME AS t FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME <> '_prisma_migrations'`;
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
+    try { for (const { t } of tables) await tx.$executeRawUnsafe(`TRUNCATE TABLE \`${t}\``); } finally { await tx.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1'); }
+  }, { timeout: 60000, maxWait: 30000 });
+}
+const n8n = () => request(app.getHttpServer());
+const get = (path: string) => n8n().get(path).set('x-schedule-key', KEY);
+const post = (path: string, body: any) => n8n().post(path).set('x-schedule-key', KEY).send(body);
+const hv = (id: number) => id.toString(36);
+let rq = 0; const rid = () => `req-gr-${Date.now()}-${++rq}`;
+const Z: Record<string, string> = { b: '4203173465690430002', c: '4203173465690430003', p: '4203173465690430004' };
+const NEAR = { lat: 10.0452, lng: 105.7469 }, HOME_B = { lat: 10.06, lng: 105.75 };   // điểm đón DD01 gần nhà học viên B
+const today = nowVN().date, d1 = addDays(today, 1), d2 = addDays(today, 2);
+const viec = async () => (await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[];
+
+beforeAll(async () => {
+  process.env.WEB_ORIGIN = 'http://localhost:3000';
+  await truncateAll();
+  const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
+  app = configureApp(mod.createNestApplication());
+  await app.init(); await app.listen(0);
+  const st = await prisma.staff.create({ data: { fullName: 'Quản trị', role: 'admin', superAdmin: true } });
+  await prisma.account.create({ data: { username: 'admin', passwordHash: hashPassword(PW), role: 'admin', entityId: st.id } });
+  admin = request.agent(app.getHttpServer());
+  await admin.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+  await admin.put('/api/n8n-hook/key').send({ key: KEY }).expect(200);
+  ids.gv = (await prisma.staff.create({ data: { fullName: 'Thầy Chín', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B', phone: '0909000111' } })).id;
+  ids.xe = (await prisma.vehicle.create({ data: { plateNumber: '65C-201.18', licenseClass: 'B' } })).id;
+  const row = { id: 'duong_truong', ten: 'DAT', loai: 'duong_truong', so_luong: 40, don_vi: 'gio', bat_buoc: true };
+  const mk = async (fullName: string, phone: string, province: string | null = null) => (await prisma.student.create({ data: { fullName, status: 'Đang học', licenseClass: 'B', phone, province, curriculumSnapshot: { rows: [row] } as any, data: { theory: { startDate: addDays(today, -40), endDate: addDays(today, -3) } } } })).id;
+  ids.a = await mk('HV Đang Lái A', '0955888001'); ids.b = await mk('HV Được Rước B', '0955888002'); ids.c = await mk('HV Chờ C', '0955888003'); ids.p = await mk('HV Tỉnh P', '0955888004', 'Bến Tre');
+  for (const k of ['b', 'c', 'p']) await prisma.zaloContact.create({ data: { userId: Z[k], studentId: ids[k], following: true } });
+  ids.s1 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(d1), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
+  await admin.put('/api/n8n-rules').send({ loaiBat: { ghep_ruoc: true, cho_ghep_ruoc_qua_han: true } }).expect(200);
+});
+afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
+
+describe('Ghép rước DAT', () => {
+  it('điểm đón: thêm bằng link Google Maps / tọa độ, sai tọa độ thì 400; cấu hình mặc định TẮT', async () => {
+    expect((await admin.get('/api/ghep-ruoc-dat/config').expect(200)).body).toMatchObject({ bat: false, banKinhKm: 10 });
+    const p1 = (await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Bến Ninh Kiều', dia_chi: 'Hai Bà Trưng', khu_vuc: 'Ninh Kiều, Cần Thơ', toa_do: `https://www.google.com/maps/place/X/@${NEAR.lat},${NEAR.lng},17z` }).expect(201)).body;
+    expect(p1).toMatchObject({ code: 'DD01', lat: NEAR.lat, lng: NEAR.lng, active: true });
+    expect((await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Sân bay', toa_do: '10.085, 105.711' }).expect(201)).body.code).toBe('DD02');
+    await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Xa', toa_do: '10.5, 106.2' }).expect(201);
+    await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Sai', toa_do: 'Ninh Kiều' }).expect(400);
+    // tắt: R1 trả không được rước
+    const r = (await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.b}&lat=${HOME_B.lat}&lng=${HOME_B.lng}`).expect(200)).body;
+    expect(r).toMatchObject({ duoc_ruoc: false, chuyen: [] }); expect(r.ly_do_khong).toMatch(/chưa mở/);
+    await admin.put('/api/ghep-ruoc-dat/config').send({ bat: true, trung_tam: '10.03, 105.78' }).expect(200);
+  });
+
+  it('R1: học viên tỉnh không được rước; Zalo sai 403; trả chuyến gần nhà kèm kịp giờ, SĐT thầy, can_dat_buoi', async () => {
+    const p = (await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.p)}&zalo_id=${Z.p}&lat=10&lng=105.7`).expect(200)).body;
+    expect(p.duoc_ruoc).toBe(false); expect(p.ly_do_khong).toMatch(/văn phòng tỉnh/);
+    await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.c}&lat=10&lng=105.7`).expect(403);
+    await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.b}`).expect(400);
+    const r = (await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.b}&lat=${HOME_B.lat}&lng=${HOME_B.lng}&ngay=${d1}&khung=chieu`).expect(200)).body;
+    expect(r.duoc_ruoc).toBe(true);
+    expect(r.chuyen).toHaveLength(1);
+    expect(r.chuyen[0]).toMatchObject({ ma_chuyen: `gr-${ids.s1}-dd01`, ngay: d1, bat_dau: '13:00', ket_thuc: '17:00', diem_don: { ma: 'DD01', ten: 'Bến Ninh Kiều' }, kip_gio: true, giao_vien: 'Thầy Chín', sdt_giao_vien: '0909000111', xe: '65C-201.18', con_cho: 1, can_dat_buoi: true });
+    expect(r.chuyen[0].gio_don >= '13:00' && r.chuyen[0].gio_don <= '13:30').toBe(true);
+    expect(r.chuyen[0].khoang_cach_km).toBeLessThan(10);
+    expect(JSON.stringify(r)).not.toMatch(/Đang Lái A|0955888001/);   // không lộ học viên A
+    expect((await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.b}&lat=${HOME_B.lat}&lng=${HOME_B.lng}&ngay=${d1}&khung=sang`).expect(200)).body.chuyen).toEqual([]);
+  });
+
+  it('R3: chọn chuyến → B vào buổi DAT ghép, rước đã xếp, báo thầy, W1 vào API 1 khi chưa có webhook; gửi lại cùng request_id không xếp lần 2', async () => {
+    const body = { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${ids.s1}-dd01`, ma_diem_don: 'DD01', lat: HOME_B.lat, lng: HOME_B.lng };
+    const r = (await post('/api/n8n/ghep-ruoc/chon', body).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, ma_ghep: expect.stringMatching(/^GR-\d{6}$/), trang_thai: 'da_xep', diem_don: { ma: 'DD01' }, buoi: { ngay: d1, bat_dau: '13:00', sdt_giao_vien: '0909000111' } });
+    ids.rideB = Number(r.ma_ghep.slice(3));
+    expect((await post('/api/n8n/ghep-ruoc/chon', body).expect(200)).body).toEqual(r);
+    const s = await prisma.session.findUnique({ where: { id: ids.s1 }, include: { participants: true } });
+    expect(s!.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)).toContain(ids.b);
+    expect(await prisma.session.count({ where: { category: 'duong_truong' } })).toBe(1);   // không tạo buổi mới
+    expect(await prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.gv, title: 'Đón học viên khi chạy DAT' } })).toBe(1);
+    const w = (await viec()).filter((v) => v.loai === 'ghep_ruoc');
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatchObject({ hv_id: hv(ids.b), du_lieu: { hanh_dong: 'da_xep', nguon: 'hoc_vien_chon', ma_ghep: r.ma_ghep, ngay: d1, gio_don: r.gio_don, sdt_giao_vien: '0909000111', diem_don: { ten: 'Bến Ninh Kiều' } } });
+    expect(JSON.stringify(w[0])).not.toMatch(/Đang Lái A/);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: w[0].ma_viec, ok: true, kenh: 'oa' }).expect(200);
+    expect((await viec()).filter((v) => v.loai === 'ghep_ruoc')).toHaveLength(0);
+    // chuyến đã đủ người: C không thấy nữa; chọn thẳng thì het_cho
+    expect((await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.c)}&zalo_id=${Z.c}&lat=${HOME_B.lat}&lng=${HOME_B.lng}&ngay=${d1}`).expect(200)).body.chuyen).toEqual([]);
+    expect((await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.c), zalo_id: Z.c, ma_chuyen: `gr-${ids.s1}-dd01` }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'het_cho' });
+  });
+
+  it('API 6 và tóm tắt: B có giờ đón, điểm đón, SĐT thầy; A chỉ có SĐT thầy', async () => {
+    const b = (await get(`/api/n8n/buoi-hoc?ngay=${d1}`).expect(200)).body.buoi as any[];
+    const rb = b.find((x) => x.hv_id === hv(ids.b)), ra = b.find((x) => x.hv_id === hv(ids.a));
+    expect(rb).toMatchObject({ loai: 'dat', sdt_giao_vien: '0909000111', ruoc: { diem_don: { ten: 'Bến Ninh Kiều' }, sdt_giao_vien: '0909000111' } });
+    expect(rb.tin_nhan).toMatch(/Đón lúc \d\d:\d\d tại Bến Ninh Kiều/);
+    expect(ra).toMatchObject({ loai: 'dat', sdt_giao_vien: '0909000111' }); expect(ra.ruoc).toBeUndefined();
+    const t = (await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(ids.b)}`).expect(200)).body;
+    expect(t.ghep_ruoc).toEqual([expect.objectContaining({ ma_ghep: `GR-${String(ids.rideB).padStart(6, '0')}`, trang_thai: 'da_xep', buoi: expect.objectContaining({ ngay: d1 }) })]);
+    expect((await get('/api/n8n/thong-tin-trung-tam').expect(200)).body.ghep_ruoc).toMatchObject({ bat: true, ban_kinh_toi_da_km: 10, diem_don: expect.arrayContaining([expect.objectContaining({ ma: 'DD01' })]) });
+  });
+
+  it('R4: đồng ý giữ nguyên; không đi → từ chối nhưng vẫn giữ buổi DAT; trả lời lại khi đã từ chối thì báo không đổi được', async () => {
+    const ma = `GR-${String(ids.rideB).padStart(6, '0')}`;
+    await post('/api/n8n/ghep-ruoc/tra-loi', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_ghep: ma, tra_loi: 'sai' }).expect(400);
+    expect((await post('/api/n8n/ghep-ruoc/tra-loi', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_ghep: ma, tra_loi: 'dong_y' }).expect(200)).body).toMatchObject({ ok: true, trang_thai: 'da_xep' });
+    expect((await post('/api/n8n/ghep-ruoc/tra-loi', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_ghep: ma, tra_loi: 'khong_di', ly_do: 'tự đi' }).expect(200)).body).toMatchObject({ ok: true, trang_thai: 'tu_choi', giu_buoi_dat: true });
+    expect(await prisma.sessionParticipant.count({ where: { sessionId: ids.s1, studentId: ids.b, kind: 'participant' } })).toBe(1);
+    expect((await post('/api/n8n/ghep-ruoc/tra-loi', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_ghep: ma, tra_loi: 'dong_y' }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_doi_duoc' });
+  });
+
+  it('R2 + trang nhân viên: tạo yêu cầu chờ (không trùng), gợi ý buổi, xếp và báo học viên, hủy; chờ quá hạn báo nhóm', async () => {
+    const a2 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(d2), startTime: '07:30', endTime: '11:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
+    const body = { hv_id: hv(ids.c), zalo_id: Z.c, lat: HOME_B.lat, lng: HOME_B.lng, ten_vi_tri: 'Ninh Kiều', ngay: d2, khung: 'sang', ghi_chu: 'tin học viên: xin rước' };
+    const r1 = (await post('/api/n8n/ghep-ruoc/cho', { ...body, request_id: rid() }).expect(200)).body, r2 = (await post('/api/n8n/ghep-ruoc/cho', { ...body, request_id: rid() }).expect(200)).body;
+    expect(r1).toMatchObject({ ok: true, cap_nhat: false }); expect(r2).toMatchObject({ ok: true, ma_yeu_cau: r1.ma_yeu_cau, cap_nhat: true });
+    const id = Number(r1.ma_yeu_cau.slice(3));
+    expect((await post('/api/n8n/ghep-ruoc/cho', { ...body, hv_id: hv(ids.p), zalo_id: Z.p, request_id: rid() }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_duoc_ruoc' });
+    const list = (await admin.get('/api/ghep-ruoc-dat/rides?tab=cho').expect(200)).body;
+    expect(list).toEqual([expect.objectContaining({ id, ma_ghep: r1.ma_yeu_cau, vi_tri: 'Ninh Kiều', ngay_muon: d2, khung_muon: 'sang', hoc_vien: expect.objectContaining({ ho_ten: 'HV Chờ C' }) })]);
+    const sug = (await admin.get(`/api/ghep-ruoc-dat/rides/${id}/suggest`).expect(200)).body.items;
+    expect(sug).toEqual([expect.objectContaining({ session_id: a2, ngay: d2, kip_gio: true, diem_khac: expect.arrayContaining([expect.objectContaining({ ma: 'DD01' })]) })]);
+    const p1 = sug[0].diem_khac[0];
+    const done = (await admin.post(`/api/ghep-ruoc-dat/rides/${id}/assign`).send({ sessionId: a2, pointId: p1.point_id, gioDon: '07:55' }).expect(201)).body;
+    expect(done).toMatchObject({ ok: true, trang_thai: 'da_xep', gio_don: '07:55', buoi: { ngay: d2, bat_dau: '07:30' } });
+    expect(await prisma.sessionParticipant.count({ where: { sessionId: a2, studentId: ids.c, kind: 'participant' } })).toBe(1);
+    expect((await viec()).filter((v) => v.loai === 'ghep_ruoc' && v.hv_id === hv(ids.c)).map((v) => v.du_lieu)).toEqual([expect.objectContaining({ hanh_dong: 'da_xep', nguon: 'nhan_vien', gio_don: '07:55' })]);
+    await admin.post(`/api/ghep-ruoc-dat/rides/${id}/assign`).send({ sessionId: a2, pointId: p1.point_id, gioDon: '7h' }).expect(400);
+    await admin.post(`/api/ghep-ruoc-dat/rides/${id}/cancel`).send({ ly_do: 'thử' }).expect(201);
+    expect((await prisma.datRide.findUnique({ where: { id } }))!.status).toBe('huy');
+    expect((await viec()).filter((v) => v.loai === 'ghep_ruoc' && v.hv_id === hv(ids.c)).map((v) => v.du_lieu.hanh_dong)).toEqual(['da_xep', 'da_huy']);
+    // chờ quá hạn (24 giờ): một việc nhóm
+    const w = (await post('/api/n8n/ghep-ruoc/cho', { ...body, ngay: addDays(today, 5), khung: 'chieu', request_id: rid() }).expect(200)).body;
+    expect((await viec()).filter((v) => v.loai === 'cho_ghep_ruoc_qua_han')).toHaveLength(0);
+    await prisma.datRide.update({ where: { id: Number(w.ma_yeu_cau.slice(3)) }, data: { createdAt: new Date(Date.now() - 25 * 3600e3) } });
+    const o = (await viec()).filter((v) => v.loai === 'cho_ghep_ruoc_qua_han');
+    expect(o).toEqual([expect.objectContaining({ doi_tuong: 'nhom', du_lieu: expect.objectContaining({ so_hoc_vien: 1, tin_nhan: expect.stringMatching(/HV Chờ C/) }) })]);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: o[0].ma_viec, ok: true, kenh: 'nhom' }).expect(200);
+    expect((await viec()).filter((v) => v.loai === 'cho_ghep_ruoc_qua_han')).toHaveLength(0);
+  });
+
+  it('buổi DAT bị hủy: rước đã xếp quay về Chờ', async () => {
+    const s3 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(addDays(today, 3)), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
+    const r = (await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${s3}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, trang_thai: 'da_xep' });
+    await admin.delete(`/api/sessions/${s3}?khong_bao=1`).expect(200);
+    const list = (await admin.get('/api/ghep-ruoc-dat/rides?tab=cho').expect(200)).body;
+    expect(list.find((x: any) => x.ma_ghep === r.ma_ghep)).toMatchObject({ trang_thai: 'cho', ghi_chu: expect.stringMatching(/cần xếp lại/) });
+  });
+});

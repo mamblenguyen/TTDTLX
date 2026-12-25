@@ -118,12 +118,18 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
 
   /** Việc cho API 1: dòng đã hết cách gửi webhook (chưa báo qua API 2), trong 3 ngày gần nhất. */
   async api1Jobs(zaloBy: Map<number, string>, since = 0) {
-    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } }), out: any[] = [];
+    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', suKien: { not: 'ghep_ruoc' }, createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } }), out: any[] = [];
     for (const r of rows) {
       const p: any = r.payload ?? {};
       out.push({ ma_viec: r.maViec, loai: 'xac_nhan_lich', doi_tuong: 'hoc_vien', hv_id: p.hv_id, ho_ten: p.ho_ten, sdt: p.sdt ?? '', zalo_id: zaloBy.get(r.studentId) ?? p.zalo_id ?? '', hang: p.hang ?? '', lan: 1, du_lieu: { su_kien: p.su_kien, nguon: p.nguon, ...(p.buoi_moi ? { buoi_moi: p.buoi_moi } : {}), ...(p.buoi_cu ? { buoi_cu: p.buoi_cu } : {}) } });
     }
     return out;
+  }
+
+  /** Ghép rước DAT (W1) gửi webhook không được: đưa vào API 1 dạng việc 'ghep_ruoc' (du_lieu = nội dung webhook). */
+  async api1GhepRuocJobs(zaloBy: Map<number, string>, since = 0) {
+    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', suKien: 'ghep_ruoc', createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } });
+    return rows.map((r) => { const { request_id, ma_viec, loai, kenh_gui, hv_id, ho_ten, sdt, zalo_id, ...du } = (r.payload ?? {}) as any; return { ma_viec: r.maViec, loai: 'ghep_ruoc', doi_tuong: 'hoc_vien', hv_id, ho_ten, sdt: sdt ?? '', zalo_id: zaloBy.get(r.studentId) ?? zalo_id ?? '', lan: 1, du_lieu: du }; });
   }
 
   /** n8n báo kết quả (API 2): xong, không trả lại nữa. */
