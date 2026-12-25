@@ -424,7 +424,7 @@ export class SanThoPublicService {
     const it = (r.items as Record<string, any>)[CAT];
     if (!it) return { ...base, state: 'closed' as const, message: `Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}.`, da_hoc: 0, da_xep: 0, can: 0 };
     const s = it.stats ?? {};
-    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need) };
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need), ...(it.ngay_mo ? { ngay_mo: String(it.ngay_mo) } : {}) };
   }
 
   async linkFor(studentId: number, catIn?: unknown) {

@@ -93,7 +93,10 @@ export class BookingService {
     // Học viên vừa đổi buổi qua Zalo: mục của loại buổi đó được chọn lại, không bị quy tắc điều kiện khóa (mốc hết hạn theo ngày, hồ sơ.doiBuoi)
     const doiOv = new Set(Object.entries(((st.data as any)?.doiBuoi ?? {}) as Record<string, string>).filter(([, den]) => String(den) >= nowVN().date).map(([k]) => k));
     if (opts.allowCat) doiOv.add(opts.allowCat);
-    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = { ...it, status: 'locked', note: (acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
+    /* Sân thô, sa hình tự mở sau buổi lý thuyết đầu `earlyAfterDays` ngày (không cần học xong lý thuyết): báo đúng ngày mở */
+    const th0 = (st.data as any)?.theory, ngayMo = acc === 'blocked' && !pa.unscheduled && tcfg.earlyAfterDays > 0 && isDate(th0?.startDate) ? addDays(th0.startDate, tcfg.earlyAfterDays) : '';
+    const moLabel: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình' };
+    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = { ...it, status: 'locked', ...(ngayMo && moLabel[cat] ? { ngay_mo: ngayMo } : {}), note: (ngayMo && moLabel[cat] ? `${moLabel[cat]} mở đăng ký từ ngày ${ngayMo.split('-').reverse().join('/')} (sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày).` : acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.') + (it.note ? ` — Tiến độ: ${it.note}` : '') };
     // R7: link DAT chỉ mở khi đã xong lý thuyết; nếu có đăng ký sân thô thì phải xong sân thô; mục học online treo giờ (nếu có) phải được nhân viên xác nhận.
     if (items[DAT]?.status === 'open' && !doiOv.has(DAT)) {
       let why = '';
