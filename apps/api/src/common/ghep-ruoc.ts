@@ -23,9 +23,11 @@ export interface GhepRuocCfg {
   /** Tọa độ nơi xe xuất phát (trung tâm). Chưa nhập thì giờ đón = giờ bắt đầu buổi. */
   trungTamLat: number | null;
   trungTamLng: number | null;
+  /** Văn phòng tỉnh (nơi đăng ký ngoài Cần Thơ) hiện ở ô "Nơi đăng ký" trên hồ sơ học viên. */
+  vanPhong: string[];
 }
 export const GHEP_RUOC_KEY = 'ghep_ruoc_dat';
-export const GHEP_RUOC_DEFAULT: GhepRuocCfg = { bat: false, banKinhKm: 10, phutDuPhong: 10, tocDo: 30, tocDoXa: 40, nguongXaKm: 20, heSoDuong: 1.3, gioCanhBao: 24, trungTamLat: null, trungTamLng: null };
+export const GHEP_RUOC_DEFAULT: GhepRuocCfg = { bat: false, banKinhKm: 10, phutDuPhong: 10, tocDo: 30, tocDoXa: 40, nguongXaKm: 20, heSoDuong: 1.3, gioCanhBao: 24, trungTamLat: null, trungTamLng: null, vanPhong: ['Bến Tre', 'Trà Vinh', 'Rạch Giá'] };
 
 const num = (v: unknown, def: number, min: number, max: number) => { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= min && n <= max ? n : def; };
 const coord = (v: unknown, min: number, max: number): number | null => { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= min && n <= max ? n : null; };
@@ -38,6 +40,7 @@ export function normalizeGhepRuoc(raw: unknown): GhepRuocCfg {
     tocDo: num(r.tocDo, d.tocDo, 5, 120), tocDoXa: num(r.tocDoXa, d.tocDoXa, 5, 120), nguongXaKm: num(r.nguongXaKm, d.nguongXaKm, 1, 500), heSoDuong: num(r.heSoDuong, d.heSoDuong, 1, 3),
     gioCanhBao: Math.round(num(r.gioCanhBao, d.gioCanhBao, 1, 720)),
     trungTamLat: lat !== null && lng !== null ? lat : null, trungTamLng: lat !== null && lng !== null ? lng : null,
+    vanPhong: r.vanPhong === undefined ? [...d.vanPhong] : [...new Set((Array.isArray(r.vanPhong) ? r.vanPhong : String(r.vanPhong ?? '').split(/[\n,;]+/)).map((x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean))].slice(0, 30) as string[],
   };
 }
 

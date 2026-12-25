@@ -13,7 +13,7 @@ import { AuthUser, isOffice, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { dateToDb, dbToDate, nowVN, toMinutes } from '../common/time';
 import { availabilityErrors } from '../common/rules';
-import { ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
+import { noPickup, ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
 import { SessionsService } from './sessions.service';
 
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
@@ -29,7 +29,7 @@ export class PickupService {
   /** Đồng bộ yêu cầu rước theo lịch sân thô / cảm ứng / thi sắp tới của học viên ở tỉnh. Buổi bị hủy thì yêu cầu chờ xếp tự biến mất. */
   async sync(): Promise<void> {
     const today = nowVN().date, td = dateToDb(today);
-    const students = (await this.prisma.student.findMany({ where: { province: { not: null }, status: { notIn: DONE_STATUSES } }, select: { id: true, classId: true, province: true } })).filter((s) => needsPickup(s.province));
+    const students = (await this.prisma.student.findMany({ where: { province: { not: null }, status: { notIn: DONE_STATUSES } }, select: { id: true, classId: true, province: true, data: true } })).filter((s) => needsPickup(s.province) && !noPickup(s.data));
     const ids = students.map((s) => s.id), idSet = new Set(ids), wanted = new Map<string, { studentId: number; kind: PickupKind; sourceId: number; date: string; label: string }>();
     const keyOf = (sid: number, kind: string, src: number) => `${sid}|${kind}|${src}`;
     if (ids.length) {
