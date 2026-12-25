@@ -230,6 +230,7 @@ model Session {
   category       String?  @db.VarChar(40) // hang_muc: sa_hinh | duong_truong | thi_thu | cam_ung | cam_ung_duong_truong | ly_thuyet | thi
   content        String?  @db.VarChar(1000)
   location       String?  @db.VarChar(1000)
+  destination    String?  @db.VarChar(100) // điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định (Ghép rước DAT → Cài đặt)
   room           String?  @db.VarChar(100)
   km             Decimal  @default(0) @db.Decimal(10, 2)
   allocationMode String?  @map("allocation_mode") @db.VarChar(20)
@@ -1021,7 +1022,8 @@ model PickupPoint {
   code      String   @unique @db.VarChar(20) // DD01, DD02… (tự sinh)
   name      String   @db.VarChar(160)
   address   String   @default("") @db.VarChar(300)
-  area      String   @default("") @db.VarChar(120) // tỉnh / huyện
+  area      String   @default("") @db.VarChar(120) // huyện / khu vực
+  province  String   @default("") @db.VarChar(100) // tỉnh (chọn từ danh sách điểm đến); trống = tỉnh mặc định
   lat       Float
   lng       Float
   note      String   @default("") @db.VarChar(300)

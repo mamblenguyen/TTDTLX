@@ -19,7 +19,7 @@ export function shift(ev: { start: string; end: string }, date: string, time?: s
 
 export interface CalEvent {
   id: number; date: string; start: string; end: string; type: string; class_id?: number; class_name: string; teacher_id?: number; teacher_name?: string; vehicle_id?: number; vehicle_name?: string;
-  location?: string; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
+  location?: string; /** Điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định. */ destination?: string; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
   pickups?: PickupItem[]; pickup_source?: PickupItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
   adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; thu?: boolean; pending?: boolean; request_id?: number; kind?: string;
 }
@@ -28,7 +28,7 @@ export interface CalStudent { id: number; name: string; phone?: string; cccd?: s
 export interface CalConfig {
   events: CalEvent[]; date: string; today: string; from: string; to: string; student: boolean; admin: boolean; token: string; initial_event: number; initial_view: 'month' | 'week' | 'day';
   class_filter: number | string; teacher_filter: number | string; vehicle_filter: number | string; type_filter: string;
-  classes: CalClass[]; teachers: { id: number; name: string; type?: string }[]; vehicles: { id: number; name: string; off?: boolean }[]; students: CalStudent[]; practice_categories: Record<string, string>;
+  classes: CalClass[]; teachers: { id: number; name: string; type?: string }[]; vehicles: { id: number; name: string; off?: boolean }[]; students: CalStudent[]; practice_categories: Record<string, string>; /** Tỉnh chọn làm điểm đến buổi DAT (Ghép rước DAT → Cài đặt). */ destinations?: string[]; destination_default?: string;
 }
 export const TYPE_CLS: Record<string, string> = { 'Lý thuyết': 'border-emerald-300 bg-emerald-100 text-emerald-950', 'Thực hành': 'border-blue-300 bg-blue-100 text-blue-950', Thi: 'border-rose-300 bg-rose-100 text-rose-950' };
 /** Mỗi loại buổi học một màu và một tên riêng để nhìn lịch là biết ngay đó là buổi gì. */
