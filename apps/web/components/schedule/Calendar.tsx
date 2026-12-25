@@ -1,6 +1,6 @@
 'use client';
 
-import { hasPickup } from '@/components/schedule/PickupBox';
+import { datRideLine, hasPickup } from '@/components/schedule/PickupBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { calendarWriteAction, type CalResult } from '@/app/admin/(shell)/lich-ca-nhan/actions';
@@ -168,7 +168,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     <button key={e.id} type="button" onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!busy) setDialog({ event: e, day: e.date, time: '' }); }} className={cn('mt-2 flex w-full min-w-0 gap-3 overflow-hidden break-words rounded-lg border px-3 py-2 text-left text-sm', kindOf(e).cls, e.changed && 'ring-2 ring-amber-500')}>
       <b className="w-20 shrink-0 sm:w-24">{e.start || '--'}{e.end ? `–${e.end}` : ''}</b>
       <span className="min-w-0"><strong>{e.thu ? <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">THỬ</span> : null}{kindOf(e).label}{e.class_name && e.class_name !== kindOf(e).label ? ` · ${e.class_name}` : ''}</strong><span className="block text-xs">{[e.content !== kindOf(e).label ? e.content : ''].filter(Boolean).join(' · ')}</span>
-        <span className="block text-xs">{[e.teacher_name ? `GV: ${e.teacher_name}` : '', e.vehicle_name ? `Xe: ${e.vehicle_name}` : '', e.participants?.length ? `${e.participants.length} học viên` : e.student_name, e.room ? `Phòng ${e.room}` : '', e.location, e.destination ? `Điểm đến: ${e.destination}` : ''].filter(Boolean).join(' · ')}</span>
+        <span className="block text-xs">{[e.teacher_name ? `GV: ${e.teacher_name}` : '', e.vehicle_name ? `Xe: ${e.vehicle_name}` : '', e.participants?.length ? `${e.participants.length} học viên` : e.student_name, e.room ? `Phòng ${e.room}` : '', e.location, e.destination ? `Điểm đến: ${e.destination}` : '', datRideLine(e)].filter(Boolean).join(' · ')}</span>
         {e.attendance_locked ? <span className="block text-xs text-slate-500">Đã điểm danh</span> : null}{e.changed ? <span className="block text-xs font-semibold text-amber-800">✱ Vừa đổi ({e.changed.at}): {e.changed.parts.join('; ')}</span> : null}</span>
     </button>
   );
