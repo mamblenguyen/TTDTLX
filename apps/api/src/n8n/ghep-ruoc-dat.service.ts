@@ -213,7 +213,8 @@ export class GhepRuocDatService {
     if (!pt && !o.gioDon) return { ok: false, ma_loi: 'khong_kip_gio', ly_do: 'Buổi này quá ngắn để đi đón.' };
     const gioDon = o.gioDon || pt!.gioDon;
     const prev = o.rideId ? await this.prisma.datRide.findUnique({ where: { id: o.rideId } }) : null;
-    const loc = o.loc ?? (prev?.lat != null && prev?.lng != null ? { lat: prev.lat, lng: prev.lng } : null);
+    const old = prev ?? (await this.prisma.datRide.findFirst({ where: { studentId: st.id, status: 'cho' }, orderBy: { id: 'desc' } }));
+    const loc = o.loc ?? (old?.lat != null && old?.lng != null ? { lat: old.lat, lng: old.lng } : null);   // n8n không gửi vị trí: dùng vị trí của yêu cầu chờ
     const km = loc ? roadKm(loc, point, cfg) : null;
     const k = kipGio({ ngay: d, gioDon, kmHocVien: km ?? 0, nowDate: now.date, nowMin: now.minutes }, cfg);
     if (!k.kip && o.nguon === 'hoc_vien_chon') return { ok: false, ma_loi: 'khong_kip_gio', ly_do: k.lyDo };
@@ -225,7 +226,6 @@ export class GhepRuocDatService {
       catch (e) { if (e instanceof HttpException && e.getStatus() < 500) { const m = msgOf(e); return { ok: false, ma_loi: /hết chỗ|đủ người/.test(m) ? 'het_cho' : 'khong_duoc_chon', ly_do: m }; } throw e; }
     }
     const data = { status: 'da_xep', sessionId: s.id, pointId: point.id, gioDon, khoangCach: km, nguon: o.nguon, xepLuc: new Date(), xepBoi: o.by, traLoi: '', traLoiLuc: null, traLoiGhiChu: '' };
-    const old = prev ?? (await this.prisma.datRide.findFirst({ where: { studentId: st.id, status: 'cho' }, orderBy: { id: 'desc' } }));
     const wasSame = !!old && old.status === 'da_xep' && old.sessionId === s.id;
     const r = old ? await this.prisma.datRide.update({ where: { id: old.id }, data: { ...data, ...(loc && old.lat == null ? { lat: loc.lat, lng: loc.lng } : {}) } }) : await this.prisma.datRide.create({ data: { studentId: st.id, ...data, lat: loc?.lat ?? null, lng: loc?.lng ?? null, ngay: dateToDb(d) } });
     if (s.teacherId) await this.notify.send('giao_vien', s.teacherId, 'schedule', 'Đón học viên khi chạy DAT', `Buổi DAT ${dmy(d)} ${s.startTime}–${s.endTime}: đón ${st.fullName} lúc ${gioDon} tại ${point.name}${point.address ? ' (' + point.address + ')' : ''}. Km quãng đi đón tính cho học viên đang lái, không tính cho học viên được đón.`, `ghep-ruoc-${r.id}-${Date.now()}`).catch(() => false);
