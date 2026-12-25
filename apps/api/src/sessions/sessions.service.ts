@@ -249,7 +249,8 @@ export class SessionsService {
   }
 
   /** quiet: nơi gọi (Lịch) tự gửi thông báo theo lớp và học viên nên không báo thêm lần nữa. */
-  async remove(u: AuthUser, id: number, opts: { quiet?: boolean } = {}) {
+  /** khongBao: không báo học viên (thông báo app + tin xác nhận Zalo); thầy vẫn được báo. */
+  async remove(u: AuthUser, id: number, opts: { quiet?: boolean; khongBao?: boolean } = {}) {
     let gone: any = null;
     await this.withLock(async (tx) => {
       const cur = await tx.session.findUnique({ where: { id } });
@@ -264,10 +265,10 @@ export class SessionsService {
     // báo học viên và thầy của buổi vừa hủy (trước đây hủy qua đường này không báo ai)
     if (gone && !opts.quiet) {
       const msg = `Buổi ${SESSION_CATEGORIES[gone.category ?? '']?.[0] ?? gone.type} ngày ${dbToDate(gone.date).split('-').reverse().join('/')} ${gone.startTime}–${gone.endTime} đã được hủy.`, key = `session-cancel-${id}`;
-      for (const sid of gone.students) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch học đã hủy', msg, `${key}-${sid}`).catch(() => false);
+      if (!opts.khongBao) for (const sid of gone.students) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch học đã hủy', msg, `${key}-${sid}`).catch(() => false);
       if (gone.teacherId) await this.notify.send('giao_vien', gone.teacherId, 'schedule', 'Lịch học đã hủy', msg, `${key}-t`).catch(() => false);
     }
-    if (gone?.students?.length) emitLich({ suKien: 'huy', studentIds: gone.students, nguon: 'nhan_vien', cu: snapOf(gone) });   // tin xác nhận hủy (nếu bật) và gỡ tin lịch cũ
+    if (gone?.students?.length) emitLich({ suKien: 'huy', studentIds: gone.students, nguon: 'nhan_vien', cu: snapOf(gone), ...(opts.khongBao ? { khongBao: true } : {}) });   // tin xác nhận hủy (nếu bật) và gỡ tin lịch cũ
     return { ok: true };
   }
 
