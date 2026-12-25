@@ -12,6 +12,7 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   buoi_ly_thuyet: true, buoi_san_tho: true, buoi_dat: true,
   xac_nhan_lich: false,
   san_tho_chua_diem_danh: false,
+  ghep_ruoc: false, cho_ghep_ruoc_qua_han: false,
 };
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
@@ -23,6 +24,7 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
   buoi_ly_thuyet: 'Nhắc buổi lý thuyết (API buổi học)', buoi_san_tho: 'Nhắc buổi sân thô (API buổi học)', buoi_dat: 'Nhắc buổi DAT (API buổi học)',
   xac_nhan_lich: 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)',
   san_tho_chua_diem_danh: 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh (khi bật "Sân thô cần điểm danh")',
+  ghep_ruoc: 'Báo học viên đã xếp / sửa / hủy chuyến rước DAT (webhook W1, gửi ngay)', cho_ghep_ruoc_qua_han: 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn',
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
@@ -43,7 +45,7 @@ export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
   moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
   moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
   du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
-  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua',
+  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa',
 };
 /** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
 export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
@@ -149,7 +151,9 @@ export const PROGRESS_STAFF_JOB = 'canh_bao_tien_do' as const;
 export const XAC_NHAN_JOB = 'xac_nhan_lich' as const;
 /** Việc nhắn NHÓM nhân viên: buổi sân thô đã qua mà chưa điểm danh (chỉ khi bật "Sân thô cần điểm danh"). */
 export const SAN_THO_DD_JOB = 'san_tho_chua_diem_danh' as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS] as const;
+/** Ghép rước DAT: tin W1 cho học viên (đi qua webhook, hết cách thì vào API 1) và việc nhóm 'chờ ghép rước quá hạn'. */
+export const GHEP_RUOC_JOBS = ['ghep_ruoc', 'cho_ghep_ruoc_qua_han'] as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 

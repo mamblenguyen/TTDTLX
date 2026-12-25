@@ -178,6 +178,7 @@ model Student {
   owner        Staff?               @relation("StudentOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   attendance   Attendance[]
   pickups      PickupRequest[]
+  datRides     DatRide[]
   payments     Payment[]
   requests     Request[]
   participants SessionParticipant[]
@@ -246,6 +247,7 @@ model Session {
   participants SessionParticipant[]
   attendance   Attendance[]
   pickups      PickupRequest[]
+  datRides     DatRide[]
   branchId     Int                  @default(0) @map("branch_id") // 0 = chi nhánh mặc định
 
   @@index([date])
@@ -1011,4 +1013,57 @@ model XacNhanLich {
   @@index([studentId, createdAt])
   @@index([status, nextAt])
   @@map("xac_nhan_lich")
+}
+
+/// Điểm đón chung do trung tâm quản lý (ghép rước DAT cho học viên đăng ký ở Cần Thơ).
+model PickupPoint {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique @db.VarChar(20) // DD01, DD02… (tự sinh)
+  name      String   @db.VarChar(160)
+  address   String   @default("") @db.VarChar(300)
+  area      String   @default("") @db.VarChar(120) // tỉnh / huyện
+  lat       Float
+  lng       Float
+  note      String   @default("") @db.VarChar(300)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  rides DatRide[]
+
+  @@map("pickup_points")
+}
+
+/// Ghép rước khi học DAT: học viên B xin rước, được xếp làm người thứ 2 của một buổi DAT ghép, đón tại một điểm đón chung.
+model DatRide {
+  id           Int       @id @default(autoincrement())
+  studentId    Int       @map("student_id")
+  status       String    @default("cho") @db.VarChar(12) // cho | da_xep | tu_choi | huy
+  lat          Float?
+  lng          Float?
+  viTri        String    @default("") @map("vi_tri") @db.VarChar(200)
+  ngay         DateTime? @db.Date // ngày muốn học (trống = theo buổi đã xếp / khoảng chọn lịch)
+  khung        String    @default("") @db.VarChar(8) // sang | chieu | toi
+  ghiChu       String    @default("") @map("ghi_chu") @db.VarChar(500)
+  sessionId    Int?      @map("session_id")
+  pointId      Int?      @map("point_id")
+  gioDon       String    @default("") @map("gio_don") @db.VarChar(5)
+  khoangCach   Float?    @map("khoang_cach_km") // học viên → điểm đón (km, ước tính đường bộ)
+  nguon        String    @default("zalo") @db.VarChar(16) // zalo | hoc_vien_chon | nhan_vien
+  traLoi       String    @default("") @map("tra_loi") @db.VarChar(16) // dong_y | doi_diem_don | khong_di
+  traLoiLuc    DateTime? @map("tra_loi_luc")
+  traLoiGhiChu String    @default("") @map("tra_loi_ghi_chu") @db.VarChar(300)
+  xepLuc       DateTime? @map("xep_luc")
+  xepBoi       Int       @default(0) @map("xep_boi") // 0 = học viên tự chọn qua Zalo
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  student Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  session Session?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  point   PickupPoint? @relation(fields: [pointId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@index([sessionId])
+  @@map("dat_rides")
 }
