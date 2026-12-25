@@ -23,6 +23,10 @@ import { StudentFormService } from '../students/student-form.service';
 import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 import { N8nExtraService } from './n8n-extra.service';
 import { GhepRuocDatService } from './ghep-ruoc-dat.service';
+import { pointOut } from './ghep-ruoc-dat.data';
+import { pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
+import { rideCode } from '../common/ghep-ruoc';
+import { needsPickup, noPickup } from '../common/pickup';
 
 const NOTIFY_KEY = 'dtlx_qldt_notify_settings';
 const dmy = (d: string) => d.split('-').reverse().join('/');
@@ -95,15 +99,23 @@ export class N8nTomTatService {
       /* S1: buổi lý thuyết đã qua giờ tính là đã học theo ngày (không cần điểm danh); sân thô cũng vậy khi tắt "Sân thô cần điểm danh" */
       const theoNgay = loai === 'lt_online' || loai === 'lt_truc_tiep' || (loai === 'san_tho' && !sanThoDd);
       const trang_thai = a === 'co_mat' ? 'da_hoc' : a === 'vang' ? 'vang' : a ? String(a) : sap ? 'sap_hoc' : theoNgay ? 'da_hoc' : 'chua_diem_danh';
-      cac_buoi.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), loai, ngay, bat_dau: s.startTime, ket_thuc: s.endTime, giao_vien: s.teacher?.fullName ?? '', dia_diem: online ? 'Online' : s.location || s.class?.location || '', xe: s.vehicle?.plateNumber ?? '', trang_thai, _cat: s.category ?? '' });
+      cac_buoi.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), loai, ngay, bat_dau: s.startTime, ket_thuc: s.endTime, giao_vien: s.teacher?.fullName ?? '', dia_diem: online ? 'Online' : s.location || s.class?.location || '', xe: s.vehicle?.plateNumber ?? '', trang_thai, ruoc: null, _cat: s.category ?? '', _sid: s.id });
     }
     const exams = (await this.prisma.examSession.findMany({ orderBy: { examDate: 'asc' } })).filter((e) => ((e.data as any)?.hoc_vien_ids ?? []).includes(st.id));
     for (const e of exams) {
       const ed: any = e.data ?? {}, ngay = dbToDate(e.examDate), gio = /^\d{2}:\d{2}$/.test(String(ed.gio ?? '')) ? String(ed.gio) : '';
       if (!ngay) continue;
-      cac_buoi.push({ ma_buoi: buoiCode('thi', hv, ngay, gio || '00:00'), loai: 'thi', ngay, bat_dau: gio, ket_thuc: '', giao_vien: '', dia_diem: e.location ?? '', xe: '', trang_thai: ngay >= today ? 'sap_thi' : 'da_thi', _cat: '' });
+      cac_buoi.push({ ma_buoi: buoiCode('thi', hv, ngay, gio || '00:00'), loai: 'thi', ngay, bat_dau: gio, ket_thuc: '', giao_vien: '', dia_diem: e.location ?? '', xe: '', trang_thai: ngay >= today ? 'sap_thi' : 'da_thi', ruoc: null, _cat: '', _eid: e.id });
     }
     cac_buoi.sort((x, y) => `${x.ngay} ${x.bat_dau}`.localeCompare(`${y.ngay} ${y.bat_dau}`));
+    // Rước của từng buổi: ghép rước DAT (học viên Cần Thơ) và rước đi học sân thô / cảm ứng / thi (học viên văn phòng tỉnh)
+    const tinh = await pickupRideInfos(this.prisma, { studentId: st.id });
+    const gcfg = await this.ghepRuoc.config(), drs = await this.prisma.datRide.findMany({ where: { studentId: st.id, status: 'da_xep', sessionId: { not: null } }, include: { point: true, session: { include: { teacher: { select: { phone: true } } } } } });
+    for (const b of cac_buoi) {
+      if (b._eid) { const x = tinh.find((y) => y.kind === 'thi' && y.sourceId === b._eid); if (x) b.ruoc = pickupRuocOut(x); continue; }
+      if (b.loai === 'dat') { const r = drs.find((y) => y.sessionId === b._sid); if (r) b.ruoc = { kieu: 'ghep_ruoc_dat', ma_ghep: rideCode(r.id), gio_don: r.gioDon, diem_don: r.point ? pointOut(r.point, gcfg.diemDenMacDinh) : null, sdt_giao_vien: r.session?.teacher?.phone ?? '' }; continue; }
+      const x = tinh.find((y) => y.kind !== 'thi' && y.sourceId === b._sid); if (x) b.ruoc = pickupRuocOut(x);
+    }
     const daXep = (cat: string) => cac_buoi.filter((b) => b._cat === cat && b.trang_thai === 'sap_hoc').length;
 
     // Tiến độ từng phần
@@ -170,7 +182,8 @@ export class N8nTomTatService {
       giay_to_thieu: await this.extra.boSung(st.id).catch(() => []), kham_suc_khoe_het_han: isDate(String(d.gks_han ?? '')) ? String(d.gks_han) : null,
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },
       ghep_ruoc: await this.ghepRuoc.summary(st.id).catch(() => []),
-      cac_buoi: cac_buoi.map(({ _cat, ...b }) => b),
+      noi_dang_ky: needsPickup(st.province) ? String(st.province).trim() : 'Cần Thơ', co_ruoc: !noPickup(st.data),
+      cac_buoi: cac_buoi.map(({ _cat, _sid, _eid, ...b }) => b),
     };
   }
 
