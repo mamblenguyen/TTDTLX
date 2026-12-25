@@ -236,10 +236,17 @@ export class N8nTuHuyService {
     const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude, doiTu);
     const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
     const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom }));
-    // Ngày gần nhất còn trống (tối đa 3), tính từ tu_ngay, trong khoảng được chọn
+    /* Ngày gần nhất còn trống (tối đa 3) trong khoảng được chọn, bỏ các ngày đã hỏi: ưu tiên sau ngày hỏi, rồi tới các ngày trước đó (gần nhất trước).
+       Ngày hỏi nằm ngoài khoảng (trước hoặc sau) vẫn gợi ý được các ngày trong khoảng. Có lọc khung thì ngày đã hỏi còn khung khác cũng được gợi ý. */
     const gan: string[] = [];
-    if (!buoi.length) for (let d = tu > r.window.from ? tu : r.window.from; d <= r.window.until && gan.length < 3; d = addDays(d, 1)) {
-      if ((await this.sanTho.n8nFreeBlocks(st.id, cat, d, d, '', exclude, doiTu)).items.length) gan.push(d);
+    if (!buoi.length) {
+      const cung: string[] = [], sau: string[] = [], truoc: string[] = [];   // cung: ngày đã hỏi nhưng chỉ lọc theo khung → các khung khác trong ngày đó vẫn gợi ý được
+      for (let d = r.window.from; d <= r.window.until; d = addDays(d, 1)) if (d > den) sau.push(d); else if (d < tu) truoc.unshift(d); else if (khung) cung.push(d);
+      for (const d of [...cung, ...sau, ...truoc]) {
+        if (gan.length >= 3) break;
+        if ((await this.sanTho.n8nFreeBlocks(st.id, cat, d, d, '', exclude, doiTu)).items.length) gan.push(d);
+      }
+      gan.sort();
     }
     const ly = buoi.length ? '' : r.from > r.until ? `Chỉ chọn được lịch từ ${dmy(r.window.from)} đến ${dmy(r.window.until)}.` : '';
     // Mọi tuần trong khoảng hỏi đều đã đủ buổi và không còn ngày nào khác: báo rõ lý do

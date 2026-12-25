@@ -10,7 +10,7 @@ interface Opt { slot: string; teacher: string; group: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[] }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string; mot_ngay?: boolean; ngay_moi?: string } | null }
+export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string; mot_ngay?: boolean; ngay_moi?: string; /** Số buổi còn chọn được của từng tuần (khóa = Thứ 2). */ con?: Record<string, number> } | null }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
@@ -165,7 +165,9 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
         {(() => {
           if (!inWindow(sel)) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Chỉ đăng ký được từ {dmy(first)} đến {dmy(info.until)}.</p>;
           if (free[sel] === undefined) return <p className="m-0 text-slate-500">Đang tải giờ trống…</p>;
-          const avail = partsOf(sel);
+          const avail = partsOf(sel), ws = weekStart(sel), conTuan = info.tuan?.con?.[ws];
+          /* Tuần đã đủ buổi (kể cả các buổi vừa tích trong tuần đó): ẩn ô Sáng/Chiều/Tối */
+          if (conTuan !== undefined && !picked.some((x) => x.split('|')[0] === sel) && picked.filter((x) => weekStart(x.split('|')[0]) === ws).length >= conTuan) return <p className="m-0 text-slate-500">Tuần {dmy(ws).slice(0, 5)} – {dmy(addDays(ws, 6)).slice(0, 5)} bạn đã {conTuan ? 'chọn' : 'có'} đủ {info.tuan!.so_buoi} buổi {T.name} (mỗi tuần tối đa {info.tuan!.so_buoi} buổi){conTuan ? '' : ', bạn chọn tuần khác nhé'}.</p>;
           if (!avail.length) return <p className="m-0 text-slate-500">{list(sel).length ? '' : 'Không có lịch. '}Ngày này không còn giờ trống, bạn chọn ngày khác (ô viền xanh) nhé.</p>;
           return (
             <>

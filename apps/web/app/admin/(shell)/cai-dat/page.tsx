@@ -76,6 +76,7 @@ export default async function SettingsPage() {
             {T('contact_center_name', 'Tên trung tâm (mở đầu tin báo Zalo)')}
             <Grid>{T('contact_hours', 'Giờ làm việc')}{T('contact_address', 'Địa chỉ trung tâm')}</Grid>
             <Grid>{T('contact_sa_hinh_place', 'Địa điểm học sa hình')}{T('contact_exam_place', 'Địa điểm thi sát hạch')}</Grid>
+            {T('contact_zalo_oa', 'Link quan tâm Zalo OA (hiện ở cuối trang chọn lịch, xác nhận lý thuyết cho học viên chưa gắn Zalo; để trống = không hiện)')}
           </Section>
 </div>
 <div data-panel="app" hidden={DEF !== 'app'}>

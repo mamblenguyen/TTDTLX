@@ -6,11 +6,12 @@ import { ConfirmForm } from '@/components/ui/ConfirmForm';
 import { dmy, weekdayOf } from '@/lib/format';
 import { api } from '@/lib/server-api';
 import { linkError } from '@/lib/link-error';
+import { ZaloOaBox } from '@/components/ui/ZaloOaBox';
 
 export const metadata: Metadata = { title: 'Xác nhận tham gia buổi học', referrer: 'no-referrer' };
 export const dynamic = 'force-dynamic';
 
-interface Info { name: string; state: 'none' | 'open' | 'confirmed'; session?: { date: string; start: string; end: string; modeLabel: string; joinUrl?: string; passcode?: string; place?: string } | null; message?: string }
+interface Info { name: string; state: 'none' | 'open' | 'confirmed'; session?: { date: string; start: string; end: string; modeLabel: string; joinUrl?: string; passcode?: string; place?: string } | null; message?: string; zalo_oa?: string | null }
 
 async function confirmAction(form: FormData): Promise<void> {
   'use server';
@@ -42,6 +43,7 @@ export default async function ConfirmTheoryPage({ searchParams }: { searchParams
             : d.state === 'open' ? <ConfirmForm action={confirmAction} fields={{ t }} label="Xác nhận tham gia" size="md" /> : null}
         </>
       )}
+      <ZaloOaBox url={d.zalo_oa} />
     </AuthShell>
   );
 }
