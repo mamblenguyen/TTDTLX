@@ -171,7 +171,8 @@ export const buoiLoai = (s: { type: string | null; category: string | null; clas
 const BUOI_PREFIX: Record<BuoiLoai, string> = { lt_online: 'lt', lt_truc_tiep: 'lt', san_tho: 'st', dat: 'dat', sa_hinh: 'sh', cam_ung: 'cu', thi: 'thi' };
 /** Mã buổi của một học viên: <lt|st|dat>-<hv_id>-<ngày yyyymmdd>-<giờ bắt đầu hhmm>. Cố định cho mỗi buổi; dời ngày/giờ thì mã đổi (nhắc lại cho lịch mới). */
 export const buoiCode = (loai: BuoiLoai, hv: string, date: string, start: string) => `${BUOI_PREFIX[loai]}-${hv}-${date.replace(/-/g, '')}-${start.replace(':', '')}`;
-export const BUOI_CODE_RE = /^(lt|st|dat|sh|cu|thi)-([0-9a-z]{1,10})-(\d{8})-(\d{4})$/;
+/** dr = nhắc ngày ĐÓN của học viên văn phòng tỉnh khi ngày đón khác ngày học (giờ trong mã là giờ đón). */
+export const BUOI_CODE_RE = /^(lt|st|dat|sh|cu|thi|dr)-([0-9a-z]{1,10})-(\d{8})-(\d{4})$/;
 /** Câu nhắc buổi học gửi thẳng cho học viên. `when`: "hôm nay", "ngày mai" hoặc "ngày dd/mm/yyyy". */
 export function buoiText(name: string, when: string, x: { ngay: string; loai: BuoiLoai; bat_dau: string; ket_thuc: string; dia_diem: string; giao_vien: string; xe: string; link_hoc: string; link_xac_nhan?: string }): string {
   const day = x.ngay.split('-').reverse().join('/'), what = { lt_online: 'Lý thuyết online', lt_truc_tiep: 'Lý thuyết trực tiếp', san_tho: 'Thực hành sân thô', dat: 'Thực hành đường trường (DAT)', sa_hinh: 'Thực hành sa hình', cam_ung: 'Học cảm ứng sa hình', thi: 'Thi' }[x.loai];

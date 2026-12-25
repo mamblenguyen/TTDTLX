@@ -15,6 +15,8 @@ import { dateToDb, dbToDate, nowVN, toMinutes } from '../common/time';
 import { availabilityErrors } from '../common/rules';
 import { noPickup, ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
 import { SessionsService } from './sessions.service';
+import { pickupRideInfos } from './pickup-info';
+import { emitRuoc } from '../common/ruoc-bus';
 
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
 const DAT = 'duong_truong';
@@ -261,6 +263,7 @@ export class PickupService {
       return { kind: req.kind as PickupKind, date: learnDate, datDate: date, address, studentId: req.studentId, name: req.student.fullName, dsId: ds.id, newEnd, extra, pickupAt: timing.pickupAt, learnAt: timing.learnAt };
     });
     await this.audit.log(u, 'update', 'xep-ruoc', id, `Ghép rước ${out.name} vào buổi DAT #${out.dsId} (+${out.extra} phút)`);
+    const info = (await pickupRideInfos(this.prisma, { id }))[0]; if (info) emitRuoc({ hanhDong: 'da_xep', info });   // W1 báo học viên (nếu bật loại tin ghép rước)
     if (!opts.quiet) await this.notifyAll(out.dsId, out.studentId, { kind: out.kind, date: out.date, address: out.address, extra: out.extra, pickupAt: out.pickupAt, learnAt: out.learnAt, datDate: out.datDate });
     return { message: `Đã ghép rước ${out.name} vào buổi DAT, giờ kết thúc mới ${out.newEnd}.${opts.quiet ? '' : ' Đã báo học viên và thầy.'}`, ...out };
   }
@@ -314,6 +317,8 @@ export class PickupService {
   /** Gỡ ghép: trả lại giờ kết thúc của buổi DAT và báo thầy. */
   async cancel(u: AuthUser, id: number) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const cur = await this.prisma.pickupRequest.findUnique({ where: { id }, select: { datSessionId: true } });
+    const before = cur?.datSessionId ? await pickupRideInfos(this.prisma, { datSessionId: cur.datSessionId }) : [];   // giờ đón trước khi gỡ (để báo hủy và báo đổi giờ cho người còn lại)
     const out = await this.sessions.withLock(async (tx) => {
       const req = await tx.pickupRequest.findUnique({ where: { id }, include: { student: { select: { fullName: true } }, datSession: { include: { attendance: { select: { id: true } } } } } });
       if (!req) throw new NotFoundException('Không tìm thấy yêu cầu rước.');
@@ -325,6 +330,8 @@ export class PickupService {
       return { name: req.student.fullName, dsId: req.datSessionId, teacherId: req.datSession.teacherId, date: dbToDate(req.datSession.date) };
     });
     await this.audit.log(u, 'update', 'xep-ruoc', id, `Gỡ rước ${out.name} khỏi buổi DAT #${out.dsId}`);
+    const gone = before.find((x) => x.id === id); if (gone) emitRuoc({ hanhDong: 'da_huy', info: gone });
+    for (const x of await pickupRideInfos(this.prisma, { datSessionId: out.dsId })) { const b = before.find((y) => y.id === x.id); if (b && (b.gioDon !== x.gioDon || b.gioVe !== x.gioVe)) emitRuoc({ hanhDong: 'da_sua', info: x }); }   // gỡ một người làm đổi giờ đón của người còn lại
     if (out.teacherId) await this.notify.send('giao_vien', out.teacherId, 'schedule', 'Hủy một học viên cần rước', `${out.name} không còn cần rước trong buổi DAT ngày ${out.date.split('-').reverse().join('/')}. Giờ kết thúc buổi đã được trả về như cũ.`, `pickup-x-${id}-${Date.now()}`).catch(() => false);
     return { message: `Đã gỡ rước ${out.name} khỏi buổi DAT.` };
   }
