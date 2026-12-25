@@ -60,6 +60,7 @@ export class StudentFormService {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
+      ruoc: d.ruoc === 'khong' ? 'khong' : 'co',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -241,6 +242,7 @@ export class StudentFormService {
       const data = bd;
       data.ho_so_du = docsOk;
       for (const k of ['gks_so', 'gks_ngay_cap', 'gks_co_so', 'gks_han', 'gplx_so', 'gplx_ngay_cap', 'source']) data[k] = sanitizeText(b[k]);
+      if (b.ruoc !== undefined) { if (b.ruoc === 'khong') data.ruoc = 'khong'; else delete data.ruoc; }   // Không rước = học viên tự đi (mặc định có rước theo nơi đăng ký)
       for (const k of LEGAL_FIELDS) if (k in b && k !== 'gplx_cu_hang') data[k] = sanitizeText(b[k]);
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) { data.duyet_boi = u.entityId; data.duyet_luc = new Date().toISOString(); }
       data.events = [...(Array.isArray(data.events) ? data.events : []), { at: new Date().toISOString(), actor: u.entityId, name, reason, changes: studentChanges(before ?? {}, { classId: classId || null, licenseClass: license, status }) }];

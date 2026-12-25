@@ -54,7 +54,7 @@ function Rides({ tab, say }: { tab: Tab; say: Say }) {
             <div className="min-w-0 text-sm">
               <p className="m-0 font-semibold">{r.hoc_vien.ho_ten} <span className="font-normal text-slate-500">· {r.hoc_vien.hang} · {r.hoc_vien.sdt}{r.hoc_vien.ma_ho_so ? ` · ${r.hoc_vien.ma_ho_so}` : ''}</span> <Tag tone={r.trang_thai === 'da_xep' ? 'ok' : r.trang_thai === 'cho' ? 'warn' : 'neutral'}>{r.trang_thai_ten}</Tag> <span className="text-xs text-slate-500">{r.ma_ghep}</span></p>
               <p className="m-0 mt-1 text-slate-700">Vị trí: {r.vi_tri || '—'}{map(r.lat, r.lng) ? <> · <a className="text-brand hover:underline" href={map(r.lat, r.lng)} target="_blank" rel="noopener noreferrer">bản đồ</a></> : null}{r.ngay_muon || r.khung_muon ? ` · Muốn học: ${dmy(r.ngay_muon)} ${KHUNG[r.khung_muon] ?? ''}` : ''}{tab === 'cho' ? ` · Đã chờ ${r.cho_gio} giờ` : ''}</p>
-              {r.buoi ? <p className="m-0 mt-1">Buổi DAT {dmy(r.buoi.ngay)} {r.buoi.bat_dau}–{r.buoi.ket_thuc} · {r.buoi.giao_vien} {r.buoi.sdt_giao_vien} · Xe {r.buoi.xe}{r.gio_don ? <> · <b>Đón {r.gio_don}</b> tại {r.diem_don?.ten ?? '—'}</> : null}</p> : null}
+              {r.buoi ? <p className="m-0 mt-1">Buổi DAT {dmy(r.buoi.ngay)} {r.buoi.bat_dau}–{r.buoi.ket_thuc} · đi {r.buoi.diem_den} · {r.buoi.giao_vien} {r.buoi.sdt_giao_vien} · Xe {r.buoi.xe}{r.gio_don ? <> · <b>Đón {r.gio_don}</b> tại {r.diem_don?.ten ?? '—'}</> : null}</p> : null}
               {r.tra_loi ? <p className="m-0 mt-1 text-slate-600">Học viên trả lời: {TRA_LOI[r.tra_loi] ?? r.tra_loi}{r.tra_loi_ghi_chu ? ` (${r.tra_loi_ghi_chu})` : ''}</p> : null}
               {r.ghi_chu ? <p className="m-0 mt-1 text-xs text-slate-500">{r.ghi_chu}</p> : null}
             </div>
@@ -85,7 +85,7 @@ function Suggest({ ride, say, done }: { ride: any; say: Say; done: () => void })
         <div className="space-y-2">
           {items.map((s) => { const p = pick[s.session_id] ?? { point: s.diem_khac[0]?.point_id, gio: s.gio_don }; return (
             <div key={s.session_id} className={`rounded-lg border p-2.5 text-sm ${s.kip_gio ? 'border-slate-200' : 'border-amber-300 bg-amber-50'}`}>
-              <p className="m-0 font-semibold">{dmy(s.ngay)} {s.bat_dau}–{s.ket_thuc} · {s.giao_vien} {s.sdt_giao_vien} · Xe {s.xe} {s.can_dat_buoi ? <Tag tone="info">Đặt buổi ghép (còn {s.con_cho} chỗ)</Tag> : <Tag>Buổi của học viên</Tag>} {s.kip_gio ? <Tag tone="ok">Kịp giờ</Tag> : <Tag tone="warn">Không kịp</Tag>}</p>
+              <p className="m-0 font-semibold">{dmy(s.ngay)} {s.bat_dau}–{s.ket_thuc} · Điểm đến {s.diem_den} · {s.giao_vien} {s.sdt_giao_vien} · Xe {s.xe} {s.can_dat_buoi ? <Tag tone="info">Đặt buổi ghép (còn {s.con_cho} chỗ)</Tag> : <Tag>Buổi của học viên</Tag>} {s.kip_gio ? <Tag tone="ok">Kịp giờ</Tag> : <Tag tone="warn">Không kịp</Tag>}</p>
               {s.ly_do ? <p className="m-0 mt-1 text-xs text-amber-900">{s.ly_do}</p> : null}
               <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_110px_auto] sm:items-end">
                 <label className="text-xs font-semibold text-slate-700">Điểm đón
@@ -105,8 +105,9 @@ function Suggest({ ride, say, done }: { ride: any; say: Say; done: () => void })
 }
 
 function Points({ say }: { say: Say }) {
-  const blank = { id: 0, ten: '', dia_chi: '', khu_vuc: '', toa_do: '', ghi_chu: '', bat: true };
-  const [rows, setRows] = useState<any[] | null>(null), [f, setF] = useState<typeof blank | null>(null);
+  const blank = { id: 0, ten: '', tinh: '', dia_chi: '', khu_vuc: '', toa_do: '', ghi_chu: '', bat: true };
+  const [rows, setRows] = useState<any[] | null>(null), [f, setF] = useState<typeof blank | null>(null), [cfg, setCfg] = useState<{ tinhDiemDen: string[]; diemDenMacDinh: string }>({ tinhDiemDen: [], diemDenMacDinh: 'Cần Thơ' });
+  useEffect(() => { void call('/config').then((r) => { if (r.ok) setCfg(r.data); }); }, []);
   const load = useCallback(async () => { const r = await call<any[]>('/points'); if (r.ok) setRows(r.data); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
@@ -121,7 +122,8 @@ function Points({ say }: { say: Say }) {
         <div className="mb-4 grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
           <label className="text-xs font-semibold">Tên điểm<input className={input} value={f.ten} onChange={(e) => setF({ ...f, ten: e.target.value })} /></label>
           <label className="text-xs font-semibold">Địa chỉ<input className={input} value={f.dia_chi} onChange={(e) => setF({ ...f, dia_chi: e.target.value })} /></label>
-          <label className="text-xs font-semibold">Tỉnh / huyện<input className={input} value={f.khu_vuc} onChange={(e) => setF({ ...f, khu_vuc: e.target.value })} /></label>
+          <label className="text-xs font-semibold">Tỉnh<select className={input} value={f.tinh} onChange={(e) => setF({ ...f, tinh: e.target.value })}><option value="">Mặc định ({cfg.diemDenMacDinh})</option>{cfg.tinhDiemDen.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          <label className="text-xs font-semibold">Huyện / khu vực<input className={input} value={f.khu_vuc} onChange={(e) => setF({ ...f, khu_vuc: e.target.value })} /></label>
           <label className="text-xs font-semibold">Tọa độ (dán link Google Maps hoặc "vĩ độ, kinh độ")<input className={input} value={f.toa_do} onChange={(e) => setF({ ...f, toa_do: e.target.value })} /></label>
           <label className="text-xs font-semibold sm:col-span-2">Ghi chú (ví dụ "trước cổng chợ")<input className={input} value={f.ghi_chu} onChange={(e) => setF({ ...f, ghi_chu: e.target.value })} /></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={f.bat} onChange={(e) => setF({ ...f, bat: e.target.checked })} />Đang dùng</label>
@@ -131,8 +133,8 @@ function Points({ say }: { say: Say }) {
       {!rows ? 'Đang tải…' : !rows.length ? <p className="m-0 text-sm text-slate-600">Chưa có điểm đón nào.</p> : (
         <ul className="m-0 list-none divide-y divide-slate-100 p-0 text-sm">{rows.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span><b>{p.code}</b> {p.name} {p.active ? null : <Tag>Tắt</Tag>}<span className="block text-xs text-slate-500">{[p.address, p.area, p.note].filter(Boolean).join(' · ')} · <a className="text-brand hover:underline" href={map(p.lat, p.lng)} target="_blank" rel="noopener noreferrer">{p.lat}, {p.lng}</a></span></span>
-            <Button size="sm" variant="secondary" onClick={() => setF({ id: p.id, ten: p.name, dia_chi: p.address, khu_vuc: p.area, toa_do: `${p.lat}, ${p.lng}`, ghi_chu: p.note, bat: p.active })}>Sửa</Button>
+            <span><b>{p.code}</b> {p.name} {p.active ? null : <Tag>Tắt</Tag>}<span className="block text-xs text-slate-500">{[p.province || `${cfg.diemDenMacDinh} (mặc định)`, p.area, p.address, p.note].filter(Boolean).join(' · ')} · <a className="text-brand hover:underline" href={map(p.lat, p.lng)} target="_blank" rel="noopener noreferrer">{p.lat}, {p.lng}</a></span></span>
+            <Button size="sm" variant="secondary" onClick={() => setF({ id: p.id, ten: p.name, tinh: p.province ?? '', dia_chi: p.address, khu_vuc: p.area, toa_do: `${p.lat}, ${p.lng}`, ghi_chu: p.note, bat: p.active })}>Sửa</Button>
           </li>))}</ul>
       )}
     </Card>
@@ -141,7 +143,7 @@ function Points({ say }: { say: Say }) {
 
 function Config({ say }: { say: Say }) {
   const [c, setC] = useState<any | null>(null);
-  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '' }); }); }, []);
+  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '', vanPhong: (r.data.vanPhong ?? []).join('\n'), tinhDiemDen: (r.data.tinhDiemDen ?? []).join('\n') }); }); }, []);
   async function save() { const r = await call('/config', 'PUT', c); say(r.ok ? { t: 'Đã lưu cài đặt ghép rước DAT.' } : { t: r.message, bad: true }); }
   if (!c) return <Card>Đang tải…</Card>;
   const N = (k: string, label: string) => <label className="text-xs font-semibold">{label}<input className={input} inputMode="decimal" value={String(c[k] ?? '')} onChange={(e) => setC({ ...c, [k]: e.target.value })} /></label>;
@@ -152,6 +154,9 @@ function Config({ say }: { say: Say }) {
         {N('banKinhKm', 'Bán kính tối đa tới điểm đón (km)')}{N('phutDuPhong', 'Phút dự phòng')}{N('gioCanhBao', 'Chờ quá bao nhiêu giờ thì báo nhóm')}
         {N('tocDo', 'Tốc độ trung bình (km/h)')}{N('tocDoXa', 'Tốc độ liên tỉnh (km/h)')}{N('nguongXaKm', 'Quãng dài hơn (km) thì tính liên tỉnh')}
         {N('heSoDuong', 'Hệ số đường bộ (× đường chim bay)')}
+        <label className="text-xs font-semibold sm:row-span-2">Văn phòng tỉnh (mỗi dòng một tỉnh; hiện ở ô "Nơi đăng ký" trên hồ sơ học viên)<textarea className={`${input} min-h-[90px] py-1.5`} value={c.vanPhong} onChange={(e) => setC({ ...c, vanPhong: e.target.value })} /></label>
+        <label className="text-xs font-semibold sm:row-span-2">Tỉnh điểm đến của buổi DAT (mỗi dòng một tỉnh; dùng cho ô "Điểm đến" trên trang Lịch và tỉnh của điểm đón)<textarea className={`${input} min-h-[90px] py-1.5`} value={c.tinhDiemDen} onChange={(e) => setC({ ...c, tinhDiemDen: e.target.value })} /></label>
+        <label className="text-xs font-semibold">Tỉnh mặc định (buổi / điểm đón chưa chọn tỉnh)<input className={input} value={c.diemDenMacDinh ?? ''} onChange={(e) => setC({ ...c, diemDenMacDinh: e.target.value })} /></label>
         <label className="text-xs font-semibold sm:col-span-2">Tọa độ trung tâm (nơi xe xuất phát; dán link Google Maps hoặc "vĩ độ, kinh độ")<input className={input} value={c.trung_tam} onChange={(e) => setC({ ...c, trung_tam: e.target.value })} /></label>
       </div>
       <p className="mb-0 mt-3 text-xs text-slate-500">Giờ đón = giờ bắt đầu buổi + thời gian xe từ trung tâm tới điểm đón (học viên đang lái chạy quãng đi đón; thầy báo km như bình thường, km tính cho người lái). Chưa nhập tọa độ trung tâm thì giờ đón = giờ bắt đầu buổi.</p>

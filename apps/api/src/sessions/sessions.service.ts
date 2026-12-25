@@ -21,6 +21,8 @@ type Db = any;
 export interface SessionInput {
   classId?: number | null; teacherId?: number | null; vehicleId?: number | null; date: string; startTime: string; endTime: string; type: string;
   category?: string | null; content?: string | null; location?: string | null; room?: string | null; km?: number;
+  /** Điểm đến (tỉnh) của buổi DAT; undefined = giữ nguyên khi sửa (các thao tác kéo / ghép thêm học viên không gửi trường này). */
+  destination?: string | null;
   studentId?: number | null; participantIds?: number[]; excludedIds?: number[]; guestIds?: number[]; requestId?: number | null; allocationMode?: string | null;
 }
 
@@ -196,7 +198,7 @@ export class SessionsService {
     if (conflicts.length) throw new BadRequestException(conflicts.join(' '));
     return {
       data: { classId, teacherId, vehicleId, studentId: type === 'Thực hành' && studentIds.length === 1 ? studentIds[0] : null, date: dateToDb(date), startTime: start, endTime: end, type, category: category || null,
-        content: str(input.content, 1000), location: str(input.location, 1000) ?? cls?.location ?? null, room: cand.room || null, km: Number(input.km ?? 0) || 0, allocationMode: input.allocationMode ?? (type === 'Thực hành' ? 'individual' : null), requestId: input.requestId ?? null },
+        content: str(input.content, 1000), location: str(input.location, 1000) ?? cls?.location ?? null, ...(input.destination !== undefined ? { destination: str(input.destination, 100) ?? null } : {}), room: cand.room || null, km: Number(input.km ?? 0) || 0, allocationMode: input.allocationMode ?? (type === 'Thực hành' ? 'individual' : null), requestId: input.requestId ?? null },
       participants: [...studentIds.map((id) => ({ studentId: id, kind: 'participant' })), ...excluded.map((id) => ({ studentId: id, kind: 'excluded' })), ...guests.map((id) => ({ studentId: id, kind: 'guest' }))],
     };
   }
@@ -290,7 +292,7 @@ export class SessionsService {
     const rows = await this.prisma.session.findMany({ where: { ...where, ...(and.length ? { AND: and } : {}) }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
       include: { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { include: { student: { select: { fullName: true } } } }, attendance: { select: { id: true } } } });
     return rows.map((r) => ({
-      id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, category: r.category, content: r.content ?? '', location: r.location ?? '', room: r.room ?? '', km: Number(r.km),
+      id: r.id, date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, category: r.category, content: r.content ?? '', location: r.location ?? '', destination: r.destination ?? '', room: r.room ?? '', km: Number(r.km),
       classId: r.classId, className: r.class?.name ?? (!r.classId && (r.data as any)?.theory ? (r.content || 'Lý thuyết') : ''), teacherId: r.teacherId, teacherName: r.teacher?.fullName ?? '', vehicleId: r.vehicleId, vehicleName: r.vehicle ? r.vehicle.plateNumber : '',
       studentId: r.studentId, studentName: r.student?.fullName ?? '', participants: r.participants.filter((p) => p.kind === 'participant').map((p) => ({ id: p.studentId, name: p.student.fullName })),
       locked: r.attendance.length > 0, editable: (isOffice(u) || r.teacherId === u.entityId) && !(!r.classId && (r.data as any)?.theory),

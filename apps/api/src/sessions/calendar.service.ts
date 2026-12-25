@@ -16,6 +16,8 @@ import { availabilityErrors, sessionConflicts, teacherIssues } from '../common/r
 import { SessionInput, SessionsService } from './sessions.service';
 import { PickupService } from './pickup.service';
 import { TheoryService } from './theory.service';
+import { SettingsService } from '../common/settings.service';
+import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { confirmState } from '../common/theory';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -25,11 +27,11 @@ const lastOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').
 const PRACTICE_CATEGORIES = { san_tho: 'Thực hành sân thô (tự chọn, tối đa 3 học viên)', sa_hinh: 'Thực hành sa hình', duong_truong: 'Thực hành đường trường (DAT)', thi_thu: 'Thực hành thi thử' };
 
 export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: number[] }) =>
-  createHash('sha256').update(JSON.stringify([r.id, r.classId, r.teacherId, r.vehicleId, dbToDate(r.date), r.startTime, r.endTime, r.type, r.category, r.content, r.location, r.room, Number(r.km), r.studentId, parts.p, parts.x, parts.g])).digest('hex');
+  createHash('sha256').update(JSON.stringify([r.id, r.classId, r.teacherId, r.vehicleId, dbToDate(r.date), r.startTime, r.endTime, r.type, r.category, r.content, r.location, r.room, Number(r.km), r.studentId, parts.p, parts.x, parts.g, r.destination ?? ''])).digest('hex');
 
 @Injectable()
 export class CalendarService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService, private pickup: PickupService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService, private pickup: PickupService, private settings: SettingsService) {}
 
   private namesCache: { at: number; t: Map<number, string>; v: Map<number, string> } | null = null;
   /** Tên giáo viên/xe để mô tả đổi lịch (nhớ 10 giây để không truy vấn lặp cho từng buổi). */
@@ -63,7 +65,7 @@ export class CalendarService {
     const e: Record<string, any> = {
       id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? (theory ? (r.content || 'Lý thuyết') : ''), date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, content: r.content ?? '',
       teacher_id: r.teacherId ?? 0, teacher_name: r.teacher?.fullName ?? '', vehicle_id: r.vehicleId ?? 0, vehicle_name: r.vehicle ? r.vehicle.plateNumber : '',
-      participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', distance: Number(r.km),
+      participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', destination: r.destination ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
     if (!isStudent(u)) { const thu = await this.thuSet(); if (thu.size && [...parts.p, ...(r.studentId ? [r.studentId] : [])].some((id: number) => thu.has(id))) e.thu = true; }   // buổi có hồ sơ thử
@@ -127,6 +129,7 @@ export class CalendarService {
       vehicles: vehicles.map((v) => ({ id: v.id, off: (v.data as any)?.training_off === true, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
       students: student ? [] : await this.studentOptions(u),
       practice_categories: PRACTICE_CATEGORIES, types: SESSION_TYPES,
+      ...(await this.settings.get(GHEP_RUOC_KEY, null).then((raw) => { const g = normalizeGhepRuoc(raw); return { destinations: g.tinhDiemDen, destination_default: g.diemDenMacDinh }; })),
     };
   }
 
@@ -149,7 +152,8 @@ export class CalendarService {
     const type = sanitizeText(b.loai);
     const single = type === 'Thực hành' && !ids?.length && b.hoc_vien_id ? [Number(b.hoc_vien_id)] : [];
     return { classId: Number(b.lop_id) || 0, teacherId: Number(b.giao_vien_id) || 0, vehicleId: Number(b.xe_id) || 0, date: sanitizeText(b.ngay), startTime: sanitizeText(b.gio_bat_dau), endTime: sanitizeText(b.gio_ket_thuc), type,
-      category: sanitizeText(b.hang_muc), content: sanitizeText(b.noi_dung), location: sanitizeText(b.san_tap), room: sanitizeText(b.phong), km: Number(b.so_km) || 0, participantIds: ids ?? single, allocationMode: 'individual' };
+      category: sanitizeText(b.hang_muc), content: sanitizeText(b.noi_dung), location: sanitizeText(b.san_tap), room: sanitizeText(b.phong), km: Number(b.so_km) || 0, participantIds: ids ?? single, allocationMode: 'individual',
+      ...(b.diem_den !== undefined ? { destination: sanitizeText(b.diem_den) || null } : {}) };   // điểm đến (tỉnh) của buổi DAT: chỉ đổi khi form gửi ô này
   }
 
   /** calendar_notice(): báo học viên của lớp và giáo viên liên quan. */

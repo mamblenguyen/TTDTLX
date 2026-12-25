@@ -23,6 +23,8 @@ export interface StudentFormData {
   classes: { id: number; name: string }[]; courses: { id: number; title: string; licenseClass?: string; price?: number; salePrice?: number | null; status?: string }[];
   owners: { id: number; fullName: string }[]; isAdmin: boolean; theory?: { online?: { weekday: number; start: string }; offline?: { weekday: number; start: string } };
   branches: { id: number; name: string }[]; currentBranch: number; today: string; siteName: string;
+  /** Văn phòng tỉnh (Cài đặt → Ghép rước DAT); ô Nơi đăng ký = Cần Thơ hoặc một văn phòng tỉnh. */
+  vanPhong?: string[];
 }
 const TWD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
@@ -51,6 +53,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
   const [user, setUser] = useState(String(m('username'))), [pass, setPass] = useState(''), [showPass, setShowPass] = useState(false), [phone, setPhone] = useState(String(m('sdt'))), [userTouched, setUserTouched] = useState(false);
   const [extra, setExtra] = useState<{ id?: number; type?: string; amount?: string | number; due_date?: string; note?: string }[]>(() => { const e = m('extra_fees'); return Array.isArray(e) ? e : e && typeof e === 'object' ? Object.values(e) : []; });
   const gplxCu = String(m('gplx_cu_hang')) !== '';
+  const [noiDk, setNoiDk] = useState(String(m('tinh'))), vanPhong = [...(data.vanPhong ?? []), ...(String(m('tinh')) && !(data.vanPhong ?? []).includes(String(m('tinh'))) ? [String(m('tinh'))] : [])];
   const thLabel = (k: 'online' | 'offline') => `${k === 'online' ? 'Học online' : 'Học trực tiếp'}${data.theory?.[k] ? ` (${TWD[data.theory[k]!.weekday]} ${data.theory[k]!.start})` : ''}`;
   const onCourse = (key: string) => { setCourseKey(key); const k = courseList.find((x) => String(x.id) === key), price = Number(k?.salePrice) || Number(k?.price) || 0; if (price > 0) setTotal(String(price)); };
   const onCap = (val: string) => { setCap(val); if (!val || (han && !hanAuto)) return; const p = val.split('-'); setHan(`${Number(p[0]) + 1}-${p[1]}-${p[1] === '02' && p[2] === '29' ? '28' : p[2]}`); setHanAuto(true); };
@@ -105,9 +108,15 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
           <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD{isNew && !foreign ? <span className="text-red-600"> *</span> : null}</label><input id="cccd" name="cccd" required={isNew && !foreign} maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
         <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
-          <div className="mb-4"><label htmlFor="tinh" className={lab}>Tỉnh (học viên ở xa, cần rước)</label><input id="tinh" name="tinh" list="tinh-list" maxLength={100} defaultValue={m('tinh')} placeholder="Để trống nếu học viên ở gần" className={select} />
-            <datalist id="tinh-list">{['Bến Tre', 'Trà Vinh', 'Kiên Giang (Rạch Giá)', 'Sóc Trăng', 'Vĩnh Long', 'Hậu Giang', 'An Giang', 'Đồng Tháp', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang', 'Long An'].map((t) => <option key={t} value={t} />)}</datalist>
-            <p className="m-0 mt-1 text-xs text-slate-500">Có chọn tỉnh thì khi tập sân thô, cảm ứng và thi, hệ thống sẽ đưa vào danh sách chờ xếp rước.</p></div>
+          <div className="mb-4"><label htmlFor="tinh" className={lab}>Nơi đăng ký</label>
+            <select id="tinh" name="tinh" value={noiDk} onChange={(e) => setNoiDk(e.target.value)} className={select}>
+              <option value="">Cần Thơ (văn phòng chính)</option>
+              {vanPhong.map((t) => <option key={t} value={t}>Văn phòng {t}{(data.vanPhong ?? []).includes(t) ? '' : ' (đang ghi trên hồ sơ)'}</option>)}
+            </select>
+            <p className="m-0 mt-1 text-xs text-slate-500">{noiDk ? 'Học DAT tại nơi đăng ký; trung tâm rước khi học sân thô, cảm ứng và đi thi.' : 'Rước khi học DAT (khi học viên xin qua Zalo); sân thô và cảm ứng học viên tự đi.'}</p></div>
+          <div className="mb-4"><label htmlFor="ruoc" className={lab}>Rước</label>
+            <select id="ruoc" name="ruoc" defaultValue={m('ruoc') || 'co'} className={select}><option value="co">Có rước (theo nơi đăng ký)</option><option value="khong">Không rước (học viên tự đi)</option></select>
+            <p className="m-0 mt-1 text-xs text-slate-500">Không rước: không vào danh sách chờ rước, Zalo báo học viên không có rước.</p></div>
         </Grid>
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Đăng ký học</h3>
         <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">

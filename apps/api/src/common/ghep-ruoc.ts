@@ -23,9 +23,17 @@ export interface GhepRuocCfg {
   /** Tọa độ nơi xe xuất phát (trung tâm). Chưa nhập thì giờ đón = giờ bắt đầu buổi. */
   trungTamLat: number | null;
   trungTamLng: number | null;
+  /** Văn phòng tỉnh (nơi đăng ký ngoài Cần Thơ) hiện ở ô "Nơi đăng ký" trên hồ sơ học viên. */
+  vanPhong: string[];
+  /** Danh sách tỉnh để chọn điểm đến của buổi DAT và tỉnh của điểm đón; ghép rước chỉ ghép cùng tỉnh. */
+  tinhDiemDen: string[];
+  /** Buổi DAT / điểm đón chưa chọn tỉnh thì coi là tỉnh này. */
+  diemDenMacDinh: string;
 }
 export const GHEP_RUOC_KEY = 'ghep_ruoc_dat';
-export const GHEP_RUOC_DEFAULT: GhepRuocCfg = { bat: false, banKinhKm: 10, phutDuPhong: 10, tocDo: 30, tocDoXa: 40, nguongXaKm: 20, heSoDuong: 1.3, gioCanhBao: 24, trungTamLat: null, trungTamLng: null };
+export const GHEP_RUOC_DEFAULT: GhepRuocCfg = { bat: false, banKinhKm: 10, phutDuPhong: 10, tocDo: 30, tocDoXa: 40, nguongXaKm: 20, heSoDuong: 1.3, gioCanhBao: 24, trungTamLat: null, trungTamLng: null, vanPhong: ['Bến Tre', 'Trà Vinh', 'Rạch Giá'],
+  tinhDiemDen: ['Cần Thơ', 'Vĩnh Long', 'Hậu Giang', 'Sóc Trăng', 'An Giang', 'Đồng Tháp', 'Kiên Giang', 'Bến Tre', 'Trà Vinh', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang'], diemDenMacDinh: 'Cần Thơ' };
+const listOf = (v: unknown, def: string[]): string[] => (v === undefined ? [...def] : [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\n,;]+/)).map((x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean))].slice(0, 70) as string[]);
 
 const num = (v: unknown, def: number, min: number, max: number) => { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= min && n <= max ? n : def; };
 const coord = (v: unknown, min: number, max: number): number | null => { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= min && n <= max ? n : null; };
@@ -38,8 +46,18 @@ export function normalizeGhepRuoc(raw: unknown): GhepRuocCfg {
     tocDo: num(r.tocDo, d.tocDo, 5, 120), tocDoXa: num(r.tocDoXa, d.tocDoXa, 5, 120), nguongXaKm: num(r.nguongXaKm, d.nguongXaKm, 1, 500), heSoDuong: num(r.heSoDuong, d.heSoDuong, 1, 3),
     gioCanhBao: Math.round(num(r.gioCanhBao, d.gioCanhBao, 1, 720)),
     trungTamLat: lat !== null && lng !== null ? lat : null, trungTamLng: lat !== null && lng !== null ? lng : null,
+    vanPhong: listOf(r.vanPhong, d.vanPhong).slice(0, 30), ...diemDen(r),
   };
 }
+
+/** Danh sách tỉnh điểm đến + tỉnh mặc định (mặc định phải nằm trong danh sách; danh sách trống thì dùng mặc định gốc). */
+function diemDen(r: any): { tinhDiemDen: string[]; diemDenMacDinh: string } {
+  let list = listOf(r.tinhDiemDen, GHEP_RUOC_DEFAULT.tinhDiemDen); if (!list.length) list = [...GHEP_RUOC_DEFAULT.tinhDiemDen];
+  const md = String(r.diemDenMacDinh ?? '').trim();
+  return { tinhDiemDen: list, diemDenMacDinh: list.includes(md) ? md : list.includes(GHEP_RUOC_DEFAULT.diemDenMacDinh) ? GHEP_RUOC_DEFAULT.diemDenMacDinh : list[0] };
+}
+/** Tỉnh thực tế của buổi DAT / điểm đón (trống = tỉnh mặc định). */
+export const tinhOf = (v: string | null | undefined, cfg: { diemDenMacDinh: string }): string => String(v ?? '').trim() || cfg.diemDenMacDinh;
 
 export interface LatLng { lat: number; lng: number }
 export const validLatLng = (lat: unknown, lng: unknown): LatLng | null => { const a = coord(lat, -90, 90), b = coord(lng, -180, 180); return a === null || b === null ? null : { lat: a, lng: b }; };
