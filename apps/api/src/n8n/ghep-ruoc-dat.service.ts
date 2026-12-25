@@ -18,7 +18,7 @@ import { PICKUP_KIND_LABEL, needsPickup, noPickup, pickupFlowLabel } from '../co
 import { hvIdOf, parseHvId } from '../common/n8n-api';
 import { buoiCode, normalizeN8nRules } from '../common/n8n-jobs';
 import { addDays, dateToDb, dbToDate, isDate, nowVN, toMinutes } from '../common/time';
-import { GHEP_RUOC_KEY, GhepRuocCfg, KHUNG_RUOC, LatLng, RIDE_STATUS_LABEL, kipGio, normalizeGhepRuoc, parseLatLng, parseRideCode, parseTripCode, pickupTimeFor, rideCode, roadKm, tripCode, validLatLng } from '../common/ghep-ruoc';
+import { tinhOf, GHEP_RUOC_KEY, GhepRuocCfg, KHUNG_RUOC, LatLng, RIDE_STATUS_LABEL, kipGio, normalizeGhepRuoc, parseLatLng, parseRideCode, parseTripCode, pickupTimeFor, rideCode, roadKm, tripCode, validLatLng } from '../common/ghep-ruoc';
 import { SanThoPublicService } from '../booking/san-tho-public.service';
 import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 import { N8nXacNhanService } from './n8n-xac-nhan.service';
@@ -31,7 +31,7 @@ const ACTIVE = ['cho', 'da_xep'];
 const SYS: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Ghép rước DAT qua Zalo', username: 'n8n', superAdmin: false, modulePermissions: null };
 const msgOf = (e: any) => String(e?.response?.message ?? e?.message ?? e);
 
-type Point = { id: number; code: string; name: string; address: string; area: string; lat: number; lng: number; note: string; active: boolean };
+type Point = { id: number; code: string; name: string; address: string; area: string; province: string; lat: number; lng: number; note: string; active: boolean };
 
 @Injectable()
 export class GhepRuocDatService {
@@ -56,7 +56,9 @@ export class GhepRuocDatService {
     if (!name) throw new BadRequestException('Cần tên điểm đón.');
     const ll = parseLatLng(b?.toa_do) ?? validLatLng(b?.lat, b?.lng);
     if (!ll) throw new BadRequestException('Cần tọa độ điểm đón: dán link Google Maps hoặc nhập "vĩ độ, kinh độ".');
-    const data = { name, address: String(b?.dia_chi ?? '').trim().slice(0, 300), area: String(b?.khu_vuc ?? '').trim().slice(0, 120), note: String(b?.ghi_chu ?? '').trim().slice(0, 300), lat: ll.lat, lng: ll.lng, active: b?.bat === undefined ? true : b.bat === true || b.bat === 'true' || b.bat === '1' };
+    const cfg = await this.config(), tinh = String(b?.tinh ?? '').replace(/\s+/g, ' ').trim();
+    if (tinh && !cfg.tinhDiemDen.includes(tinh)) throw new BadRequestException(`Tỉnh "${tinh}" không có trong danh sách tỉnh điểm đến (Ghép rước DAT → Cài đặt).`);
+    const data = { province: tinh, name, address: String(b?.dia_chi ?? '').trim().slice(0, 300), area: String(b?.khu_vuc ?? '').trim().slice(0, 120), note: String(b?.ghi_chu ?? '').trim().slice(0, 300), lat: ll.lat, lng: ll.lng, active: b?.bat === undefined ? true : b.bat === true || b.bat === 'true' || b.bat === '1' };
     let p: any;
     if (id) { if (!(await this.prisma.pickupPoint.findUnique({ where: { id } }))) throw new NotFoundException('Không tìm thấy điểm đón.'); p = await this.prisma.pickupPoint.update({ where: { id }, data }); }
     else {
@@ -128,17 +130,21 @@ export class GhepRuocDatService {
       }
       const block = isOwn ? '' : await this.sanTho.weekBlock(st.id, DAT, d);
       if (block && !o.staff) continue;
+      /* Chỉ ghép cùng tỉnh: điểm đón phải cùng tỉnh với điểm đến của buổi (trống = tỉnh mặc định). Trang nhân viên vẫn hiện buổi khác tỉnh, kèm cảnh báo. */
+      const dest = tinhOf(s.destination, cfg), same = pts.filter((x) => tinhOf(x.p.province, cfg) === dest);
+      if (!same.length && !o.staff) continue;
+      const khacTinh = !same.length ? `Điểm đến của buổi là ${dest}, không có điểm đón cùng tỉnh gần học viên.` : '';
       const opts = [];
-      for (const x of pts.slice(0, o.staff ? 3 : 1)) {
+      for (const x of (same.length ? same : pts).slice(0, o.staff ? 3 : 1)) {
         const pt = pickupTimeFor(s.startTime, s.endTime, x.p, cfg);
         if (!pt) continue;
         const k = kipGio({ ngay: d, gioDon: pt.gioDon, kmHocVien: x.km, nowDate: today, nowMin: now.minutes }, cfg);
-        opts.push({ diem: x.p, km: x.km, gioDon: pt.gioDon, phutDi: loc ? k.phutDi : 0, kip: k.kip, lyDo: k.lyDo });
+        opts.push({ diem: x.p, km: x.km, gioDon: pt.gioDon, phutDi: loc ? k.phutDi : 0, kip: k.kip && !khacTinh, lyDo: [khacTinh, k.lyDo].filter(Boolean).join(' ') });
       }
       const best = opts.find((x) => x.kip) ?? opts[0];
       if (!best || (!best.kip && !o.staff)) continue;
       out.push({
-        ma_chuyen: tripCode(s.id, best.diem.code), ma_buoi: buoiCode('dat', hvIdOf(st.id), d, s.startTime), ngay: d, bat_dau: s.startTime, ket_thuc: s.endTime,
+        diem_den: dest, ma_chuyen: tripCode(s.id, best.diem.code), ma_buoi: buoiCode('dat', hvIdOf(st.id), d, s.startTime), ngay: d, bat_dau: s.startTime, ket_thuc: s.endTime,
         gio_don: best.gioDon, diem_don: pointOut(best.diem), khoang_cach_km: best.km, phut_di_chuyen: best.phutDi, kip_gio: best.kip,
         giao_vien: s.teacher?.fullName ?? '', sdt_giao_vien: s.teacher?.phone ?? '', xe: s.vehicle?.plateNumber ?? '', con_cho: isOwn ? 0 : 2 - mem.length, can_dat_buoi: !isOwn,
         ...(o.staff ? { session_id: s.id, ly_do: [best.lyDo, block].filter(Boolean).join(' '), diem_khac: opts.map((x) => ({ point_id: x.diem.id, ma: x.diem.code, ten: x.diem.name, khoang_cach_km: x.km, gio_don: x.gioDon, kip_gio: x.kip, ly_do: x.lyDo })) } : {}),
@@ -210,6 +216,7 @@ export class GhepRuocDatService {
   private async assign(st: { id: number; fullName: string; licenseClass: string | null }, s: any, point: any, o: { nguon: string; by: number; loc?: LatLng | null; rideId?: number; gioDon?: string }) {
     const cfg = await this.config(), now = nowVN(), d = dbToDate(s.date);
     if (d < now.date || (d === now.date && toMinutes(s.startTime) <= now.minutes)) return { ok: false, ma_loi: 'khong_kip_gio', ly_do: 'Buổi này đã bắt đầu.' };
+    if (o.nguon === 'hoc_vien_chon' && tinhOf(point.province, cfg) !== tinhOf(s.destination, cfg)) return { ok: false, ma_loi: 'khong_duoc_chon', ly_do: 'Chuyến này không đi qua khu vực điểm đón đã chọn. Quý học viên chọn chuyến khác nhé.' };
     const pt = pickupTimeFor(s.startTime, s.endTime, point, cfg);
     if (!pt && !o.gioDon) return { ok: false, ma_loi: 'khong_kip_gio', ly_do: 'Buổi này quá ngắn để đi đón.' };
     const gioDon = o.gioDon || pt!.gioDon;
@@ -263,7 +270,7 @@ export class GhepRuocDatService {
     return {
       trang_thai: r.status, trang_thai_ten: RIDE_STATUS_LABEL[r.status] ?? r.status, ngay: r.session ? dbToDate(r.session.date) : r.ngay ? dbToDate(r.ngay) : null, khung: r.khung || null,
       gio_don: r.gioDon || null, diem_don: r.point ? pointOut(r.point as any) : null, khoang_cach_km: r.khoangCach,
-      buoi: r.session ? { ma_buoi: buoiCode('dat', hvIdOf(r.studentId), dbToDate(r.session.date), r.session.startTime), ngay: dbToDate(r.session.date), bat_dau: r.session.startTime, ket_thuc: r.session.endTime, giao_vien: r.session.teacher?.fullName ?? '', sdt_giao_vien: r.session.teacher?.phone ?? '', xe: r.session.vehicle?.plateNumber ?? '' } : null,
+      buoi: r.session ? { diem_den: tinhOf(r.session.destination, await this.config()), ma_buoi: buoiCode('dat', hvIdOf(r.studentId), dbToDate(r.session.date), r.session.startTime), ngay: dbToDate(r.session.date), bat_dau: r.session.startTime, ket_thuc: r.session.endTime, giao_vien: r.session.teacher?.fullName ?? '', sdt_giao_vien: r.session.teacher?.phone ?? '', xe: r.session.vehicle?.plateNumber ?? '' } : null,
       tra_loi: r.traLoi || null,
     };
   }
@@ -276,7 +283,7 @@ export class GhepRuocDatService {
   }
   async infoForN8n() {
     const c = await this.config();
-    return { bat: c.bat, ban_kinh_toi_da_km: c.banKinhKm, phut_du_phong: c.phutDuPhong, toc_do_km_h: c.tocDo, toc_do_lien_tinh_km_h: c.tocDoXa, nguong_lien_tinh_km: c.nguongXaKm, so_gio_cho_canh_bao: c.gioCanhBao, diem_don: (await this.points(false)).map(pointOut) };
+    return { bat: c.bat, ban_kinh_toi_da_km: c.banKinhKm, phut_du_phong: c.phutDuPhong, toc_do_km_h: c.tocDo, toc_do_lien_tinh_km_h: c.tocDoXa, nguong_lien_tinh_km: c.nguongXaKm, so_gio_cho_canh_bao: c.gioCanhBao, tinh_diem_den: c.tinhDiemDen, diem_den_mac_dinh: c.diemDenMacDinh, diem_don: (await this.points(false)).map(pointOut) };
   }
 
   /** W1: báo n8n đã xếp / sửa / hủy (dùng hàng đợi gửi của tin xác nhận lịch: thử lại, hết cách thì vào API 1). Chỉ khi bật loại tin "ghep_ruoc". */

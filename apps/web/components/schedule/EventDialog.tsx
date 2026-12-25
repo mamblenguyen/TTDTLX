@@ -19,7 +19,7 @@ const lab = 'mb-1 block text-[13px] font-bold text-slate-700';
 
 export interface FormVals {
   id: string; revision: string; lop_id: string; loai: string; ngay: string; gio_bat_dau: string; gio_ket_thuc: string; lap_tuan: string; giao_vien_id: string; xe_id: string; noi_dung: string;
-  hang_muc: string; phong: string; grp_mode: 'all' | 'pick'; picked: string[]; san_tap: string; so_km: string; adjust_reason: string; sync_hours: boolean;
+  hang_muc: string; phong: string; grp_mode: 'all' | 'pick'; picked: string[]; san_tap: string; so_km: string; adjust_reason: string; sync_hours: boolean; diem_den: string;
 }
 type Send = (action: string, data: Record<string, string>) => Promise<CalResult>;
 
@@ -32,7 +32,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
     ngay: event ? event.date : seed.day, gio_bat_dau: event ? event.start : seed.time, gio_ket_thuc: event ? event.end : clock(Math.min(mins(seed.time) + 60, 1439)), lap_tuan: '1',
     giao_vien_id: String(event ? event.teacher_id ?? '' : seed.teacher), xe_id: String(event ? event.vehicle_id ?? '' : seed.vehicle), noi_dung: event?.content ?? '', hang_muc: event && event.type === 'Thực hành' ? event.category ?? '' : '',
     phong: event && event.type !== 'Thực hành' ? event.room ?? '' : '', grp_mode: event ? (event.participants?.length || event.type === 'Thực hành' ? 'pick' : 'all') : 'all', picked: (event?.participants ?? []).map(String),
-    san_tap: event?.location ?? '', so_km: String(event?.distance ?? 0), adjust_reason: '', sync_hours: false,
+    san_tap: event?.location ?? '', so_km: String(event?.distance ?? 0), adjust_reason: '', sync_hours: false, diem_den: event?.destination ?? '',
   });
   const [f, setF] = useState<FormVals>(initial), [adjusting, setAdjusting] = useState(false), [err, setErr] = useState(''), [tab, setTab] = useState<'info' | 'students'>('info');
   const [free, setFree] = useState<Record<string, { free: boolean; reason?: string }>>({}), [find, setFind] = useState('');
@@ -80,6 +80,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
     if (!canEdit || !(e.currentTarget as HTMLFormElement).reportValidity()) return;
     if (!theory && f.grp_mode === 'pick' && !f.picked.length) return setErr('Chọn ít nhất một học viên hoặc chọn Cả lớp.');
     const data: Record<string, string> = { id: f.id, revision: f.revision, lop_id: f.lop_id, loai: f.loai, ngay: f.ngay, gio_bat_dau: f.gio_bat_dau, gio_ket_thuc: f.gio_ket_thuc, lap_tuan: f.lap_tuan, giao_vien_id: f.giao_vien_id, xe_id: f.xe_id, noi_dung: f.noi_dung, hang_muc: practice ? f.hang_muc : '', phong: practice ? '' : f.phong, grp_mode: practice ? 'pick' : f.grp_mode, participants_csv: f.grp_mode === 'pick' || practice ? f.picked.join(',') : '', san_tap: f.san_tap, so_km: f.so_km };
+    if (practice && f.hang_muc === 'duong_truong') data.diem_den = f.diem_den;   // điểm đến (tỉnh) chỉ cho buổi DAT
     if (theory) { data.lop_id = ''; }
     if (adjusting) { data.adjust_reason = f.adjust_reason; if (f.sync_hours) data.sync_hours = '1'; }
     const r = await send(adjusting ? 'adjust' : 'save', data);
@@ -127,6 +128,7 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
             {practice ? <div><label htmlFor="ev-hm" className={lab}>Hạng mục thực hành</label><select id="ev-hm" value={f.hang_muc} disabled={!canEdit || adjusting} onChange={(e) => set({ hang_muc: e.target.value })} className={inp}><option value="">— Chọn hạng mục —</option>{Object.entries(cfg.practice_categories).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
               : <label className={lab}>Phòng học / link<input maxLength={100} value={f.phong} disabled={!canEdit || adjusting} onChange={(e) => set({ phong: e.target.value })} placeholder="VD: Phòng 1" className={cn(inp, 'font-normal')} /></label>}
             <div className="grid gap-3 sm:grid-cols-2"><label className={lab}>Sân tập / địa điểm<input value={f.san_tap} disabled={!canEdit || adjusting} onChange={(e) => set({ san_tap: e.target.value })} className={cn(inp, 'font-normal')} /></label>
+              {practice && f.hang_muc === 'duong_truong' ? <label className={lab}>Điểm đến (tỉnh)<select value={f.diem_den} disabled={!canEdit || adjusting} onChange={(e) => set({ diem_den: e.target.value })} className={cn(inp, 'font-normal')}><option value="">Mặc định ({cfg.destination_default ?? 'Cần Thơ'})</option>{[...(cfg.destinations ?? []), ...(f.diem_den && !(cfg.destinations ?? []).includes(f.diem_den) ? [f.diem_den] : [])].map((t) => <option key={t} value={t}>{t}</option>)}</select></label> : null}
               {practice ? <label className={lab}>Số km<input type="number" min={0} step="any" value={f.so_km} disabled={!canEdit || adjusting} onChange={(e) => set({ so_km: e.target.value })} className={cn(inp, 'font-normal')} /></label> : null}</div>
             {!theory && (cls || practice) ? (
               <fieldset disabled={!canEdit || adjusting} className="m-0 rounded-lg border border-slate-200 px-3 pb-2"><legend className="px-1 text-[13px] font-bold text-slate-700">Học viên tham gia</legend>

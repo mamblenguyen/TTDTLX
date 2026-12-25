@@ -12,7 +12,7 @@ import { GHEP_RUOC_KEY, normalizeGhepRuoc, rideCode } from '../common/ghep-ruoc'
 export const GHEP_RUOC_JOB = 'ghep_ruoc' as const;
 export const CHO_GHEP_RUOC_JOB = 'cho_ghep_ruoc_qua_han' as const;
 const dmy = (d: string) => d.split('-').reverse().join('/');
-export const pointOut = (p: { code: string; name: string; address: string; area: string; lat: number; lng: number; note: string }) => ({ ma: p.code, ten: p.name, dia_chi: p.address, khu_vuc: p.area, lat: p.lat, lng: p.lng, ghi_chu: p.note });
+export const pointOut = (p: { code: string; name: string; address: string; area: string; province?: string; lat: number; lng: number; note: string }) => ({ ma: p.code, ten: p.name, dia_chi: p.address, tinh: p.province ?? '', khu_vuc: p.area, lat: p.lat, lng: p.lng, ghi_chu: p.note });
 
 /** Rước đã xếp theo khóa "buổi:học viên" (API 6 nhắc buổi học ghi kèm giờ đón, điểm đón). */
 export async function ridesForSessions(prisma: PrismaService, sessionIds: number[]): Promise<Map<string, { gio_don: string; diem_don: ReturnType<typeof pointOut> | null; ma_ghep: string }>> {

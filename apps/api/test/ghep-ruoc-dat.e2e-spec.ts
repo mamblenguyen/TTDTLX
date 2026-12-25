@@ -172,6 +172,29 @@ describe('Ghép rước DAT', () => {
     await prisma.student.update({ where: { id: ids.c }, data: { data: st!.data as any } });
   });
 
+  it('điểm đến (tỉnh) của buổi DAT: lưu từ trang Lịch, đổi giờ không mất; ghép rước chỉ ghép cùng tỉnh', async () => {
+    const c = (await admin.get('/api/calendar/config').expect(200)).body;
+    expect(c).toMatchObject({ destination_default: 'Cần Thơ', destinations: expect.arrayContaining(['Cần Thơ', 'Vĩnh Long']) });
+    const d4 = addDays(today, 4);
+    const w = await admin.post('/api/calendar/write').send({ operation_token: c.token, calendar_action: 'save', loai: 'Thực hành', hang_muc: 'duong_truong', ngay: d4, gio_bat_dau: '13:00', gio_ket_thuc: '17:00', giao_vien_id: ids.gv, xe_id: ids.xe, participants_csv: String(ids.a), noi_dung: '', so_km: 0, diem_den: 'Vĩnh Long' });
+    expect(w.status).toBeLessThan(300);
+    const sid = w.body.id;
+    expect(w.body.event).toMatchObject({ destination: 'Vĩnh Long' });
+    const mv = await admin.post('/api/calendar/write').send({ operation_token: w.body.operation_token, calendar_action: 'move', id: String(sid), revision: w.body.event.revision, ngay: d4, gio_bat_dau: '13:30', gio_ket_thuc: '17:30' });
+    expect(mv.status).toBeLessThan(300);
+    expect((await prisma.session.findUnique({ where: { id: sid } }))!.destination).toBe('Vĩnh Long');   // đổi giờ không gửi điểm đến: giữ nguyên
+    const tim = async () => (await get(`/api/n8n/ghep-ruoc/tim?hv_id=${hv(ids.b)}&zalo_id=${Z.b}&lat=${HOME_B.lat}&lng=${HOME_B.lng}&ngay=${d4}`).expect(200)).body.chuyen;
+    expect(await tim()).toEqual([]);   // chỉ có điểm đón ở Cần Thơ (mặc định), buổi đi Vĩnh Long: không ghép
+    await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Sai tỉnh', tinh: 'Hà Nội', toa_do: '10.05, 105.75' }).expect(400);
+    const p = (await admin.post('/api/ghep-ruoc-dat/points').send({ ten: 'Ngã ba Vĩnh Long', tinh: 'Vĩnh Long', toa_do: '10.055, 105.755' }).expect(201)).body;
+    const ch = await tim();
+    expect(ch).toEqual([expect.objectContaining({ ma_chuyen: `gr-${sid}-${p.code.toLowerCase()}`, diem_den: 'Vĩnh Long', diem_don: expect.objectContaining({ ma: p.code, tinh: 'Vĩnh Long' }) })]);
+    // chọn điểm đón khác tỉnh cho buổi này: không được
+    expect((await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${sid}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_duoc_chon' });
+    expect((await get('/api/n8n/thong-tin-trung-tam').expect(200)).body.ghep_ruoc).toMatchObject({ diem_den_mac_dinh: 'Cần Thơ', tinh_diem_den: expect.arrayContaining(['Vĩnh Long']) });
+    await admin.put(`/api/ghep-ruoc-dat/points/${p.id}`).send({ ten: p.name, tinh: 'Vĩnh Long', toa_do: '10.055, 105.755', bat: false }).expect(200);   // tắt để không ảnh hưởng test sau
+  });
+
   it('buổi DAT bị hủy: rước đã xếp quay về Chờ', async () => {
     const s3 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(addDays(today, 3)), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
     const r = (await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${s3}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body;
