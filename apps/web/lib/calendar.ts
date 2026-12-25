@@ -17,10 +17,13 @@ export function shift(ev: { start: string; end: string }, date: string, time?: s
   return { ngay: date, gio_bat_dau: clock(n), gio_ket_thuc: clock(n + (e - s)) };
 }
 
+export interface DatRideItem { ma_ghep: string; trang_thai: string; gio_don: string; tra_loi?: string; hoc_vien?: string; sdt?: string; diem_don: { ten: string; dia_chi: string; tinh: string; lat: number; lng: number; ghi_chu: string } | null }
 export interface CalEvent {
   id: number; date: string; start: string; end: string; type: string; class_id?: number; class_name: string; teacher_id?: number; teacher_name?: string; vehicle_id?: number; vehicle_name?: string;
   location?: string; /** Điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định. */ destination?: string; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
-  pickups?: PickupItem[]; pickup_source?: PickupItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
+  pickups?: PickupItem[]; pickup_source?: PickupItem[];
+  /** Ghép rước DAT của buổi: học viên được đón (nhân viên / thầy thấy tên, SĐT; học viên chỉ thấy lượt của mình). */
+  dat_rides?: DatRideItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
   adjust_revision?: string; changed?: { at: string; by?: string; parts: string[] }; theory?: boolean; confirm?: { state: string; done: boolean }; student_name?: string; thu?: boolean; pending?: boolean; request_id?: number; kind?: string;
 }
 export interface CalClass { id: number; name: string; license?: string; location?: string; teachers_th?: number[]; teachers_lt?: number[]; practice_teacher?: number; theory_teacher?: number }
