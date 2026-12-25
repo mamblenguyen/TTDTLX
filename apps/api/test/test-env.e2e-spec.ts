@@ -47,7 +47,7 @@ afterAll(async () => { await app?.close(); await prisma.$disconnect(); });
 
 describe('Môi trường thử: chỉ hồ sơ thử nhận tin ra ngoài', () => {
   it('mặc định tắt: mọi học viên vào hàng đợi báo Zalo và n8n thấy việc của cả hai', async () => {
-    expect((await admin.get('/api/test-env').expect(200)).body).toEqual({ enabled: false, hoSo: '', chanPush: false });
+    expect((await admin.get('/api/test-env').expect(200)).body).toEqual({ enabled: false, hoSo: '', chanPush: false, moDat: '' });
     await notify.send('hoc_vien', ids.a, 'schedule', 'Đổi lịch', 'Tin A trước khi bật', 'te-a-0');
     await notify.send('hoc_vien', ids.b, 'schedule', 'Đổi lịch', 'Tin B trước khi bật', 'te-b-0');
     expect(await queued(ids.a)).toHaveLength(1); expect(await queued(ids.b)).toHaveLength(1);
@@ -68,7 +68,7 @@ describe('Môi trường thử: chỉ hồ sơ thử nhận tin ra ngoài', () =
 
   it('bật: học viên ngoài danh sách không vào hàng đợi, không có việc n8n; hồ sơ thử vẫn bình thường; có dấu vết "bỏ qua"', async () => {
     const on = await setEnv({ enabled: true, hoSo: ids.a.toString(36).toUpperCase() }).expect(200);
-    expect(on.body).toEqual({ enabled: true, hoSo: ids.a.toString(36), chanPush: false });
+    expect(on.body).toEqual({ enabled: true, hoSo: ids.a.toString(36), chanPush: false, moDat: '' });
     expect((await admin.get('/api/test-env/status').expect(200)).body).toEqual({ enabled: true, hoSo: ids.a.toString(36) });
     await notify.send('hoc_vien', ids.a, 'schedule', 'Đổi lịch', 'Tin A trong môi trường thử', 'te-a-1');
     await notify.send('hoc_vien', ids.b, 'schedule', 'Đổi lịch', 'Tin B trong môi trường thử', 'te-b-1');

@@ -3,7 +3,7 @@ import { normalizeTestEnv, testAllowsGroupText, testAllowsHv, testAllowsStudent,
 describe('môi trường thử', () => {
   it('mặc định tắt; chuẩn hóa danh sách hồ sơ (chữ thường, không trùng, bỏ ký tự lạ)', () => {
     expect(normalizeTestEnv(null)).toEqual(TEST_ENV_DEFAULT);
-    expect(normalizeTestEnv({ enabled: 'on', hoSo: ' 4T3H, 4t3h; 4t35 ?? ', chanPush: 'true' })).toEqual({ enabled: true, hoSo: '4t3h,4t35', chanPush: true });
+    expect(normalizeTestEnv({ enabled: 'on', hoSo: ' 4T3H, 4t3h; 4t35 ?? ', chanPush: 'true' })).toEqual({ enabled: true, hoSo: '4t3h,4t35', chanPush: true, moDat: '' });
     expect(normalizeTestEnv({ enabled: 'false', hoSo: '' }).enabled).toBe(false);
   });
   it('tắt thì ai cũng được nhận tin; bật thì chỉ hồ sơ trong danh sách', () => {

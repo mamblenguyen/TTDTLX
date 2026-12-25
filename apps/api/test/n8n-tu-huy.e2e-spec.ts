@@ -379,3 +379,101 @@ describe('Tóm tắt hồ sơ + thông tin trung tâm (n8n tự trả lời họ
     expect((await get('/api/n8n/thong-tin-trung-tam').expect(200)).body.ten).toBe('TT Đổi');
   });
 });
+
+describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, gợi ý ngày, hủy không báo, khung OA', () => {
+  const row = (loai: string, so_luong: number, don_vi: string, extra: Record<string, any> = {}) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true, ...extra });
+  it('tóm tắt: buổi lý thuyết đã qua giờ tính đã học theo ngày; tên theo hình thức; DAT ghi đủ điều kiện; sa hình chờ xong sân thô; cảm ứng có đơn vị', async () => {
+    const today = nowVN().date;
+    const t = (await prisma.student.create({ data: { fullName: 'HV Lý Thuyết Online', status: 'Đang học', licenseClass: 'B', phone: '0955777061',
+      curriculumSnapshot: { rows: [row('ly_thuyet', 6, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('san_tho', 4, 'buoi', { toi_da: 6, bat_buoc: false }), row('sa_hinh', 4, 'buoi'), row('cam_ung', 2, 'gio'), row('duong_truong', 810, 'km', { gio_kem: 20 })] } as any,
+      data: { theory: { mode: 'online', startDate: addDays(today, -3), endDate: addDays(today, 20) } } } })).id;
+    for (const d of [-3, -1]) await prisma.session.create({ data: { type: 'Lý thuyết', date: dateToDb(addDays(today, d)), startTime: '19:00', endTime: '21:00', teacherId: ids.gv, studentId: t, data: { mode: 'online' } } });
+    await prisma.session.create({ data: { type: 'Lý thuyết', date: dateToDb(addDays(today, 2)), startTime: '19:00', endTime: '21:00', teacherId: ids.gv, studentId: t, data: { mode: 'online' } } });
+    const r = (await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body;
+    expect(r.tien_do.ly_thuyet).toMatchObject({ hinh_thuc: 'online', ten: 'Lý thuyết học online theo lịch', da_hoc: 2, da_diem_danh: 0, can: 6, xong: false });
+    expect(r.cac_buoi.filter((b: any) => b.loai === 'lt_online').map((b: any) => b.trang_thai)).toEqual(['da_hoc', 'da_hoc', 'sap_hoc']);
+    expect(r.con_thieu).toContain('Lý thuyết học online theo lịch: còn 4 buổi');
+    expect(r.buoc_tiep_theo).toBe('Học sân thô từ ' + addDays(addDays(today, -3), 7).split('-').reverse().join('/') + ' (mở đăng ký sau buổi lý thuyết đầu 7 ngày)');
+    expect(r.tien_do.dat.ly_do_chua_mo).toBe('Để đăng ký DAT cần: học xong lý thuyết; hoàn thành học lý thuyết online (treo giờ) đủ 120 giờ.');
+    expect(r.tien_do.sa_hinh).toMatchObject({ don_vi: 'buổi', cho_xong_san_tho: true, ghi_chu_moi: expect.stringMatching(/sau khi học viên học xong sân thô/) });
+    expect(r.tien_do.cam_ung).toMatchObject({ can: 2, don_vi: 'giờ' });
+    // link-thuc-hanh: message chỉ còn lý do, tiến độ tách sang tien_do
+    const l = await link(t, 'dat');
+    expect(l).toMatchObject({ state: 'closed', message: 'Để đăng ký DAT cần: học xong lý thuyết; hoàn thành học lý thuyết online (treo giờ) đủ 120 giờ.' });
+    expect(l.message).not.toMatch(/Tiến độ/); expect(typeof l.tien_do).toBe('string');
+  });
+
+  it('API A: ngày hỏi nằm sau khoảng mời vẫn gợi ý được ngày còn trống trong khoảng', async () => {
+    const w = (await prisma.student.create({ data: { fullName: 'HV Gợi Ý Ngày', status: 'Đang học', licenseClass: 'B', phone: '0955777062', curriculumSnapshot: { rows: [row('duong_truong', 40, 'gio')] } as any, data: { theory: { startDate: addDays(nowVN().date, -40), endDate: addDays(nowVN().date, -3) } } } })).id;
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
+    try {
+      const { weekStart } = await import('../src/common/week-booking');
+      const ws = addDays(weekStart(nowVN().date), 7);
+      const a = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(w)}&loai=dat&tu_ngay=${addDays(ws, 21)}&den_ngay=${addDays(ws, 22)}`).expect(200)).body;
+      expect(a).toMatchObject({ duoc_chon: false, ma_ly_do: 'ngoai_khoang', buoi_trong: [] });
+      expect(a.ngay_gan_nhat_con_trong.length).toBeGreaterThan(0);
+      for (const d of a.ngay_gan_nhat_con_trong) expect(d >= a.tuan_tu && d <= a.tuan_den).toBe(true);
+    } finally { await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200); }
+  });
+
+  it('hủy buổi "không báo học viên": học viên không nhận thông báo, thầy vẫn nhận; hủy thường vẫn báo', async () => {
+    const s = (await prisma.student.create({ data: { fullName: 'HV Hủy Im Lặng', status: 'Đang học', licenseClass: 'B', phone: '0955777063' } })).id;
+    const mkS = (d: number) => prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(addDays(nowVN().date, d)), startTime: '08:00', endTime: '09:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: s } });
+    const a = await mkS(8), b = await mkS(9);
+    const hvN = () => prisma.notification.count({ where: { recipientRole: 'hoc_vien', recipientId: s } }), gvN = () => prisma.notification.count({ where: { recipientRole: 'giao_vien', recipientId: ids.gv } });
+    const g0 = await gvN();
+    await admin.delete(`/api/sessions/${a.id}?khong_bao=1`).expect(200);
+    expect(await hvN()).toBe(0); expect(await gvN()).toBeGreaterThan(g0);
+    expect(await prisma.session.count({ where: { id: a.id } })).toBe(0);
+    await admin.delete(`/api/sessions/${b.id}`).expect(200);
+    expect(await hvN()).toBeGreaterThan(0);
+  });
+
+  it('trang chọn lịch: khung OA khi học viên chưa gắn Zalo, ẩn khi đã gắn hoặc CMS để trống; số buổi còn theo từng tuần', async () => {
+    const mkSt = async (phone: string) => (await prisma.student.create({ data: { fullName: 'HV Khung OA', status: 'Đang học', licenseClass: 'B', phone, curriculumSnapshot: { rows: [row('duong_truong', 40, 'gio')] } as any, data: { theory: { startDate: addDays(nowVN().date, -40), endDate: addDays(nowVN().date, -3) } } } })).id;
+    const x = await mkSt('0955777064'), y = await mkSt('0955777065');
+    await prisma.zaloContact.create({ data: { userId: '4203173465690420065', studentId: y, following: true } });
+    const info = async (id: number) => (await n8n().get(`/api/san-tho-public/${(await link(id, 'dat')).t}?cat=duong_truong`).expect(200)).body;
+    await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://zalo.me/3330060893425270376' });
+    expect((await info(x)).zalo_oa).toBe('https://zalo.me/3330060893425270376');
+    expect((await info(y)).zalo_oa).toBeNull();
+    await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
+    try {
+      const i = await info(x);
+      expect(Object.values(i.tuan.con)).toEqual([1]);
+      expect(Object.keys(i.tuan.con)[0]).toBe(i.tuan.tu);
+    } finally { await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200); }
+    await admin.post('/api/notify-settings').send({ contact_zalo_oa: '' });
+    expect((await info(x)).zalo_oa).toBeNull();
+    await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://zalo.me/123' });
+    expect((await info(x)).zalo_oa).toBe('https://zalo.me/123');
+    await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://lua-dao.example/zalo' });
+    expect((await info(x)).zalo_oa).toBeNull();
+  });
+});
+
+describe('Môi trường thử → Mở DAT để thử', () => {
+  const row = (loai: string, so_luong: number, don_vi: string, extra: Record<string, any> = {}) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true, ...extra });
+  it('bỏ điều kiện mở DAT cho riêng hồ sơ thử; chỉ nhận hồ sơ trong danh sách thử; xóa mã là khóa lại', async () => {
+    const today = nowVN().date;
+    const mkSt = async (phone: string) => (await prisma.student.create({ data: { fullName: 'HV Mở DAT Thử', status: 'Đang học', licenseClass: 'B', phone,
+      curriculumSnapshot: { rows: [row('ly_thuyet', 6, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('san_tho', 4, 'buoi', { toi_da: 6, bat_buoc: false }), row('duong_truong', 40, 'gio')] } as any,
+      data: { theory: { mode: 'online', startDate: addDays(today, -3), endDate: addDays(today, 20) } } } })).id;
+    const s = await mkSt('0955777071'), other = await mkSt('0955777072');
+    await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: dateToDb(addDays(today, 6)), startTime: '07:30', endTime: '09:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: s } });
+    const A = (id: number) => get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(id)}&loai=dat&tu_ngay=${addDays(today, 2)}&den_ngay=${addDays(today, 5)}`).expect(200);
+    expect((await link(s, 'dat')).state).toBe('closed');
+    expect((await A(s)).body.duoc_chon).toBe(false);
+    // mã không nằm trong danh sách hồ sơ thử → từ chối
+    expect((await admin.put('/api/test-env').send({ enabled: false, hoSo: hv(other), moDat: hv(s) }).expect(400)).body.message).toMatch(/Chưa có: /);
+    // môi trường thử TẮT vẫn áp cho hồ sơ trong ô; hồ sơ khác không bị ảnh hưởng
+    expect((await admin.put('/api/test-env').send({ enabled: false, hoSo: hv(s), moDat: hv(s) }).expect(200)).body).toMatchObject({ moDat: hv(s) });
+    expect((await link(s, 'dat')).state).toBe('open');
+    const a = (await A(s)).body; expect(a.duoc_chon).toBe(true); expect(a.buoi_trong.length).toBeGreaterThan(0);
+    expect((await link(other, 'dat')).state).toBe('closed');
+    expect((await link(s, 'san_tho')).state).toBe('closed');   // chỉ DAT được mở
+    // trả lại như cũ
+    await admin.put('/api/test-env').send({ enabled: false, hoSo: '', moDat: '' }).expect(200);
+    expect((await link(s, 'dat')).state).toBe('closed');
+  });
+});
