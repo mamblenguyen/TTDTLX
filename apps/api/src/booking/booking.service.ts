@@ -9,6 +9,8 @@ import { ACTIVE_FOR_TRAINING, INACTIVE_STATUSES, SESSION_CATEGORIES } from '../c
 import { RowSession, availabilityErrors, offHit, offRangesOf, sessionConflicts, teacherIssues, vehicleErrors, vehicleTraits } from '../common/rules';
 import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toMinutes } from '../common/time';
 import { TheoryService } from '../sessions/theory.service';
+import { TestEnvService } from '../common/test-env.service';
+import { testOpensDat } from '../common/test-env';
 import { categoryAllowed, earlyByDays, practiceAccess } from '../common/theory';
 import { EVENING_FROM, eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { DAT } from '../common/practice';
@@ -33,7 +35,7 @@ export const parseSlot = (s: unknown): Slot => {
 
 @Injectable()
 export class BookingService {
-  constructor(private prisma: PrismaService, private sessions: SessionsService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private theory: TheoryService) {}
+  constructor(private prisma: PrismaService, private sessions: SessionsService, private progress: ProgressService, private notify: NotifyService, private audit: AuditService, private theory: TheoryService, private testEnv: TestEnvService) {}
 
   /* ---------- tiến độ: hạng mục nào còn đặt được ---------- */
   async planned(studentId: number, excludeSessionId = 0) {
@@ -93,6 +95,7 @@ export class BookingService {
     // Học viên vừa đổi buổi qua Zalo: mục của loại buổi đó được chọn lại, không bị quy tắc điều kiện khóa (mốc hết hạn theo ngày, hồ sơ.doiBuoi)
     const doiOv = new Set(Object.entries(((st.data as any)?.doiBuoi ?? {}) as Record<string, string>).filter(([, den]) => String(den) >= nowVN().date).map(([k]) => k));
     if (opts.allowCat) doiOv.add(opts.allowCat);
+    if (testOpensDat(await this.testEnv.get(), studentId)) doiOv.add(DAT);   // Môi trường thử → "Mở DAT để thử": bỏ điều kiện mở DAT cho riêng hồ sơ thử này
     /* Sân thô, sa hình tự mở sau buổi lý thuyết đầu `earlyAfterDays` ngày (không cần học xong lý thuyết): báo đúng ngày mở */
     const th0 = (st.data as any)?.theory, ngayMo = acc === 'blocked' && !pa.unscheduled && tcfg.earlyAfterDays > 0 && isDate(th0?.startDate) ? addDays(th0.startDate, tcfg.earlyAfterDays) : '';
     const moLabel: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình' };

@@ -379,3 +379,29 @@ describe('Tóm tắt hồ sơ + thông tin trung tâm (n8n tự trả lời họ
     expect((await get('/api/n8n/thong-tin-trung-tam').expect(200)).body.ten).toBe('TT Đổi');
   });
 });
+
+describe('Môi trường thử → Mở DAT để thử', () => {
+  const row = (loai: string, so_luong: number, don_vi: string, extra: Record<string, any> = {}) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true, ...extra });
+  it('bỏ điều kiện mở DAT cho riêng hồ sơ thử; chỉ nhận hồ sơ trong danh sách thử; xóa mã là khóa lại', async () => {
+    const today = nowVN().date;
+    const mkSt = async (phone: string) => (await prisma.student.create({ data: { fullName: 'HV Mở DAT Thử', status: 'Đang học', licenseClass: 'B', phone,
+      curriculumSnapshot: { rows: [row('ly_thuyet', 6, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('san_tho', 4, 'buoi', { toi_da: 6, bat_buoc: false }), row('duong_truong', 40, 'gio')] } as any,
+      data: { theory: { mode: 'online', startDate: addDays(today, -3), endDate: addDays(today, 20) } } } })).id;
+    const s = await mkSt('0955777071'), other = await mkSt('0955777072');
+    await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: dateToDb(addDays(today, 6)), startTime: '07:30', endTime: '09:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: s } });
+    const A = (id: number) => get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(id)}&loai=dat&tu_ngay=${addDays(today, 2)}&den_ngay=${addDays(today, 5)}`).expect(200);
+    expect((await link(s, 'dat')).state).toBe('closed');
+    expect((await A(s)).body.duoc_chon).toBe(false);
+    // mã không nằm trong danh sách hồ sơ thử → từ chối
+    expect((await admin.put('/api/test-env').send({ enabled: false, hoSo: hv(other), moDat: hv(s) }).expect(400)).body.message).toMatch(/Chưa có: /);
+    // môi trường thử TẮT vẫn áp cho hồ sơ trong ô; hồ sơ khác không bị ảnh hưởng
+    expect((await admin.put('/api/test-env').send({ enabled: false, hoSo: hv(s), moDat: hv(s) }).expect(200)).body).toMatchObject({ moDat: hv(s) });
+    expect((await link(s, 'dat')).state).toBe('open');
+    const a = (await A(s)).body; expect(a.duoc_chon).toBe(true); expect(a.buoi_trong.length).toBeGreaterThan(0);
+    expect((await link(other, 'dat')).state).toBe('closed');
+    expect((await link(s, 'san_tho')).state).toBe('closed');   // chỉ DAT được mở
+    // trả lại như cũ
+    await admin.put('/api/test-env').send({ enabled: false, hoSo: '', moDat: '' }).expect(200);
+    expect((await link(s, 'dat')).state).toBe('closed');
+  });
+});
