@@ -339,3 +339,43 @@ describe('Chọn theo tuần + đổi qua tin nhắn (bổ sung 2.4, 2.5)', () =
     await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200);
   });
 });
+
+describe('Tóm tắt hồ sơ + thông tin trung tâm (n8n tự trả lời học viên)', () => {
+  const row = (loai: string, so_luong: number, don_vi: string, extra: Record<string, any> = {}) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true, ...extra });
+  it('API 1: đủ học phí / tiến độ / các buổi; Zalo chưa gắn thì không trả; sân thô chưa mở báo đúng ngày mở', async () => {
+    const start = addDays(nowVN().date, -2);
+    const t = (await prisma.student.create({ data: { fullName: 'HV Tóm Tắt', status: 'Đang học', licenseClass: 'C1', phone: '0955777051', tuitionTotal: 17400000, feeSchedule: [{ date: addDays(nowVN().date, -1), amount: 7000000 }, { date: '', amount: 10400000 }] as any, ownerId: ids.gv,
+      curriculumSnapshot: { rows: [row('ly_thuyet', 6, 'buoi'), row('ly_thuyet_online', 120, 'gio'), row('san_tho', 4, 'buoi', { toi_da: 6, bat_buoc: false }), row('sa_hinh', 4, 'buoi'), row('duong_truong', 825, 'km', { gio_kem: 24 })] } as any,
+      data: { theory: { mode: 'offline', startDate: start, endDate: addDays(nowVN().date, 30) } } } })).id;
+    await prisma.payment.create({ data: { receiptCode: 'PT-TT-1', studentId: t, amount: 7000000, paidDate: dateToDb(nowVN().date) } });
+    const ZT = '4203173465690420051';
+    await prisma.zaloContact.create({ data: { userId: ZT, studentId: t, following: true } });
+    await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: dateToDb(addDays(nowVN().date, 9)), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: t } });
+    const r = (await get(`/api/n8n/hoc-vien/tom-tat?zalo_id=${ZT}`).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, hv_id: hv(t), da_xac_thuc_zalo: true, hang: 'C1', giai_doan: 'ly_thuyet', giai_doan_ten: 'Đang học lý thuyết',
+      hoc_phi: { tong: 17400000, da_dong: 7000000, con_lai: 10400000, cac_dot: [{ dot: 1, so_tien: 7000000, da_dong: 7000000, xong: true }, { dot: 2, so_tien: 10400000, han: null, da_dong: 0, xong: false }] },
+      tien_do: { ly_thuyet: { hinh_thuc: 'offline', can: 6, xong: false }, treo_gio: { can_gio: 120, da_xac_nhan_du: false }, san_tho: { dang_ky: true, can: 6, toi_thieu: 4, da_xep: 1, mo: false, ngay_mo: addDays(start, 7) }, dat: { km_can: 825, gio_can: 24, mo: false } },
+      tu_huy_doi: { truoc_gio: expect.any(Number) } });
+    expect(r.tien_do.san_tho.ly_do_chua_mo).toContain(`Sân thô mở đăng ký từ ngày ${addDays(start, 7).split('-').reverse().join('/')}`);
+    expect(r.buoc_tiep_theo).toMatch(/^Học sân thô từ /);
+    expect(r.phu_trach).toMatchObject({ ten: expect.any(String) });
+    expect(r.con_thieu.some((x: string) => /ly_thuyet_online: còn 120 giờ/.test(x))).toBe(true);
+    expect(r.cac_buoi.find((b: any) => b.loai === 'san_tho')).toMatchObject({ trang_thai: 'sap_hoc', bat_dau: '13:00' });
+    expect(JSON.stringify(r)).not.toMatch(/"(link|url|t|token|cccd|mat_khau)":/i);
+    const l = await link(t, 'san_tho');
+    expect(l).toMatchObject({ state: 'closed', ngay_mo: addDays(start, 7) }); expect(l.message).toMatch(/^Sân thô mở đăng ký từ ngày/);
+    // Zalo chưa gắn hồ sơ: không trả dữ liệu; gọi nội bộ bằng hv_id vẫn được
+    expect((await get('/api/n8n/hoc-vien/tom-tat?zalo_id=4203173465690420059').expect(403)).body.ma_loi ?? 'chua_xac_thuc_zalo').toBe('chua_xac_thuc_zalo');
+    expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body).toMatchObject({ hv_id: hv(t), da_xac_thuc_zalo: false });
+    await n8n().get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(401);
+  });
+  it('API 2: đọc từ CMS, đổi CMS thì API đổi theo', async () => {
+    await admin.post('/api/notify-settings').send({ contact_center_name: 'TT Thử', contact_address: 'Số 1 Đường A', contact_phone: '0900000000', contact_hours: '7h–17h', contact_sa_hinh_place: 'Sân B', contact_exam_place: 'Sân C' });
+    const a = (await get('/api/n8n/thong-tin-trung-tam').expect(200)).body;
+    expect(a).toMatchObject({ ok: true, ten: 'TT Thử', dia_chi: 'Số 1 Đường A', hotline: '0900000000', gio_lam_viec: '7h–17h', dia_diem_sa_hinh: 'Sân B', dia_diem_thi: 'Sân C',
+      ly_thuyet: { online: { thu: expect.any(String) }, truc_tiep: { thu: expect.any(String) }, so_buoi: expect.any(Number) }, khung_gio_thuc_hanh: [{ khung: 'sang', bat_dau: '07:30', ket_thuc: '11:00' }, { khung: 'chieu' }, { khung: 'toi' }],
+      chon_lich_theo_tuan: { san_tho: { bat: expect.any(Boolean) } }, tu_huy_doi: { truoc_gio: expect.any(Number) } });
+    await admin.post('/api/notify-settings').send({ contact_center_name: 'TT Đổi', contact_address: 'Số 1 Đường A' });
+    expect((await get('/api/n8n/thong-tin-trung-tam').expect(200)).body.ten).toBe('TT Đổi');
+  });
+});

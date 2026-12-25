@@ -75,6 +75,7 @@ export default async function SettingsPage() {
             <Grid>{T('contact_phone', 'Số điện thoại / hotline')}{T('contact_zalo', 'Liên kết Zalo (https://zalo.me/…)')}</Grid>
             {T('contact_center_name', 'Tên trung tâm (mở đầu tin báo Zalo)')}
             <Grid>{T('contact_hours', 'Giờ làm việc')}{T('contact_address', 'Địa chỉ trung tâm')}</Grid>
+            <Grid>{T('contact_sa_hinh_place', 'Địa điểm học sa hình')}{T('contact_exam_place', 'Địa điểm thi sát hạch')}</Grid>
           </Section>
 </div>
 <div data-panel="app" hidden={DEF !== 'app'}>
