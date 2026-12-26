@@ -7,7 +7,7 @@ import { Tag } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { LinkButton } from '@/components/ui/Panel';
-import { numberFormat } from '@/lib/format';
+import { dmyHmVN, numberFormat } from '@/lib/format';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 import type { StudentItem } from '@/types/student';
@@ -59,7 +59,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   {picking ? <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Chọn tất cả trên trang" className="h-4 w-4 accent-brand" /></th> : null}
-                  <th className="px-3 py-2.5">Mã hồ sơ / Họ tên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">SĐT</th><th className="px-3 py-2.5">Ghi chú</th><th className="px-3 py-2.5">Trạng thái</th>{showExam ? <th className="px-3 py-2.5">Điều kiện thi</th> : null}<th className="px-3 py-2.5">Phụ trách</th>
+                  <th className="px-3 py-2.5">Mã hồ sơ / Họ tên</th><th className="px-3 py-2.5">Hạng</th><th className="whitespace-nowrap px-3 py-2.5">Ngày nhập hồ sơ</th><th className="px-3 py-2.5">SĐT</th><th className="px-3 py-2.5">Ghi chú</th><th className="px-3 py-2.5">Trạng thái</th>{showExam ? <th className="px-3 py-2.5">Điều kiện thi</th> : null}<th className="px-3 py-2.5">Phụ trách</th>
                   {showFees ? <th className="px-3 py-2.5">Học phí</th> : null}<th className="px-3 py-2.5"><span className="sr-only">Thao tác</span></th>
                 </tr>
               </thead>
@@ -68,7 +68,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
                   <tr key={s.id} className="border-t border-slate-100 align-middle hover:bg-slate-50">
                     {picking ? <td className="px-3 py-2.5">{box(s)}</td> : null}
                     <td className="min-w-[170px] px-3 py-2.5"><div className="font-semibold text-slate-800">{s.fullName}</div><div className="text-xs text-slate-500">{s.profileCode || '—'}</div></td>
-                    <td className="px-3 py-2.5">{s.licenseClass}</td><td className="whitespace-nowrap px-3 py-2.5">{s.phone}</td><td className="max-w-[260px] px-3 py-2.5 text-slate-600">{s.note ? <span className="line-clamp-2 break-words" title={s.note}>{s.note}</span> : <span className="text-slate-400">—</span>}</td>
+                    <td className="px-3 py-2.5">{s.licenseClass}</td><td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{dmyHmVN(s.createdAt) || <span className="text-slate-400">—</span>}</td><td className="whitespace-nowrap px-3 py-2.5">{s.phone}</td><td className="max-w-[260px] px-3 py-2.5 text-slate-600">{s.note ? <span className="line-clamp-2 break-words" title={s.note}>{s.note}</span> : <span className="text-slate-400">—</span>}</td>
                     <td className="px-3 py-2.5"><Tag tone={tone(s.status || 'Đang học')}>{s.status || 'Đang học'}</Tag></td>
                     {showExam ? <td className="whitespace-nowrap px-3 py-2.5">{examTag(s)}</td> : null}
                     <td className="px-3 py-2.5">{s.owner?.name ?? '—'}</td>
@@ -92,7 +92,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
                   <Tag tone={tone(s.status || 'Đang học')}>{s.status || 'Đang học'}</Tag>
                 </div>
                 <dl className="mb-0 mt-2.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
-                  {[['Chi nhánh', s.branch], ...(showExam && s.exam ? [['Điều kiện thi', s.exam.ready ? 'Đủ điều kiện' : `Chưa đủ (${s.exam.missing} mục)`]] : []), ['Phụ trách', s.owner?.name], ['Ghi chú', s.note], ...(showFees ? [['Học phí', `${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}`]] : [])].filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="m-0 break-words text-slate-800">{v}</dd></div>)}
+                  {[['Ngày nhập hồ sơ', dmyHmVN(s.createdAt)], ['Chi nhánh', s.branch], ...(showExam && s.exam ? [['Điều kiện thi', s.exam.ready ? 'Đủ điều kiện' : `Chưa đủ (${s.exam.missing} mục)`]] : []), ['Phụ trách', s.owner?.name], ['Ghi chú', s.note], ...(showFees ? [['Học phí', `${numberFormat(s.paid ?? 0)} / ${numberFormat(s.tuitionTotal ?? 0)}`]] : [])].filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd className="m-0 break-words text-slate-800">{v}</dd></div>)}
                 </dl>
                 <div className="mt-3 flex items-center gap-2"><LinkButton href={view(s)}>Xem</LinkButton>{canEdit ? <LinkButton href={edit(s)}>Sửa</LinkButton> : null}{danger(s)}</div>
               </li>

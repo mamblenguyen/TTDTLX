@@ -1,7 +1,7 @@
 /** Một dòng trong danh sách học viên (GET /api/students). */
 export interface StudentItem {
   id: number; profileCode: string | null; fullName: string; licenseClass: string | null; phone: string | null;
-  branch?: string; note?: string; class: { name: string } | null; status: string; owner: { name: string } | null;
+  branch?: string; note?: string; /** Thời điểm nhập hồ sơ vào hệ thống (ISO). */ createdAt?: string; class: { name: string } | null; status: string; owner: { name: string } | null;
   tuitionTotal?: number; paid?: number;
   /** Chỉ người quản lý: học viên đủ điều kiện dự thi chưa (chỉ để xem). null = không áp dụng (trạng thái khác). */
   exam?: { ready: boolean; missing: number } | null;
