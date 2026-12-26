@@ -41,15 +41,15 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     const act = searchParams.action as 'them' | 'sua', sid = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
     if (act === 'them' && sid) redirect(adminUrl('hoc-vien', { msg: 'Thêm hồ sơ không được sử dụng ID của hồ sơ cũ.', type: 'error' }));
     const NF = 'Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.';
-    const [fr, classes, courses, owners, th, bo, gr, tok, shell] = await Promise.all([
+    const [fr, classes, courses, owners, th, bo, gr, tok, shell, sc] = await Promise.all([
       act === 'sua' ? api<any>(`/students/${sid}/form`) : api<any>('/students/doc-form'), api<any[]>('/classes'), api<any[]>('/courses'),
       isAdmin(me) ? api<any[]>('/staff?role=sap_lich') : Promise.resolve(null), api<any>('/theory/config'), api<any>('/branches/options'), api<any>('/ghep-ruoc-dat/config'),
-      act === 'them' ? api<{ token: string }>('/students/operation-token', { body: {} }) : Promise.resolve(null), getShellData(me)]);
+      act === 'them' ? api<{ token: string }>('/students/operation-token', { body: {} }) : Promise.resolve(null), getShellData(me), api<{ items: { id: number; name: string; link: string }[] }>('/schools')]);
     if (fr.status !== 200) redirect(adminUrl('dashboard', { msg: NF, type: 'error' }));
     const d = fr.data, docForm = act === 'sua' ? d.docForm : d, cfg = th.data?.config, bd = bo.data ?? { branches: [], current: 0 };
     const sd: StudentFormData = { action: act, id: sid, revision: act === 'sua' ? d.revision : '', token: tok?.data?.token ?? '', paid: act === 'sua' ? d.paid : 0, values: act === 'sua' ? d.values : {}, docForm,
       classes: Array.isArray(classes.data) ? classes.data : [], courses: Array.isArray(courses.data) ? courses.data : [], owners: owners && Array.isArray(owners.data) ? owners.data : [], isAdmin: isAdmin(me), theory: cfg ? { online: cfg.online, offline: cfg.offline } : undefined,
-      siteName: SITE, vanPhong: Array.isArray(gr.data?.vanPhong) ? gr.data.vanPhong : [], branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
+      siteName: SITE, vanPhong: Array.isArray(gr.data?.vanPhong) ? gr.data.vanPhong : [], schools: sc.status === 200 && Array.isArray(sc.data?.items) ? sc.data.items : [], branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
     return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} /></>);
   }
   if ((searchParams.action === 'xoa' || searchParams.action === 'xoa-han') && isAdmin(me)) {
