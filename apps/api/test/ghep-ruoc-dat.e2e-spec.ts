@@ -254,6 +254,36 @@ describe('Ghép rước DAT', () => {
     expect(ea.dat_rides).toBeUndefined();   // học viên đang lái không thấy thông tin người được đón
   });
 
+  it('nhập lịch học từ Google Sheet (quản trị): buổi đã qua, chưa có xe, không thông báo, không tạo trùng, xem trước không ghi', async () => {
+    const past = addDays(today, -10), fut = addDays(today, 11);
+    const items = [
+      { teacherId: ids.gv, date: past, startTime: '13:00', endTime: '17:30', category: 'san_tho', studentIds: [ids.c] },
+      { teacherId: ids.gv, date: fut, startTime: '07:30', endTime: '11:00', category: 'san_tho', studentIds: [ids.b, ids.c] },
+      { teacherId: ids.gv, date: past, startTime: '13:00', endTime: '19:00', category: 'xe_bay', studentIds: [ids.c] },
+    ];
+    const n0 = await prisma.notification.count();
+    const dry = (await admin.post('/api/sessions/import-sheet').send({ items, dryRun: true }).expect(201)).body;
+    expect(dry).toMatchObject({ dryRun: true, created: 0 });
+    expect(dry.results.map((r: any) => r.ok)).toEqual([true, true, false]);
+    expect(await prisma.session.count({ where: { date: dateToDb(past), category: 'san_tho', studentId: ids.c } })).toBe(0);
+    const real = (await admin.post('/api/sessions/import-sheet').send({ items: items.slice(0, 2) }).expect(201)).body;
+    expect(real.created).toBe(2);
+    const s1 = await prisma.session.findUniqueOrThrow({ where: { id: real.results[0].sessionId } });
+    expect(s1).toMatchObject({ category: 'san_tho', vehicleId: null, startTime: '13:00', studentId: ids.c, content: 'Nhập từ Google Sheet (LLV)' });
+    const s2 = await prisma.session.findUniqueOrThrow({ where: { id: real.results[1].sessionId }, include: { participants: true } });
+    expect(s2.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId).sort()).toEqual([ids.b, ids.c].sort());
+    expect(await prisma.notification.count()).toBe(n0);   // không báo ai
+    const again = (await admin.post('/api/sessions/import-sheet').send({ items: items.slice(0, 2) }).expect(201)).body;
+    expect(again.created).toBe(0); expect(again.results.every((r: any) => r.skipped)).toBe(true);
+    // người không phải quản trị: bị chặn
+    const st = await prisma.staff.create({ data: { fullName: 'Sắp Lịch Thử', role: 'sap_lich' } });
+    await prisma.account.create({ data: { username: 'sl-nhap-sheet', passwordHash: hashPassword(PW), role: 'sap_lich', entityId: st.id } });
+    const sl = request.agent(app.getHttpServer()); await sl.post('/api/auth/login').send({ username: 'sl-nhap-sheet', password: PW }).expect(200);
+    await sl.post('/api/sessions/import-sheet').send({ items }).expect(403);
+    // tạo buổi thường vẫn chặn thời điểm đã qua
+    await admin.post('/api/sessions').send({ ...items[0], type: 'Thực hành', participantIds: [ids.c], vehicleId: ids.xe }).expect(400);
+  });
+
   it('buổi DAT bị hủy: rước đã xếp quay về Chờ', async () => {
     const s3 = (await prisma.session.create({ data: { type: 'Thực hành', category: 'duong_truong', date: dateToDb(addDays(today, 3)), startTime: '13:00', endTime: '17:00', teacherId: ids.gv, vehicleId: ids.xe, studentId: ids.a } })).id;
     const r = (await post('/api/n8n/ghep-ruoc/chon', { request_id: rid(), hv_id: hv(ids.b), zalo_id: Z.b, ma_chuyen: `gr-${s3}-dd01`, lat: HOME_B.lat, lng: HOME_B.lng }).expect(200)).body;
