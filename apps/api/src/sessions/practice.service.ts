@@ -1,4 +1,5 @@
 /** Xếp thực hành sau lý thuyết: danh sách "chờ xếp thực hành", gợi ý giờ rảnh (thầy + xe), xếp buổi, nhắc học viên phần còn thiếu. */
+import { NEED_REPLAN_WARNING, isStaleProposal, withoutReplanWarning } from '../common/proposal-stale';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
 import { sheetBusySlots } from '../common/sheet-busy';
 import { eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
@@ -35,7 +36,7 @@ const catOf = (v: unknown): PropCat => (PROP_CATS as string[]).includes(String(v
 /** Khóa lưu đề xuất: sân thô giữ khóa cũ (mã học viên) để không mất đề xuất đang chờ. */
 const pkey = (cat: PropCat, id: number) => cat === 'san_tho' ? String(id) : `${cat}:${id}`;
 const SYSTEM_USER: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống', username: 'system', superAdmin: true, modulePermissions: null };
-export interface SanThoProposal { category?: PropCat; studentId: number; name: string; license: string; createdAt: string; fromDate: string; theoryEnd: string; items: any[]; warnings: string[] }
+export interface SanThoProposal { category?: PropCat; studentId: number; name: string; license: string; createdAt: string; fromDate: string; theoryEnd: string; items: any[]; warnings: string[]; /** buổi đề xuất đã qua mà chưa tự dời được */ needReplan?: boolean; /** ngày bắt đầu cũ khi hệ thống tự dời */ rescheduledFrom?: string }
 
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...s.data } : {});
 const DONE_STATUSES = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
@@ -480,6 +481,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       const left = await this.leftOf(sid, cat);
       if (!st || DONE_STATUSES.includes(st.status) || !left || (await this.hasUpcoming(sid, cat)) || (await this.pendingBooking(sid, cat))) { delete store[key]; changed = true; }
     }
+    if (await this.refreshStale(store, today)) changed = true;
     const week = addDays(today, -((new Date(today + 'T12:00:00Z').getUTCDay() + 6) % 7));   // thứ Hai của tuần này
     const tcfg = await this.theory.config(), nowT = nowVN(), finished = await this.finishedTheory(), sanThoRows = await this.sanThoReadyTheory();
     for (const cat of PROP_CATS) for (const r of cat === SAN_THO ? sanThoRows : finished) {
@@ -539,8 +541,41 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     return cat === SAN_THO ? (await this.upcoming(studentId, SAN_THO)).count > 0 : ((await this.upcomingBy(studentId))[cat]?.count ?? 0) > 0;
   }
 
+  /**
+   * Đề xuất quá hạn (có buổi từ hôm nay trở về trước): tính lại từ ngày mai, cùng số buổi; giữ thầy cũ nếu còn trống, không thì để hệ thống chọn thầy, xe khác.
+   * Không tìm được giờ → giữ đề xuất (chỉ còn các buổi chưa qua), đánh dấu "Cần chọn lại" để người sắp lịch chỉnh; nút Duyệt bị chặn.
+   * Sửa thẳng `store` truyền vào; trả true nếu có thay đổi (người gọi tự lưu).
+   */
+  private async refreshStale(store: Record<string, SanThoProposal>, today = nowVN().date): Promise<boolean> {
+    let changed = false;
+    for (const key of Object.keys(store)) {
+      const p = store[key];
+      if (!isStaleProposal(p.items, today)) continue;
+      const cat = catOf(p.category), left = await this.leftOf(p.studentId, cat);
+      if (!left) { delete store[key]; changed = true; continue; }
+      const count = Math.min(PROPOSAL_MAX_COUNT, left, Math.max(1, p.items.length)), from = addDays(today, 1);
+      const oldTeacher = Number(p.items.find((x: any) => Number(x?.teacherId) > 0)?.teacherId) || 0;
+      const tryPlan = async (teacherId: number) => ((await this.planPreview(SYSTEM_USER, { studentIds: [p.studentId], days: 14, only: [cat], ...(cat === SAN_THO ? { sanThoIds: [p.studentId] } : {}), fromDate: from, teacherId: teacherId || undefined, counts: { [p.studentId]: { [cat]: count } } }).catch(() => null))?.items ?? []).filter((x: any) => x.category === cat);
+      let items = oldTeacher ? await tryPlan(oldTeacher) : [];
+      if (!items.length) items = await tryPlan(0);
+      if (items.length) store[key] = { ...p, items, fromDate: from, needReplan: false, rescheduledFrom: p.rescheduledFrom ?? p.fromDate, warnings: withoutReplanWarning(p.warnings) };
+      else store[key] = { ...p, items: p.items.filter((x: any) => String(x?.date ?? '') > today), needReplan: true, warnings: [...withoutReplanWarning(p.warnings), NEED_REPLAN_WARNING] };
+      changed = true;
+    }
+    return changed;
+  }
+  /** Học viên còn nợ học phí (tính lại lúc xem, không dựa vào cảnh báo cũ). */
+  private async owesTuition(studentId: number): Promise<boolean> {
+    const row = await this.prisma.student.findUnique({ where: { id: studentId }, select: { tuitionTotal: true, data: true } });
+    if (!row) return false;
+    const a = await this.prisma.payment.aggregate({ where: { studentId }, _sum: { amount: true }, _count: { _all: true } }), dd = dataOf(row);
+    return Number(row.tuitionTotal ?? 0) - paidAmount(dd.openingPaid, Number(a._sum.amount ?? 0), a._count._all, dd.paidLegacy) > 0;
+  }
+
   async proposalList(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    { const store = await this.proposals(); if (await this.refreshStale(store)) await this.settings.set(null, PROPOSALS_KEY, store); }   // mở trang là dời đề xuất quá hạn
+    const today = nowVN().date;
     const order = (p: SanThoProposal) => PROP_CATS.indexOf(catOf(p.category));
     const list = Object.values(await this.proposals()).sort((a, b) => order(a) - order(b) || a.createdAt.localeCompare(b.createdAt));
     // thêm: số buổi chọn được (1 đến tối đa còn thiếu, không quá 6) và các thầy chọn được, để người sắp lịch chỉnh đề xuất
@@ -550,7 +585,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       const st = await this.prisma.student.findUnique({ where: { id: p.studentId }, select: { classId: true } });
       const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
       const teachers = (await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] })).map((t) => ({ id: t.id, name: t.name }));
-      items.push({ ...p, category: cat, label: PROP_LABEL[cat], countMax: Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length)), teachers });
+      items.push({ ...p, category: cat, label: PROP_LABEL[cat], countMax: Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length, 1)), teachers, owe: await this.owesTuition(p.studentId), needReplan: !!p.needReplan || isStaleProposal(p.items, today) });
     }
     return { items };
   }
@@ -573,7 +608,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     const items = (plan?.items ?? []).filter((x: any) => x.category === cat), save = b?.save === true || b?.save === '1';
     if (save) {
       if (!items.length) throw new BadRequestException('Không tìm được giờ trống phù hợp với lựa chọn này nên chưa lưu. Hãy đổi thầy hoặc ngày.');
-      store[pkey(cat, studentId)] = { ...p, fromDate: from, items };
+      store[pkey(cat, studentId)] = { ...p, fromDate: from, items, needReplan: false, warnings: withoutReplanWarning(p.warnings) };
       await this.settings.set(null, PROPOSALS_KEY, store);
       await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, `Chỉnh đề xuất ${PROP_LABEL[cat]}: ${items.length} buổi từ ${dmy(from)}${teacherId ? ', chọn thầy' : ''}`);
     }
@@ -586,10 +621,25 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     const cat = catOf(category), store = await this.proposals(), p = store[pkey(cat, studentId)];
     if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
     if (await this.pendingBooking(studentId, cat)) throw new BadRequestException(`Học viên đang có đề nghị tự đặt ${PROP_LABEL[cat]} chờ duyệt. Hãy duyệt hoặc từ chối đề nghị đó trước; nếu học viên vẫn còn thiếu, hệ thống sẽ đề xuất lại ở lần quét sau.`);
+    if (p.needReplan || isStaleProposal(p.items, nowVN().date)) throw new BadRequestException(`Đề xuất ${PROP_LABEL[cat]} của ${p.name} có buổi đã qua ngày. Bấm "Chỉnh đề xuất" để chọn lại trước khi duyệt.`);
     const r = await this.planConfirm(u, { items: p.items });
     delete store[pkey(cat, studentId)];
     await this.settings.set(null, PROPOSALS_KEY, store);
     return { ...r, message: r.message + (r.failCount ? ' Buổi không xếp được sẽ được đề xuất lại vào lần quét sau.' : '') };
+  }
+  /** Duyệt nhiều đề xuất cùng phần (nút "Duyệt tất cả đang lọc"); `onlyNoDebt` = bỏ qua học viên còn nợ học phí. Lỗi của người này không chặn người khác. */
+  async proposalApproveMany(u: AuthUser, category: unknown, ids: unknown, onlyNoDebt: boolean) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const cat = catOf(category), list = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((x) => x > 0))].slice(0, 100);
+    if (!list.length) throw new BadRequestException('Chưa có đề xuất nào để duyệt.');
+    const results: { studentId: number; ok: boolean; message: string }[] = [];
+    for (const id of list) {
+      if (onlyNoDebt && (await this.owesTuition(id))) { results.push({ studentId: id, ok: false, message: 'Còn nợ học phí, bỏ qua (duyệt riêng sau khi xác nhận).' }); continue; }
+      try { const r: any = await this.proposalApprove(u, id, cat); results.push({ studentId: id, ok: !r.failCount, message: r.message }); }
+      catch (e: any) { results.push({ studentId: id, ok: false, message: String(e?.response?.message ?? e?.message ?? 'Không duyệt được') }); }
+    }
+    const ok = results.filter((r) => r.ok).length;
+    return { results, okCount: ok, failCount: results.length - ok, message: `Đã duyệt ${ok}/${results.length} đề xuất ${PROP_LABEL[cat]}.` };
   }
   /** Bỏ đề xuất; `off` = không đề xuất nữa phần đó cho học viên này. */
   async proposalDismiss(u: AuthUser, studentId: number, off: boolean, category?: unknown) {
@@ -788,6 +838,7 @@ export class PracticeController {
   @Post('schedule') schedule(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.schedule(u, b); }
   @Post('plan') plan(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.planPreview(u, b); }
   @Get('proposals') proposals(@CurrentUser() u: AuthUser) { return this.s.proposalList(u); }
+  @Post('proposals/approve-many') approveMany(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.proposalApproveMany(u, b?.category, b?.studentIds, b?.onlyNoDebt === true || b?.onlyNoDebt === '1'); }
   @Post('proposals/:id/replan') replanProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalReplan(u, id, b); }
   @Post('proposals/:id/approve') approveProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalApprove(u, id, b?.category); }
   @Post('proposals/:id/dismiss') dismissProposal(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.proposalDismiss(u, id, b?.off === true || b?.off === '1', b?.category); }

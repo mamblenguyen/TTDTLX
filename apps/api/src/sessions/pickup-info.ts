@@ -36,8 +36,12 @@ export async function pickupRideInfos(prisma: PrismaService, where: Record<strin
 }
 
 /** Trường `ruoc` gửi n8n cho một lượt rước tỉnh. */
+/**
+ * `chieu`: hiện chỉ có chặng `di` (đón lên trung tâm); chặng `ve` (chở về tỉnh) làm ở đợt sau.
+ * `don_truoc_ngay`: ngày đón (ngày buổi DAT) khác ngày học → học viên lên trước. `gio_tra`: giờ tới điểm trả, chỉ có ở chặng `ve`.
+ */
 export const pickupRuocOut = (x: PickupRideInfo) => ({
-  kieu: 'xep_ruoc_tinh', ma_ghep: pickupCode(x.id), ngay_don: x.ngayDon, gio_don: x.gioDon, gio_ve: x.gioVe,
+  kieu: 'xep_ruoc_tinh', chieu: 'di' as const, don_truoc_ngay: x.ngayDon !== x.ngayHoc, gio_tra: null, ma_ghep: pickupCode(x.id), ngay_don: x.ngayDon, gio_don: x.gioDon, gio_ve: x.gioVe,
   diem_don: { ten: x.diaChi, tinh: x.tinh, dia_chi: x.diaChi, lat: null, lng: null }, giao_vien: x.giaoVien, sdt_giao_vien: x.sdtGiaoVien, xe: x.xe,
 });
 /** Dòng thêm vào tin nhắc: "Đón lúc … ngày … tại …. Thầy …: …". */

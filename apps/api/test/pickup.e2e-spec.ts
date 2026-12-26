@@ -306,3 +306,54 @@ describe('Rước ở buổi DAT của các ngày trước ngày học', () => {
     expect((await sched.get('/api/pickup/queue').expect(200)).body.items.find((i: any) => i.id === req.id).broken).toBe(true);
   });
 });
+
+describe('Ghép rước đợt 1: tối đa 2 học viên cùng tỉnh, không rước vào buổi của chính mình, buổi thiếu xe, đề xuất', () => {
+  const L = d(20);
+  const st = async (fullName: string, province: string) => (await prisma.student.create({ data: { fullName, status: 'Đang học', province, address: 'Ấp 1, ' + province } })).id;
+  const reqOf = async (studentId: number) => (await prisma.pickupRequest.findFirstOrThrow({ where: { studentId } })).id;
+  beforeAll(async () => {
+    ids.t2 = (await prisma.staff.create({ data: { fullName: 'Thầy Bình', role: 'giao_vien', teacherType: 'Cả hai', specialty: 'B' } })).id;
+    ids.v3 = (await prisma.vehicle.create({ data: { plateNumber: '65A-333.33', licenseClass: 'B' } })).id;
+    ids.driver = (await prisma.student.create({ data: { fullName: 'HV Lái A', status: 'Đang học' } })).id;
+    ids.tv1 = await st('HV Trà Vinh 1', 'Trà Vinh'); ids.tv2 = await st('HV Trà Vinh 2', 'Trà Vinh'); ids.tv3 = await st('HV Trà Vinh 3', 'Trà Vinh'); ids.bt = await st('HV Bến Tre 2', 'Bến Tre');
+    for (const s of [ids.tv1, ids.tv2, ids.tv3, ids.bt]) await sanTho(L, s);
+    ids.datL = (await dat(L, '06:00', '08:00', ids.t2, ids.v3, ids.driver)).id;
+  });
+
+  it('danh sách chờ rước có đề xuất buổi DAT cùng ngày học (giờ đón, giờ về, thầy, xe)', async () => {
+    const r = await sched.get('/api/pickup/queue').expect(200);
+    const it1 = r.body.items.find((x: any) => x.name === 'HV Trà Vinh 1');
+    expect(it1.proposal).toMatchObject({ sessionId: ids.datL, date: L, sameDay: true, daysBefore: 0, teacherName: 'Thầy Bình', plate: '65A-333.33', students: ['HV Lái A'] });
+    expect(it1.proposal.arriveAt).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it('tối đa 2 học viên CÙNG TỈNH mỗi buổi DAT: Bến Tre bị chặn, người Trà Vinh thứ 3 bị chặn', async () => {
+    await sched.post(`/api/pickup/${await reqOf(ids.tv1)}/assign`).send({ datSessionId: ids.datL }).expect(201);
+    const bt = await sched.post(`/api/pickup/${await reqOf(ids.bt)}/assign`).send({ datSessionId: ids.datL });
+    expect(bt.status).toBe(400); expect(String(bt.body.message)).toContain('chỉ rước học viên cùng tỉnh');
+    await sched.post(`/api/pickup/${await reqOf(ids.tv2)}/assign`).send({ datSessionId: ids.datL }).expect(201);
+    const c3 = (await sched.get(`/api/pickup/${await reqOf(ids.tv3)}/candidates`).expect(200)).body.items.find((x: any) => x.sessionId === ids.datL);
+    expect(c3.ok).toBe(false); expect(c3.reasons).toContain('Buổi DAT đã rước đủ 2 học viên.');
+    const t3 = await sched.post(`/api/pickup/${await reqOf(ids.tv3)}/assign`).send({ datSessionId: ids.datL });
+    expect(t3.status).toBe(400); expect(String(t3.body.message)).toContain('đủ 2 học viên');
+  });
+
+  it('không ghép rước vào buổi DAT mà chính học viên đó đang chạy', async () => {
+    const own = (await dat(addDays(L, -1), '06:00', '08:00', ids.t2, ids.v3, ids.tv3)).id;
+    const c = (await sched.get(`/api/pickup/${await reqOf(ids.tv3)}/candidates`).expect(200)).body.items.find((x: any) => x.sessionId === own);
+    expect(c.ok).toBe(false); expect(c.reasons.join(' ')).toContain('chính buổi này');
+    const r = await sched.post(`/api/pickup/${await reqOf(ids.tv3)}/assign`).send({ datSessionId: own });
+    expect(r.status).toBe(400); expect(String(r.body.message)).toContain('chính buổi này');
+  });
+
+  it('buổi DAT chưa gắn xe: vẫn hiện trên lịch ghép với nhãn Thiếu xe, không ghép được; danh sách báo số buổi thiếu xe', async () => {
+    const nv = (await prisma.session.create({ data: { date: dateToDb(addDays(L, -2)), startTime: '06:00', endTime: '08:00', type: 'Thực hành', category: 'duong_truong', teacherId: ids.t2, studentId: ids.driver, participants: { create: [{ studentId: ids.driver, kind: 'participant' }] } } })).id;
+    const c = (await sched.get(`/api/pickup/${await reqOf(ids.tv3)}/candidates`).expect(200)).body.items.find((x: any) => x.sessionId === nv);
+    expect(c).toMatchObject({ noVehicle: true, ok: false }); expect(c.reasons).toContain('Thiếu xe – bổ sung xe cho buổi DAT để ghép rước.');
+    const r = await sched.post(`/api/pickup/${await reqOf(ids.tv3)}/assign`).send({ datSessionId: nv });
+    expect(r.status).toBe(400); expect(String(r.body.message)).toContain('Thiếu xe');
+    const q = (await sched.get('/api/pickup/queue').expect(200)).body.items.find((x: any) => x.name === 'HV Trà Vinh 3');
+    expect(q.noVehicleDat).toBe(1); expect(q.proposal?.sessionId).not.toBe(nv);   // buổi thiếu xe không bao giờ được đề xuất
+    if (q.proposal && !q.proposal.sameDay) expect(q.proposal.daysBefore).toBeGreaterThan(0);   // đề xuất buổi ngày trước thì ghi rõ đón trước mấy ngày
+  });
+});

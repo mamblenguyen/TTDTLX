@@ -20,12 +20,30 @@ import { assignAllPickupAction, assignPickupAction, cancelPickupAction } from '.
 
 export const metadata: Metadata = { title: 'Chờ xếp rước' };
 
-interface Item { id: number; name: string; phone: string; province: string; kindLabel: string; label: string; date: string; daysLeft: number; planned: boolean; extraMinutes: number; noDat: boolean; broken: boolean; address: string;
-  dat: { sessionId: number; start: string; end: string; teacherName: string; plate: string } | null }
-interface Cand { date: string; sameDay: boolean; daysBefore: number; extra: number; pickupAt: string; arriveAt: string; learnAt: string; oneWay: number; sessionId: number; start: string; end: string; newEnd: string; teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[] }
+interface Proposal { sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number; pickupAt: string; arriveAt: string; learnAt: string; teacherName: string; plate: string; students: string[] }
+interface Item { id: number; name: string; phone: string; province: string; kindLabel: string; label: string; date: string; daysLeft: number; planned: boolean; extraMinutes: number; noDat: boolean; noVehicleDat?: number; broken: boolean; address: string;
+  dat: { sessionId: number; start: string; end: string; teacherName: string; plate: string } | null; proposal?: Proposal | null }
+interface Cand { noVehicle?: boolean; date: string; sameDay: boolean; daysBefore: number; extra: number; pickupAt: string; arriveAt: string; learnAt: string; oneWay: number; sessionId: number; start: string; end: string; newEnd: string; teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[] }
 
 const inp = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 const day = (d: string) => `${wdOf(d)} ${dmy(d)}`;
+/** Ô "Đề xuất": buổi DAT tốt nhất (cùng ngày học trước, rồi ngày gần nhất) và nút ghép một lần bấm. Thiếu điểm đón thì phải mở trang ghép để nhập. */
+function ProposalCell({ i }: { i: Item }) {
+  if (i.planned) return <span className="text-slate-400">—</span>;
+  const p = i.proposal;
+  if (!p) return <span className="text-[13px] text-slate-500">{i.noVehicleDat ? <Tag tone="warn">Có {i.noVehicleDat} buổi DAT thiếu xe – bổ sung xe để ghép</Tag> : 'Chưa có buổi DAT ghép được'}</span>;
+  return (
+    <div className="text-[13px] leading-snug">
+      <div><strong>{day(p.date)}</strong> · DAT {p.start}–{p.newEnd || p.end}{p.sameDay ? <Tag tone="ok" className="ml-1">Cùng ngày học</Tag> : <Tag tone="warn" className="ml-1">Đón trước {p.daysBefore} ngày</Tag>}</div>
+      <div className="text-slate-600">{p.teacherName} · Xe {p.plate || '—'}{p.students.length ? ` · HV DAT: ${p.students.join(', ')}` : ''}</div>
+      <div className="text-slate-600">Đón khoảng {p.pickupAt || '—'}, về trung tâm {p.arriveAt || '—'}{p.learnAt ? `, học ${p.learnAt}` : ''} (+{p.extra} phút)</div>
+      {i.address ? (
+        <form action={assignPickupAction} className="mt-1.5"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="datSessionId" value={p.sessionId} /><input type="hidden" name="extraMinutes" value={p.extra} /><input type="hidden" name="address" value={i.address} />
+          <Button type="submit" size="sm">Ghép theo đề xuất</Button></form>
+      ) : <p className="mb-0 mt-1 text-xs text-amber-800">Chưa có điểm đón: bấm "Ghép vào DAT" để nhập rồi ghép.</p>}
+    </div>
+  );
+}
 
 /** Chờ xếp rước: học viên ở tỉnh tập sân thô / cảm ứng / thi. Ghép vào buổi DAT CÓ SẴN cùng ngày; thầy tự sắp tuyến. */
 export default async function PickupPage({ searchParams }: { searchParams: Record<string, string | string[] | undefined> }) {
@@ -48,12 +66,13 @@ export default async function PickupPage({ searchParams }: { searchParams: Recor
           <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">{q.name} — {q.kindLabel.toLowerCase()} {day(q.date)}</h2>
           <p className="mb-3 mt-0 text-sm"><Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-ruoc')}>← Danh sách chờ xếp rước</Link></p>
           <p className="my-1 text-sm"><strong>Tỉnh:</strong> {q.province || '—'}{q.phone ? <> · <strong>SĐT:</strong> {q.phone}</> : null}</p>
-          <p className="mb-3 mt-1 text-[13px] text-slate-500">Lịch bên dưới là các buổi DAT <strong>đã có sẵn</strong> (đã có thầy và xe) từ hôm nay đến <strong>ngày học {dmy(q.date)}</strong>: chọn buổi trước ngày học (học viên được đón về trước) hoặc buổi cùng ngày học. Thời gian đi rước được cộng vào cuối buổi DAT để khóa thầy và xe trong lúc đi đón; thầy tự sắp tuyến. Hệ thống tự tính theo quãng đường tới tỉnh (đi và về), đón học viên để <strong>về tới trung tâm trước giờ học</strong> ít nhất 15 phút; buổi DAT cùng ngày học mà đón không kịp sẽ không cho ghép. Hệ thống không tự dời buổi DAT đã báo học viên.</p>
+          <p className="mb-3 mt-1 text-[13px] text-slate-500">Lịch bên dưới là các buổi DAT <strong>đã có sẵn</strong> từ hôm nay đến <strong>ngày học {dmy(q.date)}</strong>: chọn buổi cùng ngày học (ưu tiên) hoặc buổi trước ngày học (học viên được đón lên trước). Mỗi buổi DAT rước <strong>tối đa 2 học viên cùng tỉnh</strong>, không rước vào buổi DAT của chính học viên; buổi chưa gắn xe hiện nhãn <strong>Thiếu xe</strong>. Thời gian đi rước được cộng vào cuối buổi DAT để khóa thầy và xe trong lúc đi đón; thầy tự sắp tuyến. Hệ thống tự tính theo quãng đường tới tỉnh (đi và về), đón học viên để <strong>về tới trung tâm trước giờ học</strong> ít nhất 15 phút; buổi DAT cùng ngày học mà đón không kịp sẽ không cho ghép. Hệ thống không tự dời buổi DAT đã báo học viên.</p>
           {q.planned ? <Alert>Yêu cầu này đã được ghép. Hãy gỡ ở danh sách trước khi ghép lại.</Alert> : null}
           <form method="get" className="flex flex-wrap items-center gap-2 text-sm"><input type="hidden" name="id" value={id} />
             <label className="flex items-center gap-1.5">Thời gian đi rước (phút) <input name="extra" type="number" min={10} max={360} step={5} defaultValue={d.extra ?? ''} placeholder="Tự tính" className={`${inp} w-24`} /></label><span className="text-xs text-slate-500">Để trống: hệ thống tự tính (đi và về, khoảng {d.items[0]?.oneWay ?? 90} phút mỗi chiều tới {q.province || 'tỉnh'}).</span>
             <Button type="submit" variant="secondary">Kiểm tra lại</Button></form>
         </Card>
+        {d.items.length && d.items.every((c) => c.noVehicle) ? <Alert>Từ hôm nay đến ngày {day(q.date)} chỉ có buổi DAT <strong>chưa gắn xe</strong>. Mở buổi đó ở <Link className="font-semibold underline" href={adminUrl('lich-tong')}>Lịch tổng</Link>, chọn xe, rồi quay lại ghép rước.</Alert> : null}
         {!d.items.length ? <Alert>Từ hôm nay đến ngày {day(q.date)} chưa có buổi DAT nào (đủ thầy và xe) còn rước được. Hãy xếp thêm một buổi DAT trong khoảng này ở <Link className="font-semibold underline" href={adminUrl('lich-tong')}>Lịch tổng</Link>, rồi quay lại ghép rước.</Alert> : null}
         <Card>
           <form action={assignPickupAction}><input type="hidden" name="id" value={id} /><input type="hidden" name="extraMinutes" value={d.extra ?? ''} />
@@ -83,11 +102,12 @@ export default async function PickupPage({ searchParams }: { searchParams: Recor
         {d.noDat ? <Alert><strong>{d.noDat}</strong> yêu cầu chưa có buổi DAT nào từ hôm nay đến ngày học. Hãy xếp thêm một buổi DAT trong khoảng đó ở Lịch tổng rồi ghép rước.</Alert> : null}
         {d.broken ? <Alert><strong>{d.broken}</strong> yêu cầu đã ghép nhưng buổi DAT bị đổi sang ngày khác. Hãy gỡ rồi ghép lại.</Alert> : null}
         <DataTable empty="Chưa có học viên nào cần rước. Chọn Tỉnh ở hồ sơ học viên ở xa để hệ thống tự tạo yêu cầu."
-          head={['Học viên', 'Tỉnh', 'Hạng mục', 'Ngày', 'Trạng thái', '']}
+          head={['Học viên', 'Tỉnh', 'Hạng mục', 'Ngày', 'Trạng thái', 'Đề xuất', '']}
           rows={d.items.map((i) => [
             <span key="n"><strong>{i.name}</strong>{i.phone ? <><br /><span className="text-xs text-slate-500">{i.phone}</span></> : null}</span>, i.province, i.label, <span key="d">{day(i.date)}{!i.planned && i.daysLeft <= 3 ? <Tag tone="warn" className="ml-1.5">còn {Math.max(0, i.daysLeft)} ngày</Tag> : null}</span>,
             i.planned && i.dat ? <span key="s"><Tag tone={i.broken ? 'warn' : 'ok'}>{i.broken ? 'Buổi DAT bị dời sau ngày học' : 'Đã ghép'}</Tag><br /><span className="text-xs text-slate-600">{i.dat.teacherName} · {i.dat.plate} · {i.dat.start}–{i.dat.end} (+{i.extraMinutes} phút)</span></span>
-              : i.noDat ? <Tag key="s" tone="warn">Chưa có buổi DAT trước ngày học</Tag> : <Tag key="s">Chờ xếp</Tag>,
+              : i.noDat ? <Tag key="s" tone="warn">{i.noVehicleDat ? 'Buổi DAT thiếu xe' : 'Chưa có buổi DAT trước ngày học'}</Tag> : <Tag key="s">Chờ xếp</Tag>,
+            <ProposalCell key="p" i={i} />,
             i.planned ? <ConfirmForm key="a" action={cancelPickupAction} fields={{ id: i.id }} label="Gỡ ghép" variant="secondary" />
               : <Link key="a" className="font-semibold text-brand hover:underline" href={adminUrl('xep-ruoc', { id: i.id })}>Ghép vào DAT</Link>,
           ])} />
