@@ -54,7 +54,7 @@ export class StudentsService {
     const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true }, _count: { _all: true } }) : [];
     const paidMap = new Map(paid.map((p) => [p.studentId, { sum: Number(p._sum.amount ?? 0), n: p._count._all }]));
     const paidOf = (s: any) => { const m = paidMap.get(s.id) ?? { sum: 0, n: 0 }; return paidAmount((s.data as any)?.openingPaid, m.sum, m.n, (s.data as any)?.paidLegacy); };
-    return { total, page: pg, limit, items: rows.map((s) => ({ branch: bnames.get(s.branchId || defBranch) ?? '', note: s.note ?? '', id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
+    return { total, page: pg, limit, items: rows.map((s) => ({ branch: bnames.get(s.branchId || defBranch) ?? '', note: s.note ?? '', createdAt: s.createdAt.toISOString(), id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
   }
 
   async get(u: AuthUser, id: number) {

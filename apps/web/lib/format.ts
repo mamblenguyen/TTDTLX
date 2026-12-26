@@ -8,6 +8,9 @@ export const dmy = (d?: string | null): string => (d && /^\d{4}-\d{2}-\d{2}/.tes
 const WEEKDAYS = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
 export const weekdayOf = (d: string): string => WEEKDAYS[new Date(d + 'T12:00:00Z').getUTCDay()] ?? '';
 
+/** Ngày giờ theo giờ Việt Nam, dạng dd/mm/yyyy HH:MM (từ chuỗi ISO); rỗng nếu không hợp lệ. */
+export const dmyHmVN = (iso?: string | null): string => { const t = iso ? Date.parse(iso) : NaN; if (!Number.isFinite(t)) return ''; const v = new Date(t + 7 * 3600e3).toISOString(); return `${dmy(v)} ${v.slice(11, 16)}`; };
+
 /** Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD). */
 export const todayVN = (): string => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 

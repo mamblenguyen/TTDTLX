@@ -47,7 +47,12 @@ export const keyOf = (date: string, period: string, teacherId: number) => `${dat
 
 interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>>; headerRow: number }
 
-/** Tìm hàng tiêu đề (cột B = "Buổi", các cột sau là tên thầy) và các dòng Sáng/Chiều/Tối của từng ngày ("T3 (1/12)"). */
+/**
+ * Nhãn ngày ở cột A: "T3 (1/12)", "CN ( 6/12)" (tab tháng 12) hoặc không ngoặc "T6 01/01", "CN 10/01", "Chủ nhật 3/1" (tab tháng 1/2027).
+ * Không nhận ngày sinh dạng dd/mm/yyyy.
+ */
+const DAY_LABEL = /\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)|^\s*(?:T\s*[2-7]|CN|Ch[uủ]\s*nh[aậ]t)\.?\s*(\d{1,2})\s*\/\s*(\d{1,2})(?!\s*\/\s*\d)/i;
+/** Tìm hàng tiêu đề (cột B = "Buổi", các cột sau là tên thầy) và các dòng Sáng/Chiều/Tối của từng ngày (xem DAY_LABEL). */
 export function locate(grid: string[][], year: number, month: number): Located | null {
   const cell = (r: number, c: number) => String(grid[r]?.[c] ?? '').trim();
   let h = -1;
@@ -58,15 +63,17 @@ export function locate(grid: string[][], year: number, month: number): Located |
   const rows = new Map<string, Partial<Record<Period, number>>>();
   let cur = '', seen: Partial<Record<Period, number>> = {};
   for (let r = h + 1; r < grid.length; r++) {
-    const m = /\(\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*\)/.exec(cell(r, 0));
+    const m = DAY_LABEL.exec(cell(r, 0));
     if (m) {   // nhãn ngày chỉ ở dòng đầu của ô gộp (Google) hoặc lặp ở mọi dòng (đọc từ file Excel): cùng ngày thì không đặt lại
-      const d = +m[1], mo = +m[2], y = month === 12 && mo === 1 ? year + 1 : month === 1 && mo === 12 ? year - 1 : year, k = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const d = +(m[1] ?? m[3]), mo = +(m[2] ?? m[4]), y = month === 12 && mo === 1 ? year + 1 : month === 1 && mo === 12 ? year - 1 : year, k = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       if (k !== cur) { cur = k; seen = rows.get(k) ?? {}; rows.set(k, seen); }
     }
     if (!cur) continue;
     const p = ({ sang: 'sang', chieu: 'chieu', toi: 'toi' } as Record<string, Period>)[normName(cell(r, 1))];
     if (p && seen[p] === undefined) seen[p] = r;   // lần "Tối" thứ hai là dòng ghi xe → bỏ qua
   }
+  // Ô "Chiều" ở cột B bị để trống (vd. CN 13/12): đúng một dòng trống nằm giữa Sáng và Tối của cùng ngày thì đó là dòng Chiều.
+  for (const s of rows.values()) if (s.chieu === undefined && s.sang !== undefined && s.toi === s.sang + 2 && !cell(s.sang + 1, 1)) s.chieu = s.sang + 1;
   return { cols, rows, headerRow: h };
 }
 
