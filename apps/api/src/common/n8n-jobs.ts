@@ -1,4 +1,5 @@
 /** Việc nhắn cho n8n (API 1): quy tắc chọn việc cho từng học viên. Hàm thuần, không đụng CSDL. */
+import { School, treoGioLink } from './schools';
 /**
  * Công tắc từng loại việc / loại buổi (CMS → Mốc nhắc việc cho n8n). Loại đang chạy giữ BẬT; loại mới mặc định TẮT cho tới khi n8n thử xong.
  * Việc "hoi_tk_treo_gio" và "canh_bao_tien_do" có công tắc riêng nên không nằm ở đây.
@@ -309,3 +310,12 @@ export function normalizeTkConfig(raw: unknown): TkConfig {
 /** Link đang dùng để gửi học viên, và link còn lại (rỗng nếu chưa nhập). */
 export const tkActiveLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link2 : c.link);
 export const tkOtherLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link : c.link2);
+/**
+ * Phần link trong du_lieu của việc hoi_tk_treo_gio (dùng chung cho API 1 và tin gửi thử A07/A08):
+ * học viên đã chọn trường đào tạo → link của trường, link_khac rỗng, truong = tên trường;
+ * chưa chọn → link chung đang dùng / link chung còn lại, truong rỗng.
+ */
+export function tkLinkData(c: TkConfig, schools: School[], studentData: unknown): { link: string; link_khac: string; truong: string } {
+  const r = treoGioLink(schools, studentData, tkActiveLink(c));
+  return r.school ? { link: r.link, link_khac: '', truong: r.school.name } : { link: r.link, link_khac: tkOtherLink(c), truong: '' };
+}
