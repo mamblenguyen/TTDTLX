@@ -9,6 +9,7 @@ import { cn } from '@/components/ui/cn';
 import { display, type CalConfig, type CalEvent } from '@/lib/calendar';
 import { clock, mins } from '@/lib/schedule';
 import { askConfirm } from '@/components/ui/dialog';
+import { splitParticipants } from '@/lib/participants';
 
 const TYPES = ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'];
 const PROG: Record<string, string> = { san_tho: 'sân thô', duong_truong: 'DAT', ban_dem: 'đêm', xe_tu_dong: 'xe tự động', xe_tai: 'xe tải', sa_hinh: 'sa hình', thi_thu: 'thi thử' };
@@ -36,6 +37,8 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
   });
   const [f, setF] = useState<FormVals>(initial), [adjusting, setAdjusting] = useState(false), [err, setErr] = useState(''), [tab, setTab] = useState<'info' | 'students'>('info');
   const [free, setFree] = useState<Record<string, { free: boolean; reason?: string }>>({}), [find, setFind] = useState('');
+  // Sửa buổi: chỉ hiện học viên đang trong buổi; bấm "Thêm học viên" mới hiện danh sách để chọn thêm. Buổi chưa có ai thì mở sẵn.
+  const [adding, setAdding] = useState(() => !(event?.participants?.length));
   const set = (p: Partial<FormVals>) => setF((x) => ({ ...x, ...p }));
   const locked = !!event?.attendance_locked, canEdit = (editable && !locked) || adjusting, practice = f.loai === 'Thực hành';
   const cls = cfg.classes.find((c) => String(c.id) === f.lop_id);
@@ -69,7 +72,8 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
     return () => clearTimeout(t);
   }, [f.ngay, f.gio_bat_dau, f.gio_ket_thuc, f.lop_id, f.loai, f.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const roster = cls ? cfg.students.filter((s) => s.class_id === cls.id) : practice ? cfg.students.filter((s) => !find.trim() || s.name.toLowerCase().includes(find.trim().toLowerCase())) : [];
+  const roster = cls ? cfg.students.filter((s) => s.class_id === cls.id) : practice ? cfg.students : [];
+  const { selected, others } = splitParticipants(cfg.students, roster, f.picked, find);
   const prog = (s: (typeof roster)[number]) => {
     if (!practice) return `đã học ${s.done?.[f.loai] ?? 0} buổi`;
     const parts = (KEYS[f.hang_muc] ?? ['duong_truong', 'sa_hinh']).filter((k) => s.prog?.[k]).map((k) => { const p = s.prog![k]; return `${PROG[k]} ${fmt(p.have)}/${fmt(p.need)} ${p.unit}${p.have >= p.need ? ' ✓' : ''}`; });
@@ -135,8 +139,18 @@ export function EventDialog({ cfg, event, seed, onClose, send, busy, onDelete, c
               <fieldset disabled={!canEdit || adjusting} className="m-0 rounded-lg border border-slate-200 px-3 pb-2"><legend className="px-1 text-[13px] font-bold text-slate-700">Học viên tham gia</legend>
                 <div className="mb-1 flex gap-4 text-sm">{!practice ? <label className="flex items-center gap-1.5"><input type="radio" name="grp" checked={f.grp_mode === 'all'} onChange={() => set({ grp_mode: 'all' })} className="accent-brand" />Cả lớp</label> : null}<label className="flex items-center gap-1.5"><input type="radio" name="grp" checked={f.grp_mode === 'pick'} onChange={() => set({ grp_mode: 'pick' })} className="accent-brand" />Chọn học viên</label></div>
                 {f.grp_mode === 'pick' ? (
-                  <div>{practice && !cls ? <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tìm học viên theo tên…" aria-label="Tìm học viên" className={cn(inp, 'mb-2 font-normal')} /> : null}<Button size="sm" variant="secondary" onClick={() => set({ picked: f.picked.length === roster.length ? [] : roster.map((s) => String(s.id)) })}>Chọn / bỏ chọn tất cả</Button>
-                    <div className="mt-2 max-h-[200px] overflow-auto text-sm">{roster.length ? roster.map((s) => <label key={s.id} className="flex items-start gap-2 py-0.5"><input type="checkbox" checked={f.picked.includes(String(s.id))} onChange={(e) => set({ picked: e.target.checked ? [...f.picked, String(s.id)] : f.picked.filter((x) => x !== String(s.id)) })} className="mt-0.5 size-4 accent-brand" /><span>{s.name} · <span className="text-slate-500">{prog(s)}</span></span></label>) : (cls ? 'Lớp chưa có học viên.' : 'Chưa có học viên nào phù hợp.')}</div></div>
+                  <div>
+                    <div className="text-[13px] font-semibold text-slate-600">Đang trong buổi ({selected.length})</div>
+                    <div className="mt-1 max-h-[200px] overflow-auto text-sm">{selected.length ? selected.map((s) => <label key={s.id} className="flex items-start gap-2 py-0.5"><input type="checkbox" checked onChange={() => set({ picked: f.picked.filter((x) => x !== String(s.id)) })} aria-label={`Bỏ ${s.name} khỏi buổi`} className="mt-0.5 size-4 accent-brand" /><span>{s.name} · <span className="text-slate-500">{'missing' in s ? 'không còn trong danh sách đang học' : prog(s)}</span></span></label>) : <p className="m-0 py-0.5 text-slate-500">Chưa có học viên nào trong buổi.</p>}</div>
+                    {canEdit && !adjusting ? <div className="mt-2"><Button size="sm" variant="secondary" aria-expanded={adding} onClick={() => setAdding(!adding)}>{adding ? 'Ẩn danh sách thêm' : '+ Thêm học viên'}</Button></div> : null}
+                    {adding && canEdit && !adjusting ? (
+                      <div className="mt-2 rounded-lg border border-dashed border-slate-300 p-2">
+                        {practice && !cls ? <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tìm học viên theo tên…" aria-label="Tìm học viên để thêm" className={cn(inp, 'mb-2 font-normal')} /> : null}
+                        {others.length ? <Button size="sm" variant="secondary" onClick={() => set({ picked: [...f.picked, ...others.map((s) => String(s.id))] })}>Chọn tất cả ({others.length})</Button> : null}
+                        <div className="mt-2 max-h-[200px] overflow-auto text-sm">{others.length ? others.map((s) => <label key={s.id} className="flex items-start gap-2 py-0.5"><input type="checkbox" checked={false} onChange={() => set({ picked: [...f.picked, String(s.id)] })} aria-label={`Thêm ${s.name} vào buổi`} className="mt-0.5 size-4 accent-brand" /><span>{s.name} · <span className="text-slate-500">{prog(s)}</span></span></label>) : (cls && !roster.length ? 'Lớp chưa có học viên.' : find.trim() ? 'Không tìm thấy học viên phù hợp.' : 'Không còn học viên nào để thêm.')}</div>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
               </fieldset>
             ) : null}
