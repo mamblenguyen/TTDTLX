@@ -53,3 +53,22 @@ describe('danh xưng giáo viên trong tin nhắn', () => {
     expect(teacherPickupMessage('2026-12-04', '07:00', '10:20', [{ studentName: 'A', kind: 'san_tho', address: 'X', pickupAt: '09:10', learnAt: '13:00' }]).message).toContain('đón khoảng 09:10, học 13:00');
   });
 });
+
+import { PICKUP_MAX_PER_DAT, pairingErrors, sameProvince } from './pickup';
+describe('luật ghép học viên tỉnh vào buổi DAT', () => {
+  const base = { studentId: 9, province: 'Trà Vinh', driverIds: [1], others: [] as { studentId: number; province: unknown }[] };
+  it('buổi trống, học viên khác chạy DAT: ghép được', () => { expect(pairingErrors(base)).toEqual([]); });
+  it('không ghép vào buổi DAT của chính người được rước', () => {
+    expect(pairingErrors({ ...base, driverIds: [9] })).toEqual(['Học viên cần rước đang chạy DAT trong chính buổi này, không ghép rước vào buổi của mình.']);
+  });
+  it('tối đa 2 học viên, cùng tỉnh (không phân biệt dấu, chữ "Tỉnh")', () => {
+    expect(PICKUP_MAX_PER_DAT).toBe(2);
+    expect(pairingErrors({ ...base, others: [{ studentId: 5, province: 'tỉnh Trà Vinh' }] })).toEqual([]);
+    expect(pairingErrors({ ...base, others: [{ studentId: 5, province: 'Tra Vinh' }, { studentId: 6, province: 'Trà Vinh' }] })).toEqual(['Buổi DAT đã rước đủ 2 học viên.']);
+    expect(pairingErrors({ ...base, others: [{ studentId: 5, province: 'Bến Tre' }] })).toEqual(['Buổi DAT đang rước học viên ở Bến Tre; mỗi buổi chỉ rước học viên cùng tỉnh.']);
+  });
+  it('chính học viên đang xét không tính là "người khác" (kiểm tra lại khi đã ghép)', () => {
+    expect(pairingErrors({ ...base, others: [{ studentId: 9, province: 'Trà Vinh' }, { studentId: 5, province: 'Trà Vinh' }] })).toEqual([]);
+  });
+  it('so tỉnh', () => { expect(sameProvince('Cần Thơ', 'can tho')).toBe(true); expect(sameProvince('TP. Cần Thơ', 'Cần Thơ')).toBe(true); expect(sameProvince('Vĩnh Long', 'Long An')).toBe(false); });
+});

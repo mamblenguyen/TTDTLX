@@ -93,3 +93,50 @@ describe('đề xuất tách riêng sân thô / sa hình / DAT', () => {
     await expect(svc.proposalReplan(office, 5, { category: 'duong_truong', count: 2 })).rejects.toThrow('Không còn đề xuất');
   });
 });
+
+describe('đề xuất thực hành quá hạn và duyệt hàng loạt', () => {
+  const today = '2026-12-26';
+  const mk = (store: Record<string, any>, owe: Record<number, boolean> = {}) => {
+    const prisma: any = {
+      request: { findMany: async () => [] },
+      student: { findUnique: async ({ where }: any) => ({ tuitionTotal: owe[where.id] ? 10 : 0, data: {}, status: 'Đang học' }) },
+      payment: { aggregate: async () => ({ _sum: { amount: 0 }, _count: { _all: 0 } }) },
+    };
+    const settings: any = { get: async () => store, set: jest.fn(async () => undefined) };
+    const svc: any = new PracticeService(prisma, {} as any, {} as any, { log: async () => undefined } as any, {} as any, {} as any, settings);
+    return { svc, settings };
+  };
+
+  it('đề xuất có buổi đã qua: dời từ ngày mai, giữ thầy cũ nếu còn trống; ghi ngày cũ', async () => {
+    const store: any = { '5': { studentId: 5, name: 'HV5', category: 'san_tho', fromDate: '2026-12-12', items: [{ date: '2026-12-12', teacherId: 3, category: 'san_tho' }], warnings: [] } };
+    const { svc } = mk(store);
+    svc.leftOf = async () => 2;
+    const calls: any[] = []; svc.planPreview = async (_u: any, b: any) => { calls.push(b); return { items: [{ date: '2026-12-28', teacherId: b.teacherId ?? 9, category: 'san_tho' }] }; };
+    expect(await svc.refreshStale(store, today)).toBe(true);
+    expect(calls[0]).toMatchObject({ fromDate: '2026-12-27', teacherId: 3 });
+    expect(store['5']).toMatchObject({ fromDate: '2026-12-27', needReplan: false, rescheduledFrom: '2026-12-12', items: [{ date: '2026-12-28', teacherId: 3 }] });
+  });
+
+  it('không tìm được giờ mới (kể cả đổi thầy): giữ lại, gắn "Cần chọn lại"; nút duyệt bị chặn', async () => {
+    const store: any = { '6': { studentId: 6, name: 'HV6', category: 'san_tho', fromDate: '2026-12-15', items: [{ date: '2026-12-15', teacherId: 3, category: 'san_tho' }], warnings: ['Nợ'] } };
+    const { svc } = mk(store);
+    svc.leftOf = async () => 1; svc.planPreview = async () => ({ items: [] }); svc.pendingBooking = async () => false;
+    await svc.refreshStale(store, today);
+    expect(store['6'].needReplan).toBe(true); expect(store['6'].items).toEqual([]); expect(store['6'].warnings[0]).toBe('Nợ'); expect(store['6'].warnings[1]).toMatch(/^Cần chọn lại/);
+    await expect(svc.proposalApprove(office, 6)).rejects.toThrow('có buổi đã qua ngày');
+  });
+
+  it('đã đủ phần đó: bỏ đề xuất quá hạn', async () => {
+    const store: any = { '7': { studentId: 7, category: 'san_tho', items: [{ date: '2026-12-01' }], warnings: [] } };
+    const { svc } = mk(store); svc.leftOf = async () => 0;
+    await svc.refreshStale(store, today); expect(store['7']).toBeUndefined();
+  });
+
+  it('duyệt hàng loạt: bỏ qua học viên còn nợ (khi bật lọc), lỗi người này không chặn người khác', async () => {
+    const { svc } = mk({}, { 2: true });
+    svc.proposalApprove = jest.fn(async (_u: any, id: number) => { if (id === 3) throw new Error('Có buổi đã qua'); return { message: 'ok', failCount: 0 }; });
+    const r = await svc.proposalApproveMany(office, 'san_tho', [1, 2, 3, 1], true);
+    expect(r.results.map((x: any) => [x.studentId, x.ok])).toEqual([[1, true], [2, false], [3, false]]);
+    expect(r.results[1].message).toContain('nợ học phí'); expect(r.okCount).toBe(1); expect(svc.proposalApprove).toHaveBeenCalledTimes(2);
+  });
+});
