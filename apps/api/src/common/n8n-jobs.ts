@@ -319,3 +319,20 @@ export function tkLinkData(c: TkConfig, schools: School[], studentData: unknown)
   const r = treoGioLink(schools, studentData, tkActiveLink(c));
   return r.school ? { link: r.link, link_khac: '', truong: r.school.name } : { link: r.link, link_khac: tkOtherLink(c), truong: '' };
 }
+
+export type TkTrangThai = 'da_co' | 'chua_co' | 'da_cap' | 'chua_tra_loi';
+/**
+ * Mục `treo_gio` trong API tóm tắt học viên (n8n trả lời "gửi lại tài khoản treo giờ", "em học trường nào").
+ * Không trả số CCCD: chỉ ghi kiểu tên đăng nhập và hồ sơ đã có CCCD chưa. `link_hoc` (không đặt tên `link`: API tóm tắt cấm khóa link/url/token
+ * để không lộ link cá nhân có mã) = link của trường; chưa chọn trường thì link chung
+ * đang dùng (Mốc nhắc việc cho n8n), không có thì link ở Cài đặt → Lịch lý thuyết. Giờ học chỉ có khi chương trình có mục treo giờ.
+ */
+export function treoGioTomTat(o: { tk: TkConfig; schools: School[]; data: unknown; lms: { url: string; password: string }; coCccd: boolean; online: { can: number; da: number } | null }) {
+  const l = tkLinkData(o.tk, o.schools, o.data), tt = String((o.data as any)?.tkTreoGio?.trang_thai ?? '');
+  return {
+    ap_dung: !!o.online, truong: l.truong, link_hoc: l.link || o.lms.url || '', ten_dang_nhap_kieu: 'so_cccd' as const, co_cccd: o.coCccd,
+    mat_khau_mac_dinh: o.tk.matKhau || o.lms.password || '',
+    trang_thai_tk: (['da_co', 'chua_co', 'da_cap'].includes(tt) ? tt : 'chua_tra_loi') as TkTrangThai,
+    gio_da_hoc: o.online ? o.online.da : null, gio_can: o.online ? o.online.can : null,
+  };
+}
