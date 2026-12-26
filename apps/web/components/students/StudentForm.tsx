@@ -25,6 +25,8 @@ export interface StudentFormData {
   branches: { id: number; name: string }[]; currentBranch: number; today: string; siteName: string;
   /** Văn phòng tỉnh (Cài đặt → Ghép rước DAT); ô Nơi đăng ký = Cần Thơ hoặc một văn phòng tỉnh. */
   vanPhong?: string[];
+  /** Trường đào tạo (Cài đặt → Trường đào tạo): quyết định link học online 120 giờ gửi cho học viên. */
+  schools?: { id: number; name: string; link: string }[];
 }
 const TWD = ['', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
 const UPGRADE = 'C,D1,D2,D,BE,C1E,CE,D1E,D2E,DE'.split(',');
@@ -121,6 +123,13 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Đăng ký học</h3>
         <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
           <Sel name="khoa_hoc_ui" id="khoa-hoc" label="Hạng đăng ký học" value={courseKey} onChange={onCourse} blank="— Chọn hạng —" options={[...courseList.map((k): [string, string] => [String(k.id), `${k.title} (${k.licenseClass})`]), ...(curLic && !courseList.some((k) => k.licenseClass === curLic) ? [[`lic:${curLic}`, `${curLic} (đang lưu trong hồ sơ)`] as [string, string]] : [])]} />
+          <div className="mb-4"><label htmlFor="truong-id" className={lab}>Trường đào tạo</label>
+            <select id="truong-id" name="truong_id" defaultValue={String(m('truong_id'))} className={select}>
+              <option value="">— Chưa chọn (gửi link chung) —</option>
+              {(data.schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {m('truong_id') && !(data.schools ?? []).some((s) => String(s.id) === String(m('truong_id'))) ? <option value={String(m('truong_id'))}>Trường đã xóa (#{String(m('truong_id'))})</option> : null}
+            </select>
+            <p className="m-0 mt-1 text-xs text-slate-500">Quyết định link học online 120 giờ (treo giờ) gửi cho học viên.</p></div>
           <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt)" value={String(m('ly_thuyet_mode') || (isNew ? 'online' : ''))} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
           {data.branches.length > 1 ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
           {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}

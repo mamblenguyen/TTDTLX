@@ -71,7 +71,7 @@ test('super admin gọn thêm: Tổng quan gộp Việc hôm nay, Hệ thống c
   assert.ok(!top.some((i) => i.label === 'Việc hôm nay')); assert.ok(top.find((i) => i.label === 'Tổng quan')!.slugs.includes('viec-hom-nay'));
   assert.deepEqual(tabsOf(all, 'tong-quan').map((t) => t.label), ['Tổng quan', 'Việc hôm nay']);
   assert.deepEqual(nav.find((g) => g.id === 'he-thong')!.items.map((i) => i.label), ['Báo cáo', 'Cài đặt', 'Dữ liệu']);
-  assert.deepEqual(tabsOf(all, 'cai-dat')[0].pages.map((p) => p.slug), ['cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'cai-dat-san-tho']);
+  assert.deepEqual(tabsOf(all, 'cai-dat')[0].pages.map((p) => p.slug), ['cai-dat', 'cai-dat-giay-to', 'cai-dat-ly-thuyet', 'cai-dat-san-tho', 'truong-dao-tao']);
   assert.deepEqual(tabsOf(all, 'du-lieu').map((t) => t.label), ['Nhật ký hệ thống', 'Xuất dữ liệu / Sao lưu']);
   assert.ok(!nav.some((g) => g.id === 'dao-tao')); assert.ok(!top.some((i) => ['Khóa học', 'Sát hạch', 'Xe tập lái'].includes(i.label)));   // Đào tạo bỏ khỏi menu: đã vào Cài đặt
   assert.deepEqual(tabsOf(all, 'cai-dat').map((t) => t.label), ['Cài đặt', 'Khóa học', 'Sát hạch', 'Xe tập lái', 'Tài khoản', 'Chi nhánh']);

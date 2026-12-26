@@ -36,6 +36,7 @@ import { testAllowsGroupText, testAllowsHv } from '../common/test-env';
 import { createHash } from 'crypto';
 import { JobsService } from '../jobs/jobs.service';
 import { DEFAULT_THEORY } from '../common/theory';
+import { SCHOOLS_KEY, normalizeSchools, treoGioLink } from '../common/schools';
 import { AuditService } from '../common/audit.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { Put } from '@nestjs/common';
@@ -312,8 +313,10 @@ export class N8nApiService {
       this.prisma.n8nJob.findMany({ where: { ok: true, studentId: { in: ids }, kind: { in: [...STUDENT_JOB_KINDS] } }, select: { studentId: true, kind: true, sentAt: true } }),
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
-    // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link; lượt đã gửi thành công của từng học viên để tính chu kỳ.
-    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), tkOn = tk.enabled && bat('hoi_tk_treo_gio') && !!tkActiveLink(tk);
+    // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link (link chung, hoặc link của trường đào tạo); lượt đã gửi thành công của từng học viên để tính chu kỳ.
+    // Link gửi từng học viên: theo trường đào tạo trong hồ sơ; chưa chọn trường thì dùng link chung đang dùng.
+    const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
+    const tkOn = tk.enabled && bat('hoi_tk_treo_gio') && (!!tkActiveLink(tk) || schools.some((x) => !!x.link));
     const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
     const payBy = new Map(pay.map((p) => [p.studentId, p]));
     const zaloBy = new Map<number, string>(); for (const z of zalo) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
@@ -361,7 +364,8 @@ export class N8nApiService {
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
       const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: facts.theoryStart, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
-      const tkIn = tkOn && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
+      const tkLink = treoGioLink(schools, d, tkActiveLink(tk));
+      const tkIn = tkOn && !!tkLink.link && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
       let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: { ok: boolean; du: Record<string, any>; tuan: boolean } | null = null, tuanSt: { ok: boolean; du: Record<string, any>; tuan: boolean } | null = null;
@@ -399,7 +403,7 @@ export class N8nApiService {
       if (job.loai === 'moi_cam_ung' && linkCu) row.du_lieu = { gio_da_hoc: linkCu.gioDaHoc, gio_can: linkCu.gioCan, link: linkCu.url, han_link: linkCu.han };
       if (job.loai === 'bo_sung_ho_so') row.du_lieu = { giay_to_thieu: facts.boSung ?? [] };
       if (job.loai === 'kham_suc_khoe_het_han') row.du_lieu = { han: facts.khamHan };
-      if (job.loai === TK_JOB) row.du_lieu = { link: tkActiveLink(tk), link_khac: tkOtherLink(tk), ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
+      if (job.loai === TK_JOB) row.du_lieu = { link: tkLink.link, link_khac: tkLink.school ? '' : tkOtherLink(tk), truong: tkLink.school?.name ?? '', ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
       if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han, ...(tuanDat?.du ?? {}) };
       return row;
     };

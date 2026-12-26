@@ -27,6 +27,7 @@ import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta,
 import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
 import { isTheoryMode, lmsLines } from '../common/theory';
+import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
 import { NotifyService } from '../common/notify.service';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
@@ -60,7 +61,7 @@ export class StudentFormService {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', email: s.email ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
-      ruoc: d.ruoc === 'khong' ? 'khong' : 'co',
+      ruoc: d.ruoc === 'khong' ? 'khong' : 'co', truong_id: schoolIdOf(d) ? String(schoolIdOf(d)) : '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -75,6 +76,7 @@ export class StudentFormService {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
     const created: string[] = [];
     const today = nowVN().date;
+    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const name = sanitizeText(b.ho_ten);
     if (!name) fail('Vui lòng nhập Họ tên.');
     let docWarn = '';   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
@@ -243,9 +245,13 @@ export class StudentFormService {
       data.ho_so_du = docsOk;
       for (const k of ['gks_so', 'gks_ngay_cap', 'gks_co_so', 'gks_han', 'gplx_so', 'gplx_ngay_cap', 'source']) data[k] = sanitizeText(b[k]);
       if (b.ruoc !== undefined) { if (b.ruoc === 'khong') data.ruoc = 'khong'; else delete data.ruoc; }   // Không rước = học viên tự đi (mặc định có rước theo nơi đăng ký)
+      // Trường đào tạo (quyết định link học online 120 giờ gửi cho học viên): chỉ nhận mã trường đang có trong Cài đặt → Trường đào tạo.
+      const schoolBefore = schoolOf(schools, data)?.name ?? '';
+      if (b.truong_id !== undefined) { const sid = Math.trunc(Number(b.truong_id)) || 0; if (sid && !schools.some((x) => x.id === sid)) fail('Trường đào tạo không hợp lệ. Hãy tải lại trang.'); if (sid) data.truong_id = sid; else delete data.truong_id; }
+      const schoolAfter = schoolOf(schools, data)?.name ?? '';
       for (const k of LEGAL_FIELDS) if (k in b && k !== 'gplx_cu_hang') data[k] = sanitizeText(b[k]);
       if (['Đã duyệt hồ sơ', 'Đang học'].includes(status) && status !== from) { data.duyet_boi = u.entityId; data.duyet_luc = new Date().toISOString(); }
-      data.events = [...(Array.isArray(data.events) ? data.events : []), { at: new Date().toISOString(), actor: u.entityId, name, reason, changes: studentChanges(before ?? {}, { classId: classId || null, licenseClass: license, status }) }];
+      data.events = [...(Array.isArray(data.events) ? data.events : []), { at: new Date().toISOString(), actor: u.entityId, name, reason, changes: { ...studentChanges(before ?? {}, { classId: classId || null, licenseClass: license, status }), ...(schoolBefore !== schoolAfter ? { 'Trường đào tạo': { from: schoolBefore || '(chưa chọn)', to: schoolAfter || '(chưa chọn)' } } : {}) } }];
       data.studentRevision = (Number(data.studentRevision) || 0) + 1;
       let courseId = before?.courseId ?? null;
       const wanted = Math.max(0, parseInt(String(b.course_id ?? '0'), 10) || 0);
@@ -478,7 +484,8 @@ export class StudentFormService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const s = await this.prisma.student.findUnique({ where: { id } });
     if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
-    const lines = lmsLines((await this.theory.config()).lms, s.cccd);
+    const lms = (await this.theory.config()).lms, sl = treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), s.data, lms.url);
+    const lines = lmsLines({ ...lms, url: sl.link }, s.cccd);
     if (!lines.length) fail('Chưa cấu hình link học online (Cài đặt → Lịch lý thuyết).');
     const sent = await this.notify.send('hoc_vien', id, 'schedule', 'Học lý thuyết online 120 giờ', lines.join('\n'), `lms-${id}-${nowVN().date}`);
     if (sent) await this.audit.log(u, 'update', 'hoc-vien', id, 'Gửi thông tin học online 120 giờ');
@@ -556,7 +563,7 @@ export class StudentFormService {
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
-      meta: { ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
+      meta: { truong: schoolOf(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d)?.name ?? '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
     };
