@@ -43,6 +43,21 @@ describe('sheet-plan', () => {
     expect(locate(g, 2026, 12)!.rows.get('2026-12-01')).toEqual({ sang: 11, chieu: 12, toi: 13 });
   });
 
+  it('tab tháng 1/2027: nhãn ngày không ngoặc "T6 01/01", "CN 10/01", "Chủ nhật 3/1"; không nhầm ngày sinh dd/mm/yyyy', () => {
+    const g = mkGrid(); g[11][0] = 'T6 01/01'; g[15][0] = 'CN 10/01'; g[19][0] = 'Chủ nhật 3/1';
+    const l = locate(g, 2027, 1)!;
+    expect(l.rows.get('2027-01-01')).toEqual({ sang: 11, chieu: 12, toi: 13 }); expect(l.rows.get('2027-01-10')).toEqual({ sang: 15, chieu: 16, toi: 17 }); expect(l.rows.get('2027-01-03')).toEqual({ sang: 19 });
+    const g2 = mkGrid(); g2[11][0] = 'T6 01/01'; g2[15][0] = '21/01/2001'; g2[19][0] = 'Ghi chú 5/1';
+    expect([...locate(g2, 2027, 1)!.rows.keys()]).toEqual(['2027-01-01']);   // ngày sinh và chữ tự do không phải nhãn ngày
+    const f = findLeaves(g, [{ r1: 11, c1: 2, r2: 13, c2: 3 }], 2027, 1);   // NGHỈ đọc được trên tab tháng 1
+    expect(f.map((x) => `${x.teacher}|${x.date}|${x.from}-${x.to}`)).toEqual(['Thầy Dũng|2027-01-01|00:00-17:30']);
+  });
+
+  it('ô "Chiều" ở cột B bị để trống (CN 13/12) vẫn nhận ra dòng Chiều', () => {
+    const g = mkGrid(); g[12][1] = '';
+    expect(locate(g, 2026, 12)!.rows.get('2026-12-01')).toEqual({ sang: 11, chieu: 12, toi: 13 });
+  });
+
   it('nhãn ngày viết tự do: "T4 ( 9/12 )", "CN ( 6/12)", "T5(3/12)"', () => {
     const g = mkGrid(); g[15][0] = 'T4 ( 9/12 )'; g[19][0] = 'CN ( 6/12)';
     const l = locate(g, 2026, 12)!; expect(l.rows.get('2026-12-09')).toEqual({ sang: 15, chieu: 16, toi: 17 }); expect(l.rows.get('2026-12-06')).toBeDefined();
