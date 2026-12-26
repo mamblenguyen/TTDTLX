@@ -26,6 +26,9 @@ export interface SessionInput {
   studentId?: number | null; participantIds?: number[]; excludedIds?: number[]; guestIds?: number[]; requestId?: number | null; allocationMode?: string | null;
 }
 
+/** Dùng nội bộ để thoát giao dịch sau khi kiểm tra thử (không ghi). */
+class DryRunDone extends Error {}
+
 @Injectable()
 export class SessionsService {
   constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private settings: SettingsService) {}
@@ -216,8 +219,9 @@ export class SessionsService {
   private isPast(date: string, start: string) { const n = nowVN(); return date < n.date || (date === n.date && toMinutes(start) < n.minutes); }
 
   /** `quiet`: không báo giáo viên từng buổi (nơi gọi sẽ gửi một tin tổng hợp, vd. xếp trọn gói). */
-  async create(u: AuthUser, input: SessionInput, opts: { quiet?: boolean; noVehicle?: boolean } = {}) {
-    if (isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể xếp lịch vào thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
+  /** allowPast: chỉ dùng cho nhập lịch đã học từ Google Sheet (quản trị); mọi quy tắc khác vẫn kiểm tra. */
+  async create(u: AuthUser, input: SessionInput, opts: { quiet?: boolean; noVehicle?: boolean; allowPast?: boolean } = {}) {
+    if (!opts.allowPast && isDate(String(input.date)) && isHM(String(input.startTime)) && this.isPast(String(input.date), String(input.startTime))) throw new BadRequestException('Không thể xếp lịch vào thời điểm đã qua. Hãy chọn ngày giờ từ hiện tại trở đi.');
     const id = await this.withLock(async (tx) => {
       const v = await this.validate(tx, u, input, 0, { noVehicle: opts.noVehicle });
       const s = await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } });
@@ -226,6 +230,31 @@ export class SessionsService {
     await this.audit.log(u, 'create', 'lich-hoc', id);
     if (!opts.quiet) await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}`, `ses-${id}-new`);
     return this.get(u, id);
+  }
+
+  /**
+   * Nhập lịch học thực hành từ Google Sheet LLV (chỉ quản trị): buổi đã qua và buổi chưa có xe vẫn nhập được, KHÔNG gửi thông báo cho ai.
+   * Mọi quy tắc khác vẫn kiểm tra (trùng lịch thầy / học viên, hạng, giờ làm…). Đã có buổi cùng ngày, giờ bắt đầu, cùng hạng mục của học viên thì bỏ qua (không tạo trùng).
+   * dryRun: chỉ kiểm tra, không ghi.
+   */
+  async importFromSheet(u: AuthUser, body: any) {
+    const items: any[] = Array.isArray(body?.items) ? body.items.slice(0, 200) : [], dryRun = body?.dryRun === true, out: any[] = [];
+    for (const [i, it] of items.entries()) {
+      const ids = [...new Set((Array.isArray(it?.studentIds) ? it.studentIds : []).map(Number).filter((n: number) => n > 0))] as number[];
+      const input: SessionInput = { teacherId: Number(it?.teacherId) || 0, vehicleId: Number(it?.vehicleId) || 0, date: String(it?.date ?? ''), startTime: String(it?.startTime ?? ''), endTime: String(it?.endTime ?? ''),
+        type: 'Thực hành', category: String(it?.category ?? ''), participantIds: ids, content: String(it?.content ?? 'Nhập từ Google Sheet (LLV)').slice(0, 1000), location: it?.location ? String(it.location).slice(0, 1000) : null, allocationMode: 'individual' };
+      const row = { i, date: input.date, start: input.startTime, studentIds: ids, category: input.category };
+      if (!ids.length || !isDate(input.date) || !isHM(input.startTime) || !isHM(input.endTime) || !['san_tho', 'duong_truong', 'sa_hinh', 'thi_thu'].includes(String(input.category))) { out.push({ ...row, ok: false, message: 'Thiếu học viên, ngày giờ hoặc hạng mục (san_tho, duong_truong, sa_hinh, thi_thu).' }); continue; }
+      const dup = await this.prisma.session.findFirst({ where: { date: dateToDb(input.date), startTime: input.startTime, category: input.category, OR: [{ studentId: { in: ids } }, { participants: { some: { studentId: { in: ids }, kind: 'participant' } } }] }, select: { id: true } });
+      if (dup) { out.push({ ...row, ok: true, skipped: true, sessionId: dup.id, message: 'Đã có buổi này, bỏ qua.' }); continue; }
+      if (dryRun) {
+        try { await this.withLock(async (tx) => { await this.validate(tx, u, input, 0, { noVehicle: true }); throw new DryRunDone(); }); }
+        catch (e: any) { if (e instanceof DryRunDone) { out.push({ ...row, ok: true, message: 'Hợp lệ (chưa ghi).' }); continue; } out.push({ ...row, ok: false, message: String(e?.message ?? e) }); continue; }
+      }
+      try { const s: any = await this.create(u, input, { quiet: true, noVehicle: true, allowPast: true }); out.push({ ...row, ok: true, sessionId: s.id, message: 'Đã tạo.' }); }
+      catch (e: any) { out.push({ ...row, ok: false, message: String(e?.message ?? e) }); }
+    }
+    return { dryRun, created: out.filter((x) => x.ok && x.sessionId && !x.skipped).length, results: out };
   }
 
   async update(u: AuthUser, id: number, input: SessionInput, relax: { noVehicle?: boolean } = {}) {
