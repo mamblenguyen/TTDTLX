@@ -24,6 +24,8 @@ Tài khoản (số CCCD) và mật khẩu mặc định **dùng chung** cho mọ
 | `link_khac` | Chỉ có khi học viên **chưa chọn trường** (link chung còn lại); đã chọn trường thì rỗng. |
 | `truong` | Tên trường của học viên; rỗng nếu chưa chọn. Có thể đưa vào tin cho rõ ("Link học của trường …"). |
 
+Tin **gửi thử** mẫu A07 / A08 (trang Thử tin Zalo) có cùng các khóa này, lấy theo trường của hồ sơ thử.
+
 n8n **không cần đổi gì** nếu tin chỉ dùng `link`. Học viên không có link nào (chưa chọn trường và CMS chưa nhập link chung) thì không phát sinh việc này.
 
 ## Tin lịch lý thuyết

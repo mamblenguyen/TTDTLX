@@ -100,6 +100,12 @@ describe('Trang "Thử tin Zalo"', () => {
     expect((await send('A03')).viec.du_lieu.link).toMatch(/dang-ky-san-tho\?t=/);
     expect((await send('A06')).viec.du_lieu.link).toMatch(/dang-ky-dat\?t=/);
     expect((await send('A08')).viec.du_lieu).toMatchObject({ hoi_lai: true, tra_loi_truoc: 'chua_co' });
+    // tin gửi thử hỏi tài khoản treo giờ dùng link theo trường đào tạo như việc thật (API 1)
+    expect((await send('A07')).viec.du_lieu).toMatchObject({ truong: '' });
+    const d0 = (await prisma.student.findUniqueOrThrow({ where: { id: ids.thu }, select: { data: true } })).data as any;
+    await prisma.student.update({ where: { id: ids.thu }, data: { data: { ...d0, truong_id: 2 } } });
+    expect((await send('A07')).viec.du_lieu).toMatchObject({ link: 'https://ttdtvithanh.huelms.com', link_khac: '', truong: 'Vị Thanh' });
+    await prisma.student.update({ where: { id: ids.thu }, data: { data: d0 } });
     expect((await send('A10')).viec.du_lieu.hoc_san_tho).toBe(false);
     const a11 = (await send('A11')).viec; expect(a11.loai).toBe('thong_bao'); expect(a11.du_lieu.cac_tin[0].tieu_de).toBe('Nhắc tiến độ học'); expect(a11.kenh_gui).toBe('chi_oa');
     expect((await send('A13')).viec.du_lieu.cac_tin[0].ma_buoi).toBe(buoiCode('dat', hv(ids.thu), addDays(nowVN().date, 3), '13:00'));

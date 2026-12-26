@@ -177,3 +177,19 @@ describe('mời sa hình chỉ khi đã xong sân thô', () => {
     expect(pickStudentJob({ ...c, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_cam_ung', lan: 1 });
   });
 });
+
+import { tkLinkData } from './n8n-jobs';
+import { normalizeSchools } from './schools';
+describe('link trong việc hỏi tài khoản treo giờ (API 1 và gửi thử A07/A08 dùng chung)', () => {
+  const tk = normalizeTkConfig({ enabled: true, link: 'https://shlxcgdbcantho.huelms.com', link2: 'https://shlxcgdbtaydo.huelms.com', dangDung: 1 }), schools = normalizeSchools(null);
+  it('chưa chọn trường: link chung đang dùng, link_khac là link còn lại, truong rỗng', () => {
+    expect(tkLinkData(tk, schools, {})).toEqual({ link: 'https://shlxcgdbcantho.huelms.com', link_khac: 'https://shlxcgdbtaydo.huelms.com', truong: '' });
+    expect(tkLinkData({ ...tk, dangDung: 2 }, schools, null)).toEqual({ link: 'https://shlxcgdbtaydo.huelms.com', link_khac: 'https://shlxcgdbcantho.huelms.com', truong: '' });
+  });
+  it('đã chọn trường: link của trường, link_khac rỗng, có tên trường', () => {
+    expect(tkLinkData(tk, schools, { truong_id: 2 })).toEqual({ link: 'https://ttdtvithanh.huelms.com', link_khac: '', truong: 'Vị Thanh' });
+  });
+  it('trường đã bị xóa: quay về link chung', () => {
+    expect(tkLinkData(tk, schools, { truong_id: 9 })).toEqual({ link: 'https://shlxcgdbcantho.huelms.com', link_khac: 'https://shlxcgdbtaydo.huelms.com', truong: '' });
+  });
+});

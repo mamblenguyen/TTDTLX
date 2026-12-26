@@ -7,7 +7,8 @@ import { SettingsService } from '../common/settings.service';
 import { TheoryService } from '../sessions/theory.service';
 import { SanThoPublicService } from '../booking/san-tho-public.service';
 import { ProgressService } from '../common/progress.service';
-import { BuoiLoai, buoiCode, buoiLoai, buoiText, normalizeN8nRules, normalizeTkConfig, tkActiveLink, tkOtherLink } from '../common/n8n-jobs';
+import { BuoiLoai, buoiCode, buoiLoai, buoiText, normalizeN8nRules, normalizeTkConfig, tkLinkData } from '../common/n8n-jobs';
+import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
 import { hangLabel, hvIdOf, parseHvId } from '../common/n8n-api';
 import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { QueueItem, composeZaloText } from '../common/zalo-queue';
@@ -142,7 +143,7 @@ export class N8nGuiThuService {
       case 'A04': { const l = await link('sa_hinh'); return base('moi_sa_hinh', { da_hoc: l?.da_hoc ?? 0, da_xep: l?.da_xep ?? 0, can: l?.can ?? 0, link: l?.url ?? '', han_link: l?.han ?? '' }); }
       case 'A05': { const l = await link('sa_hinh'), cu = items.find((i: any) => i.row?.loai === 'cam_ung'); return base('moi_cam_ung', { gio_da_hoc: cu ? Math.round(cu.value * 100) / 100 : 0, gio_can: cu ? Number(cu.row.so_luong) : 0, link: l?.url ?? '', han_link: l?.han ?? '' }); }
       case 'A06': { const l = await link('duong_truong'); return base('moi_dat', { ...this.api.datStats(items), link: l?.url ?? '', han_link: l?.han ?? '' }); }
-      case 'A07': case 'A08': { const tk = normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); return base('hoi_tk_treo_gio', { link: tkActiveLink(tk), link_khac: tkOtherLink(tk), ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: ma === 'A08' ? 'chua_co' : '', ...(ma === 'A08' ? { hoi_lai: true } : {}) }, ma === 'A08' ? 2 : 1); }
+      case 'A07': case 'A08': { const tk = normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null)); return base('hoi_tk_treo_gio', { ...tkLinkData(tk, normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d), ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: ma === 'A08' ? 'chua_co' : '', ...(ma === 'A08' ? { hoi_lai: true } : {}) }, ma === 'A08' ? 2 : 1); }
       case 'A09': return base('hoi_treo_gio', { ngay_xong_san_tho: addDays(today, -15), ngay_ly_thuyet_dau: theoryStart(d) ?? addDays(today, -40), hoc_san_tho: true });
       case 'A10': return base('hoi_treo_gio', { ngay_xong_san_tho: null, ngay_ly_thuyet_dau: theoryStart(d) ?? addDays(today, -40), hoc_san_tho: false });
       case 'A11': return notice([{ type: 'schedule', title: PROGRESS_ALERT_TITLE, message: `Anh/chị đã vắng 1 buổi học gần đây. Còn thiếu: ${thieu.join('; ') || 'Thực hành sân thô: 0/2'}. Vui lòng sắp xếp học bù.`, at, key: 'thu-a11', tinh_trang: 'vang_buoi', con_thieu: thieu } as any]);
