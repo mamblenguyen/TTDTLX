@@ -27,7 +27,7 @@ export const TAB_GROUPS: Record<string, { label: string; pages: { slug: string; 
     { label: 'Thuê xe', pages: [{ slug: 'thue-xe', label: 'Dịch vụ thuê xe', module: 'thue-xe' }, { slug: 'don-thue-xe', label: 'Đơn thuê xe', module: 'don-thue-xe' }] },
   ],
   'cai-dat': [
-    { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: 'cai-dat' }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: 'cai-dat' }] },
+    { label: 'Cài đặt', pages: [{ slug: 'cai-dat', label: 'Thông báo', module: 'cai-dat' }, { slug: 'cai-dat-giay-to', label: 'Giấy tờ theo hạng', module: 'cai-dat' }, { slug: 'cai-dat-ly-thuyet', label: 'Lịch lý thuyết', module: 'cai-dat' }, { slug: 'truong-dao-tao', label: 'Trường đào tạo', module: 'cai-dat', adminOnly: true }] },
   ],
   'bao-cao': [
     { label: 'Báo cáo', pages: [{ slug: 'bao-cao', label: 'Thống kê', module: 'bao-cao' }, { slug: 'bao-cao-quan-tri', label: 'Báo cáo quản trị', module: 'bao-cao-quan-tri' }] },
@@ -51,7 +51,7 @@ const STAFF_GROUPS: MenuGroup[] = [
     mod('thu-chi', 'Thu chi', 'Sổ thu chi của trung tâm'), mod('tai-san-cong-no', 'Tài sản / công nợ', 'Tài sản, phải thu phải trả') ] },
   { items: [mod('thong-bao', 'Thông báo', 'Thông báo nội bộ')] },
   { id: 'he-thong', label: 'Hệ thống', desc: 'Báo cáo, cài đặt, nhật ký và sao lưu.', items: [
-    hub('bao-cao', 'Báo cáo', 'Thống kê · Báo cáo quản trị'), hub('cai-dat', 'Cài đặt', 'Thông báo · Giấy tờ theo hạng · Lịch lý thuyết'),
+    hub('bao-cao', 'Báo cáo', 'Thống kê · Báo cáo quản trị'), hub('cai-dat', 'Cài đặt', 'Thông báo · Giấy tờ theo hạng · Lịch lý thuyết · Trường đào tạo'),
     mod('nhat-ky', 'Nhật ký hệ thống', 'Lịch sử thao tác'), mod('cong-cu', 'Xuất dữ liệu / Sao lưu', 'Xuất Excel, sao lưu dữ liệu') ] },
 ];
 const STUDENT_GROUPS: MenuGroup[] = [
