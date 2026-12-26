@@ -19,7 +19,7 @@ import { CHO_GHEP_RUOC_JOB, GHEP_RUOC_JOB, overdueRideJob, ridesForSessions } fr
 import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
-import { normalizeXacNhanLich } from '../common/n8n-jobs';
+import { normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
 import { inviteStreak } from '../common/week-streak';
@@ -36,7 +36,7 @@ import { testAllowsGroupText, testAllowsHv } from '../common/test-env';
 import { createHash } from 'crypto';
 import { JobsService } from '../jobs/jobs.service';
 import { DEFAULT_THEORY } from '../common/theory';
-import { SCHOOLS_KEY, normalizeSchools, treoGioLink } from '../common/schools';
+import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
 import { AuditService } from '../common/audit.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { Put } from '@nestjs/common';
@@ -364,7 +364,7 @@ export class N8nApiService {
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
       const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: facts.theoryStart, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
-      const tkLink = treoGioLink(schools, d, tkActiveLink(tk));
+      const tkLink = tkLinkData(tk, schools, d);
       const tkIn = tkOn && !!tkLink.link && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
@@ -403,7 +403,7 @@ export class N8nApiService {
       if (job.loai === 'moi_cam_ung' && linkCu) row.du_lieu = { gio_da_hoc: linkCu.gioDaHoc, gio_can: linkCu.gioCan, link: linkCu.url, han_link: linkCu.han };
       if (job.loai === 'bo_sung_ho_so') row.du_lieu = { giay_to_thieu: facts.boSung ?? [] };
       if (job.loai === 'kham_suc_khoe_het_han') row.du_lieu = { han: facts.khamHan };
-      if (job.loai === TK_JOB) row.du_lieu = { link: tkLink.link, link_khac: tkLink.school ? '' : tkOtherLink(tk), truong: tkLink.school?.name ?? '', ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
+      if (job.loai === TK_JOB) row.du_lieu = { ...tkLink, ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
       if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han, ...(tuanDat?.du ?? {}) };
       return row;
     };
