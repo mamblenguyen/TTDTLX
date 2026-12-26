@@ -9,7 +9,7 @@ import { Tag } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { DataTable } from '@/components/ui/DataTable';
 import { LinkButton } from '@/components/ui/Panel';
-import { dmy, numberFormat } from '@/lib/format';
+import { dmy, dmyHmVN, numberFormat } from '@/lib/format';
 import { EXTRA_FEE_TYPES } from '@/lib/fees';
 import { isHiddenPage } from '@/lib/menu-data.ts';
 import { adminUrl } from '@/lib/urls';
@@ -93,7 +93,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
       </div>
       <Card className="mb-4"><div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
         <Cell label="CCCD" v={m.cccd} /><Cell label="Ngày sinh" v={m.ngay_sinh} /><Cell label="Giới tính" v={m.gioi_tinh} /><Cell label="Điện thoại" v={m.sdt} /><Cell label="Thư điện tử" v={m.email} /><Cell label="Hạng đăng ký" v={m.hang_dang_ky} />
-        <Cell label="Chi nhánh" v={m.chi_nhanh} /><Cell label="Lớp hiện tại" v={d.className || 'Chưa xếp lớp'} /><Cell label="Nguồn tuyển sinh" v={m.source} />
+        <Cell label="Chi nhánh" v={m.chi_nhanh} /><Cell label="Ngày nhập hồ sơ" v={dmyHmVN(m.ngay_nhap)} /><Cell label="Lớp hiện tại" v={d.className || 'Chưa xếp lớp'} /><Cell label="Nguồn tuyển sinh" v={m.source} />
         <Cell label="Giấy khám sức khỏe" v={[m.gks_so, m.gks_han ? `hạn ${dmy(m.gks_han)}` : ''].filter(Boolean).join(' · ')} /><Cell label="GPLX" v={[m.gplx_so, m.gplx_ngay_cap ? `cấp ${dmy(m.gplx_ngay_cap)}` : ''].filter(Boolean).join(' · ')} /><Cell label="Duyệt hồ sơ" v={[d.approver, d.approvedAt].filter(Boolean).join(' · ') || 'Chưa ghi nhận'} />
         <div className="sm:col-span-2 lg:col-span-3"><Cell label="Địa chỉ" v={m.dia_chi} /></div><Cell label="Nơi đăng ký" v={m.tinh ? `Văn phòng ${m.tinh}` : 'Cần Thơ'} /><Cell label="Rước" v={m.ruoc === 'khong' ? 'Không rước (tự đi)' : 'Có rước'} />{m.ghi_chu ? <div className="sm:col-span-2 lg:col-span-3"><Cell label="Ghi chú" v={m.ghi_chu} /></div> : null}
       </div></Card>
