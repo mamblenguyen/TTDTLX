@@ -15,8 +15,7 @@ import { categoryAllowed, earlyByDays, practiceAccess } from '../common/theory';
 import { EVENING_FROM, eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { DAT } from '../common/practice';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
-
-
+
 import { TEACHER_STAFF } from '../common/teacher-staff';
 import { kickSheetSync } from '../common/sheet-kick';
 import { SessSnap, emitLich, snapOf } from '../common/lich-bus';
