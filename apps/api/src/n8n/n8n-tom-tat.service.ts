@@ -25,7 +25,7 @@ import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 import { N8nExtraService } from './n8n-extra.service';
 import { GhepRuocDatService } from './ghep-ruoc-dat.service';
 import { pointOut } from './ghep-ruoc-dat.data';
-import { pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
+import { lessonEndsOf, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { rideCode } from '../common/ghep-ruoc';
 import { needsPickup, noPickup } from '../common/pickup';
 
@@ -112,10 +112,20 @@ export class N8nTomTatService {
     // Rước của từng buổi: ghép rước DAT (học viên Cần Thơ) và rước đi học sân thô / cảm ứng / thi (học viên văn phòng tỉnh)
     const tinh = await pickupRideInfos(this.prisma, { studentId: st.id });
     const gcfg = await this.ghepRuoc.config(), drs = await this.prisma.datRide.findMany({ where: { studentId: st.id, status: 'da_xep', sessionId: { not: null } }, include: { point: true, session: { include: { teacher: { select: { phone: true } } } } } });
+    const reqs = await this.prisma.pickupRequest.findMany({ where: { studentId: st.id }, select: { id: true, kind: true, sourceId: true, chieu: true, datSessionId: true, meta: true } });
+    const le = await lessonEndsOf(this.prisma, rows.filter((s) => s.category === 'duong_truong').map((s) => ({ id: s.id, startTime: s.startTime, endTime: s.endTime })));   // buổi DAT có rước: giờ học thật
+    /** Trạng thái rước 2 chặng của buổi sân thô / cảm ứng / thi (học viên tỉnh): da_ghep | cho_ghep | tu_di / tu_ve | ve_hom_sau | khong_ap_dung. */
+    const trangThai = (kind: string, src: number) => {
+      const mine = reqs.filter((r) => r.kind === kind && r.sourceId === src); if (!mine.length) return null;
+      const di = mine.find((r) => (r.chieu ?? 'di') === 'di'), ve = mine.find((r) => r.chieu === 've'), md = (r: any) => (r?.meta && typeof r.meta === 'object' ? r.meta : {}) as any;
+      return { di: !di ? 'khong_ap_dung' : md(di).tuLo ? 'tu_di' : di.datSessionId ? 'da_ghep' : 'cho_ghep', ve: kind === 'thi' || !ve ? 'khong_ap_dung' : md(ve).tuLo ? 'tu_ve' : ve.datSessionId ? 'da_ghep' : md(ve).veHomSau ? 've_hom_sau' : 'cho_ghep', da_nhan: !!md(di).daNhan };
+    };
     for (const b of cac_buoi) {
-      if (b._eid) { const x = tinh.find((y) => y.kind === 'thi' && y.sourceId === b._eid); if (x) b.ruoc = pickupRuocOut(x); continue; }
-      if (b.loai === 'dat') { const r = drs.find((y) => y.sessionId === b._sid); if (r) b.ruoc = { kieu: 'ghep_ruoc_dat', ma_ghep: rideCode(r.id), gio_don: r.gioDon, diem_don: r.point ? pointOut(r.point, gcfg.diemDenMacDinh) : null, sdt_giao_vien: r.session?.teacher?.phone ?? '' }; continue; }
-      const x = tinh.find((y) => y.kind !== 'thi' && y.sourceId === b._sid); if (x) b.ruoc = pickupRuocOut(x);
+      if (b._eid) { const x = tinh.find((y) => y.kind === 'thi' && y.sourceId === b._eid && y.chieu === 'di'); if (x) b.ruoc = pickupRuocOut(x); const tt = trangThai('thi', b._eid); if (tt) b.ruoc_trang_thai = tt; continue; }
+      if (b.loai === 'dat') { const l = le.get(b._sid); if (l) Object.assign(b, { ket_thuc: l.ket_thuc, ket_thuc_thay: l.ket_thuc_thay, phut_ruoc: l.phut_ruoc }); const r = drs.find((y) => y.sessionId === b._sid); if (r) b.ruoc = { kieu: 'ghep_ruoc_dat', ma_ghep: rideCode(r.id), gio_don: r.gioDon, diem_don: r.point ? pointOut(r.point, gcfg.diemDenMacDinh) : null, sdt_giao_vien: r.session?.teacher?.phone ?? '' }; continue; }
+      const x = tinh.find((y) => y.kind !== 'thi' && y.sourceId === b._sid && y.chieu === 'di'); if (x) b.ruoc = pickupRuocOut(x);
+      const xv = tinh.find((y) => y.kind !== 'thi' && y.sourceId === b._sid && y.chieu === 've');
+      if (b.loai === 'san_tho' || b.loai === 'cam_ung') { const tt = trangThai(b.loai === 'cam_ung' ? 'cam_ung' : 'san_tho', b._sid); if (tt) { b.ruoc_ve = xv ? pickupRuocOut(xv) : null; b.ruoc_trang_thai = tt; } }
     }
     const daXep = (cat: string) => cac_buoi.filter((b) => b._cat === cat && b.trang_thai === 'sap_hoc').length;
 

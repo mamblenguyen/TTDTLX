@@ -36,7 +36,7 @@ export class AutoRunService {
     const thItems = th.enabled ? (th.items as any[]) : [];
     const q = (await this.practice.queue(u, {}).catch(() => ({ items: [] as any[] }))).items as any[];
     const pk = await this.pickup.list(u).catch(() => ({ items: [] as any[] }));
-    const pkPending = (pk.items as any[]).filter((x) => !x.planned);
+    const pkPending = (pk.items as any[]).filter((x) => !x.planned && x.chieu !== 've' && !x.tuLo);
     return {
       theory: { ready: thItems.filter((x) => x.choice).length, noChoice: thItems.filter((x) => !x.choice).length, enabled: th.enabled },
       practice: { ready: q.filter((x) => !x.upcoming).length, hasUpcoming: q.filter((x) => x.upcoming).length, max: PLAN_MAX_STUDENTS },

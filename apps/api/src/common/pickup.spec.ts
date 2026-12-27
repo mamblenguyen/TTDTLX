@@ -1,3 +1,5 @@
+import { NO_VEHICLE_REASON, rideTimeline, lessonEnd, returnLate, publicReasons, PUBLIC_FULL, PUBLIC_OWN, PUBLIC_NONE, studentReturnMessage } from './pickup';
+import { toMinutes } from './time';
 import { ARRIVE_BUFFER, STOP_EXTRA, oneWayMinutes, pickupTiming, suggestExtra, teacherTitle, cleanProvince, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from './pickup';
 
 describe('rước học viên ở tỉnh', () => {
@@ -71,4 +73,32 @@ describe('luật ghép học viên tỉnh vào buổi DAT', () => {
     expect(pairingErrors({ ...base, others: [{ studentId: 9, province: 'Trà Vinh' }, { studentId: 5, province: 'Trà Vinh' }] })).toEqual([]);
   });
   it('so tỉnh', () => { expect(sameProvince('Cần Thơ', 'can tho')).toBe(true); expect(sameProvince('TP. Cần Thơ', 'Cần Thơ')).toBe(true); expect(sameProvince('Vĩnh Long', 'Long An')).toBe(false); });
+});
+
+describe('đợt 2: dòng thời gian 2 chặng, giờ học thật, câu chữ cho học viên', () => {
+  it('chặng đi trước, chặng về sau; chặng về thứ hai cùng tỉnh đi chung chuyến', () => {
+    const t = rideTimeline(toMinutes('11:00'), [
+      { id: 5, chieu: 've', extra: 200, province: 'Trà Vinh' }, { id: 6, chieu: 've', extra: 10, province: 'Trà Vinh' }, { id: 4, chieu: 'di', extra: 200, province: 'Trà Vinh' },
+    ]);
+    expect(t.get(4)).toEqual({ gioDon: '12:40', gioVe: '14:20', gioTra: '' });
+    expect(t.get(5)).toEqual({ gioDon: '14:20', gioVe: '', gioTra: '16:00' });
+    expect(t.get(6)).toEqual({ gioDon: '14:20', gioVe: '', gioTra: '16:10' });
+  });
+  it('giờ học thật = giờ đang lưu − tổng phút rước; không có rước thì giữ nguyên', () => {
+    expect(lessonEnd('07:30', '14:20', 290)).toBe('09:30');
+    expect(lessonEnd('07:30', '11:00', 0)).toBe('11:00');
+    expect(lessonEnd('07:30', '08:00', 999)).toBe('08:00');   // dữ liệu lạ: không trả giờ trước giờ bắt đầu
+  });
+  it('chặng về: xe xuất phát trước giờ học xong là trễ', () => {
+    expect(returnLate('17:00', '17:30')).toBe(true); expect(returnLate('17:30', '17:30')).toBe(false); expect(returnLate('09:00', null)).toBe(false);
+  });
+  it('câu chữ cho học viên tự chọn: không lộ tỉnh học viên khác, thiếu xe', () => {
+    expect(publicReasons(['Buổi DAT đang rước học viên ở Bến Tre; mỗi buổi chỉ rước học viên cùng tỉnh.', NO_VEHICLE_REASON])).toEqual([PUBLIC_FULL]);
+    expect(publicReasons(['Học viên cần rước đang chạy DAT trong chính buổi này, không ghép rước vào buổi của mình.'])).toEqual([PUBLIC_OWN]);
+    expect(PUBLIC_NONE).toContain('Zalo');
+  });
+  it('tin chặng về cho học viên và dòng chặng về trong tin thầy', () => {
+    expect(studentReturnMessage({ kind: 'san_tho', date: '2027-01-02', teacherName: 'Chín', address: 'Ấp 1', departAt: '19:30', dropAt: '21:10', plate: '65C-1' }).message).toMatch(/Thầy Chín \(xe 65C-1\) chở bạn về Ấp 1[\s\S]*19:30[\s\S]*21:10/);
+    expect(teacherPickupMessage('2027-01-02', '17:30', '22:50', [{ studentName: 'P', kind: 'san_tho', address: 'Ấp 1', chieu: 've', pickupAt: '19:30', dropAt: '21:10' }]).message).toContain('chở về sau sân thô');
+  });
 });

@@ -1,4 +1,5 @@
 /** Lịch tuần/tháng/ngày (port của views/lich-ca-nhan.php + calendar.php): cấu hình, ghi lịch (save/move/delete/adjust), giáo viên rảnh. */
+import { lessonEnd } from '../common/pickup';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, Post, Query } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -62,8 +63,11 @@ export class CalendarService {
     const editable = theory ? isOffice(u) : classOk && (isOffice(u) || r.teacherId === u.entityId);
     const locked = (r.attendance?.length ?? (await this.prisma.attendance.count({ where: { sessionId: r.id } }))) > 0;
     const parts = this.partsOf(r);
+    // buổi DAT có rước: học viên thấy giờ học thật; nhân viên, thầy thấy giờ bận (có kèm lesson_end)
+    const ruocMin = r.category === 'duong_truong' ? ((await this.prisma.pickupRequest.aggregate({ where: { datSessionId: r.id }, _sum: { extraMinutes: true } }))._sum.extraMinutes ?? 0) : 0;
+    const lessonEndAt = ruocMin ? lessonEnd(r.startTime, r.endTime, ruocMin) : '';
     const e: Record<string, any> = {
-      id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? (theory ? (r.content || 'Lý thuyết') : ''), date: dbToDate(r.date), start: r.startTime, end: r.endTime, type: r.type, content: r.content ?? '',
+      id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? (theory ? (r.content || 'Lý thuyết') : ''), date: dbToDate(r.date), start: r.startTime, end: isStudent(u) && lessonEndAt ? lessonEndAt : r.endTime, lesson_end: lessonEndAt, type: r.type, content: r.content ?? '',
       teacher_id: r.teacherId ?? 0, teacher_name: r.teacher?.fullName ?? '', vehicle_id: r.vehicleId ?? 0, vehicle_name: r.vehicle ? r.vehicle.plateNumber : '',
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', destination: r.destination ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,

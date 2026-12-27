@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 /** Ngữ cảnh của request hiện tại (IP người dùng) để nhật ký thao tác ghi được địa chỉ mà không đổi chữ ký các hàm. */
 /** Phạm vi chi nhánh của request: ids = null → không lọc; ids có thể chứa 0 (dữ liệu chưa gán = chi nhánh mặc định). current = chi nhánh gán cho bản ghi mới (0 = chưa cấu hình). allowed = chi nhánh người dùng được chọn khi nhập liệu (null = tất cả). */
 export interface BranchScope { ids: number[] | null; current: number; allowed: number[] | null }
-export interface RequestContext { ip: string | null; /** Thiết bị / trình duyệt thao tác (User-Agent, cắt gọn). */ ua?: string; /** Thay đổi dữ liệu phát sinh trong request, chờ gắn vào dòng nhật ký kế tiếp. */ changes?: import('./change-diff').RecordChange[]; branch?: BranchScope; cache?: Record<string, number[]>; /** Người thao tác (ghi vào lịch sử đổi lịch) */ actor?: string }
+export interface RequestContext { ip: string | null; /** Thiết bị / trình duyệt thao tác (User-Agent, cắt gọn). */ ua?: string; /** Thay đổi dữ liệu phát sinh trong request, chờ gắn vào dòng nhật ký kế tiếp. */ changes?: import('./change-diff').RecordChange[]; branch?: BranchScope; cache?: Record<string, number[]>; /** Người thao tác (ghi vào lịch sử đổi lịch) */ actor?: string; /** Lịch vừa đổi: đối chiếu chuyến rước trước khi trả kết quả. */ pickupDirty?: boolean }
 const store = new AsyncLocalStorage<RequestContext>();
 
 /** IP thật: Next (tầng tin cậy) chuyển qua x-forwarded-for; gọi trực tiếp thì lấy địa chỉ kết nối. */

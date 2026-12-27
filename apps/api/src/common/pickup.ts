@@ -6,6 +6,9 @@
 import { toMinutes } from './time';
 
 export type PickupKind = 'san_tho' | 'cam_ung' | 'thi';
+/** Chặng rước: đón lên trung tâm / chở về tỉnh sau buổi học. */
+export type PickupChieu = 'di' | 've';
+export const chieuOf = (v: unknown): PickupChieu => (v === 've' ? 've' : 'di');
 export const PICKUP_KIND_LABEL: Record<PickupKind, string> = { san_tho: 'Sân thô', cam_ung: 'Cảm ứng', thi: 'Thi' };
 /** Thời gian rước cộng vào buổi DAT: giới hạn hợp lý khi nhập tay. */
 export const PICKUP_MIN = 10, PICKUP_MAX = 360, PICKUP_DEFAULT = 90;
@@ -46,7 +49,7 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 const WD = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const wd = (d: string) => WD[new Date(d + 'T12:00:00Z').getUTCDay()];
 
-export interface PickupLine { studentName: string; kind: PickupKind; address: string; phone?: string; pickupAt?: string; learnAt?: string; learnDate?: string }
+export interface PickupLine { studentName: string; kind: PickupKind; address: string; phone?: string; pickupAt?: string; learnAt?: string; learnDate?: string; /** chặng về: giờ xuất phát ở trung tâm = pickupAt, giờ tới điểm trả = dropAt */ chieu?: PickupChieu; dropAt?: string }
 
 /** Tin cho học viên được rước. */
 export function studentPickupMessage(p: { kind: PickupKind; date: string; teacherName: string; address: string; extra: number; start: string; pickupAt?: string; learnAt?: string; datDate?: string }): { title: string; message: string } {
@@ -56,11 +59,20 @@ export function studentPickupMessage(p: { kind: PickupKind; date: string; teache
     message: [`Trung tâm sẽ rước bạn để đi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}.`, early ? `Thầy đón bạn trước đó, vào ngày ${wd(p.datDate!)} ${dmy(p.datDate!)}.` : '', `Điểm đón: ${p.address}.`, p.pickupAt ? `Thầy dự kiến đón bạn lúc khoảng ${p.pickupAt}${p.learnAt && !early ? `, kịp về trung tâm trước giờ học ${p.learnAt}` : ''}.` : '', p.teacherName ? `Giáo viên phụ trách: ${teacherTitle(p.teacherName)}.` : '', 'Vui lòng giữ điện thoại, thầy sẽ liên hệ khi đến.'].filter(Boolean).join('\n'),
   };
 }
-/** Tin cho thầy: danh sách người cần rước trong buổi DAT. */
+/** Tin cho học viên được chở về tỉnh sau buổi học (chặng về, chỉ báo). */
+export function studentReturnMessage(p: { kind: PickupKind; date: string; teacherName: string; address: string; departAt: string; dropAt: string; plate?: string }): { title: string; message: string } {
+  return {
+    title: 'Lịch chở về sau buổi học',
+    message: [`Sau buổi ${PICKUP_KIND_LABEL[p.kind].toLowerCase()} ngày ${wd(p.date)} ${dmy(p.date)}, ${p.teacherName ? teacherTitle(p.teacherName) : 'thầy'}${p.plate ? ` (xe ${p.plate})` : ''} chở bạn về ${p.address || 'điểm đã hẹn'}.`, p.departAt ? `Xuất phát ở trung tâm khoảng ${p.departAt}${p.dropAt ? `, tới nơi khoảng ${p.dropAt}` : ''}.` : '', 'Bạn không cần trả lời tin này.'].filter(Boolean).join('\n'),
+  };
+}
+/** Tin cho thầy: danh sách người cần rước (chặng đi) và cần chở về (chặng về) trong buổi DAT. */
 export function teacherPickupMessage(date: string, start: string, end: string, lines: PickupLine[]): { title: string; message: string } {
   return {
     title: `Buổi DAT kèm rước (${lines.length} học viên)`,
-    message: [`Buổi DAT ${wd(date)} ${dmy(date)} ${start}–${end} có đi rước học viên. Thầy tự sắp tuyến cho hợp lý:`, ...lines.map((l) => `• ${l.studentName} (${PICKUP_KIND_LABEL[l.kind]}${l.learnDate ? ' ngày ' + dmy(l.learnDate) : ''}) – ${l.address}${l.phone ? ' · ' + l.phone : ''}${l.pickupAt ? ` · đón khoảng ${l.pickupAt}${l.learnAt ? `, học ${l.learnAt}` : ''}` : ''}`)].join('\n'),
+    message: [`Buổi DAT ${wd(date)} ${dmy(date)} ${start}–${end} có đi rước học viên. Thầy tự sắp tuyến cho hợp lý:`, ...lines.map((l) => l.chieu === 've'
+      ? `• ${l.studentName} (chở về sau ${PICKUP_KIND_LABEL[l.kind].toLowerCase()}) – ${l.address}${l.phone ? ' · ' + l.phone : ''}${l.pickupAt ? ` · xuất phát khoảng ${l.pickupAt}${l.dropAt ? `, tới nơi khoảng ${l.dropAt}` : ''}` : ''}`
+      : `• ${l.studentName} (${PICKUP_KIND_LABEL[l.kind]}${l.learnDate ? ' ngày ' + dmy(l.learnDate) : ''}) – ${l.address}${l.phone ? ' · ' + l.phone : ''}${l.pickupAt ? ` · đón khoảng ${l.pickupAt}${l.learnAt ? `, học ${l.learnAt}` : ''}` : ''}`)].join('\n'),
   };
 }
 
@@ -118,3 +130,49 @@ export function pairingErrors(o: { studentId: number; province: unknown; driverI
 }
 /** Lý do của buổi DAT chưa gắn xe (nhập từ sheet LLV…): vẫn hiện để người sắp lịch bổ sung xe. */
 export const NO_VEHICLE_REASON = 'Thiếu xe – bổ sung xe cho buổi DAT để ghép rước.';
+
+/* ---------- Dòng thời gian của các chặng rước trong một buổi DAT (đợt 2, 27/12/2026) ---------- */
+export interface RideLeg { id: number; chieu: PickupChieu; extra: number; province: unknown }
+export interface LegTime { /** di: giờ đón ở tỉnh; ve: giờ xuất phát ở trung tâm */ gioDon: string; /** di: giờ về tới trung tâm; ve: '' */ gioVe: string; /** ve: giờ tới điểm trả; di: '' */ gioTra: string }
+/**
+ * Thời gian rước cộng SAU giờ học thật của buổi DAT (end0 = giờ kết thúc đang lưu − tổng phút rước).
+ * Thứ tự: các chặng đi trước (đón về trung tâm), rồi các chặng về (chở học viên đã học xong về tỉnh); trong mỗi nhóm theo thứ tự ghép.
+ * Chặng về thứ hai cùng tỉnh đi chung chuyến: cùng giờ xuất phát, tới nơi sau thêm một điểm dừng.
+ */
+export function rideTimeline(end0: number, legs: RideLeg[]): Map<number, LegTime> {
+  const out = new Map<number, LegTime>(), sorted = [...legs.filter((l) => l.chieu !== 've').sort((a, b) => a.id - b.id), ...legs.filter((l) => l.chieu === 've').sort((a, b) => a.id - b.id)];
+  let t = end0, lastVe: { depart: number; tra: number; province: unknown } | null = null;
+  for (const l of sorted) {
+    if (l.chieu === 've') {
+      const prev: { depart: number; tra: number; province: unknown } | null = lastVe;
+      const shared: boolean = !!prev && sameProvince(prev.province, l.province);
+      const depart: number = shared && prev ? prev.depart : t, tra: number = shared && prev ? prev.tra + l.extra : depart + oneWayMinutes(l.province);
+      t += l.extra; lastVe = { depart, tra, province: l.province };
+      out.set(l.id, { gioDon: toHm(Math.max(0, depart)), gioVe: '', gioTra: toHm(Math.min(23 * 60 + 59, tra)) });
+    } else {
+      t += l.extra;
+      out.set(l.id, { gioDon: toHm(Math.max(0, t - oneWayMinutes(l.province))), gioVe: toHm(Math.max(0, t)), gioTra: '' });
+    }
+  }
+  return out;
+}
+/** Giờ học thật của buổi DAT (học viên DAT học tới đây); phần sau là thầy và xe đi rước. */
+export function lessonEnd(start: string, storedEnd: string, totalExtra: number): string {
+  if (!totalExtra) return storedEnd;
+  return shiftEnd(start, storedEnd, -totalExtra) ?? storedEnd;
+}
+/** Chặng về: học viên phải học xong trước giờ xuất phát. */
+export const returnLate = (departAt: string, learnEnd: string | null | undefined): boolean => !!learnEnd && toMinutes(departAt) < toMinutes(learnEnd);
+
+/* ---------- Câu chữ cho học viên tự chọn ghép rước (không lộ dữ liệu nội bộ / học viên khác) ---------- */
+export const PUBLIC_FULL = 'Buổi này đã đủ chỗ, bạn chọn buổi khác.';
+export const PUBLIC_OWN = 'Buổi này trùng lịch học của bạn.';
+export const PUBLIC_NONE = 'Hiện chưa có chuyến phù hợp. Trung tâm sẽ sắp xe và báo bạn qua Zalo.';
+/** Lý do nội bộ → câu chung cho học viên (bỏ trùng). */
+export function publicReasons(reasons: string[]): string[] {
+  const out = new Set<string>();
+  for (const r of reasons) out.add(/chính buổi này|buổi của mình/.test(r) ? PUBLIC_OWN : PUBLIC_FULL);
+  return [...out];
+}
+/** Câu trả kèm khi học viên tỉnh đặt / đổi buổi cần rước mà ngày đó chưa có chuyến ghép được. */
+export const RUOC_CANH_BAO_TEXT = 'Trung tâm sẽ sắp xe rước và báo lại bạn qua Zalo.';
