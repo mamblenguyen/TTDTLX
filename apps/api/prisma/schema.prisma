@@ -933,13 +933,21 @@ model PickupRequest {
   extraMinutes Int      @default(0) @map("extra_minutes") // thời gian đi rước cộng vào buổi DAT
   address      String?  @db.VarChar(500) // điểm đón báo cho thầy
   note         String?  @db.VarChar(500)
+  /// di = đón lên trung tâm; ve = chở về tỉnh sau buổi học (mỗi chặng ghép / gỡ riêng)
+  chieu        String   @default("di") @db.VarChar(3)
+  /// yêu cầu tạo sau đợt 2: ma_viec W1 có hậu tố chặng (-di- / -ve-); yêu cầu cũ = false
+  maMoi        Boolean  @default(true) @map("ma_moi")
+  /// ảnh chụp chuyến lúc ghép (buổi DAT, ngày, giờ, thầy, xe, giờ đón) để phát hiện hủy / đổi và báo đúng
+  ride         Json?
+  /// trạng thái phụ: daNhan, xinDoi, tuLo, veHomSau, hoiVeSauAt, canGhepLai
+  meta         Json?
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   datSession Session? @relation(fields: [datSessionId], references: [id], onDelete: SetNull)
 
-  @@unique([studentId, kind, sourceId])
+  @@unique([studentId, kind, sourceId, chieu])
   @@index([date])
   @@index([datSessionId])
   @@map("pickup_requests")

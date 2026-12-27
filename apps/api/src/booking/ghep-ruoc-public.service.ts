@@ -3,6 +3,8 @@
  * Học viên có yêu cầu rước (sinh tự động từ lịch sân thô / cảm ứng / thi) chọn một buổi DAT có sẵn để đi cùng; chọn xong hệ thống ghép luôn
  * (kéo dài buổi DAT, báo học viên và thầy) theo đúng quy tắc người sắp lịch đang dùng (PickupService).
  */
+import { metaOf } from '../sessions/pickup.service';
+import { publicReasons } from '../common/pickup';
 import { BadRequestException, Body, Controller, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
@@ -44,7 +46,7 @@ export class GhepRuocPublicService {
   /** Yêu cầu rước của học viên từ hôm nay trở đi, kèm buổi DAT đã ghép (nếu có). */
   private async requestsOf(studentId: number) {
     await this.syncSoon();
-    const rows = await this.prisma.pickupRequest.findMany({ where: { studentId, date: { gte: dateToDb(nowVN().date) } }, include: { datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } } } }, orderBy: [{ date: 'asc' }, { id: 'asc' }] });
+    const rows = (await this.prisma.pickupRequest.findMany({ where: { studentId, chieu: 'di', date: { gte: dateToDb(nowVN().date) } }, include: { datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } } } }, orderBy: [{ date: 'asc' }, { id: 'asc' }] })).filter((r) => !metaOf(r.meta).tuLo);   // chặng đi; học viên đã báo tự đi thì không hiện
     return rows.map((r) => ({
       id: r.id, kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, label: r.label, date: dbToDate(r.date), address: r.address ?? '', extra: r.extraMinutes,
       dat: r.datSession ? { sessionId: r.datSession.id, date: dbToDate(r.datSession.date), start: r.datSession.startTime, end: r.datSession.endTime, teacher: r.datSession.teacher?.fullName ?? '', plate: r.datSession.vehicle?.plateNumber ?? '' } : null,
@@ -70,7 +72,7 @@ export class GhepRuocPublicService {
     const r = await this.pickup.candidates(SYSTEM, requestId, extra);
     return {
       request: { id: requestId, label: r.request.label, date: r.request.date, kindLabel: r.request.kindLabel },
-      items: r.items.map((c: any) => ({ sessionId: c.sessionId, date: c.date, sameDay: c.sameDay, start: c.start, end: c.end, newEnd: c.newEnd, teacher: c.teacherName, plate: c.plate ?? '', pickupAt: c.pickupAt, arriveAt: c.arriveAt, learnAt: c.learnAt, students: c.students?.length ?? 0, ok: c.ok, reasons: c.reasons })),
+      items: r.items.filter((c: any) => c.mode === 'a' && !c.noVehicle).map((c: any) => ({ sessionId: c.sessionId, date: c.date, sameDay: c.sameDay, start: c.start, end: c.end, newEnd: c.newEnd, teacher: c.teacherName, plate: c.plate ?? '', pickupAt: c.pickupAt, arriveAt: c.arriveAt, learnAt: c.learnAt, students: c.students?.length ?? 0, ok: c.ok, reasons: c.ok ? [] : publicReasons(c.reasons)})),
     };
   }
 
@@ -81,7 +83,9 @@ export class GhepRuocPublicService {
     if (!req || req.studentId !== st.id) throw new NotFoundException('Không tìm thấy yêu cầu rước của bạn.');
     if (!datSessionId) throw new BadRequestException('Bạn chưa chọn buổi DAT.');
     const address = String(body?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
-    const out: any = await this.pickup.assign(SYSTEM, requestId, { datSessionId, address });
+    let out: any;
+    try { out = await this.pickup.assign(SYSTEM, requestId, { datSessionId, address }, { onlyA: true }); }
+    catch (e: any) { if (e instanceof BadRequestException && !/điểm đón|địa chỉ/.test(String(e.message))) throw new BadRequestException(publicReasons([String(e.message)])[0]); throw e; }   // không lộ lý do nội bộ (tỉnh học viên khác, thiếu xe…)
     return { message: `Đã ghép bạn vào buổi DAT ngày ${dmy(out.datDate)}. Thầy sẽ đón bạn khoảng ${out.pickupAt || 'theo giờ thầy báo'}${out.learnAt && out.datDate === out.date ? `, giờ học ${out.learnAt}` : ''}. Trung tâm đã báo thầy và bạn.`, datDate: out.datDate, pickupAt: out.pickupAt ?? '', newEnd: out.newEnd };
   }
 

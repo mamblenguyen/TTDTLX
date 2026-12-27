@@ -1,3 +1,4 @@
+import { N8nRuocController, N8nRuocService } from './n8n-ruoc.controller';
 import { Module } from '@nestjs/common';
 import { SessionsModule } from '../sessions/sessions.module';
 import { JobsModule } from '../jobs/jobs.service';
@@ -13,5 +14,5 @@ import { N8nGuiThuController, N8nGuiThuService } from './n8n-gui-thu.service';
 import { N8nPreviewService, N8nStatusController, N8nStatusService } from './n8n-status.service';
 
 /** API cho n8n gọi vào (đặc tả "tích hợp với n8n"): /api/n8n/… xác thực bằng x-schedule-key. */
-@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController, N8nTuHuyController, N8nGuiThuController, N8nTomTatController, GhepRuocDatN8nController, GhepRuocDatController], providers: [N8nApiService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nTuHuyService, N8nXacNhanService, N8nGuiThuService, N8nTomTatService, GhepRuocDatService, N8nKeyGuard] })
+@Module({ imports: [SessionsModule, JobsModule, BookingModule, N8nModule], controllers: [N8nApiController, N8nRulesController, N8nStatusController, N8nTuHuyController, N8nGuiThuController, N8nTomTatController, GhepRuocDatN8nController, GhepRuocDatController, N8nRuocController], providers: [N8nApiService, N8nRuocService, N8nExtraService, N8nStatusService, N8nPreviewService, N8nTuHuyService, N8nXacNhanService, N8nGuiThuService, N8nTomTatService, GhepRuocDatService, N8nKeyGuard] })
 export class N8nApiModule {}

@@ -3,6 +3,7 @@ import type { DatRideItem } from '@/lib/calendar';
 
 export interface PickupItem {
   arriveAt?: string; pickupAt?: string; learnAt?: string;   // giờ về tới trung tâm, giờ đón tại nhà (ước lượng), giờ học của học viên
+  /** di = rước đi; ve = chở về sau buổi học (pickupAt = giờ xuất phát ở trung tâm, dropAt = giờ tới điểm trả) */ chieu?: 'di' | 've'; dropAt?: string; tuLo?: boolean;
   id: number; studentId: number; name: string; phone: string; address: string; kind: string; kindLabel: string; extra: number; date: string; planned: boolean;
   dat: { sessionId: number; date: string; start: string; end: string; teacherName: string; plate: string } | null;
 }
@@ -41,9 +42,9 @@ export function PickupBox({ pickups, source, student = false }: { pickups?: Pick
           <ul className="m-0 list-none p-0">
             {pickups.map((p) => (
               <li key={p.id} className="mb-2 border-t border-sky-200 pt-2 first:border-t-0 first:pt-0">
-                <strong>{p.name}</strong> <span className="text-sky-800">({p.kindLabel} ngày {dmy(p.date)}{p.extra ? ` · +${p.extra} phút` : ''})</span>
+                <strong>{p.name}</strong> <span className="text-sky-800">({p.chieu === 've' ? 'chở về sau ' + p.kindLabel.toLowerCase() : p.kindLabel} ngày {dmy(p.date)}{p.extra ? ` · +${p.extra} phút` : ''})</span>
                 <span className="block">Điểm đón: {p.address || <em>chưa có địa chỉ</em>}</span>
-                {p.pickupAt ? <span className="block">Đón khoảng <strong>{p.pickupAt}</strong>, về trung tâm {p.arriveAt}{p.learnAt ? <>, học viên vào học lúc <strong>{p.learnAt}</strong></> : null}</span> : null}
+                {p.pickupAt ? (p.chieu === 've' ? <span className="block">Xuất phát ở trung tâm khoảng <strong>{p.pickupAt}</strong>, tới nơi khoảng {p.dropAt || '—'}</span> : <span className="block">Đón khoảng <strong>{p.pickupAt}</strong>, về trung tâm {p.arriveAt}{p.learnAt ? <>, học viên vào học lúc <strong>{p.learnAt}</strong></> : null}</span>) : null}
                 <Contact p={p} />
               </li>
             ))}
@@ -58,7 +59,8 @@ export function PickupBox({ pickups, source, student = false }: { pickups?: Pick
               <li key={p.id || `${p.studentId}`} className="mb-2 border-t border-sky-200 pt-2 first:border-t-0 first:pt-0">
                 {student ? null : <><strong>{p.name}</strong>{' '}</>}
                 {p.planned && p.dat
-                  ? <span>{student ? 'Thầy ' : 'Đã ghép buổi DAT '}{student ? p.dat.teacherName.replace(/^(Thầy|Cô)\s+/i, '') + ' sẽ đón bạn' : `${dmy(p.dat.date)} ${p.dat.start}–${p.dat.end} (${p.dat.teacherName}${p.dat.plate ? ' · xe ' + p.dat.plate : ''})`} tại: <strong>{p.address || 'chưa có địa chỉ'}</strong>{student ? `${p.pickupAt ? `, dự kiến khoảng ${p.pickupAt}${p.learnAt ? ` (kịp về trước giờ học ${p.learnAt})` : ''}` : ''}. Giữ điện thoại, thầy sẽ liên hệ khi đến.` : ''}{!student && p.pickupAt ? <span className="block">Đón khoảng <strong>{p.pickupAt}</strong>, về trung tâm {p.arriveAt}{p.learnAt ? `, học ${p.learnAt}` : ''}</span> : null}</span>
+                  ? <span>{p.chieu === 've' ? (student ? 'Sau buổi học, thầy ' : 'Chở về: buổi DAT ') : student ? 'Thầy ' : 'Đã ghép buổi DAT '}{student ? p.dat.teacherName.replace(/^(Thầy|Cô)\s+/i, '') + (p.chieu === 've' ? ` chở bạn về (xuất phát khoảng ${p.pickupAt || '—'})` : ' sẽ đón bạn') : `${dmy(p.dat.date)} ${p.dat.start}–${p.dat.end} (${p.dat.teacherName}${p.dat.plate ? ' · xe ' + p.dat.plate : ''})`} tại: <strong>{p.address || 'chưa có địa chỉ'}</strong>{student ? `${p.pickupAt ? `, dự kiến khoảng ${p.pickupAt}${p.learnAt ? ` (kịp về trước giờ học ${p.learnAt})` : ''}` : ''}. Giữ điện thoại, thầy sẽ liên hệ khi đến.` : ''}{!student && p.pickupAt ? <span className="block">Đón khoảng <strong>{p.pickupAt}</strong>, về trung tâm {p.arriveAt}{p.learnAt ? `, học ${p.learnAt}` : ''}</span> : null}</span>
+                  : p.tuLo ? <span className="text-slate-600">{p.chieu === 've' ? 'Học viên tự về.' : 'Học viên tự đi, không cần rước.'}</span>
                   : <span className="text-amber-800">{student ? 'Bạn ở xa nên được rước: trung tâm đang sắp xếp thầy đón, sẽ báo bạn sớm.' : 'Chưa ghép vào buổi DAT nào (chờ người sắp lịch xếp rước).'}</span>}
                 {student ? null : <span className="block"><Contact p={p} /></span>}
               </li>

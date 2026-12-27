@@ -7,6 +7,7 @@ import { wdOf } from '@/lib/schedule';
 export interface PickupCand {
   sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number; pickupAt: string; arriveAt: string; learnAt: string;
   teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[]; noVehicle?: boolean;
+  /** a = buổi đã đúng tuyến tỉnh; b = tuyến mở (ghép thì đặt tuyến); null = tuyến tỉnh khác. */ mode?: 'a' | 'b' | null; destination?: string; dropAt?: string; night?: boolean; nightFit?: boolean; kmShort?: boolean; warnings?: string[];
 }
 
 const addDays = (d: string, n: number) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -20,7 +21,7 @@ const nextMonth = (m: string) => { const x = new Date(`${m}-01T12:00:00Z`); x.se
  * Lịch THÁNG đầy đủ (lưới 7 cột, cả điện thoại lẫn máy tính) các buổi DAT còn rước được, đến hết ngày học của học viên.
  * Bấm một buổi để chọn (ô chọn `datSessionId` của biểu mẫu); chi tiết buổi đang chọn hiện ngay bên dưới lịch.
  */
-export function PickupCalendar({ items, from, learnDate, learnLabel, disabled }: { items: PickupCand[]; from: string; learnDate: string; learnLabel: string; disabled: boolean }) {
+export function PickupCalendar({ items, from, learnDate, learnLabel, disabled, chieu = 'di', province = '' }: { items: PickupCand[]; from: string; learnDate: string; learnLabel: string; disabled: boolean; chieu?: 'di' | 've'; province?: string }) {
   const first = items.find((c) => c.ok) ?? null;
   const [sel, setSel] = useState<number | null>(first?.sessionId ?? null);
   const by = useMemo(() => { const m = new Map<string, PickupCand[]>(); for (const c of items) m.set(c.date, [...(m.get(c.date) ?? []), c]); return m; }, [items]);
@@ -58,7 +59,7 @@ export function PickupCalendar({ items, from, learnDate, learnLabel, disabled }:
                           <input type="radio" name="datSessionId" value={c.sessionId} disabled={!c.ok || disabled} checked={sel === c.sessionId && c.ok && !disabled} onChange={() => setSel(c.sessionId)} className="peer sr-only" aria-label={`Buổi DAT ${dmy(c.date)} ${c.start}`} />
                           <span className={`block cursor-pointer rounded-md border px-1 py-0.5 text-[10px] leading-tight peer-checked:ring-2 peer-checked:ring-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-disabled:cursor-not-allowed sm:px-1.5 sm:py-1 sm:text-[12px] ${c.ok ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-amber-500 bg-amber-50 text-amber-900'}`}
                             onClick={() => { if (!c.ok || disabled) setSel(c.sessionId); }}>
-                            <strong>{c.start}</strong><span className="hidden sm:inline">–{c.newEnd || c.end}</span><span className="hidden truncate sm:block">{c.teacherName}</span>{c.noVehicle ? <span className="block font-bold text-amber-800">Thiếu xe</span> : null}
+                            <strong>{c.start}</strong><span className="hidden sm:inline">–{c.newEnd || c.end}</span><span className="hidden truncate sm:block">{c.teacherName}</span>{c.noVehicle ? <span className="block font-bold text-amber-800">Thiếu xe</span> : c.mode === 'b' ? <span className="hidden font-semibold text-sky-800 sm:block">Tuyến mở</span> : c.destination ? <span className="hidden truncate sm:block">→ {c.destination}</span> : null}
                           </span>
                         </label>
                       ))}
@@ -73,14 +74,16 @@ export function PickupCalendar({ items, from, learnDate, learnLabel, disabled }:
       {cur ? (
         <div role="status" className="mt-1 rounded-xl border border-slate-300 bg-slate-50 p-3 text-sm leading-snug text-slate-700" data-pickup-detail>
           <strong className="block text-[14px] text-slate-900">{wdOf(cur.date)} {dmy(cur.date)} · DAT {cur.start}–{cur.end}</strong>
-          <span className="block">{cur.sameDay ? 'Cùng ngày học' : <strong className="text-amber-800">Đón trước {cur.daysBefore} ngày (học viên lên trung tâm trước ngày học)</strong>}</span>
+          <span className="block">{chieu === 've' ? 'Chở về sau buổi học' : cur.sameDay ? 'Cùng ngày học' : <strong className="text-amber-800">Đón trước {cur.daysBefore} ngày (học viên lên trung tâm trước ngày học)</strong>}</span>
+          <span className="block">Tuyến: {cur.mode === 'a' ? <strong>{cur.destination || province} (đúng tỉnh)</strong> : cur.mode === 'b' ? <strong className="text-sky-800">chưa chốt – ghép sẽ đặt tuyến {province}, báo thầy và học viên DAT (giờ học của họ không đổi)</strong> : <strong className="text-amber-800">{cur.destination} (tỉnh khác)</strong>}</span>
           <span className="block">Giáo viên: <strong>{cur.teacherName}</strong> · Xe: {cur.plate || '—'}</span>
           <span className="block">Học viên DAT: {cur.students.join(', ') || '—'}</span>
           <span className="block">Thời gian rước: <strong>{cur.extra} phút</strong> → kết thúc {cur.newEnd || '—'}</span>
-          <span className="block">Đón học viên khoảng {cur.pickupAt || '—'}, về trung tâm {cur.arriveAt || '—'}{cur.learnAt ? `, học ${cur.learnAt}` : ''}</span>
+          <span className="block">{chieu === 've' ? <>Chở về: xuất phát ở trung tâm khoảng {cur.pickupAt || '—'}, tới nơi khoảng {cur.dropAt || '—'}</> : <>Đón học viên khoảng {cur.pickupAt || '—'}, về trung tâm {cur.arriveAt || '—'}{cur.learnAt ? `, học ${cur.learnAt}` : ''}</>}</span>
           <span className="mt-1.5 flex flex-wrap gap-1">
             {cur.ok ? <Tag tone="ok">Ghép được</Tag> : cur.reasons.map((x, i) => <Tag key={i} tone="warn">{x}</Tag>)}
             {cur.pickups ? <Tag tone="info">Đã rước {cur.pickups} người</Tag> : null}{cur.sameProvince ? <Tag tone="info">Cùng tỉnh</Tag> : null}
+            {cur.nightFit ? <Tag tone="ok">DAT tối – học viên DAT còn thiếu giờ đêm</Tag> : null}{(cur.warnings ?? []).map((x, i) => <Tag key={'w' + i} tone="warn">{x}</Tag>)}
           </span>
         </div>
       ) : <p className="mt-1 text-[13px] text-slate-500">Chưa chọn buổi DAT nào. Bấm vào một buổi trên lịch.</p>}

@@ -69,12 +69,21 @@ export class InboxService {
 
     // 7b) Học viên ở tỉnh cần rước (sân thô / cảm ứng / thi): ghép vào buổi DAT có sẵn; ngày chưa có DAT thì phải xếp thêm một buổi DAT
     const pk = await this.pickup.list(u).catch(() => ({ items: [] as any[] }));
-    const pkPending = (pk.items as any[]).filter((x) => !x.planned), pkNoDat = pkPending.filter((x) => x.noDat), pkReady = pkPending.filter((x) => !x.noDat);
+    const pkPending = (pk.items as any[]).filter((x) => !x.planned && x.chieu !== 've' && !x.tuLo), pkNoDat = pkPending.filter((x) => x.noDat), pkReady = pkPending.filter((x) => !x.noDat);
     const pkMeta = (x: any) => `${x.kindLabel} ${dmy(x.date)}${x.province ? ' · ' + x.province : ''}`;
     sections.push({ key: 'pickup-nodat', title: 'Học viên cần rước chưa có buổi DAT để ghép', tone: 'bad', count: pkNoDat.length, hint: 'Chưa có buổi DAT nào (đủ thầy và xe) từ hôm nay đến ngày học của học viên. Hãy xếp thêm một buổi DAT trong khoảng đó rồi ghép rước. Hệ thống không tự dời buổi DAT đã báo học viên.',
       items: pkNoDat.slice(0, TOP).map((x) => ({ title: x.name, meta: pkMeta(x), open: { page: 'lich-tong', args: { ngay: x.date } } })), cta: { label: 'Mở lịch tổng', link: { page: 'lich-tong' } }, more: { page: 'xep-ruoc' } });
     sections.push({ key: 'pickup', title: 'Học viên tỉnh chờ xếp rước', tone: pkReady.some((x) => x.daysLeft <= 3) ? 'bad' : 'warn', count: pkReady.length, hint: 'Ghép vào buổi DAT có sẵn cùng ngày: thầy tự sắp tuyến, thời gian đi rước được cộng vào buổi DAT.',
       items: pkReady.slice(0, TOP).map((x) => ({ title: x.name, meta: `${pkMeta(x)}${x.daysLeft <= 3 ? ' · còn ' + Math.max(0, x.daysLeft) + ' ngày' : ''}`, open: { page: 'xep-ruoc', args: { id: x.id } } })), cta: { label: 'Mở danh sách chờ rước', link: { page: 'xep-ruoc' } }, more: { page: 'xep-ruoc' } });
+
+    // 7b') Chuyến rước cần xử lý: thầy của chuyến nghỉ, chuyến bị hủy cần ghép lại, học viên xin đổi, ghép sai (học viên rước chạy DAT chính buổi đó); chặng về chưa ghép
+    const pkFlag = (pk.items as any[]).filter((x) => x.teacherOff || x.invalidOwn || x.xinDoi || (x.canGhepLai && !x.planned));
+    const why = (x: any) => x.teacherOff ? 'Thầy của chuyến rước nghỉ' : x.invalidOwn ? 'Ghép sai: học viên rước chạy DAT chính buổi này' : x.xinDoi ? `Học viên xin đổi ${x.xinDoi.loai === 'gio' ? 'giờ' : 'điểm'} đón` : x.canGhepLai;
+    sections.push({ key: 'pickup-flag', title: 'Chuyến rước cần xử lý', tone: 'bad', count: pkFlag.length, hint: 'Thầy nghỉ, chuyến bị hủy hoặc dời, học viên xin đổi giờ / điểm đón. Hệ thống không tự đổi: người sắp lịch xử lý ở trang Chờ xếp rước.',
+      items: pkFlag.slice(0, TOP).map((x) => ({ title: x.name, meta: `${why(x)} · ${pkMeta(x)}${x.chieu === 've' ? ' · chặng về' : ''}`, open: { page: 'xep-ruoc', args: { id: x.id } } })), cta: { label: 'Mở danh sách chờ rước', link: { page: 'xep-ruoc' } }, more: { page: 'xep-ruoc' } });
+    const pkVe = (pk.items as any[]).filter((x) => !x.planned && x.chieu === 've' && !x.tuLo);
+    sections.push({ key: 'pickup-ve', title: 'Chặng về chưa ghép', tone: pkVe.some((x) => x.daysLeft <= 1) ? 'warn' : 'info', count: pkVe.length, hint: 'Chở học viên tỉnh về sau buổi học (chỉ báo, không cần học viên xác nhận). Không có chuyến trong ngày thì hệ thống hỏi học viên về hôm sau hay tự về.',
+      items: pkVe.slice(0, TOP).map((x) => ({ title: x.name, meta: `${pkMeta(x)}${x.veHomSau ? ' · về hôm sau' : ''}`, open: { page: 'xep-ruoc', args: { id: x.id } } })), cta: { label: 'Mở danh sách chờ rước', link: { page: 'xep-ruoc' } }, more: { page: 'xep-ruoc' } });
 
     // 7c) Học viên đã đủ nội dung học bắt buộc: chuyển Chờ thi bằng một nút ở trang Tiến độ
     const exam = await this.examReady();
@@ -109,7 +118,7 @@ export class InboxService {
     const qi = (q as any).items as any[];
     v['xep-thuc-hanh'] = qi.filter((x) => (x.needs?.length ?? 0) > 0).length;
     v['xep-san-tho'] = qi.filter((x) => x.sanTho && !x.sanTho.complete && x.sanTho.want !== 'no' && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0).length;
-    v['xep-ruoc'] = ((pk as any).items as any[]).filter((x) => !x.planned).length;
+    v['xep-ruoc'] = ((pk as any).items as any[]).filter((x) => !x.planned && x.chieu !== 've' && !x.tuLo).length;
     // các tab khác: hồ sơ mới cần tiếp nhận, học viên đủ nội dung chờ chuyển thi, buổi đã dạy giáo viên chưa báo cáo
     const { date: today, minutes: nowMin } = nowVN();
     const [intake, exam, past] = await Promise.all([

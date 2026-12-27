@@ -2,7 +2,7 @@ import { SanThoPublicService } from './san-tho-public.service';
 
 /** Mọi phụ thuộc là null: nếu bản mẫu đụng tới CSDL/dịch vụ khác thì test lỗi ngay. */
 describe('link demo (t=demo)', () => {
-  const s = new SanThoPublicService(null as any, null as any, null as any, null as any, null as any);
+  const s = new SanThoPublicService(null as any, null as any, null as any, null as any, null as any, null as any);
 
   it.each(['san_tho', 'duong_truong'])('%s: mở được, có giờ trống, gửi đăng ký không lưu', async (cat) => {
     const info: any = await s.info('demo', cat);

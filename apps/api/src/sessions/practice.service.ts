@@ -345,7 +345,8 @@ export class PracticeService {
   }
 
   /** Gợi ý buổi sa hình / DAT trong `days` ngày tới theo lịch rảnh của thầy (thầy thực hành của lớp trước) và xe còn hạn, không trùng lịch. */
-  async suggest(u: AuthUser, studentId: number, categoryIn: unknown, durationIn: unknown, daysIn: unknown = 14) {
+  /** `opt.days`: chỉ xét các ngày này (ghép rước bước c); `opt.startTimes`: giờ bắt đầu thử; `opt.limit`: số gợi ý tối đa. */
+  async suggest(u: AuthUser, studentId: number, categoryIn: unknown, durationIn: unknown, daysIn: unknown = 14, opt: { days?: string[]; startTimes?: string[]; limit?: number; perDay?: number } = {}) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const category: SuggestCategory = isCategory(categoryIn) ? categoryIn : 'sa_hinh';
     const cfg = await this.config();
@@ -366,7 +367,7 @@ export class PracticeService {
     if (st.classId && !cls) return { ...base, suggestions: [], warning: 'Không tìm thấy lớp của học viên.' };
     const hang = cls?.licenseClass ?? st.licenseClass ?? null;
     const teachers = await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] }), vehicles = await this.vehiclesAll();
-    const today = nowVN().date, days = Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
+    const today = nowVN().date, days = opt.days?.length ? opt.days : Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
     const rowsByDay: Record<string, any[]> = {};
     for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
     const slots = teachers.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: teachers.map((t) => t.id) }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
@@ -390,7 +391,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
         if (base.joins.length >= 8) break;
       }
     }
-    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles: gearVehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: 12, perDay: 2 });
+    const suggestions = suggestSlots({ vehicleOptional: category === 'thi_thu', days, durationMin, startTimes: opt.startTimes ?? startTimesFor(needNight), classId: cls?.id ?? 0, classHang: hang, student: { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }, teachers, vehicles: gearVehicles, rowsByDay, slotsByTeacherDay, preferAuto: needs.some((n) => n.loai === 'xe_tu_dong'), limit: opt.limit ?? 12, perDay: opt.perDay ?? 2 });
     return { ...base, suggestions, warning: !teachers.length ? 'Chưa có giáo viên thực hành phù hợp.' : !teachers.some((t) => !teacherIssues(t, 'Thực hành', hang, days[0]).length) ? `Chưa có giáo viên nào được khai báo dạy hạng ${hang ?? ''}. Vào hồ sơ giáo viên, mục chuyên môn, thêm mã hạng ${hang ?? ''}.` : !vehicles.length && category !== 'thi_thu' ? 'Chưa có xe tập lái.' : !suggestions.length && category !== 'thi_thu' && !vehicles.some((v) => !vehicleErrors(v, hang, days[0]).length) ? `Chưa có xe tập lái phù hợp hạng ${hang ?? ''} (còn hạn kiểm định, bảo hiểm).` : '' };
   }
 
@@ -414,7 +415,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       return { message: `Đã ghép ${st.fullName} vào buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} và đã báo học viên.${thuNote}`, session: ev };
     }
     const cls = st.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, select: { location: true } }) : null;
-    const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
+    const ev = await this.sessions.create(u, { classId: st.classId ?? null, teacherId: Number(b.teacherId) || null, vehicleId: Number(b.vehicleId) || null, date: String(b.date ?? ''), startTime: String(b.start ?? ''), endTime: String(b.end ?? ''), type: 'Thực hành', category, ...(category === 'duong_truong' && String(b.destination ?? '').trim() ? { destination: String(b.destination).trim().slice(0, 100) } : {}), content: SESSION_CATEGORIES[category][0], location: cls?.location ?? null, participantIds: [studentId], allocationMode: 'individual' });
     const msg = `${SESSION_CATEGORIES[category][0]} ngày ${dmy(ev.date)} ${ev.start}–${ev.end}${ev.teacherName ? ' · ' + teacherTitle(ev.teacherName) : ''}${ev.vehicleName ? ' · Xe ' + ev.vehicleName : ''}${ev.location ? ' · ' + ev.location : ''}.`;
     await this.notify.send('hoc_vien', studentId, 'schedule', 'Lịch học thực hành mới', msg, `practice-new-${ev.id}-${studentId}`).catch(() => false);
     return { message: `Đã xếp buổi ${SESSION_CATEGORIES[category][0].toLowerCase()} ${dmy(ev.date)} ${ev.start}–${ev.end} cho ${st.fullName} và đã báo học viên.${thuNote}`, session: ev };

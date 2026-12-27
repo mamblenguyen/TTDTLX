@@ -24,7 +24,8 @@ import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 import { N8nXacNhanService } from './n8n-xac-nhan.service';
 import { GHEP_RUOC_JOB, cancelIneligibleRides, pointOut } from './ghep-ruoc-dat.data';
 import { RuocEvent, onRuoc } from '../common/ruoc-bus';
-import { PickupRideInfo, pickupCode, pickupRuocOut } from '../sessions/pickup-info';
+import { PickupRideInfo, lessonEndsOf, parsePickupCode, pickupCode, pickupRuocOut } from '../sessions/pickup-info';
+import { PickupService } from '../sessions/pickup.service';
 
 const DAT = 'duong_truong';
 const dmy = (d: string) => d.split('-').reverse().join('/');
@@ -38,7 +39,7 @@ type Point = { id: number; code: string; name: string; address: string; area: st
 @Injectable()
 export class GhepRuocDatService {
   constructor(private prisma: PrismaService, private settings: SettingsService, private testEnv: TestEnvService, private audit: AuditService, private notify: NotifyService,
-    private sanTho: SanThoPublicService, private api: N8nApiService, private xacNhan: N8nXacNhanService) {}
+    private sanTho: SanThoPublicService, private api: N8nApiService, private xacNhan: N8nXacNhanService, private pickup: PickupService) {}
 
   /* ---------- Cấu hình + điểm đón ---------- */
   async config(): Promise<GhepRuocCfg> { return normalizeGhepRuoc(await this.settings.get(GHEP_RUOC_KEY, null)); }
@@ -146,7 +147,7 @@ export class GhepRuocDatService {
       const best = opts.find((x) => x.kip) ?? opts[0];
       if (!best || (!best.kip && !o.staff)) continue;
       out.push({
-        diem_den: dest, ma_chuyen: tripCode(s.id, best.diem.code), ma_buoi: buoiCode('dat', hvIdOf(st.id), d, s.startTime), ngay: d, bat_dau: s.startTime, ket_thuc: s.endTime,
+        diem_den: dest, ma_chuyen: tripCode(s.id, best.diem.code), ma_buoi: buoiCode('dat', hvIdOf(st.id), d, s.startTime), ngay: d, bat_dau: s.startTime, ket_thuc: (await lessonEndsOf(this.prisma, [s])).get(s.id)?.ket_thuc ?? s.endTime,
         gio_don: best.gioDon, diem_don: pointOut(best.diem, cfg.diemDenMacDinh), khoang_cach_km: best.km, phut_di_chuyen: best.phutDi, kip_gio: best.kip,
         giao_vien: s.teacher?.fullName ?? '', sdt_giao_vien: s.teacher?.phone ?? '', xe: s.vehicle?.plateNumber ?? '', con_cho: isOwn ? 0 : 2 - mem.length, can_dat_buoi: !isOwn,
         ...(o.staff ? { session_id: s.id, ly_do: [best.lyDo, block].filter(Boolean).join(' '), diem_khac: opts.map((x) => ({ point_id: x.diem.id, ma: x.diem.code, ten: x.diem.name, khoang_cach_km: x.km, gio_don: x.gioDon, kip_gio: x.kip, ly_do: x.lyDo })) } : {}),
@@ -247,6 +248,14 @@ export class GhepRuocDatService {
 
   /** R4: học viên trả lời tin "Đã có chuyến rước". */
   async traLoi(b: any) {
+    const xr = parsePickupCode(b?.ma_ghep);
+    if (xr) {   // rước học viên tỉnh (trang Chờ xếp rước): dong_y | doi_diem_don | doi_gio | khong_di
+      const st = await this.studentOf(b, false), tl = String(b?.tra_loi ?? '');
+      if (!['dong_y', 'doi_diem_don', 'doi_gio', 'khong_di'].includes(tl)) throw err(400, 'du_lieu_sai', 'tra_loi chỉ nhận dong_y, doi_diem_don, doi_gio hoặc khong_di.');
+      const r = await this.pickup.studentReply(xr, st.id, tl, String(b?.ly_do ?? '').trim());
+      if (r.ma_loi === 'khong_tim_thay') throw err(404, 'khong_tim_thay', r.ly_do ?? 'Không tìm thấy chuyến rước này.');
+      return { ...r, ma_ghep: pickupCode(xr) };
+    }
     const st = await this.studentOf(b, true), id = parseRideCode(b?.ma_ghep), tl = String(b?.tra_loi ?? '');
     if (!['dong_y', 'doi_diem_don', 'khong_di'].includes(tl)) throw err(400, 'du_lieu_sai', 'tra_loi chỉ nhận dong_y, doi_diem_don hoặc khong_di.');
     const r = id ? await this.prisma.datRide.findUnique({ where: { id }, include: { session: { select: { teacherId: true, date: true, startTime: true } } } }) : null;
@@ -315,16 +324,27 @@ export class GhepRuocDatService {
   async webhookTinh(e: RuocEvent) {
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null));
     if (!rules.loaiBat[GHEP_RUOC_JOB]) return;
-    const x = e.info, hv = hvIdOf(x.studentId);
-    if (!testAllowsHv(await this.testEnv.get(), hv)) return;
-    const st = await this.prisma.student.findUnique({ where: { id: x.studentId }, select: { fullName: true, phone: true } });
+    const sid = e.info?.studentId ?? e.hoi?.studentId ?? 0, hv = hvIdOf(sid);
+    if (!sid || !testAllowsHv(await this.testEnv.get(), hv)) return;
+    const st = await this.prisma.student.findUnique({ where: { id: sid }, select: { fullName: true, phone: true } });
     if (!st) return;
-    const zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: x.studentId, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });
-    const suffix = Date.now().toString(36).slice(-5), code = pickupCode(x.id), maViec = `${GHEP_RUOC_JOB}:${hv}:${code.replace('-', '')}-${e.hanhDong}-${suffix}`;
-    const payload = { request_id: `xr-${e.hanhDong}-${hv}-${x.id}-${suffix}`, ma_viec: maViec, loai: GHEP_RUOC_JOB, hanh_dong: e.hanhDong, nguon: 'nhan_vien', kenh_gui: rules.kenhGui[GHEP_RUOC_JOB] ?? 'chi_oa',
-      hv_id: hv, ho_ten: st.fullName, zalo_id: zalo?.userId ?? '', sdt: st.phone ?? '', buoi_hoc: await this.buoiHocOf(x), ...pickupRuocOut(x), ghi_chu: '' };
-    const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: x.studentId, suKien: GHEP_RUOC_JOB, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt: new Date() } });
-    await this.xacNhan.send(row.id);
+    const zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: sid, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });
+    const suffix = Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 4), base = { loai: GHEP_RUOC_JOB, nguon: 'nhan_vien', kenh_gui: rules.kenhGui[GHEP_RUOC_JOB] ?? 'chi_oa', hv_id: hv, ho_ten: st.fullName, zalo_id: zalo?.userId ?? '', sdt: st.phone ?? '' };
+    let maViec: string, payload: Record<string, unknown>;
+    if (e.hanhDong === 'hoi' && e.hoi) {   // chặng về không có chuyến trong ngày: hỏi học viên về hôm sau hay tự về
+      const h = e.hoi, code = pickupCode(h.returnId);
+      maViec = `${GHEP_RUOC_JOB}:${hv}:${code.replace('-', '')}-ve-hoi_ve_sau-${suffix}`;
+      const loai = h.kind === 'cam_ung' ? 'cam_ung' : 'san_tho';
+      payload = { request_id: `xr-hoi_ve_sau-${hv}-${h.returnId}-${suffix}`, ma_viec: maViec, kieu: 'hoi_ve_sau', hanh_dong: 'hoi', ...base, ma_ghep: h.diId ? pickupCode(h.diId) : null, ma_ghep_ve: code,
+        buoi_hoc: { ma_buoi: buoiCode(loai, hv, h.ngayHoc, h.batDau || '00:00'), loai, ngay: h.ngayHoc, bat_dau: h.batDau, ket_thuc: h.ketThuc }, lua_chon: ['ve_hom_sau', 'tu_ve'], hom_sau_co_hoc: h.homSauCoHoc || null, ghi_chu: '' };
+    } else if (e.info) {
+      const x = e.info, code = pickupCode(x.id);
+      maViec = `${GHEP_RUOC_JOB}:${hv}:${code.replace('-', '')}-${x.maMoi ? x.chieu + '-' : ''}${e.hanhDong}-${suffix}`;   // yêu cầu tạo sau đợt 2: có hậu tố chặng
+      payload = { request_id: `xr-${e.hanhDong}-${hv}-${x.id}-${suffix}`, ma_viec: maViec, hanh_dong: e.hanhDong, ...base, buoi_hoc: await this.buoiHocOf(x), ...pickupRuocOut(x), ghi_chu: '' };
+    } else return;
+    const nextAt = new Date(Date.now() + Math.max(0, e.delayMs ?? 0));
+    const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: sid, suKien: GHEP_RUOC_JOB, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt } });
+    if (!e.delayMs) await this.xacNhan.send(row.id);   // gửi chậm: bộ gửi lại định kỳ sẽ gửi khi tới giờ
   }
   /** Buổi học được rước tới (sân thô / cảm ứng / thi). */
   async buoiHocOf(x: PickupRideInfo) {
