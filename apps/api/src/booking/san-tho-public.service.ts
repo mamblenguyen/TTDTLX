@@ -88,7 +88,7 @@ export class SanThoPublicService {
   }
 
   private async userOf(token: string): Promise<AuthUser & { classId: number | null; linkExp?: string }> {
-    const bad = () => new NotFoundException('Liên kết không hợp lệ hoặc đã hết hạn. Vui lòng liên hệ trung tâm để nhận liên kết mới.');
+    const bad = () => new NotFoundException('Liên kết không hợp lệ hoặc đã hết hạn. Bạn nhắn Zalo cho trung tâm để nhận liên kết mới.');
     const r = checkSanThoToken(token, jwtSecret());
     if (!r.ok) throw bad();
     this.throttle(String(token));
@@ -100,7 +100,7 @@ export class SanThoPublicService {
   /** Hạng mục của lần gọi (mặc định sân thô); hạng mục chưa có trang đăng ký bằng link thì từ chối. */
   private catOf(c: unknown): string {
     const v = c === undefined || c === null || c === '' ? CAT : String(c);
-    if (!LINK_CATS[v]) throw new BadRequestException('Hạng mục này chưa đăng ký được bằng liên kết. Vui lòng liên hệ trung tâm.');
+    if (!LINK_CATS[v]) throw new BadRequestException('Nội dung học này chưa đăng ký được qua liên kết. Vui lòng liên hệ trung tâm.');
     return v;
   }
   /** Tự xếp luôn (true) hay chờ duyệt (false) của từng loại link. Sân thô theo cài đặt sân thô; loại khác theo cài đặt `dang_ky_link` (mặc định tự xếp luôn). */
@@ -132,7 +132,7 @@ export class SanThoPublicService {
     if (win.week) { const dt = await this.doiTuOf(u.entityId, CAT); for (const ws of weeksIn(from, until)) tuanCon[ws] = dt && weekStart(dt) === ws ? Math.max(1, win.week.soBuoi - (await this.weekUsed(u.entityId, CAT, ws))) : Math.max(0, win.week.soBuoi - (await this.weekUsed(u.entityId, CAT, ws))); let room = Object.values(tuanCon).reduce((a, b) => a + b, 0); if (!room && dt && weeksIn(from, until).includes(weekStart(dt))) room = 1; /* đổi buổi (L3) sang ngày khác CÙNG tuần với buổi cũ: vẫn chọn được 1 buổi */ if (room < mp.maxPick) { mp.maxPick = room; if (!room) mp.maxReason = 'tuan' as any; } }
     if (tuan) tuan.con = tuanCon;
     // Tuần đã đủ: tiến độ khóa ghi riêng (không để "còn đăng ký thêm được N buổi" như thể chọn được ngay)
-    const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('CÒN ĐĂNG KÝ THÊM ĐƯỢC', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
+    const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('còn đăng ký thêm được', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
     return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, ...mp };
   }
 
@@ -207,7 +207,7 @@ export class SanThoPublicService {
   async calendar(token: string, from: string, to: string) {
     if (token === DEMO_TOKEN) return demoCalendar(from, to);
     const u = await this.userOf(token);
-    if (!isDate(from) || !isDate(to) || to < from) throw new BadRequestException('Khoảng ngày không hợp lệ.');
+    if (!isDate(from) || !isDate(to) || to < from) throw new BadRequestException('Khoảng ngày không hợp lệ. Bạn tải lại trang nhé.');
     if (daysBetween(from, to) > MAX_RANGE_DAYS) throw new BadRequestException(`Chỉ xem tối đa ${MAX_RANGE_DAYS} ngày một lần.`);
     const rows = await this.prisma.session.findMany({
       where: { date: { gte: dateToDb(from), lte: dateToDb(to) }, OR: [{ studentId: u.entityId }, { participants: { some: { studentId: u.entityId } } }, ...(u.classId ? [{ classId: u.classId, studentId: null }] : [])] },
@@ -252,7 +252,7 @@ export class SanThoPublicService {
     const CAT = this.catOf(catIn);
     if (token === DEMO_TOKEN) return demoSlots(CAT, date);
     const u = await this.userOf(token);
-    if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
+    if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ. Bạn tải lại trang rồi chọn lại nhé.');
     const r = await this.slotItems(u, date, CAT);
     // học viên tỉnh: khung có xe đưa đón cả 2 chiều thì gắn nhãn và đưa lên đầu (vẫn chọn được mọi khung)
     const kind = this.kindOfCat(CAT), flags = kind && r.items.length ? await this.route.coXeDuaDon(u.entityId, kind, r.items.map((x) => ({ date, start: x.start, end: x.end }))).catch(() => null) : null;
@@ -289,7 +289,7 @@ export class SanThoPublicService {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label;
     if (token === DEMO_TOKEN) return demoBook();
     const u = await this.userOf(token), slot = String(slotIn ?? '');
-    if (!SLOT_RE.test(slot)) throw new BadRequestException('Khung giờ không hợp lệ.');
+    if (!SLOT_RE.test(slot)) throw new BadRequestException('Khung giờ không hợp lệ. Bạn tải lại trang rồi chọn lại nhé.');
     const [, , date, start] = slot.split('|');
     // Chỉ nhận khung giờ nằm đúng trong danh sách vừa tính lại (không tin dữ liệu người dùng gửi lên).
     const raw = await this.rawSlots(u, date, CAT);
@@ -321,7 +321,7 @@ export class SanThoPublicService {
     for (const key of list.sort()) {
       const [date, part] = key.split('|');
       try {
-        if (!isDate(date ?? '') || !PARTS[part ?? '']) throw new BadRequestException('Buổi đăng ký không hợp lệ.');
+        if (!isDate(date ?? '') || !PARTS[part ?? '']) throw new BadRequestException('Buổi đăng ký không hợp lệ. Bạn tải lại trang rồi chọn lại nhé.');
         results.push(await this.placePart(u, key, date, part, auto, CAT));
       } catch (e: any) {
         if (e instanceof NotFoundException || (e instanceof HttpException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS)) throw e;
@@ -350,9 +350,9 @@ export class SanThoPublicService {
     const st = await this.booking.items(studentId, opts);
     if (st.error) return String(st.error);
     const it = (st.items as Record<string, any>)[CAT];
-    if (!it) return 'Hạng mục không thuộc chương trình học của bạn.';
+    if (!it) return `Chương trình học của bạn không có ${LINK_CATS[CAT].label}. Cần thay đổi xin liên hệ trung tâm.`;
     if (it.status === 'open') return null;
-    return it.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : it.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : String(it.note || `Hiện chưa đăng ký được ${LINK_CATS[CAT].label}.`);
+    return it.status === 'full' ? `Bạn đã xếp đủ buổi ${LINK_CATS[CAT].label}, không cần đăng ký thêm.` : it.status === 'done' ? `Bạn đã học đủ ${LINK_CATS[CAT].label}.` : String(it.note || `Hiện chưa đăng ký được ${LINK_CATS[CAT].label}.`);
   }
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
@@ -410,7 +410,7 @@ export class SanThoPublicService {
    */
   async joinDatSession(studentId: number, sessionId: number): Promise<void> {
     const s = await this.prisma.session.findUnique({ where: { id: sessionId } });
-    if (!s || s.category !== 'duong_truong' || !s.teacherId || !s.vehicleId) throw new BadRequestException('Không tìm thấy buổi DAT này.');
+    if (!s || s.category !== 'duong_truong' || !s.teacherId || !s.vehicleId) throw new BadRequestException('Buổi DAT này không còn. Bạn chọn buổi khác nhé.');
     const why = await this.ineligibleReason(studentId, 'duong_truong');
     if (why) throw new BadRequestException(why);
     const date = dbToDate(s.date);
@@ -418,10 +418,10 @@ export class SanThoPublicService {
     const u = await this.studentUser(studentId);
     const r = await this.booking.createBooking(u, { hangMuc: 'duong_truong', slot: `${s.teacherId}|${s.vehicleId}|${date}|${s.startTime}|${s.endTime}`, reason: 'Ghép rước DAT qua Zalo' }, { maxPending: MAX_BATCH, auto: true, zalo: true });
     const ap = await this.booking.autoApprove(r.id);
-    if (!ap.ok) throw new BadRequestException((ap.errors ?? []).join(' ') || 'Buổi này đã hết chỗ.');
+    if (!ap.ok) throw new BadRequestException((ap.errors ?? []).join(' ') || 'Buổi này đã hết chỗ. Bạn chọn buổi khác nhé.');
     if (ap.sessionId !== sessionId) {   // không ghép được vào đúng buổi (vừa bị chiếm / khác hạng): bỏ buổi mới tạo, báo hết chỗ
       if (ap.sessionId) await this.sessions.remove({ accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (ghép rước DAT)', username: 'ghep-ruoc-dat', superAdmin: true, modulePermissions: null }, ap.sessionId, { quiet: true, khongBao: true }).catch(() => undefined);
-      throw new BadRequestException('Buổi này đã hết chỗ.');
+      throw new BadRequestException('Buổi này đã hết chỗ. Bạn chọn buổi khác nhé.');
     }
     await this.audit.log(u, 'create', 'dang-ky-lich', studentId, `Ghép rước DAT: vào buổi ${dmy(date)} ${s.startTime}–${s.endTime}`).catch(() => undefined);
   }

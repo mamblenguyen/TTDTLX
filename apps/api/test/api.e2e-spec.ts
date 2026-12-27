@@ -3816,7 +3816,7 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       const t0 = Date.now();
       const resp = await Promise.all(pop.map(async (x) => { const r = await anon().post(`/api/san-tho-public/${x.token}/book-parts`).send({ cat: 'san_tho', parts: x.parts }); return { x, r }; }));
       const ms = Date.now() - t0;
-      const cat = (msg: string, ok: boolean) => ok ? 'xếp được' : /hết chỗ/.test(msg) ? 'hết chỗ (buổi đầy)' : /lý thuyết/.test(msg) ? 'chưa xong lý thuyết' : /không thuộc chương trình|không học sân thô|báo không học/.test(msg) ? 'không có / không học sân thô' : /xếp đủ|học đủ/.test(msg) ? 'hết hạn mức buổi' : /đã có lịch/.test(msg) ? 'trùng lịch của chính học viên' : /đã qua|sát giờ/.test(msg) ? 'quá sát giờ' : /Liên kết không hợp lệ/.test(msg) ? 'link hết hạn / hồ sơ ngừng học' : `KHÁC: ${msg.slice(0, 90)}`;
+      const cat = (msg: string, ok: boolean) => ok ? 'xếp được' : /hết chỗ/.test(msg) ? 'hết chỗ (buổi đầy)' : /lý thuyết/.test(msg) ? 'chưa xong lý thuyết' : /không thuộc chương trình|Chương trình học của bạn không có|không học sân thô|báo không học/.test(msg) ? 'không có / không học sân thô' : /xếp đủ|học đủ/.test(msg) ? 'hết hạn mức buổi' : /đã có lịch/.test(msg) ? 'trùng lịch của chính học viên' : /đã qua|sát giờ/.test(msg) ? 'quá sát giờ' : /Liên kết không hợp lệ/.test(msg) ? 'link hết hạn / hồ sơ ngừng học' : `KHÁC: ${msg.slice(0, 90)}`;
       const tally: Record<string, number> = {}, byKind: Record<string, Record<string, number>> = {}, statuses: Record<number, number> = {};
       for (const { x, r } of resp) {
         statuses[r.status] = (statuses[r.status] ?? 0) + 1; hit[x.id] = { status: r.status, msgs: [] };
