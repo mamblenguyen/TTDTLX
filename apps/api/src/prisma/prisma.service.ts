@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { getRequestContext, recordChange } from '../common/request-context';
+import { kickPickup } from '../common/pickup-kick';
 import { TRACKED_MODELS, diffRecord, snapshotChanges } from '../common/change-diff';
 import { kickProfileSheet, kickSheetSync } from '../common/sheet-kick';
 
@@ -8,6 +9,7 @@ import { kickProfileSheet, kickSheetSync } from '../common/sheet-kick';
 export const BRANCH_MODELS = ['Student', 'Class', 'Session', 'Vehicle', 'RentalVehicle', 'Payment', 'ExamSession', 'ExamResult', 'FinanceEntry', 'Obligation', 'RevenueEntry', 'BankTransaction', 'ZaloTask'] as const;
 const DIRECT = new Set<string>(BRANCH_MODELS);
 const KICK_MODELS = new Set(['Session', 'SessionParticipant', 'TeacherSlot']);   // buổi học hoặc khung nghỉ đổi → đồng bộ Google Sheet
+const PICKUP_MODELS = new Set(['Session', 'SessionParticipant', 'ExamResult', 'ExamSession']);   // buổi học / đợt thi đổi → đối chiếu chuyến rước
 const SESSION_WRITES = new Set(['create', 'createMany', 'update', 'updateMany', 'delete', 'deleteMany', 'upsert']);
 /** Bảng không có branch_id: lọc theo khóa ngoại tới bảng cha (nạp danh sách id của cha một lần cho mỗi request). `orZero`: id = 0 nghĩa là "không gắn với cha" → vẫn cho xem. */
 type Parent = 'student' | 'session' | 'vehicle' | 'rentalVehicle' | 'rentalOrder';
@@ -51,6 +53,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // Buổi học (hoặc danh sách học viên của buổi) vừa đổi ở BẤT KỲ đâu → báo đồng bộ Google Sheet (không làm gì nếu chưa bật; tự gom nhiều thay đổi liên tiếp).
     this.$use(async (params, next) => {
       const res = await next(params);
+      if (PICKUP_MODELS.has(params.model as string) && SESSION_WRITES.has(params.action)) kickPickup();   // đối chiếu chuyến rước học viên tỉnh
       if (KICK_MODELS.has(params.model as string) && SESSION_WRITES.has(params.action)) kickSheetSync();
       else if ((params.model === 'Attendance' || params.model === 'Payment' || params.model === 'Student') && SESSION_WRITES.has(params.action)) kickProfileSheet();
       return res;

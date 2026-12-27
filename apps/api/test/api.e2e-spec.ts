@@ -3402,7 +3402,10 @@ describe('Sân thô (tự chọn): buổi nhóm tối đa 3 học viên, ghép b
       await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'thi_thu', slot }).expect(400);
       await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'cam_ung', slot }).expect(400);
       expect(await prisma.request.count({ where: { studentId: V } })).toBe(before);
-      expect((await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot }).expect(201)).body.message).toContain('Đã gửi đề nghị');
+      const b1 = (await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot, request_id: 'n8n-book-0001' }).expect(201)).body;
+      expect(b1.message).toContain('Đã gửi đề nghị');
+      expect(b1.ruoc_canh_bao).toEqual({ can_ruoc: false, co_chuyen: null, co_chuyen_ve: null, loi_nhan: null });   // học viên không ở tỉnh: không rước
+      expect((await anon().post(`/api/san-tho-public/${tok}/book`).send({ slot, request_id: 'n8n-book-0001' }).expect(201)).body).toEqual(b1);   // gửi lặp cùng request_id: đúng kết quả lần đầu, không đặt lại
       await anon().post(`/api/san-tho-public/${tok}/book`).send({ cat: 'san_tho', slot }).expect(400);   // đặt lại cùng khung giờ
       const req = await prisma.request.findMany({ where: { studentId: V, requestType: 'booking', status: 'pending' } });
       expect(req).toHaveLength(1); expect((req[0].proposedData as any)).toMatchObject({ hang_muc: 'san_tho' }); expect((req[0].proposedData as any).to).toMatchObject({ ngay: day, giao_vien_id: +tc });

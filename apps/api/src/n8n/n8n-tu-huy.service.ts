@@ -1,3 +1,4 @@
+import { lessonEndsOf } from '../sessions/pickup-info';
 import { Body, Controller, Get, HttpException, Injectable, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
@@ -97,14 +98,14 @@ export class N8nTuHuyService {
       },
       include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { location: true } }, attendance: { select: { id: true } } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     });
-    const buoi: any[] = [];
+    const buoi: any[] = [], leBy = await lessonEndsOf(this.prisma, sessions.filter((s) => s.category === 'duong_truong'));   // buổi DAT có rước: giờ học thật
     for (const s of sessions) {
       const online = String((s.data as any)?.mode ?? '') === 'online', loai = buoiLoai(s, online), ngay = dbToDate(s.date);
       if (!loai) continue;
       const start = vnTs(ngay, s.startTime);
       if (start <= Date.now()) continue;
       const o = { hv, verified, loai, start, attended: s.attendance.length > 0 }, ly = this.lyDoKhongHuy(rules, { ...o, conHuy: conLai.huy }), lyDoi = this.lyDoKhongHuy(rules, { ...o, conHuy: conLai.doi }, 'đổi');
-      buoi.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), loai, ten_loai: TEN_LOAI[loai], ngay, bat_dau: s.startTime, ket_thuc: s.endTime, dia_diem: s.location || s.class?.location || '', giao_vien: s.teacher?.fullName ?? '', xe: s.vehicle?.plateNumber ?? '',
+      buoi.push({ ma_buoi: buoiCode(loai, hv, ngay, s.startTime), loai, ten_loai: TEN_LOAI[loai], ngay, bat_dau: s.startTime, ket_thuc: leBy.get(s.id)?.ket_thuc ?? s.endTime, dia_diem: s.location || s.class?.location || '', giao_vien: s.teacher?.fullName ?? '', xe: s.vehicle?.plateNumber ?? '',
         duoc_huy: !ly, duoc_doi: !lyDoi, han_huy: vnIso(start - rules.huyTruocGio * 3600e3), ly_do_khong: ly, ly_do_khong_doi: lyDoi });
     }
     const exams = await this.prisma.examSession.findMany({ where: { examDate: { gte: dateToDb(today), lte: dateToDb(to) } }, orderBy: { examDate: 'asc' } });
@@ -299,6 +300,7 @@ export class N8nTuHuyService {
       ok: true, ket_qua: o ? 'da_doi' : 'da_dat', ma_buoi_cu: cu || undefined,
       buoi_moi: { ma_buoi: buoiCode(loai, hv, date, placed.start), loai: cat === 'duong_truong' ? 'dat' : cat, ngay: date, bat_dau: placed.start, ket_thuc: placed.end, giao_vien: placed.teacher, xe: placed.vehicle, dia_diem: sess?.location || sess?.class?.location || '', hoc_cung: placed.members > 1 ? placed.members - 1 : 0 },
       con_lai_doi: con.doi, con_lai_huy: con.huy,
+      ruoc_canh_bao: await this.sanTho.ruocCanhBao(st.id, cat, date, placed.start ?? null, placed.end ?? null),   // học viên tỉnh: ngày mới đã có xe rước chưa (không chặn)
     };
   }
 

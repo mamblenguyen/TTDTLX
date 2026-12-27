@@ -35,3 +35,27 @@ export async function cancelPickupAction(form: FormData): Promise<void> {
   const r = await api<{ message?: string }>(`/pickup/${Number(f(form, 'id'))}/cancel`, { body: {} });
   redirect(adminUrl('xep-ruoc', r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
 }
+
+/** Bước c: xếp buổi DAT mới (điểm đến = tỉnh của học viên) cho học viên đang chờ DAT rồi ghép chặng rước. */
+export async function newDatPickupAction(form: FormData): Promise<void> {
+  await office();
+  const id = Number(f(form, 'id')) || 0;
+  const r = await api<{ message?: string }>(`/pickup-route/${id}/new-dat`, { body: { studentId: f(form, 'studentId'), teacherId: f(form, 'teacherId'), vehicleId: f(form, 'vehicleId'), date: f(form, 'date'), start: f(form, 'start'), address: f(form, 'address') } });
+  if (r.status < 400) redirect(adminUrl('xep-ruoc', { msg: r.data.message, type: 'success' }));
+  redirect(adminUrl('xep-ruoc', { id, msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+}
+
+/** Đặt / bỏ "học viên tự lo" (tự đi hoặc tự về) và "về hôm sau" cho một chặng. */
+export async function flagPickupAction(form: FormData): Promise<void> {
+  await office();
+  const id = Number(f(form, 'id')) || 0, key = f(form, 'key'), on = f(form, 'on') === '1';
+  const r = await api<{ message?: string }>(`/pickup/${id}/flag`, { body: { [key === 'veHomSau' ? 'veHomSau' : 'tuLo']: on } });
+  redirect(adminUrl('xep-ruoc', r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+}
+
+/** Bỏ cờ "học viên xin đổi" / "cần ghép lại" sau khi đã xử lý. */
+export async function clearPickupAction(form: FormData): Promise<void> {
+  await office();
+  const r = await api<{ message?: string }>(`/pickup/${Number(f(form, 'id'))}/clear`, { body: {} });
+  redirect(adminUrl('xep-ruoc', r.status < 400 ? { msg: r.data.message, type: 'success' } : { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
+}

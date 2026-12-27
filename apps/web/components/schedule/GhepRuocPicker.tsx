@@ -53,7 +53,7 @@ export function GhepRuocPicker({ token, info }: { token: string; info: GhepRuocI
                 {open === r.id ? (
                   <div className="mt-2">
                     {loading ? <p className="m-0 text-slate-500">Đang tìm buổi DAT phù hợp…</p> : null}
-                    {!loading && !cands.length ? <p className="m-0 text-amber-800">Hiện chưa có buổi DAT nào để ghép. Bạn quay lại sau hoặc liên hệ trung tâm.</p> : null}
+                    {!loading && !cands.length ? <p className="m-0 text-amber-800">Hiện chưa có chuyến phù hợp. Trung tâm sẽ sắp xe và báo bạn qua Zalo.</p> : null}
                     <ul className="m-0 list-none space-y-2 p-0">
                       {cands.map((c) => (
                         <li key={c.sessionId} className={cn('rounded-lg border p-2.5', c.ok ? 'border-slate-200' : 'border-slate-100 bg-slate-50 text-slate-500')}>

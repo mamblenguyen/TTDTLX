@@ -1,3 +1,4 @@
+import { lessonEndsOf } from '../sessions/pickup-info';
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings.service';
@@ -34,7 +35,8 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
   private async buoiObj(hv: string, s: SessSnap) {
     const loai = this.loaiOf(s); if (!loai) return null;
     const [t, v] = await Promise.all([s.teacherId ? this.prisma.staff.findUnique({ where: { id: s.teacherId }, select: { fullName: true } }) : null, s.vehicleId ? this.prisma.vehicle.findUnique({ where: { id: s.vehicleId }, select: { plateNumber: true } }) : null]);
-    return { ma_buoi: buoiCode(loai, hv, s.date, s.start), loai, ten_loai: TEN_LOAI[loai] ?? loai, ngay: s.date, bat_dau: s.start, ket_thuc: s.end, dia_diem: s.location, giao_vien: t?.fullName ?? '', xe: v?.plateNumber ?? '' };
+    const le = s.id && s.category === 'duong_truong' ? (await lessonEndsOf(this.prisma, [{ id: s.id, startTime: s.start, endTime: s.end }])).get(s.id) : undefined;   // buổi DAT có rước: giờ học thật
+    return { ma_buoi: buoiCode(loai, hv, s.date, s.start), loai, ten_loai: TEN_LOAI[loai] ?? loai, ngay: s.date, bat_dau: s.start, ket_thuc: le?.ket_thuc ?? s.end, dia_diem: s.location, giao_vien: t?.fullName ?? '', xe: v?.plateNumber ?? '', ...(s.diemDen !== undefined && loai === 'dat' ? { diem_den: s.diemDen } : {}) };
   }
 
   /** Các buổi còn tồn tại từ hôm nay của từng học viên (khóa "yyyy-mm-dd HH:MM"): buổi cá nhân, buổi ghép, buổi lý thuyết của lớp và buổi thi. */
@@ -86,7 +88,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
       const maBuoi = (su === 'huy' ? bCu! : bMoi!).ma_buoi, moiKey = moi && bMoi ? snapKey(moi) : '', cuKey = cu && bCu ? snapKey(cu) : '';
       const suffix = Date.now().toString(36).slice(-5), maViec = `xac_nhan_lich:${hv}:${su}-${maBuoi}-${suffix}`;
       const zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: sid, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });
-      const payload = { request_id: `xn-${su}-${hv}-${maBuoi}-${suffix}`, ma_viec: maViec, loai: 'xac_nhan_lich', su_kien: su, nguon: e.nguon, kenh_gui: rules.kenhGui.xac_nhan_lich ?? 'chi_oa_bo_qua', hv_id: hv, ho_ten: st.fullName, hang: hangLabel(st.licenseClass, undefined), sdt: st.phone ?? '', zalo_id: zalo?.userId ?? '', ho_so_thu: (st.data as any)?.hoSoThu === true, ...(bMoi ? { buoi_moi: bMoi } : {}), ...(bCu ? { buoi_cu: bCu } : {}) };
+      const payload = { request_id: `xn-${su}-${hv}-${maBuoi}-${suffix}`, ma_viec: maViec, loai: 'xac_nhan_lich', su_kien: su, ...(e.lyDo ? { ly_do_doi: e.lyDo } : {}), nguon: e.nguon, kenh_gui: rules.kenhGui.xac_nhan_lich ?? 'chi_oa_bo_qua', hv_id: hv, ho_ten: st.fullName, hang: hangLabel(st.licenseClass, undefined), sdt: st.phone ?? '', zalo_id: zalo?.userId ?? '', ho_so_thu: (st.data as any)?.hoSoThu === true, ...(bMoi ? { buoi_moi: bMoi } : {}), ...(bCu ? { buoi_cu: bCu } : {}) };
       const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: sid, suKien: su, nguon: e.nguon, moiKey, cuKey, payload: payload as any, status: 'cho', nextAt: new Date() } });
       await this.send(row.id);
     }

@@ -99,6 +99,11 @@ describe('Link GHÉP RƯỚC XE cho học viên ở tỉnh', () => {
     const info = (await anon().get(`/api/ghep-ruoc-public/${t}`).expect(200)).body;
     expect(info.state).toBe('open'); expect(info.requests).toHaveLength(1);
     const req = info.requests[0]; expect(req).toMatchObject({ kind: 'san_tho', date: day, dat: null });
+    // đợt 2: buổi DAT chưa chốt tuyến (điểm đến trống) không hiện cho học viên tự chọn (đặt tuyến là việc của nhân viên)
+    expect((await anon().get(`/api/ghep-ruoc-public/${t}/${req.id}/candidates`).expect(200)).body.items.find((x: any) => x.sessionId === dat)).toBeUndefined();
+    await anon().post(`/api/ghep-ruoc-public/${t}/chon`).send({ requestId: req.id, datSessionId: dat, address: 'Ấp 1' }).expect(400);
+    const tinhSt = await prisma.student.findUniqueOrThrow({ where: { id: ids.tinh }, select: { province: true } });
+    await prisma.session.update({ where: { id: dat }, data: { destination: tinhSt.province } });   // nhân viên chốt tuyến đúng tỉnh
     const c = (await anon().get(`/api/ghep-ruoc-public/${t}/${req.id}/candidates`).expect(200)).body;
     const pick = c.items.find((x: any) => x.sessionId === dat);
     expect(pick).toBeTruthy(); expect(pick.reasons).toEqual([]); expect(pick.ok).toBe(true);

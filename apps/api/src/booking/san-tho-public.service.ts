@@ -1,4 +1,6 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { PickupRouteService } from '../sessions/pickup-route.service';
+import { PickupKind } from '../common/pickup';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { zaloOaFollowUrl } from '../common/zalo-oa-box';
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly, Public } from '../auth/decorators';
@@ -46,7 +48,31 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 @Injectable()
 export class SanThoPublicService {
   private hits = new Map<string, number[]>();
-  constructor(private prisma: PrismaService, private booking: BookingService, private sessions: SessionsService, private audit: AuditService, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private booking: BookingService, private sessions: SessionsService, private audit: AuditService, private settings: SettingsService, private route: PickupRouteService) {}
+
+  /** Hạng mục link → loại rước (chỉ sân thô và cảm ứng có rước; sa hình, DAT không rước). */
+  private kindOfCat(cat: string): PickupKind | null { return cat === 'san_tho' ? 'san_tho' : cat === 'cam_ung' ? 'cam_ung' : null; }
+  /** Cảnh báo rước cho học viên tỉnh khi đặt buổi (không chặn). */
+  async ruocCanhBao(studentId: number, cat: string, date: string, start: string | null, end: string | null) {
+    return this.route.canhBao(studentId, { kind: this.kindOfCat(cat), date, start, end }).catch(() => ({ can_ruoc: false, co_chuyen: null, co_chuyen_ve: null, loi_nhan: null }));
+  }
+  /**
+   * Gửi kèm `request_id` (n8n): gửi lặp cùng request_id trả đúng kết quả lần đầu (kể cả `ruoc_canh_bao`), không đặt lại.
+   * Không có request_id: chạy bình thường (trang web của học viên).
+   */
+  async withRequestId<T>(requestId: unknown, endpoint: string, run: () => Promise<T>): Promise<T> {
+    const rid = String(requestId ?? '').trim();
+    if (!rid) return run();
+    if (!/^[\w.:-]{6,100}$/.test(rid)) throw new BadRequestException('request_id không hợp lệ (6–100 ký tự chữ, số, - _ . :).');
+    try { await this.prisma.n8nRequest.create({ data: { requestId: rid, endpoint } }); }
+    catch {
+      const old = await this.prisma.n8nRequest.findUnique({ where: { requestId: rid } });
+      if (old && old.endpoint === endpoint && old.status > 0) return old.response as T;
+      throw new ConflictException('Yêu cầu này đang được xử lý hoặc request_id đã dùng cho việc khác.');
+    }
+    try { const body = await run(); await this.prisma.n8nRequest.update({ where: { requestId: rid }, data: { status: 200, response: body as any } }); return body; }
+    catch (e) { await this.prisma.n8nRequest.delete({ where: { requestId: rid } }).catch(() => undefined); throw e; }
+  }
 
   /** Chặn gọi dồn dập theo từng link: tối đa 240 lần trong 10 phút (xem lịch tháng/tuần gọi nhiều lần). */
   private throttle(token: string) {
@@ -223,7 +249,10 @@ export class SanThoPublicService {
     const u = await this.userOf(token);
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
     const r = await this.slotItems(u, date, CAT);
-    return { cat: CAT, date, duration: CAT === 'san_tho' ? await this.duration() : 0, message: r.items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items: r.items };
+    // học viên tỉnh: khung có xe đưa đón cả 2 chiều thì gắn nhãn và đưa lên đầu (vẫn chọn được mọi khung)
+    const kind = this.kindOfCat(CAT), flags = kind && r.items.length ? await this.route.coXeDuaDon(u.entityId, kind, r.items.map((x) => ({ date, start: x.start, end: x.end }))).catch(() => null) : null;
+    const items = flags ? r.items.map((x, i) => ({ ...x, co_xe_dua_don: flags[i] })).sort((a, b) => Number(b.co_xe_dua_don) - Number(a.co_xe_dua_don)) : r.items;
+    return { cat: CAT, date, duration: CAT === 'san_tho' ? await this.duration() : 0, message: r.items.length ? '' : (r.message || 'Ngày này không còn giờ trống.'), items };
   }
 
   /** Các ngày CÒN giờ trống từ `from` đến `to` (không có `to`: 14 ngày; tối đa 42 ngày, trong hạn đăng ký); chỉ trả ngày có giờ. `next` = ngày bắt đầu của lần "Xem thêm". */
@@ -243,6 +272,10 @@ export class SanThoPublicService {
       }));
       for (const x of part) if (x.items.length) out.push(x);
     }
+    // học viên tỉnh: gắn nhãn "Có xe đưa đón" cho khung có xe cả 2 chiều (vẫn chọn được mọi khung)
+    const kind = this.kindOfCat(CAT), flat = out.flatMap((x) => x.items.map((w: any) => ({ date: x.date, start: w.start, end: w.end, w })));
+    const flags = kind && flat.length ? await this.route.coXeDuaDon(u.entityId, kind, flat).catch(() => null) : null;
+    if (flags) flat.forEach((x, i) => { x.w.co_xe_dua_don = flags[i]; });
     const nextDate = dates.length ? addDays(dates[dates.length - 1], 1) : null;
     return { cat: CAT, duration: CAT === 'san_tho' ? await this.duration() : 0, today, until, days: out, next: nextDate && nextDate <= until ? nextDate : null };
   }
@@ -261,7 +294,7 @@ export class SanThoPublicService {
     try { await this.booking.createBooking(u, { hangMuc: CAT, slot, reason: `Đăng ký ${L} qua liên kết riêng` }, { maxPending: MAX_BATCH }); }
     catch (e: any) { if (e instanceof ForbiddenException) throw new BadRequestException(e.message); throw e; }
     await this.audit.log(u, 'create', 'dang-ky-lich', u.entityId, `Đăng ký ${L} qua liên kết: ${dmy(date)} ${start}`).catch(() => undefined);
-    return { message: `Đã gửi đề nghị ${L} ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.` };
+    return { message: `Đã gửi đề nghị ${L} ${dmy(date)} lúc ${start}. Trung tâm sẽ duyệt và báo kết quả cho bạn.`, ruoc_canh_bao: await this.ruocCanhBao(u.entityId, CAT, date, start, slot.split('|')[4] ?? null) };
   }
 
   /**
@@ -290,8 +323,10 @@ export class SanThoPublicService {
         results.push({ key, ok: false, message: e instanceof HttpException ? e.message : 'Chưa xếp được buổi này.' });
       }
     }
+    for (const r of results) if (r.ok) r.ruoc_canh_bao = await this.ruocCanhBao(u.entityId, CAT, String(r.key).split('|')[0], r.start ?? null, r.end ?? null);
+    const rcb = results.filter((r) => r.ok).map((r) => r.ruoc_canh_bao);
     if (results.some((r) => r.ok)) emitRegistration({ token: String(token), studentId: u.entityId, ...(CAT !== 'san_tho' ? { cat: CAT } : {}), results: results as any });   // sân thô giữ nguyên nội dung cũ (không có trường loai)   // báo n8n (chạy nền, không chờ)
-    return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
+    return { auto, results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length, ruoc_canh_bao: rcb.find((x) => x?.can_ruoc && !x.co_chuyen) ?? rcb[0] ?? null };
   }
 
   /** Không còn khối nào để thử: nói đúng lý do (sát giờ / học viên đã có lịch / hết chỗ) thay vì chung chung. */
@@ -428,15 +463,16 @@ export class SanThoPublicService {
     const list = Array.isArray(slotsIn) ? [...new Set(slotsIn.map((x) => String(x ?? '')))] : [];
     if (!list.length) throw new BadRequestException('Bạn chưa chọn khung giờ nào.');
     if (list.length > MAX_BATCH) throw new BadRequestException(`Mỗi lần chỉ gửi tối đa ${MAX_BATCH} buổi.`);
-    const results: { slot: string; ok: boolean; message: string }[] = [];
+    const results: { slot: string; ok: boolean; message: string; ruoc_canh_bao?: any }[] = [];
     for (const slot of list) {
-      try { results.push({ slot, ok: true, message: (await this.book(token, cat, slot)).message }); }
+      try { const b = await this.book(token, cat, slot); results.push({ slot, ok: true, message: b.message, ...('ruoc_canh_bao' in b ? { ruoc_canh_bao: (b as any).ruoc_canh_bao } : {}) }); }
       catch (e: any) {
         if (e instanceof NotFoundException || (e instanceof HttpException && e.getStatus() === HttpStatus.TOO_MANY_REQUESTS)) throw e;
         results.push({ slot, ok: false, message: e instanceof HttpException ? e.message : 'Chưa gửi được đề nghị này.' });
       }
     }
-    return { results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length };
+    const rcb = results.filter((r) => r.ok).map((r) => r.ruoc_canh_bao);
+    return { results, ok: results.filter((r) => r.ok).length, fail: results.filter((r) => !r.ok).length, ruoc_canh_bao: rcb.find((x) => x?.can_ruoc && !x.co_chuyen) ?? rcb[0] ?? null };
   }
 
   /** Cho nhân viên: link của một học viên. */
@@ -474,9 +510,9 @@ export class SanThoPublicController {
   @Public() @Get(':token/calendar') calendar(@Param('token') t: string, @Query('from') from: string, @Query('to') to: string) { return this.s.calendar(t, from, to); }
   @Public() @Get(':token/slots') slots(@Param('token') t: string, @Query('cat') c: string, @Query('date') d: string) { return this.s.slots(t, c, d); }
   @Public() @Get(':token/days') days(@Param('token') t: string, @Query('cat') c: string, @Query('from') f: string, @Query('to') to: string) { return this.s.days(t, c, f, to); }
-  @Public() @Post(':token/book-parts') bookParts(@Param('token') t: string, @Body() b: any) { return this.s.bookParts(t, b?.cat, b?.parts); }
-  @Public() @Post(':token/book-many') bookMany(@Param('token') t: string, @Body() b: any) { return this.s.bookMany(t, b?.cat, b?.slots); }
-  @Public() @Post(':token/book') book(@Param('token') t: string, @Body() b: any) { return this.s.book(t, b?.cat, b?.slot); }
+  @Public() @Post(':token/book-parts') bookParts(@Param('token') t: string, @Body() b: any) { return this.s.withRequestId(b?.request_id, 'san-tho-book-parts', () => this.s.bookParts(t, b?.cat, b?.parts)); }
+  @Public() @Post(':token/book-many') bookMany(@Param('token') t: string, @Body() b: any) { return this.s.withRequestId(b?.request_id, 'san-tho-book-many', () => this.s.bookMany(t, b?.cat, b?.slots)); }
+  @Public() @Post(':token/book') book(@Param('token') t: string, @Body() b: any) { return this.s.withRequestId(b?.request_id, 'san-tho-book', () => this.s.book(t, b?.cat, b?.slot)); }
 }
 
 @Controller('san-tho-link')
