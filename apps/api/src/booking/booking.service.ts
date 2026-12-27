@@ -61,7 +61,7 @@ export class BookingService {
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     if (!ACTIVE_FOR_TRAINING.includes(st.status)) return { error: 'Hồ sơ của bạn chưa ở trạng thái đang học nên chưa tự đặt giờ được. Hãy liên hệ trung tâm.', items: {} as Record<string, any> };
     const pr = await this.progress.forStudent(studentId);
-    if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa cấu hình nội dung học. Hãy liên hệ trung tâm.', items: {} };
+    if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa có chương trình học trên hệ thống nên chưa đặt giờ được. Vui lòng liên hệ trung tâm.', items: {} };
     const planned = await this.planned(studentId, opts.excludeSessionId ?? 0);
     const items: Record<string, any> = {};
     const wantSanTho = (st.data as any)?.sanTho?.want;
@@ -80,7 +80,7 @@ export class BookingService {
         const byHours = r.don_vi === 'gio' || (r.don_vi === 'km' && !!r.gio_kem);   // tính theo giờ: số giờ DAT/ban đêm...
         const done = byHours ? (r.don_vi === 'km' ? p.hours : p.value) : p.value, need: number = byHours ? (r.don_vi === 'km' ? r.gio_kem ?? 0 : r.so_luong) : lim, queued = byHours ? plan.hours : plan.sessions;
         const left = Math.max(0, need - done - queued), u = byHours ? 'giờ' : unit;
-        open = { name: r.ten, stats: { need: f1(need), done: f1(done), queued: f1(queued), left: f1(left), unit: u, min: cat === SAN_THO && lim > r.so_luong ? f1(r.so_luong) : '' }, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · CÒN ĐĂNG KÝ THÊM ĐƯỢC ${f1(left)} ${u}` }; break;
+        open = { name: r.ten, stats: { need: f1(need), done: f1(done), queued: f1(queued), left: f1(left), unit: u, min: cat === SAN_THO && lim > r.so_luong ? f1(r.so_luong) : '' }, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · còn đăng ký thêm được ${f1(left)} ${u}` }; break;
       }
       if (!has) continue;
       const label = SESSION_CATEGORIES[cat][0];
@@ -288,8 +288,8 @@ export class BookingService {
       const state = await this.items(sid, { excludeSessionId: opts.excludeSessionId, allowCat: opts.allowCat });
       if (state.error) throw new BadRequestException(state.error);
       const item = state.items[body.hangMuc];
-      if (!item) throw new BadRequestException('Hạng mục không thuộc chương trình học của bạn.');
-      if (item.status !== 'open') throw new BadRequestException(item.status === 'full' ? 'Bạn đã xếp đủ buổi cho hạng mục này.' : item.status === 'done' ? 'Bạn đã học đủ hạng mục này.' : item.note);
+      if (!item) throw new BadRequestException('Chương trình học của bạn không có nội dung này. Cần thay đổi xin liên hệ trung tâm.');
+      if (item.status !== 'open') throw new BadRequestException(item.status === 'full' ? 'Bạn đã xếp đủ buổi cho nội dung này, không cần đăng ký thêm.' : item.status === 'done' ? 'Bạn đã học đủ nội dung này.' : item.note);
       const pending = await tx.request.count({ where: { studentId: sid, requestType: 'booking', status: 'pending' } });
       if (pending >= (opts.maxPending ?? SETTINGS.maxPending)) throw new BadRequestException(`Bạn đang có ${pending} đề nghị chờ duyệt. Hãy chờ duyệt xong hoặc rút bớt rồi đặt thêm.`);
       if (!SETTINGS.durations.includes(toMinutes(slot.end) - toMinutes(slot.start))) throw new BadRequestException('Thời lượng buổi học không hợp lệ.');
