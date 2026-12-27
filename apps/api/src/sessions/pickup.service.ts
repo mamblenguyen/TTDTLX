@@ -13,7 +13,7 @@ import { AuthUser, isOffice, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { dateToDb, dbToDate, nowVN, toMinutes } from '../common/time';
 import { availabilityErrors } from '../common/rules';
-import { noPickup, ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
+import { NO_VEHICLE_REASON, pairingErrors, sameProvince, noPickup, ARRIVE_BUFFER, PICKUP_KIND_LABEL, oneWayMinutes, pickupTiming, suggestExtra, PickupKind, PickupLine, extraError, needsPickup, normExtra, pickupKindOfSession, shiftEnd, studentPickupMessage, teacherPickupMessage } from '../common/pickup';
 import { SessionsService } from './sessions.service';
 import { pickupRideInfos } from './pickup-info';
 import { emitRuoc } from '../common/ruoc-bus';
@@ -63,11 +63,11 @@ export class PickupService {
     }
   }
 
-  /** Buổi DAT có sẵn (đã có thầy + xe) trong khoảng ngày [from, to], chưa điểm danh và chưa bắt đầu. */
-  private async datBetween(from: string, to: string, db: any = this.prisma) {
+  /** Buổi DAT có sẵn (đã có thầy + xe) trong khoảng ngày [from, to], chưa điểm danh và chưa bắt đầu. `withNoVehicle`: lấy cả buổi chưa gắn xe (để hiện nhãn "Thiếu xe"). */
+  private async datBetween(from: string, to: string, db: any = this.prisma, withNoVehicle = false) {
     const now = nowVN();
     const rows = await db.session.findMany({
-      where: { date: { gte: dateToDb(from), lte: dateToDb(to) }, type: 'Thực hành', category: DAT, teacherId: { not: null }, vehicleId: { not: null }, attendance: { none: {} } },
+      where: { date: { gte: dateToDb(from), lte: dateToDb(to) }, type: 'Thực hành', category: DAT, teacherId: { not: null }, ...(withNoVehicle ? {} : { vehicleId: { not: null } }), attendance: { none: {} } },
       include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { where: { kind: 'participant' }, include: { student: { select: { fullName: true } } } }, student: { select: { fullName: true } }, pickups: { select: { id: true } } },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     });
@@ -77,10 +77,12 @@ export class PickupService {
    * Các buổi DAT có thể rước cho một yêu cầu: từ hôm nay đến NGÀY HỌC của học viên (buổi DAT cùng ngày phải kịp về trước giờ học;
    * buổi DAT các ngày trước đó thì học viên đã ở trung tâm từ trước). Chỉ nhìn lại tối đa PICKUP_LOOKBACK_DAYS ngày.
    */
-  private datForRequest(learnDate: string, db: any = this.prisma) {
+  private datForRequest(learnDate: string, db: any = this.prisma, withNoVehicle = false) {
     const from = this.windowFrom(learnDate);
-    return learnDate < from ? Promise.resolve([] as any[]) : this.datBetween(from, learnDate, db);
+    return learnDate < from ? Promise.resolve([] as any[]) : this.datBetween(from, learnDate, db, withNoVehicle);
   }
+  /** Học viên đang chạy DAT trong buổi (người lái chính + học viên tham gia). */
+  private driversOf(d: any): number[] { return [...new Set<number>([...(d.studentId ? [d.studentId] : []), ...(d.participants ?? []).map((p: any) => p.studentId)].filter((x) => x > 0))]; }
   /** Ngày đầu của lịch: hôm nay, hoặc PICKUP_LOOKBACK_DAYS - 1 ngày trước ngày học nếu ngày học còn xa. */
   private windowFrom(learnDate: string): string {
     const today = nowVN().date, back = new Date(learnDate + 'T12:00:00Z'); back.setUTCDate(back.getUTCDate() - (PICKUP_LOOKBACK_DAYS - 1));
@@ -140,14 +142,20 @@ export class PickupService {
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
       include: { student: { select: { fullName: true, phone: true, address: true, province: true, class: { select: { name: true } } } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } } } } },
     });
-    const datCount = new Map<string, number>();
-    for (const d of new Set(rows.filter((r) => !r.datSessionId).map((r) => dbToDate(r.date)))) datCount.set(d, (await this.datForRequest(d)).length);
+    // Mỗi yêu cầu chờ ghép: đề xuất buổi DAT tốt nhất (ưu tiên cùng ngày học, rồi ngày gần ngày học nhất), số buổi DAT có xe và số buổi thiếu xe.
+    const propose = new Map<number, { best: any; withVehicle: number; noVehicle: number }>();
+    for (const r of rows.filter((x) => !x.datSessionId)) {
+      const c = await this.candidates(u, r.id).catch(() => null);
+      const items = c?.items ?? [];
+      propose.set(r.id, { best: items.find((x: any) => x.ok) ?? null, withVehicle: items.filter((x: any) => !x.noVehicle).length, noVehicle: items.filter((x: any) => x.noVehicle).length });
+    }
     const items = rows.map((r) => {
       const date = dbToDate(r.date), planned = !!r.datSessionId, ds = r.datSession;
       return {
         id: r.id, studentId: r.studentId, name: r.student.fullName, phone: r.student.phone ?? '', province: r.student.province ?? '', className: r.student.class?.name ?? '',
         address: r.address ?? r.student.address ?? '', kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, label: r.label, date, daysLeft: Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000),
-        planned, extraMinutes: r.extraMinutes, noDat: !planned && !datCount.get(date),
+        planned, extraMinutes: r.extraMinutes, noDat: !planned && !propose.get(r.id)?.withVehicle, noVehicleDat: planned ? 0 : propose.get(r.id)?.noVehicle ?? 0,
+        proposal: (() => { const b = propose.get(r.id)?.best; return b ? { sessionId: b.sessionId, date: b.date, sameDay: b.sameDay, daysBefore: b.daysBefore, start: b.start, end: b.end, newEnd: b.newEnd, extra: b.extra, pickupAt: b.pickupAt, arriveAt: b.arriveAt, learnAt: b.learnAt, teacherName: b.teacherName, plate: b.plate, students: b.students } : null; })(),
         dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: ds.vehicle?.plateNumber ?? '' } : null,
         broken: planned && !!ds && dbToDate(ds.date) > date,   // buổi DAT bị dời sang SAU ngày học của học viên → cần xếp lại
       };
@@ -167,19 +175,22 @@ export class PickupService {
     const req = await this.prisma.pickupRequest.findUnique({ where: { id }, include: { student: { select: { fullName: true, phone: true, address: true, province: true } } } });
     if (!req) throw new NotFoundException('Không tìm thấy yêu cầu rước.');
     const date = dbToDate(req.date), explicit = extraIn === undefined || extraIn === '' ? null : normExtra(extraIn), learnStart = await this.learnStartOf(req);
-    const dats = await this.datForRequest(date);
+    const dats = await this.datForRequest(date, this.prisma, true);
     const dayCache = new Map<string, any[]>(), slotCache = new Map<string, any[]>();
     const items = [];
     for (const d of dats) {
       const reasons: string[] = [];
       const others = await this.prisma.pickupRequest.findMany({ where: { datSessionId: d.id }, include: { student: { select: { province: true } } } });
       // thời gian đi rước: người nhập tay thì theo người nhập, không thì gợi ý theo quãng đường tới tỉnh (cùng tỉnh đã có trong buổi thì chỉ thêm điểm dừng)
-      const extra = explicit ?? suggestExtra(req.student.province, others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')));
+      const extra = explicit ?? suggestExtra(req.student.province, others.some((o) => sameProvince(o.student.province, req.student.province)));
       const dDate = dbToDate(d.date), sameDay = dDate === date;
       const newEnd = shiftEnd(d.startTime, d.endTime, extra);
       const timing = newEnd ? pickupTiming(newEnd, req.student.province, sameDay ? learnStart : null) : null;   // ngày trước ngày học: không cần kịp giờ học
+      const noVehicle = !d.vehicleId;
+      if (noVehicle) reasons.push(NO_VEHICLE_REASON);
+      reasons.push(...pairingErrors({ studentId: req.studentId, province: req.student.province, driverIds: this.driversOf(d), others: others.map((o) => ({ studentId: o.studentId, province: o.student.province })) }));
       if (!newEnd) reasons.push('Kéo dài sẽ vượt 23:59.');
-      else {
+      else if (!noVehicle) {
         if (timing?.late) reasons.push(`Học viên về tới trung tâm lúc ${timing.arriveAt}, quá sát hoặc sau giờ học ${timing.learnAt} (cần về trước ít nhất ${ARRIVE_BUFFER} phút).`);
         const s = toMinutes(d.startTime), e = toMinutes(newEnd);
         if (!dayCache.has(dDate)) dayCache.set(dDate, await this.sessions.dayRows(this.prisma, dDate));
@@ -188,7 +199,7 @@ export class PickupService {
           const rs = toMinutes(r.start), re = toMinutes(r.end);
           if (!overlaps(s, e, rs, re)) continue;
           if (r.teacherId === d.teacherId) reasons.push(`Thầy trùng lịch tại ${r.label}.`);
-          if (r.vehicleId === d.vehicleId) reasons.push(`Xe trùng lịch tại ${r.label}.`);
+          if (d.vehicleId && r.vehicleId === d.vehicleId) reasons.push(`Xe trùng lịch tại ${r.label}.`);
         }
         const sk = `${d.teacherId}|${dDate}`;
         if (!slotCache.has(sk)) slotCache.set(sk, await this.sessions.slotsOf(this.prisma, d.teacherId, dDate));
@@ -197,7 +208,7 @@ export class PickupService {
       items.push({
         sessionId: d.id, date: dDate, sameDay, daysBefore: Math.round((Date.parse(date) - Date.parse(dDate)) / 86_400_000), start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', extra, pickupAt: timing?.pickupAt ?? '', arriveAt: timing?.arriveAt ?? '', learnAt: sameDay ? learnStart ?? '' : '', oneWay: oneWayMinutes(req.student.province), teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '',
         students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))], pickups: others.length,
-        sameProvince: others.some((o) => (o.student.province ?? '') === (req.student.province ?? '')), ok: [...new Set(reasons)].length === 0, reasons: [...new Set(reasons)],
+        sameProvince: others.some((o) => sameProvince(o.student.province, req.student.province)), noVehicle, ok: [...new Set(reasons)].length === 0, reasons: [...new Set(reasons)],
       });
     }
     items.sort((a, b) => Number(b.ok) - Number(a.ok) || Number(b.sameDay) - Number(a.sameDay) || Number(b.sameProvince) - Number(a.sameProvince) || b.date.localeCompare(a.date) || a.start.localeCompare(b.start));
@@ -241,10 +252,13 @@ export class PickupService {
       const address = String(b?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || req.address || req.student.address || '';
       if (!address) throw new BadRequestException('Cần nhập điểm đón (địa chỉ) của học viên để báo cho thầy.');
       const learnDate = dbToDate(req.date), ds = (await this.datForRequest(learnDate, tx)).find((x: any) => x.id === dsId);
+      if (!ds && (await this.datForRequest(learnDate, tx, true)).some((x: any) => x.id === dsId)) throw new BadRequestException(NO_VEHICLE_REASON);
       if (!ds) throw new BadRequestException(`Chỉ ghép được vào buổi DAT có sẵn từ hôm nay đến ngày học của học viên (tối đa ${PICKUP_LOOKBACK_DAYS} ngày trước), đã có thầy và xe, chưa điểm danh và chưa bắt đầu.`);
       const date = dbToDate(ds.date), sameDay = date === learnDate;
       const others = await tx.pickupRequest.findMany({ where: { datSessionId: ds.id }, include: { student: { select: { province: true } } } });
-      const extra = explicit ?? suggestExtra(req.student.province, others.some((o: any) => (o.student.province ?? '') === (req.student.province ?? '')));
+      const pe = pairingErrors({ studentId: req.studentId, province: req.student.province, driverIds: this.driversOf(ds), others: others.map((o: any) => ({ studentId: o.studentId, province: o.student.province })) });
+      if (pe.length) throw new BadRequestException(pe.join(' '));
+      const extra = explicit ?? suggestExtra(req.student.province, others.some((o: any) => sameProvince(o.student.province, req.student.province)));
       const bad2 = extraError(extra); if (bad2) throw new BadRequestException(bad2);
       const newEnd = shiftEnd(ds.startTime, ds.endTime, extra);
       if (!newEnd) throw new BadRequestException('Kéo dài buổi DAT sẽ vượt 23:59.');
