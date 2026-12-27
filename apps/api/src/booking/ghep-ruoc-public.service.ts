@@ -32,7 +32,7 @@ export class GhepRuocPublicService {
     if (this.hits.size > 2000) for (const k of [...this.hits.keys()].slice(0, 500)) this.hits.delete(k);
   }
   private async student(token: string) {
-    const bad = () => new NotFoundException('Liên kết không hợp lệ hoặc đã hết hạn. Vui lòng liên hệ trung tâm để nhận liên kết mới.');
+    const bad = () => new NotFoundException('Liên kết không hợp lệ hoặc đã hết hạn. Bạn nhắn Zalo cho trung tâm để nhận liên kết mới.');
     const r = checkSanThoToken(token, jwtSecret());
     if (!r.ok) throw bad();
     this.throttle(String(token));

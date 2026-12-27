@@ -106,7 +106,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
   const row = (e: Ev) => (
     <li key={e.id} className={cn('rounded-lg border p-2 text-sm', kindOf(e).cls, e.pending && 'border-dashed')}>
       <strong>{e.start}–{e.end}</strong> · {e.pending ? `Đề nghị ${T.name} đang chờ duyệt` : kindOf(e).label}
-      {!e.pending && (e.teacher_name || e.vehicle_name) ? <div className="text-xs opacity-80">{[e.teacher_name && `GV ${e.teacher_name}`, e.vehicle_name && `Xe ${e.vehicle_name}`].filter(Boolean).join(' · ')}</div> : null}
+      {!e.pending && (e.teacher_name || e.vehicle_name) ? <div className="text-xs opacity-80">{[e.teacher_name && (/^(Thầy|Cô)\s/i.test(e.teacher_name) ? e.teacher_name : `Thầy ${e.teacher_name}`), e.vehicle_name && `Xe ${e.vehicle_name}`].filter(Boolean).join(' · ')}</div> : null}
       {!e.pending && e.location ? <div className="text-xs opacity-80">{e.location}</div> : null}
     </li>
   );
@@ -120,6 +120,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
       {info.tuan ? <p className="mb-1 mt-0 rounded-lg border border-sky-200 bg-sky-50 p-2 text-[13px] text-sky-900">Chọn lịch cho <b>{dmy(info.tuan.tu)} – {dmy(info.tuan.den)}</b>: mỗi tuần tối đa <b>{info.tuan.so_buoi} buổi</b>{info.tuan.mot_ngay ? ', mỗi ngày 1 buổi' : ''}.</p> : null}
       {cap <= 0 ? <p className="mb-2 mt-0 text-[13px] text-amber-800">{capWhy === 'pending' ? 'Bạn đang có 10 đề nghị chờ duyệt (tối đa 10 cùng lúc). Chờ trung tâm duyệt xong mới đăng ký thêm được.' : capWhy === 'tuan' && info.tuan ? `Tuần ${dmy(info.tuan.tu)} – ${dmy(info.tuan.den)} bạn đã có đủ ${info.tuan.so_buoi} buổi ${T.name}. Trung tâm sẽ mời bạn chọn lịch cho tuần tiếp theo${info.tuan.ngay_moi ? ` vào ${info.tuan.ngay_moi}` : ''}.` : `Bạn đã xếp đủ số buổi ${T.name} nên chưa đăng ký thêm được.`}</p> : <p className="mb-1 mt-0 text-[13px] font-medium">Bạn chọn thêm được tối đa {cap} buổi.</p>}
       <p className="mb-2 mt-0 text-xs text-slate-500">Bấm từng ngày trên lịch rồi chọn buổi Sáng, Chiều hoặc Tối (mỗi buổi là cả khối giờ: Sáng 7h30–11h, Chiều 13h–17h, Tối 17h30–20h30{cat === 'san_tho' ? '; có thể học cùng tối đa 3 bạn, thầy sắp xếp học luân phiên trong buổi' : cat === 'sa_hinh' ? '; học một kèm một với thầy' : cat === 'duong_truong' ? '; có thể học ghép với một bạn cùng hạng, hai người chia giờ trong buổi' : ''}). Chọn dồn qua nhiều ngày, xong bấm <strong>Lưu đăng ký</strong> để gửi một lần. {info.auto ? 'Hệ thống tự xếp giáo viên và xe không trùng lịch, rồi báo ngay buổi nào đã xếp được, buổi nào chưa để bạn chọn lại.' : 'Hệ thống tự xếp giáo viên và xe, sau đó trung tâm duyệt và báo kết quả cho bạn.'}</p>
+      {Object.values(free).some((ws) => ws.some((w) => w.co_xe_dua_don !== undefined)) ? <p className="mb-2 mt-0 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-[13px] text-emerald-900">Buổi có chữ <b>Có xe đưa đón</b>: trung tâm đã có xe đón bạn lên học và chở về. Buổi khác bạn vẫn chọn được, trung tâm sẽ sắp xe và báo bạn qua Zalo.</p> : null}
       {dayErr ? <p className="mb-2 mt-0 text-xs text-red-700">{dayErr}</p> : null}
       {results ? (
         <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
