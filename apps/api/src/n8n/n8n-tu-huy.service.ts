@@ -237,6 +237,7 @@ export class N8nTuHuyService {
     const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude, doiTu);
     const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
     const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom }));
+    { const f = await this.sanTho.coXeFor(st.id, cat, buoi.map((b: any) => ({ date: b.ngay, start: b.bat_dau, end: b.ket_thuc }))); if (f) buoi.forEach((b: any, k: number) => { b.co_xe_dua_don = f[k]; }); }   // học viên tỉnh: khung có xe đưa đón 2 chiều
     /* Ngày gần nhất còn trống (tối đa 3) trong khoảng được chọn, bỏ các ngày đã hỏi: ưu tiên sau ngày hỏi, rồi tới các ngày trước đó (gần nhất trước).
        Ngày hỏi nằm ngoài khoảng (trước hoặc sau) vẫn gợi ý được các ngày trong khoảng. Có lọc khung thì ngày đã hỏi còn khung khác cũng được gợi ý. */
     const gan: string[] = [];

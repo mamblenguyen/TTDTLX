@@ -178,8 +178,9 @@ Mặc định `tu` = ngày mai, `den` = `tu` + 6. Tối đa 14 ngày (quá → `
 ```json
 { "request_id": "xr-hoi_ve_sau-4t3m-19-…", "ma_viec": "ghep_ruoc:4t3m:XR000019-ve-hoi_ve_sau-…", "loai": "ghep_ruoc", "kieu": "hoi_ve_sau", "hanh_dong": "hoi",
   "hv_id": "4t3m", "ho_ten": "…", "zalo_id": "…", "sdt": "…", "ma_ghep": "XR-000018", "ma_ghep_ve": "XR-000019",
-  "buoi_hoc": { "ma_buoi": "st-4t3m-20261231-1530", "loai": "san_tho", "ngay": "2026-12-31", "bat_dau": "15:30", "ket_thuc": "17:00" }, "lua_chon": ["ve_hom_sau", "tu_ve"] }
+  "buoi_hoc": { "ma_buoi": "st-4t3m-20261231-1530", "loai": "san_tho", "ngay": "2026-12-31", "bat_dau": "15:30", "ket_thuc": "17:00" }, "lua_chon": ["ve_hom_sau", "tu_ve"], "hom_sau_co_hoc": "Cảm ứng 08:00" }
 ```
+- `hom_sau_co_hoc`: buổi học của học viên vào ngày hôm sau (`null` nếu không có). Có buổi thì n8n nên gợi ý "ở lại, về hôm sau". Trang nhân viên cũng hiện nhãn "Hôm sau còn học …".
 - Gửi **một lần cho mỗi chặng về**, khi chặng về của ngày học (hôm nay hoặc ngày mai) chưa ghép, chưa có buổi DAT nào chở được, học viên chưa chọn.
 - Kiểm tra mỗi 30 phút. Chặng về của **ngày mai** chỉ hỏi từ **16:00**.
 - `ma_ghep` = chặng đi nếu đã ghép, không thì `null`.
@@ -199,6 +200,7 @@ Có trong:
 
 ### 6.7. `co_xe_dua_don` ở khung giờ link đăng ký
 - `GET /api/san-tho-public/:token/slots` và `…/days`: mỗi khung có `co_xe_dua_don: true | false` (chỉ học viên tỉnh). Ở `slots`, khung có xe được xếp lên đầu.
+- `GET /api/n8n/lich-hoc/buoi-trong` (API A): mỗi `buoi_trong[]` có thêm `co_xe_dua_don` (chỉ học viên tỉnh, loại sân thô). Thứ tự giữ nguyên theo ngày; n8n tự ưu tiên khi trả lời.
 - Trang web hiện nhãn **"Có xe đưa đón"**. Vẫn chọn được mọi khung.
 
 ---

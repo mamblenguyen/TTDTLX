@@ -52,6 +52,11 @@ export class SanThoPublicService {
 
   /** Hạng mục link → loại rước (chỉ sân thô và cảm ứng có rước; sa hình, DAT không rước). */
   private kindOfCat(cat: string): PickupKind | null { return cat === 'san_tho' ? 'san_tho' : cat === 'cam_ung' ? 'cam_ung' : null; }
+  /** Nhãn "Có xe đưa đón" cho các khung (học viên tỉnh); null = không thuộc diện rước hoặc hạng mục không rước. */
+  async coXeFor(studentId: number, cat: string, slots: { date: string; start: string; end: string }[]) {
+    const kind = this.kindOfCat(cat);
+    return kind && slots.length ? this.route.coXeDuaDon(studentId, kind, slots).catch(() => null) : null;
+  }
   /** Cảnh báo rước cho học viên tỉnh khi đặt buổi (không chặn). */
   async ruocCanhBao(studentId: number, cat: string, date: string, start: string | null, end: string | null) {
     return this.route.canhBao(studentId, { kind: this.kindOfCat(cat), date, start, end }).catch(() => ({ can_ruoc: false, co_chuyen: null, co_chuyen_ve: null, loi_nhan: null }));

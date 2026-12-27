@@ -315,7 +315,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         teacherOff = availabilityErrors(slotCache.get(k)!, dbToDate(ds.date), ds.startTime, ds.endTime).length > 0;
       }
       const invalidOwn = planned && !!ds && ((ds.studentId ?? 0) === r.studentId || ds.participants.some((p) => p.studentId === r.studentId));
-      const p = propose.get(r.id), b = p?.best ?? null;
+      const p = propose.get(r.id), b = p?.best ?? null, hocHomSau = chieu === 've' && !planned && !meta.tuLo ? await this.nextDayLesson(r.studentId, date) : '';
       items.push({
         id: r.id, studentId: r.studentId, name: r.student.fullName, phone: r.student.phone ?? '', province: r.student.province ?? '', className: r.student.class?.name ?? '', chieu, code: pickupCode(r.id),
         address: r.address ?? r.student.address ?? '', kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, label: r.label, date, daysLeft: Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000),
@@ -323,7 +323,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         proposal: b ? { sessionId: b.sessionId, date: b.date, sameDay: b.sameDay, daysBefore: b.daysBefore, start: b.start, end: b.end, newEnd: b.newEnd, extra: b.extra, pickupAt: b.pickupAt, arriveAt: b.arriveAt, dropAt: b.dropAt, learnAt: b.learnAt, teacherName: b.teacherName, plate: b.plate, students: b.students, mode: b.mode, destination: b.destination, night: b.night, kmShort: b.kmShort } : null,
         dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: ds.vehicle?.plateNumber ?? '', destination: ds.destination ?? '' } : null,
         broken: planned && !!ds && chieu === 'di' && dbToDate(ds.date) > date,   // buổi DAT bị dời sang SAU ngày học của học viên → cần xếp lại
-        teacherOff, invalidOwn, tuLo: !!meta.tuLo, veHomSau: !!meta.veHomSau, daNhan: meta.daNhan ?? '', xinDoi: meta.xinDoi ?? null, canGhepLai: meta.canGhepLai ?? '', hoiVeSau: meta.hoiVeSauAt ?? '',
+        teacherOff, invalidOwn, tuLo: !!meta.tuLo, veHomSau: !!meta.veHomSau, daNhan: meta.daNhan ?? '', xinDoi: meta.xinDoi ?? null, canGhepLai: meta.canGhepLai ?? '', hoiVeSau: meta.hoiVeSauAt ?? '', hocHomSau,
       });
     }
     const act = items.filter((i) => !i.tuLo);
@@ -336,6 +336,16 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
 
   /* ===================================================================== đánh giá buổi DAT cho một chặng ===================================================================== */
 
+  /** Buổi học của học viên vào ngày hôm sau (cảm ứng, sân thô, sa hình, thi, lý thuyết trực tiếp…): gợi ý cho học viên ở lại, về hôm sau. '' = không có. */
+  async nextDayLesson(studentId: number, date: string): Promise<string> {
+    const d = addDays(date, 1), st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { classId: true } });
+    const rows = await this.prisma.session.findMany({ where: { date: dateToDb(d), OR: [{ studentId }, { participants: { some: { studentId, kind: { in: ['participant', 'guest'] } } } }, ...(st?.classId ? [{ classId: st.classId, studentId: null, participants: { none: { kind: 'participant' } } }] : [])], NOT: { participants: { some: { studentId, kind: 'excluded' } } } }, orderBy: { startTime: 'asc' }, select: { type: true, category: true, startTime: true, data: true } });
+    const s = rows.find((x) => !(x.type === 'Lý thuyết' && String((x.data as any)?.mode ?? '') === 'online'));   // lý thuyết online học ở nhà: không cần ở lại
+    if (s) return `${s.type === 'Lý thuyết' ? 'Lý thuyết' : s.type === 'Mô phỏng' ? 'Cảm ứng' : s.category === 'san_tho' ? 'Sân thô' : s.category === 'sa_hinh' ? 'Sa hình' : s.category === 'duong_truong' ? 'DAT' : s.type} ${s.startTime}`;
+    const exIds = (await this.prisma.examSession.findMany({ where: { examDate: dateToDb(d) }, select: { id: true } })).map((e) => e.id);
+    const ex = exIds.length ? (await this.prisma.examResult.findMany({ where: { studentId, examSessionId: { in: exIds } }, select: { overallResult: true } })).some((x) => !String(x.overallResult ?? '').trim()) : false;
+    return ex ? 'Thi' : '';
+  }
   /** Lý do thầy / xe không rảnh trong khung [start, end] của một ngày (kiểm tra trước khi xếp DAT mới kèm ghép). */
   async windowErrors(teacherId: number, vehicleId: number | null, date: string, start: string, end: string, excludeId = 0): Promise<string[]> {
     const s = toMinutes(start), e = toMinutes(end), out: string[] = [];
@@ -655,7 +665,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
       m.hoiVeSauAt = new Date().toISOString();
       await this.prisma.pickupRequest.update({ where: { id: r.id }, data: { meta: m as any } });
       const di = await this.prisma.pickupRequest.findFirst({ where: { studentId: r.studentId, kind: r.kind, sourceId: r.sourceId, chieu: 'di' }, select: { id: true, datSessionId: true } });
-      emitRuoc({ hanhDong: 'hoi', hoi: { returnId: r.id, diId: di?.datSessionId ? di.id : 0, studentId: r.studentId, kind: r.kind as PickupKind, sourceId: r.sourceId, ngayHoc: like.learnDate, batDau: like.learnStart ?? '', ketThuc: like.learnEnd ?? '' } });
+      emitRuoc({ hanhDong: 'hoi', hoi: { returnId: r.id, diId: di?.datSessionId ? di.id : 0, studentId: r.studentId, kind: r.kind as PickupKind, sourceId: r.sourceId, ngayHoc: like.learnDate, batDau: like.learnStart ?? '', ketThuc: like.learnEnd ?? '', homSauCoHoc: await this.nextDayLesson(r.studentId, like.learnDate) } });
       sent++;
     }
     return sent;

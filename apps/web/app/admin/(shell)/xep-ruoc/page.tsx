@@ -24,7 +24,7 @@ interface Proposal { sessionId: number; date: string; sameDay: boolean; daysBefo
 interface Item {
   id: number; code: string; name: string; phone: string; province: string; kindLabel: string; label: string; date: string; daysLeft: number; planned: boolean; extraMinutes: number; noDat: boolean; noVehicleDat?: number; broken: boolean; address: string; chieu: 'di' | 've';
   dat: { sessionId: number; start: string; end: string; teacherName: string; plate: string; destination: string } | null; proposal?: Proposal | null;
-  teacherOff: boolean; invalidOwn: boolean; tuLo: boolean; veHomSau: boolean; daNhan: string; xinDoi: { loai: 'diem_don' | 'gio'; noiDung: string } | null; canGhepLai: string; hoiVeSau: string;
+  teacherOff: boolean; invalidOwn: boolean; tuLo: boolean; veHomSau: boolean; daNhan: string; xinDoi: { loai: 'diem_don' | 'gio'; noiDung: string } | null; canGhepLai: string; hoiVeSau: string; hocHomSau?: string;
 }
 interface NewDat { studentId: number; studentName: string; license: string; kmLeft: number; nightLeft: number; teacherId: number; teacherName: string; vehicleId: number; plate: string; date: string; start: string; end: string; busyUntil: string; night: boolean }
 
@@ -69,6 +69,7 @@ function Flags({ i }: { i: Item }) {
       {i.daNhan ? <Tag tone="ok">Học viên đã nhận</Tag> : null}
       {i.tuLo ? <Tag>{i.chieu === 've' ? 'Học viên tự về' : 'Học viên tự đi'}</Tag> : null}
       {i.veHomSau ? <Tag tone="info">Về hôm sau</Tag> : null}
+      {i.hocHomSau && !i.veHomSau ? <Tag tone="info">Hôm sau còn học: {i.hocHomSau} – nên về hôm sau</Tag> : null}
       {i.hoiVeSau && !i.planned && !i.tuLo && !i.veHomSau ? <Tag tone="info">Đã hỏi học viên về hôm sau</Tag> : null}
     </span>
   );

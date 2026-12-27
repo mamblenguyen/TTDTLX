@@ -336,7 +336,7 @@ export class GhepRuocDatService {
       maViec = `${GHEP_RUOC_JOB}:${hv}:${code.replace('-', '')}-ve-hoi_ve_sau-${suffix}`;
       const loai = h.kind === 'cam_ung' ? 'cam_ung' : 'san_tho';
       payload = { request_id: `xr-hoi_ve_sau-${hv}-${h.returnId}-${suffix}`, ma_viec: maViec, kieu: 'hoi_ve_sau', hanh_dong: 'hoi', ...base, ma_ghep: h.diId ? pickupCode(h.diId) : null, ma_ghep_ve: code,
-        buoi_hoc: { ma_buoi: buoiCode(loai, hv, h.ngayHoc, h.batDau || '00:00'), loai, ngay: h.ngayHoc, bat_dau: h.batDau, ket_thuc: h.ketThuc }, lua_chon: ['ve_hom_sau', 'tu_ve'], ghi_chu: '' };
+        buoi_hoc: { ma_buoi: buoiCode(loai, hv, h.ngayHoc, h.batDau || '00:00'), loai, ngay: h.ngayHoc, bat_dau: h.batDau, ket_thuc: h.ketThuc }, lua_chon: ['ve_hom_sau', 'tu_ve'], hom_sau_co_hoc: h.homSauCoHoc || null, ghi_chu: '' };
     } else if (e.info) {
       const x = e.info, code = pickupCode(x.id);
       maViec = `${GHEP_RUOC_JOB}:${hv}:${code.replace('-', '')}-${x.maMoi ? x.chieu + '-' : ''}${e.hanhDong}-${suffix}`;   // yêu cầu tạo sau đợt 2: có hậu tố chặng

@@ -203,11 +203,14 @@ describe('Ghép rước đợt 2–3', () => {
     expect(await app.get(PickupService).askReturnNextDay(ids.p, true)).toBe(0);   // chỉ hỏi một lần
     const h = (await w1(ids.p)).filter((x) => x.kieu === 'hoi_ve_sau');
     expect(h).toHaveLength(1); expect(h[0]).toMatchObject({ hanh_dong: 'hoi', lua_chon: ['ve_hom_sau', 'tu_ve'], buoi_hoc: { loai: 'san_tho', bat_dau: '13:00', ket_thuc: '14:30' } });
-    expect(h[0].ma_viec).toMatch(/-ve-hoi_ve_sau-/);
+    expect(h[0].ma_viec).toMatch(/-ve-hoi_ve_sau-/); expect(h[0].hom_sau_co_hoc).toBeNull();
     const r = (await post('/api/n8n/ruoc/ve-sau', { request_id: rid(), hv_id: hv(ids.p), ma_ghep: h[0].ma_ghep_ve, lua_chon: 've_hom_sau' }).expect(200)).body;
     expect(r).toEqual({ ok: true, lua_chon: 've_hom_sau', ngay_ve: addDays(nowVN().date, 2) });
+    // hôm sau còn buổi sân thô → trang nhân viên gợi ý về hôm sau (chặng về của buổi ngày mai, trước khi học viên chọn)
+    ids.st4 = (await sanTho(addDays(nowVN().date, 2), '08:00', '09:30', ids.p)).id;
+    await post('/api/n8n/ruoc/ve-sau', { request_id: rid(), hv_id: hv(ids.p), ma_buoi: `st-${hv(ids.p)}-${addDays(nowVN().date, 2).replace(/-/g, '')}-0800`, lua_chon: 'tu_ve' }).expect(200);
     const it = (await queue()).items.find((x: any) => x.chieu === 've' && x.date === addDays(nowVN().date, 1) && x.studentId === ids.p);
-    expect(it.veHomSau).toBe(true);
+    expect(it.veHomSau).toBe(true); expect(it.hocHomSau).toBe('Sân thô 08:00');   // hôm sau còn học: gợi ý ở lại
     const c = (await sched.get(`/api/pickup/${it.id}/candidates`).expect(200)).body;
     expect(c.request.returnDate).toBe(addDays(nowVN().date, 2));
   });
