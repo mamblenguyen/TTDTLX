@@ -80,6 +80,15 @@ export async function approveProposalAction(form: FormData): Promise<void> {
   const bad = (r.data.results ?? []).filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
   to({ msg: (r.data.message ?? 'Đã duyệt.') + (bad ? ` Lỗi: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
 }
+/** Duyệt nhiều đề xuất đang hiện (nút "Duyệt tất cả đang lọc"); `onlyNoDebt` = bỏ qua học viên còn nợ học phí. */
+export async function approveManyProposalsAction(form: FormData): Promise<void> {
+  await office();
+  const to = backTo(form), ids = f(form, 'ids').split(',').map(Number).filter((x) => x > 0);
+  const r = await api<{ message?: string; okCount?: number; failCount?: number; results?: { ok: boolean; message: string }[] }>('/practice/proposals/approve-many', { body: { category: f(form, 'category'), studentIds: ids, onlyNoDebt: f(form, 'onlyNoDebt') === '1' } });
+  if (r.status >= 400) to({ msg: (r.data as any)?.message || FAIL_MSG, type: 'error' });
+  const bad = (r.data.results ?? []).filter((x) => !x.ok).slice(0, 3).map((x) => x.message).join(' ');
+  to({ msg: (r.data.message ?? 'Đã duyệt.') + (bad ? ` Chưa duyệt: ${bad}` : ''), type: r.data.okCount ? (r.data.failCount ? 'error' : 'success') : 'error' });
+}
 /** Bỏ đề xuất sân thô (tùy chọn: không đề xuất nữa cho học viên này). */
 export async function dismissProposalAction(form: FormData): Promise<void> {
   await office();

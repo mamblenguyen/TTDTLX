@@ -6,7 +6,7 @@ import { wdOf } from '@/lib/schedule';
 
 export interface PickupCand {
   sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number; pickupAt: string; arriveAt: string; learnAt: string;
-  teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[];
+  teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[]; noVehicle?: boolean;
 }
 
 const addDays = (d: string, n: number) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -58,7 +58,7 @@ export function PickupCalendar({ items, from, learnDate, learnLabel, disabled }:
                           <input type="radio" name="datSessionId" value={c.sessionId} disabled={!c.ok || disabled} checked={sel === c.sessionId && c.ok && !disabled} onChange={() => setSel(c.sessionId)} className="peer sr-only" aria-label={`Buổi DAT ${dmy(c.date)} ${c.start}`} />
                           <span className={`block cursor-pointer rounded-md border px-1 py-0.5 text-[10px] leading-tight peer-checked:ring-2 peer-checked:ring-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-disabled:cursor-not-allowed sm:px-1.5 sm:py-1 sm:text-[12px] ${c.ok ? 'border-emerald-500 bg-emerald-50 text-emerald-900' : 'border-amber-500 bg-amber-50 text-amber-900'}`}
                             onClick={() => { if (!c.ok || disabled) setSel(c.sessionId); }}>
-                            <strong>{c.start}</strong><span className="hidden sm:inline">–{c.newEnd || c.end}</span><span className="hidden truncate sm:block">{c.teacherName}</span>
+                            <strong>{c.start}</strong><span className="hidden sm:inline">–{c.newEnd || c.end}</span><span className="hidden truncate sm:block">{c.teacherName}</span>{c.noVehicle ? <span className="block font-bold text-amber-800">Thiếu xe</span> : null}
                           </span>
                         </label>
                       ))}
@@ -73,7 +73,7 @@ export function PickupCalendar({ items, from, learnDate, learnLabel, disabled }:
       {cur ? (
         <div role="status" className="mt-1 rounded-xl border border-slate-300 bg-slate-50 p-3 text-sm leading-snug text-slate-700" data-pickup-detail>
           <strong className="block text-[14px] text-slate-900">{wdOf(cur.date)} {dmy(cur.date)} · DAT {cur.start}–{cur.end}</strong>
-          <span className="block">{cur.sameDay ? 'Cùng ngày học' : `Trước ngày học ${cur.daysBefore} ngày`}</span>
+          <span className="block">{cur.sameDay ? 'Cùng ngày học' : <strong className="text-amber-800">Đón trước {cur.daysBefore} ngày (học viên lên trung tâm trước ngày học)</strong>}</span>
           <span className="block">Giáo viên: <strong>{cur.teacherName}</strong> · Xe: {cur.plate || '—'}</span>
           <span className="block">Học viên DAT: {cur.students.join(', ') || '—'}</span>
           <span className="block">Thời gian rước: <strong>{cur.extra} phút</strong> → kết thúc {cur.newEnd || '—'}</span>

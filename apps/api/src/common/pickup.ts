@@ -95,3 +95,26 @@ export function pickupTiming(newEnd: string, province: unknown, learnStart?: str
   const learn = learnStart ? toMinutes(learnStart) : -1;
   return { arriveAt: toHm(arrive), pickupAt: toHm(Math.max(0, arrive - oneWayMinutes(province))), learnAt: learnStart ?? '', late: learn >= 0 && arrive + ARRIVE_BUFFER > learn };
 }
+
+/* ---------- Luật ghép học viên tỉnh vào một buổi DAT (chốt 26/12/2026) ---------- */
+/** Mỗi buổi DAT rước tối đa bấy nhiêu học viên tỉnh, và các học viên phải CÙNG TỈNH. */
+export const PICKUP_MAX_PER_DAT = 2;
+const provKey = (p: unknown) => String(p ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/^(tinh|tp\.?|thanh pho)\s+/, '').replace(/\s+/g, ' ').trim();
+export const sameProvince = (a: unknown, b: unknown): boolean => provKey(a) === provKey(b);
+/**
+ * Lý do KHÔNG ghép được một học viên tỉnh vào buổi DAT (rỗng = được):
+ * - học viên được rước chính là học viên chạy DAT buổi đó (không tự rước mình);
+ * - buổi đã rước đủ PICKUP_MAX_PER_DAT học viên;
+ * - buổi đang rước học viên ở tỉnh khác.
+ * `others`: các học viên ĐÃ ghép vào buổi (không gồm chính học viên đang xét).
+ */
+export function pairingErrors(o: { studentId: number; province: unknown; driverIds: number[]; others: { studentId: number; province: unknown }[] }): string[] {
+  const e: string[] = [], others = o.others.filter((x) => x.studentId !== o.studentId);
+  if (o.driverIds.includes(o.studentId)) e.push('Học viên cần rước đang chạy DAT trong chính buổi này, không ghép rước vào buổi của mình.');
+  if (others.length >= PICKUP_MAX_PER_DAT) e.push(`Buổi DAT đã rước đủ ${PICKUP_MAX_PER_DAT} học viên.`);
+  const lech = others.find((x) => !sameProvince(x.province, o.province));
+  if (lech) e.push(`Buổi DAT đang rước học viên ở ${String(lech.province ?? '').trim() || 'tỉnh khác'}; mỗi buổi chỉ rước học viên cùng tỉnh.`);
+  return e;
+}
+/** Lý do của buổi DAT chưa gắn xe (nhập từ sheet LLV…): vẫn hiện để người sắp lịch bổ sung xe. */
+export const NO_VEHICLE_REASON = 'Thiếu xe – bổ sung xe cho buổi DAT để ghép rước.';
