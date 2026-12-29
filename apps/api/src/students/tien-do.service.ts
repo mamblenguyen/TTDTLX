@@ -54,6 +54,7 @@ export class TienDoService {
       id, name: s.fullName, info: `${s.profileCode ?? ''} · Hạng ${s.licenseClass ?? ''}${s.class?.name ? ' · Lớp ' + s.class.name : ''}${s.currentLicense ? ' · Nâng từ hạng ' + s.currentLicense : ''}`, hasRows: !!e.prog?.rows.length,
       overall: overallPercent(items), ready: e.ready, reasons: e.reasons, status: s.status,
       treoGio: ((s as any).data as any)?.treoGio ?? null,   // học viên tự báo qua tin nhắn, chờ xác nhận
+      treoGioBatDau: String(((s as any).data as any)?.treoGioBatDau ?? ''),   // ngày bắt đầu học treo giờ (nhân viên ghi theo sheet hồ sơ)
       tk: ((s as any).data as any)?.tkTreoGio ?? null,   // tài khoản học treo giờ trên website của Bộ: da_co / chua_co (cần cấp) / da_cap
       online: (() => { const o = items.find((p: any) => p.row.loai === 'ly_thuyet_online'); return o ? { required: Number(o.row.so_luong), hours: Number(o.value), done: !!o.ok } : null; })(),
       items: items.map((p) => ({ name: p.row.ten, required: !!p.row.bat_buoc, note: p.row.ghi_chu ?? '', tracked: p.tracked, text: p.tracked ? itemText(p) : 'Theo dõi ngoài hệ thống', pct: p.tracked ? itemPercent(p) : null, status: itemStatus(p) })),

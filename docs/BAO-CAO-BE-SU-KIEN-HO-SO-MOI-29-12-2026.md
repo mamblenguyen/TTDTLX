@@ -2,7 +2,7 @@
 
 Trả lời yêu cầu `YEU-CAU-BE-SU-KIEN-HO-SO-MOI-29-12-2026`.
 
-**Trạng thái: đã code, chưa chạy kiểm thử** (máy làm việc chưa cài thư viện nên chưa chạy được unit/e2e; cần chạy `npm test` trước khi lên production). Mặc định **TẮT**, bật ở CMS khi n8n sẵn sàng.
+**Trạng thái: đã lên production (29/12/2026), kiểm thử tự động đạt** (unit + e2e trên MySQL thật, gồm: gọi webhook đúng nội dung, không gọi khi sửa, hạng A1 không gọi, webhook lỗi vào API 1, tự gắn Zalo ID theo SĐT). Mặc định **TẮT**: cần nhập địa chỉ webhook và bật loại tin ở CMS.
 
 ## Trả lời 2 câu hỏi
 
@@ -45,7 +45,7 @@ Trả lời yêu cầu `YEU-CAU-BE-SU-KIEN-HO-SO-MOI-29-12-2026`.
 |---|---|
 | Gọi 1 lần mỗi hồ sơ, ngay sau khi lưu | Phát sự kiện sau khi tạo mới thành công. Mã việc `ho_so_moi:<hv_id>:1` là duy nhất nên không gọi trùng |
 | Không gọi khi sửa | Chỉ phát ở thao tác tạo |
-| Lỗi không 2xx: thử lại 3 lần, cách 1 phút | Dùng chung bộ gửi của tin xác nhận lịch (3 lần, cách 1 phút, lỗi 4xx dừng ngay) |
+| Lỗi không 2xx: thử lại 3 lần, cách 1 phút | Dùng chung bộ gửi của tin xác nhận lịch: lỗi mạng, quá 8 giây, 5xx hoặc 429 thì thử tối đa 3 lần cách 1 phút. **Lỗi 4xx khác (sai khóa, sai địa chỉ) không thử lại** vì thử lại vô ích, việc vào API 1 ngay |
 | Hạng A, A1 không gọi | Theo cấu hình lý thuyết: hạng không học lý thuyết theo lịch (hoặc tắt lịch lý thuyết) thì không gọi. Hồ sơ không có SĐT cũng không gọi |
 | API 1 không trả lại việc mời lý thuyết hôm sau nếu n8n đã báo `da_gui` | Khi API 2 báo `ok: true`, BE ghi thêm lần mời `moi_ly_thuyet` lần 1. API 1 chỉ nhắc lại sau 3 ngày (mốc nhắc lại hiện có) nếu học viên vẫn chưa chọn |
 | Môi trường thử: chỉ hồ sơ thử | Bật môi trường thử thì chỉ gọi hồ sơ đánh dấu thử hoặc có trong danh sách hồ sơ thử |

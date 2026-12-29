@@ -80,11 +80,11 @@ export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
 };
 
 /** Tin xác nhận đăng ký / đổi / hủy: công tắc con theo sự kiện và địa chỉ webhook n8n (trống = chỉ đưa vào API 1 lúc 8h05). */
-export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string }
-export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' };
+export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string; /** Chỉ hồ sơ tạo từ ngày này (YYYY-MM-DD) cần tin chào (loại ho_so_moi) trước các tin khác; trống = từ lúc bật loại tin. */ hoSoMoiTu: string }
+export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '', hoSoMoiTu: '' };
 export const normalizeXacNhanLich = (raw: unknown): XacNhanLichCfg => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = XAC_NHAN_LICH_DEFAULT, on = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 'true');
-  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300) };
+  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300), hoSoMoiTu: /^\d{4}-\d{2}-\d{2}$/.test(String(r.hoSoMoiTu ?? '').trim()) && !Number.isNaN(Date.parse(String(r.hoSoMoiTu).trim() + 'T00:00:00Z')) ? String(r.hoSoMoiTu).trim() : '' };
 };
 
 export const N8N_RULES = {

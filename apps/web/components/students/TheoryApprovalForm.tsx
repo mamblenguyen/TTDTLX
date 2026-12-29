@@ -23,7 +23,7 @@ export function TheoryApprovalForm({ items, multiBranch, offLabel, onLabel }: { 
       <HangFilter scope="#hang-theory-approval" className="mb-3" />
       <div id="hang-theory-approval" className="mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="rtable w-full border-collapse text-left text-sm">
-          <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">Điện thoại</th><th className="px-3 py-2.5">Tiếp nhận</th>{multiBranch ? <th className="px-3 py-2.5">Chi nhánh</th> : null}<th className="px-3 py-2.5">Hình thức học</th></tr></thead>
+          <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-2.5">Học viên</th><th className="px-3 py-2.5">Hạng</th><th className="px-3 py-2.5">Điện thoại</th><th className="px-3 py-2.5">Tiếp nhận</th>{multiBranch ? <th className="px-3 py-2.5">Chi nhánh</th> : null}<th className="px-3 py-2.5">Hình thức học</th><th className="px-3 py-2.5">Buổi đầu (nếu đã học)</th></tr></thead>
           <tbody>
             {items.map((s) => (
               <tr key={s.id} data-hang={s.license || ''} className="border-t border-slate-100">
@@ -32,9 +32,10 @@ export function TheoryApprovalForm({ items, multiBranch, offLabel, onLabel }: { 
                 <td className="px-3 py-2.5">{s.phone || '—'}{s.zalo ? <><br /><a className="text-xs font-semibold text-brand hover:underline" target="_blank" rel="noopener noreferrer" href={s.zalo}>Nhắn Zalo</a></> : null}</td>
                 <td className="px-3 py-2.5">{s.registered ? dmy(s.registered) : '—'}</td>{multiBranch ? <td className="px-3 py-2.5">{s.branch || '—'}</td> : null}
                 <td className="px-3 py-2.5"><select name={`mode_${s.id}`} defaultValue={s.choice ?? ''} aria-label={`Hình thức học của ${s.name}`} className={select}><option value="">— Chưa chọn —</option><option value="offline">{offLabel}</option><option value="online">{onLabel}</option></select>{s.choice ? <small className="block text-slate-500">{s.by === 'student' ? 'Học viên tự chọn' : 'Nhân viên ghi nhận'}</small> : null}</td>
+                <td className="px-3 py-2.5"><input type="date" name={`batdau_${s.id}`} aria-label={`Ngày buổi đầu của ${s.name}`} className={select} /><small className="block text-slate-500">Để trống = xếp từ tuần tới. Chọn ngày buổi đã học (đúng thứ của lịch) để xếp đủ buổi từ ngày đó.</small></td>
               </tr>
             ))}
-            {!items.length ? <tr><td colSpan={multiBranch ? 6 : 5} className="p-6 text-center text-slate-500">Không có học viên nào đang chờ xếp lịch lý thuyết.</td></tr> : null}
+            {!items.length ? <tr><td colSpan={multiBranch ? 7 : 6} className="p-6 text-center text-slate-500">Không có học viên nào đang chờ xếp lịch lý thuyết.</td></tr> : null}
           </tbody>
         </table>
       </div>

@@ -21,7 +21,7 @@ export async function theoryApprovalAction(form: FormData): Promise<void> {
     if (errs.length) to(`Đã lưu ${n} lựa chọn. Lỗi: ${errs.join('; ')}`, false);
     to(`Đã lưu lựa chọn của ${n} học viên (chưa xếp lịch).`, true);
   }
-  const items = [...form.entries()].map(([k, v]) => ({ m: /^mode_(\d+)$/.exec(k), mode: String(v) })).filter((x) => x.m && x.mode).map((x) => ({ studentId: Number(x.m![1]), mode: x.mode }));
+  const items = [...form.entries()].map(([k, v]) => ({ m: /^mode_(\d+)$/.exec(k), mode: String(v) })).filter((x) => x.m && x.mode).map((x) => ({ studentId: Number(x.m![1]), mode: x.mode, batDau: String(form.get(`batdau_${x.m![1]}`) ?? '') }));
   if (!items.length) to('Chưa có học viên nào được chọn hình thức học để duyệt.', false);
   const r = await api<{ okCount: number; results: { ok: boolean; studentId: number; message: string }[]; message?: string }>('/theory/approve', { body: { items } });
   if (r.status >= 400) to(r.data?.message || FAIL_MSG, false);

@@ -1,5 +1,6 @@
 /** Lịch lý thuyết cố định: tự xếp 6 buổi liên tiếp khi học viên chọn online/trực tiếp, xác nhận tham gia, gửi Zalo kèm link học. */
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, HttpException, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { publicOrigin } from '../common/tin-text';
 import { randomBytes } from 'crypto';
 import { zaloOaFollowUrl } from '../common/zalo-oa-box';
 import { PrismaService } from '../prisma/prisma.service';
@@ -11,11 +12,12 @@ import { NotifyService } from '../common/notify.service';
 import { AdminOnly, CurrentUser, Public, OfficeOnly, StaffOnly, StudentOnly } from '../auth/decorators';
 import { AuthUser, isAdmin, isOffice, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES } from '../common/constants';
-import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, overlaps, toMinutes } from '../common/time';
+import { addDays, dateToDb, dbToDate, isDate, isHM, nowVN, overlaps, toMinutes, weekdayOf } from '../common/time';
+import { emitLich, snapOf } from '../common/lich-bus';
 import { zaloChatLink } from '../common/zalo-queue';
 import { BranchService } from '../common/branch.service';
 import { isoWeekKey, isoWeekday } from '../common/notify-delivery';
-import { DEFAULT_THEORY, MODE_LABEL, THEORY_MODES, TheoryConfig, modeWithSchedule, TheoryMode, confirmState, isTheoryMode, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryLicenseOk, theoryMessage, makeConfirmToken, parseConfirmToken, verifyConfirmToken } from '../common/theory';
+import { DEFAULT_THEORY, MODE_LABEL, WEEKDAY_LABEL, THEORY_MODES, TheoryConfig, modeWithSchedule, TheoryMode, confirmState, isTheoryMode, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryLicenseOk, theoryMessage, makeConfirmToken, parseConfirmToken, verifyConfirmToken } from '../common/theory';
 import { jwtSecret } from '../auth/auth.service';
 import { SCHOOLS_KEY, normalizeSchools, treoGioLink } from '../common/schools';
 import { SessionsService } from './sessions.service';
@@ -31,7 +33,7 @@ export class TheoryService {
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private branches: BranchService) {}
 
   /** Gốc địa chỉ công khai của trang web (WEB_ORIGIN); rỗng nếu chưa cấu hình. */
-  private webOrigin() { return String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, ''); }
+  private webOrigin() { return publicOrigin(); }
   private confirmUrlFrom(studentId: number, enrolledAt: unknown): string {
     const base = this.webOrigin();
     return base && enrolledAt ? `${base}/admin/xac-nhan-ly-thuyet?t=${makeConfirmToken(studentId, String(enrolledAt), jwtSecret())}` : '';
@@ -106,7 +108,7 @@ export class TheoryService {
    * Xếp (hoặc xếp lại) lịch lý thuyết của học viên. Buổi chung theo ngày: chưa có thì tạo, có rồi thì thêm học viên vào.
    * Chạy lại cùng hình thức không tạo trùng. Đổi hình thức: bỏ các buổi chưa diễn ra, xếp lại số buổi còn thiếu.
    */
-  async enroll(u: AuthUser, studentId: number, modeIn: unknown, opts: { notify?: boolean; leadHours?: number } = {}) {
+  async enroll(u: AuthUser, studentId: number, modeIn: unknown, opts: { notify?: boolean; leadHours?: number; batDau?: string } = {}) {
     if (!isTheoryMode(modeIn)) throw new BadRequestException('Hình thức học lý thuyết không hợp lệ.');
     const mode: TheoryMode = modeIn, cfg = await this.config();
     if (!cfg.enabled) throw new BadRequestException('Chưa bật lịch lý thuyết cố định.');
@@ -115,21 +117,30 @@ export class TheoryService {
     if (!theoryLicenseOk(cfg, st.licenseClass)) throw new BadRequestException(`Hạng ${st.licenseClass || '(chưa chọn)'} không học lý thuyết theo lịch cố định.`);
     if (INACTIVE_STATUSES.includes(st.status)) throw new BadRequestException('Học viên đang bảo lưu/nghỉ/đã lưu trữ.');
     const teacher = await this.teacherFor(cfg), m = cfg[mode], now = nowVN();
+    // "Buổi đầu": văn phòng chọn ngày buổi đầu (có thể là buổi đã học, vd 24/12); xếp đủ số buổi liên tiếp từ ngày đó, buổi đã qua tính là đã học.
+    const batDau = String(opts.batDau ?? '').trim();
+    if (batDau) {
+      if (!isDate(batDau)) throw new BadRequestException('Ngày buổi đầu không hợp lệ (dạng yyyy-mm-dd).');
+      if (batDau < addDays(now.date, -90) || batDau > addDays(now.date, 90)) throw new BadRequestException('Ngày buổi đầu phải trong khoảng 90 ngày quanh hôm nay.');
+      if (weekdayOf(batDau) !== m.weekday) throw new BadRequestException(`Buổi đầu phải rơi vào ${WEEKDAY_LABEL[m.weekday]} (lịch ${MODE_LABEL[mode].toLowerCase()} cố định).`);
+    }
     const out = await this.sessions.withLock(async (tx) => {
       const fresh = await tx.student.findUniqueOrThrow({ where: { id: studentId }, select: { data: true } });
       const cur = dataOf(fresh).theory as { mode?: string } | undefined;
       const mine = (await tx.sessionParticipant.findMany({ where: { studentId, kind: 'guest', session: { type: 'Lý thuyết', classId: null } }, include: { session: true } })).filter((p: any) => isTheorySession(p.session));
       const begun = (s: any) => dbToDate(s.date) < now.date || (dbToDate(s.date) === now.date && toMinutes(s.startTime) <= now.minutes);
       const past = mine.filter((p: any) => begun(p.session)), future = mine.filter((p: any) => !begun(p.session));
-      if (cur?.mode === mode && (future.length || past.length >= cfg.sessions)) return { changed: false as const };
+      if (!batDau && cur?.mode === mode && (future.length || past.length >= cfg.sessions)) return { changed: false as const };
       const remaining = cfg.sessions - past.length;
-      if (remaining <= 0) throw new BadRequestException('Học viên đã đủ số buổi lý thuyết theo lịch.');
+      if (!batDau && remaining <= 0) throw new BadRequestException('Học viên đã đủ số buổi lý thuyết theo lịch.');
+      const oldSnap = future.length ? snapOf([...future].map((p: any) => p.session).sort((a: any, b: any) => (dbToDate(a.date) + a.startTime).localeCompare(dbToDate(b.date) + b.startTime))[0]) : null;   // buổi sắp tới cũ (để báo đổi lịch)
       if (future.length) {
         const ids = future.map((p: any) => p.sessionId as number);
         await tx.sessionParticipant.deleteMany({ where: { studentId, sessionId: { in: ids }, kind: { in: ['guest', 'confirmed'] } } });
         for (const id of ids) if ((await tx.sessionParticipant.count({ where: { sessionId: id, kind: 'guest' } })) === 0 && (await tx.attendance.count({ where: { sessionId: id } })) === 0) await tx.session.delete({ where: { id } });
       }
-      const dates = theoryDates(now.date, now.minutes, m, remaining, opts.leadHours ?? cfg.leadHours);
+      const havePast = new Set(past.map((p: any) => dbToDate(p.session.date)));
+      const dates = batDau ? Array.from({ length: cfg.sessions }, (_, i) => addDays(batDau, 7 * i)).filter((d) => !havePast.has(d)) : theoryDates(now.date, now.minutes, m, remaining, opts.leadHours ?? cfg.leadHours);
       // Không xếp lý thuyết đè lên buổi thực hành đã có của học viên (học thực hành sớm): báo rõ để dời buổi thực hành trước.
       const clash = await tx.session.findMany({ where: { type: 'Thực hành', date: { in: dates.map((x: string) => dateToDb(x)) }, OR: [{ studentId }, { participants: { some: { studentId, kind: 'participant' } } }] }, select: { date: true, startTime: true, endTime: true } });
       const hit = clash.find((c: any) => toMinutes(c.startTime) < toMinutes(m.end) && toMinutes(m.start) < toMinutes(c.endTime));
@@ -143,10 +154,16 @@ export class TheoryService {
       data.theory = { mode, startDate: all[0], endDate: all[all.length - 1], endTime: m.end, count: cfg.sessions, enrolledAt: new Date().toISOString() };
       delete data.theoryChoice; // đã duyệt và xếp lịch
       await tx.student.update({ where: { id: studentId }, data: { data } });
-      return { changed: true as const, dates: all };
+      return { changed: true as const, dates: all, newDates: dates, oldSnap };
     });
     if (!out.changed) return { changed: false, ...(await this.planOf(studentId)) };
-    await this.audit.log(u, 'update', 'ly-thuyet', studentId, `Xếp ${out.dates.length} buổi lý thuyết (${MODE_LABEL[mode]})`);
+    await this.audit.log(u, 'update', 'ly-thuyet', studentId, `Xếp ${out.dates.length} buổi lý thuyết (${MODE_LABEL[mode]})${batDau ? `, buổi đầu ${batDau.split('-').reverse().join('/')}` : ''}`);
+    // Đổi hình thức hoặc xếp lại lịch đã có: tạo tin xác nhận loại "đổi" (buổi cũ → buổi mới) cho n8n (cần bật loại tin xac_nhan_lich)
+    if (out.oldSnap && opts.notify !== false) {
+      const nd = out.newDates.find((d: string) => d >= now.date) ?? out.newDates[0];
+      const nb = nd ? await this.prisma.session.findFirst({ where: { type: 'Lý thuyết', classId: null, date: dateToDb(nd), startTime: m.start, participants: { some: { studentId, kind: 'guest' } } } }) : null;
+      if (nb) emitLich({ suKien: 'doi', studentIds: [studentId], nguon: 'nhan_vien', cu: out.oldSnap, moi: snapOf(nb) });
+    }
     if (opts.notify !== false) {
       const msg = theoryMessage(mode, out.dates.map((d) => ({ date: d, start: m.start, end: m.end })), m, await this.confirmUrl(studentId), await this.lmsFor(cfg, st.data), st.cccd);
       await this.notify.send('hoc_vien', studentId, 'schedule', msg.title, msg.message, `theory-${studentId}-${Date.now()}`).catch(() => false);
@@ -160,6 +177,20 @@ export class TheoryService {
     const found = (await tx.session.findMany({ where: { classId: null, type: 'Lý thuyết', date: dateToDb(date), startTime: start } })).find((x: any) => isTheorySession(x) && dataOf(x).mode === mode);
     if (found) return found.id;
     return (await tx.session.create({ data: { classId: null, branchId: 0, teacherId, date: dateToDb(date), startTime: start, endTime: end, type: 'Lý thuyết', category: 'ly_thuyet', content: `Lý thuyết ${mode === 'online' ? 'online' : 'trực tiếp'}`, location, data: { theory: true, mode } } })).id;
+  }
+
+  /**
+   * Tin lịch lý thuyết làm mới theo hệ thống: chỉ các buổi CHƯA diễn ra, giờ đúng giờ của từng buổi.
+   * null = học viên có lịch nhưng mọi buổi đã qua (tin cũ nên bỏ); undefined = không có lịch lý thuyết trong hệ thống (giữ tin cũ).
+   */
+  async lichConLai(studentId: number): Promise<{ title: string; message: string } | null | undefined> {
+    const plan = await this.planOf(studentId);
+    if (!plan.mode || !plan.sessions.length) return undefined;
+    const cfg = await this.config(), st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { cccd: true, data: true } }), now = nowVN();
+    const future = plan.sessions.filter((s: any) => s.date > now.date || (s.date === now.date && toMinutes(s.end) > now.minutes));
+    if (!future.length) return null;
+    const th = dataOf(st).theory ?? null;
+    return theoryMessage(plan.mode, future.map((s: any) => ({ date: s.date, start: s.start, end: s.end })), cfg[plan.mode], this.confirmUrlFrom(studentId, th?.enrolledAt), await this.lmsFor(cfg, st?.data), st?.cccd, { numbers: future.map((s: any) => s.no), conLai: future.length < plan.sessions.length });
   }
 
   /** Lịch lý thuyết của một học viên (kèm link học, trạng thái xác nhận). */
@@ -261,7 +292,7 @@ export class TheoryService {
     const results: { studentId: number; ok: boolean; message: string }[] = [];
     for (const e of entries.slice(0, 200)) {
       const studentId = Number(e?.studentId) || 0;
-      try { const r = await this.enroll(u, studentId, e?.mode); results.push({ studentId, ok: true, message: r.changed ? `Đã xếp ${r.sessions.length} buổi` : 'Giữ nguyên lịch' }); }
+      try { const r = await this.enroll(u, studentId, e?.mode, { batDau: String((e as any)?.batDau ?? '') }); results.push({ studentId, ok: true, message: r.changed ? `Đã xếp ${r.sessions.length} buổi` : 'Giữ nguyên lịch' }); }
       catch (err: any) { results.push({ studentId, ok: false, message: String(err?.response?.message ?? err?.message ?? 'Không xếp được') }); }
     }
     return { results, okCount: results.filter((r) => r.ok).length, failCount: results.filter((r) => !r.ok).length };
@@ -504,6 +535,6 @@ export class TheoryController {
   @Delete('sessions/:id/students/:sid') @OfficeOnly() removeStudent(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Param('sid', ParseIntPipe) sid: number) { return this.s.removeStudent(u, id, sid); }
   @Get('students/:id') @OfficeOnly() plan(@Param('id', ParseIntPipe) id: number) { return this.s.planOf(id); }
   @Post('students/:id/choose') @OfficeOnly() choose(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.choose(u, id, b?.mode); }
-  @Post('students/:id/enroll') @OfficeOnly() enroll(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.enroll(u, id, b?.mode); }
+  @Post('students/:id/enroll') @OfficeOnly() enroll(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.enroll(u, id, b?.mode, { batDau: String(b?.batDau ?? '') }); }
   @Post('students/:id/zalo') @OfficeOnly() zalo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.zalo(u, id); }
 }

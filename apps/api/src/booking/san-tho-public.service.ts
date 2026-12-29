@@ -1,4 +1,5 @@
 import { PickupRouteService } from '../sessions/pickup-route.service';
+import { publicOrigin } from '../common/tin-text';
 import { PickupKind } from '../common/pickup';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { zaloOaFollowUrl } from '../common/zalo-oa-box';
@@ -487,7 +488,7 @@ export class SanThoPublicService {
     // Chọn theo tuần: link còn hạn tới hết ngày cuối của khoảng được chọn (link mời Thứ 6 dùng được cả tuần sau)
     const linkDays = win.week ? daysBetween(nowVN().date, win.until) : days;   // hết hạn đúng ngày cuối khoảng (Chủ nhật) để mở trễ vẫn hiện đúng khoảng trong tin
     const { token, exp } = makeSanThoToken(studentId, jwtSecret(), Date.now(), linkDays || undefined);
-    const origin = String(process.env.WEB_ORIGIN || '').split(',')[0].trim().replace(/\/+$/, '');
+    const origin = publicOrigin();
     if (!origin) throw new BadRequestException('Chưa cấu hình địa chỉ website (WEB_ORIGIN) nên chưa tạo được liên kết.');
     const r = await this.booking.items(studentId);
     const base = { url: `${origin}/admin/${LINK_CATS[CAT].page}?t=${token}`, t: token, han: expDate(exp) };

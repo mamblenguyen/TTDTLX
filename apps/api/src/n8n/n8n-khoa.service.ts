@@ -6,6 +6,7 @@ import { testAllowsHv } from '../common/test-env';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { hangLabel, hvIdOf } from '../common/n8n-api';
 import { khoaOf, khoaTinNhan } from '../common/khoa-info';
+import { cccdCuoi, taiKhoanCccd } from '../common/tin-text';
 import { KHAI_GIANG_SU_KIEN, THONG_BAO_KHOA_JOB, normalizeN8nRules, normalizeTkConfig, tkActiveLink } from '../common/n8n-jobs';
 import { SCHOOLS_KEY, normalizeSchools, schoolOf, treoGioLink } from '../common/schools';
 import { onKhaiGiang } from '../common/hook-bus';
@@ -40,9 +41,9 @@ export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShut
       const classSchool = c.k.truongId ? schools.find((x) => x.id === c.k.truongId) ?? null : null;
       // Trường của khóa (nếu chọn và có link) được ưu tiên; không thì trường đã chọn trên hồ sơ; không thì link chung đang dùng.
       const own = treoGioLink(schools, s.data, tkActiveLink(tk)), school = classSchool?.link ? classSchool : own.school ?? schoolOf(schools, s.data), link = classSchool?.link ? classSchool.link : own.link;
-      const tin = khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong: school?.name ?? '', link, tenDangNhap: s.cccd ?? '', matKhau: tk.matKhau });
+      const tin = khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong: school?.name ?? '', link, cccd: s.cccd ?? '', matKhau: tk.matKhau });
       out.push({ ma_viec: ma, loai: THONG_BAO_KHOA_JOB, doi_tuong: 'hoc_vien', hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt: s.phone ?? '', zalo_id: zaloBy.get(s.id) ?? '', hang: hangLabel(s.licenseClass, undefined), lan: c.k.dot,
-        du_lieu: { khoa: c.name, ngay_ly_thuyet_online: c.k.ltOnline, ngay_chay_dat: c.k.datTu, thang_thi: c.k.thiThang, ghi_chu: c.k.ghiChu, truong: school?.name ?? '', link, ten_dang_nhap: s.cccd ?? '', mat_khau: tk.matKhau, tin_nhan: tin } });
+        du_lieu: { khoa: c.name, ngay_ly_thuyet_online: c.k.ltOnline, ngay_chay_dat: c.k.datTu, thang_thi: c.k.thiThang, ghi_chu: c.k.ghiChu, truong: school?.name ?? '', link, ten_dang_nhap_kieu: 'so_cccd', tai_khoan: taiKhoanCccd(s.cccd), cccd_4_so_cuoi: cccdCuoi(s.cccd), mat_khau: tk.matKhau, tin_nhan: tin } });
     }
     return out;
   }

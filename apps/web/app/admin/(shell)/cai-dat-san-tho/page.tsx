@@ -10,6 +10,7 @@ import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { sanThoConfigAction } from './actions';
 import { ProfileSheetCard } from '@/components/schedule/ProfileSheetCard';
+import { SoSanhSheetCard } from '@/components/schedule/SoSanhSheetCard';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
@@ -122,6 +123,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
       {tab === 'google' ? <SheetSyncCard part="connect" /> : null}
       {tab === 'llv' ? <SheetSyncCard /> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
+      {tab === 'ho-so' ? <SoSanhSheetCard /> : null}
       {tab === 'n8n-ket-noi' ? <><N8nHookCard /><N8nTestEnvNote /></> : null}
       {tab.startsWith('n8n') ? <p className="mt-4 text-[13px] text-slate-600">Muốn thử từng tin Zalo với hồ sơ thử (không chờ 8h05 hay 19h): <Link href="/admin/thu-tin-zalo" className="font-semibold text-brand underline">Mở trang thử tin</Link> (chỉ quản trị cấp cao).</p> : null}
       {tab === 'n8n' ? <><N8nTestEnvNote /><N8nRulesCard /></> : null}

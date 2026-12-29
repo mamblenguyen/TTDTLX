@@ -4,11 +4,13 @@
  * và chưa ai đổi; không thêm học viên vào tab danh sách; không đụng cột khác.
  */
 import { normName } from './sheet-plan';
+import { addDays } from './time';
 import { parseHvId } from './n8n-api';
 
 export interface ProfileFacts {
   id: number; name: string; phone: string;
   lt: string[]; san: string[];                       // ngày ISO, tăng dần
+  ltAt?: string;                                      // thời điểm xếp / xếp lại lịch lý thuyết (data.theory.enrolledAt): đổi thì ghi đè đủ ô LT B1–B6
   dat: { date: string; km: number }[];
   summary: string;                                   // "giờ / giờ đêm / giờ xe số tự động", rỗng nếu chưa chạy DAT
   dob?: string; cccd?: string; khoa?: string;         // thông tin để tự thêm dòng
@@ -34,7 +36,7 @@ export const PROFILE_COLUMNS = [
 export const DEFAULT_COLUMNS: string[] = ['lt', 'san', 'dat', 'gio', 'done'];
 export interface ProfileEdit { row: number; col: number; value: string; old: string; student: string; field: string }
 export interface ProfilePlan { edits: ProfileEdit[]; issues: string[]; state: Record<string, string>; matched: number; ids: number[]; rows: Record<number, number> }
-export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number; status: number; hp: number[]; stt: number; dob: number; cccd: number; course: number }
+export interface ProfileLayout { data: number; name: number; phone: number; code: number; lt: number[]; san: number[]; dat: [number, number][]; hours: number; hang: number; mode: number; status: number; hp: number[]; place: number; treo: number; stt: number; dob: number; cccd: number; course: number }
 
 const cell = (g: string[][], r: number, c: number) => String(g[r]?.[c] ?? '').trim();
 export const phoneKey = (v: string) => { let d = v.replace(/\D/g, ''); if (d.startsWith('84') && d.length >= 11) d = d.slice(2); return d.replace(/^0+/, ''); };
@@ -84,7 +86,7 @@ const sameDay = (text: string, iso: string) => {
 export function profileLayout(grid: string[][]): ProfileLayout | string {
   const top = grid.findIndex((r) => (r ?? []).some((x) => normName(String(x ?? '')) === 'ho ten'));
   if (top < 0 || !grid[top + 1]) return 'Không tìm thấy dòng tiêu đề có cột "HỌ TÊN".';
-  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1, hang: -1, mode: -1, status: -1, hp: [], stt: -1, dob: -1, cccd: -1, course: -1 };
+  const width = Math.max(grid[top].length, grid[top + 1].length), out: ProfileLayout = { data: top + 2, name: -1, phone: -1, code: -1, lt: [], san: [], dat: [], hours: -1, hang: -1, mode: -1, status: -1, hp: [], place: -1, treo: -1, stt: -1, dob: -1, cccd: -1, course: -1 };
   let group = '', km = -1;
   for (let c = 0; c < width; c++) {
     const head = normName(cell(grid, top, c)), sub = normName(cell(grid, top + 1, c));
@@ -95,6 +97,8 @@ export function profileLayout(grid: string[][]): ProfileLayout | string {
     if (head === 'nam sinh') out.dob = c;
     if (head === 'cccd') out.cccd = c;
     if (head === 'khoa') out.course = c;
+    if (head === 'dia diem' || sub === 'dia diem') out.place = c;
+    if (group === '120h' && (sub === 'ngay hoc' || sub === 'ngay bat dau')) out.treo = c;
     if (head === 'ma hv' || sub === 'ma hv') out.code = c;
     if (group === 'lt' && /^b[1-6]$/.test(sub)) out.lt.push(c);
     if (group === 'san tho' && /^b[1-6]$/.test(sub)) out.san.push(c);
@@ -131,14 +135,18 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
     used.add(st.id); plan.matched++; plan.ids.push(st.id); plan.rows[st.id] = r;
     const own = (key: string, c: number) => prev[`${st!.id}|${key}`] !== undefined && cell(grid, r, c) === prev[`${st!.id}|${key}`];
     const free = (key: string, c: number) => cell(grid, r, c) === '' || own(key, c);
-    const put = (key: string, c: number, value: string, field: string) => {
+    const put = (key: string, c: number, value: string, field: string, force = false) => {
       const cur = cell(grid, r, c), k = `${st!.id}|${key}`;
-      if (!free(key, c)) { delete plan.state[k]; return; }
+      if (!force && !free(key, c)) { delete plan.state[k]; return; }
       if (cur !== value) plan.edits.push({ row: r, col: c, value, old: cur, student: st!.name, field });
       if (value) plan.state[k] = value; else delete plan.state[k];
     };
     for (const [prefix, label, cols, dates] of [['lt', 'LT', lay.lt, st.lt], ['san', 'Sân thô', lay.san, st.san]] as const) {
       if (!on.has(prefix)) continue;
+      // Lịch lý thuyết vừa được xếp / xếp lại (mốc enrolledAt khác lần ghi trước): ghi đè đủ các ô B1–B6 theo đúng các buổi trên hệ thống, không giữ giá trị cũ (kể cả ô nhân viên đã gõ tay)
+      const force = prefix === 'lt' && !!st.ltAt && prev[`${st.id}|ltAt`] !== undefined && prev[`${st.id}|ltAt`] !== st.ltAt;   // lần ghi đầu tiên chỉ ghi nhớ mốc, không ghi đè ô đã có
+      if (prefix === 'lt') { if (st.ltAt) plan.state[`${st.id}|ltAt`] = st.ltAt; else delete plan.state[`${st.id}|ltAt`]; }
+      if (force) { cols.forEach((c, i) => put(`lt${i}`, c, dates[i] ? dmy(dates[i]) : '', `${label} B${i + 1}`, true)); if (dates.length > cols.length) plan.issues.push(`${at}: còn ${dates.length - cols.length} buổi ${label} không đủ ô để ghi.`); continue; }
       const fixed = cols.filter((c, i) => !free(`${prefix}${i}`, c)).map((c) => cell(grid, r, c));
       for (const f of fixed) if (/^\d{1,2}\/\d{1,2}/.test(f) && !dates.some((d) => sameDay(f, d))) plan.issues.push(`${at}: ${label} trên sheet ghi ${f} nhưng hệ thống không có buổi ngày này (giữ nguyên).`);
       const rest = dates.filter((d) => !fixed.some((f) => sameDay(f, d)));
@@ -225,4 +233,42 @@ export function planDone(grid: string[][], students: ProfileFacts[]): { edits: P
     put(c.km, num(d.km), 'Km'); put(c.hours, num(d.hours), 'Giờ'); put(c.night, num(d.night), 'Giờ đêm'); put(c.date, d.date ? dmy(d.date) : '', 'Ngày đủ');
   }
   return { edits, issue: '' };
+}
+
+/* ---------- So sánh chiều ngược: sheet hồ sơ → hệ thống (chỉ đọc, nhân viên bấm cập nhật từng dòng) ---------- */
+export interface CompareFacts { id: number; name: string; phone: string; province: string; treoStart: string; mode: 'online' | 'offline' | '' }
+export type DiffField = 'dia_diem' | 'sdt' | 'treo_gio' | 'hinh_thuc';
+export interface SheetDiff { row: number; hvId: number; ten: string; truong: DiffField; sheet: string; heThong: string; apDung: boolean; giaTri: string }
+const DIFF_LABEL: Record<DiffField, string> = { dia_diem: 'Nơi đăng ký', sdt: 'Số điện thoại', treo_gio: 'Ngày bắt đầu học treo giờ', hinh_thuc: 'Hình thức lý thuyết' };
+export const diffLabel = (f: DiffField) => DIFF_LABEL[f];
+/** "24/12", "24/12/2026" → "2026-12-24" (không năm: lấy năm của `today`, lùi một năm nếu ngày rơi quá xa trong tương lai); không hợp lệ → "". */
+export function sheetDay(text: string, today: string): string {
+  const m = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/.exec(String(text ?? '').trim()); if (!m) return '';
+  const d = +m[1], mo = +m[2]; let y = m[3] ? +m[3] : +today.slice(0, 4); if (y < 100) y += 2000;
+  let iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (Number.isNaN(Date.parse(iso + 'T00:00:00Z')) || new Date(iso + 'T00:00:00Z').getUTCDate() !== d) return '';
+  if (!m[3] && iso > addDays(today, 60)) iso = `${y - 1}${iso.slice(4)}`;
+  return iso;
+}
+const modeOfText = (t: string): 'online' | 'offline' | '' => { const n = normName(t); return /^online/.test(n) ? 'online' : /^truc tiep/.test(n) ? 'offline' : ''; };
+export function compareProfile(grid: string[][], lay: ProfileLayout, students: CompareFacts[], today: string): { diffs: SheetDiff[]; issues: string[]; matched: number } {
+  const byId = new Map(students.map((s) => [s.id, s])), byKey = new Map<string, CompareFacts[]>();
+  for (const s of students) { const k = `${phoneKey(s.phone)}|${normName(s.name)}`; byKey.set(k, [...(byKey.get(k) ?? []), s]); }
+  const out = { diffs: [] as SheetDiff[], issues: [] as string[], matched: 0 }, used = new Set<number>();
+  for (let r = lay.data; r < grid.length; r++) {
+    const name = cell(grid, r, lay.name); if (!name) continue;
+    const at = `Dòng ${r + 1} (${name})`, code = lay.code >= 0 ? cell(grid, r, lay.code) : '', phoneCell = cell(grid, r, lay.phone);
+    let st: CompareFacts | undefined;
+    if (code) st = byId.get(parseHvId(code));
+    else { const found = phoneKey(phoneCell) ? byKey.get(`${phoneKey(phoneCell)}|${normName(name)}`) ?? [] : []; if (found.length === 1) st = found[0]; }
+    if (!st) { out.issues.push(`${at}: không khớp đúng một hồ sơ (theo mã hoặc tên + số điện thoại), bỏ qua.`); continue; }
+    if (used.has(st.id)) continue;
+    used.add(st.id); out.matched++;
+    const push = (truong: DiffField, sheet: string, heThong: string, apDung: boolean, giaTri = sheet) => out.diffs.push({ row: r + 1, hvId: st!.id, ten: st!.name, truong, sheet, heThong, apDung, giaTri });
+    if (phoneCell && phoneKey(phoneCell) && phoneKey(phoneCell) !== phoneKey(st.phone)) push('sdt', phoneCell, st.phone, true);
+    if (lay.place >= 0) { const v = cell(grid, r, lay.place); if (v && normName(v) !== normName(st.province)) push('dia_diem', v, st.province, true); }
+    if (lay.treo >= 0) { const v = cell(grid, r, lay.treo); if (v) { const iso = sheetDay(v, today); if (!iso) out.issues.push(`${at}: ngày học treo giờ "${v}" không đọc được.`); else if (iso !== st.treoStart) push('treo_gio', v, st.treoStart ? dmy(st.treoStart) : '', true, iso); } }
+    if (lay.mode >= 0) { const v = cell(grid, r, lay.mode), m = modeOfText(v); if (v && m && m !== st.mode) push('hinh_thuc', v, st.mode === 'online' ? 'Online' : st.mode === 'offline' ? 'Trực tiếp' : '', false); }
+  }
+  return out;
 }

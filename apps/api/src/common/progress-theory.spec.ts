@@ -3,7 +3,7 @@ import { ProgressService } from './progress.service';
 const row = { id: '1', ten: 'Lý thuyết tại lớp', loai: 'ly_thuyet', so_luong: 6, don_vi: 'buoi', bat_buoc: true };
 const att = (type: string, category: string) => ({ attendanceStatus: 'co_mat', hours: 3, distanceKm: 0, session: { type, category, content: '', date: new Date('2026-11-29T00:00:00Z'), startTime: '07:00', endTime: '10:00', vehicle: null } });
 function svc(student: any, attendance: any[], sanTho: any[] = []) {
-  const prisma: any = { student: { findUnique: async () => student }, attendance: { findMany: async () => attendance }, session: { findMany: async () => sanTho } };
+  const prisma: any = { student: { findUnique: async () => student }, attendance: { findMany: async () => attendance }, session: { findMany: async () => sanTho }, sessionParticipant: { findMany: async () => [] } };
   return new ProgressService(prisma);
 }
 const base = { id: 1, curriculumSnapshot: { rows: [row] }, courseId: null, currentLicense: null, classId: null, onlineHours: 0 };
