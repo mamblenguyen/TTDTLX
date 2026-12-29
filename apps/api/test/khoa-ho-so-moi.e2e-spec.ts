@@ -146,3 +146,67 @@ describe('thong_bao_khoa: tin khai giảng của khóa', () => {
     expect(f.khoa).toMatchObject({ truongId: 0, ltOnline: '', dot: 0 }); expect(f.truongs.map((t: any) => t.name)).toContain('Cần Thơ (BXT)');
   });
 });
+
+describe('nhập danh sách khóa, nhãn và gửi tin khai giảng ngay', () => {
+  it('xem trước rồi xếp học viên từ danh sách dán: khớp theo ngày sinh, ghi nhãn và ưu tiên; sửa nhãn từng người', async () => {
+    const cls = await prisma.class.create({ data: { name: 'Lớp nhập DS', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30 } });
+    const mk = (name: string, dob: string, extra: Record<string, any> = {}) => prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', dob: dateToDb(dob), ...extra } });
+    const a = await mk('Bùi Thanh Sương', '1997-11-11'), b = await mk('Lý Minh Phát', '2006-11-22'), c1 = await mk('Trùng Tên', '1990-01-01'), c2 = await mk('Trùng Tên', '1991-01-01');
+    await mk('Ở Lớp Khác', '1989-02-09', { classId: (await prisma.class.create({ data: { name: 'Lớp khác', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30 } })).id });
+    const text = ['STT\tHọ và tên\tNgày sinh\tGhi chú', '1\tBùi Thanh Sương\t11/11/1997\tTD', '2\tLý Minh Phát\t22/11/2006\tTD\tưu tiên', '3\tTrùng Tên\t01/01/1991\tVT', '4\tTrùng Tên', '5\tỞ Lớp Khác\t09/02/1989', '6\tKhông Có Người Này\t01/01/2000'].join('\n');
+    const pre = (await admin.post(`/api/class-form/${cls.id}/nhap-danh-sach`).send({ text }).expect(201)).body;
+    expect(pre.applied).toBe(false);
+    expect(pre.items.map((x: any) => x.trangThai)).toEqual(['xep_moi', 'xep_moi', 'xep_moi', 'nhieu', 'lop_khac', 'khong_thay']);
+    expect(pre.tongKet).toEqual({ xepMoi: 3, daTrongLop: 0, khongXep: 3 });
+    expect((await prisma.student.findUnique({ where: { id: a } }))!.classId).toBeNull();   // xem trước không ghi gì
+    const done = (await admin.post(`/api/class-form/${cls.id}/nhap-danh-sach`).send({ text, apply: true }).expect(201)).body;
+    expect(done.applied).toBe(true);
+    for (const id of [a, b, c2]) expect((await prisma.student.findUnique({ where: { id } }))!.classId).toBe(cls.id);
+    expect((await prisma.student.findUnique({ where: { id: c1 } }))!.classId).toBeNull();
+    expect((await prisma.student.findUnique({ where: { id: a } }))!.data).toMatchObject({ nhan: ['TD'] });
+    expect((await prisma.student.findUnique({ where: { id: b } }))!.data).toMatchObject({ nhan: ['TD'], uuTien: true });
+    // nhập lại: đã trong lớp, không xếp thêm, không lỗi
+    const again = (await admin.post(`/api/class-form/${cls.id}/nhap-danh-sach`).send({ text, apply: true }).expect(201)).body;
+    expect(again.tongKet.xepMoi).toBe(0); expect(again.tongKet.daTrongLop).toBe(3);
+    // sửa nhãn một học viên
+    const r = (await admin.post(`/api/class-form/${cls.id}/nhan-hoc-vien`).send({ studentId: a, nhan: 'col, lập', uuTien: true }).expect(201)).body;
+    expect(r).toEqual({ ok: true, nhan: ['COL', 'LẬP'], uuTien: true });
+    await admin.post(`/api/class-form/${cls.id}/nhan-hoc-vien`).send({ studentId: c1, nhan: 'x' }).expect(400);   // không thuộc lớp
+    const f = (await admin.get(`/api/class-form/${cls.id}`).expect(200)).body.candidates.find((x: any) => x.id === a);
+    expect(f).toMatchObject({ nhan: ['COL', 'LẬP'], uuTien: true });
+    await admin.post(`/api/class-form/${cls.id}/nhap-danh-sach`).send({ text: '' }).expect(400);
+  });
+  it('có webhook khai giảng: bấm gửi thì gửi ngay từng học viên (su_kien khai_giang), không trả lại ở API 1; n8n báo xong', async () => {
+    gotHooks.length = 0; hookStatus = 200;
+    await setRules({ loaiBat: { thong_bao_khoa: true }, xacNhanLich: { webhookKhoa: `http://127.0.0.1:${hookPort}/hook` } });
+    const cls = await prisma.class.create({ data: { name: 'Khóa gửi ngay', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { ltOnline: '2026-12-29', thiThang: '2027-04' } } } });
+    const a = await mkHv('Ngay A', '0955660001', { classId: cls.id, cccd: '079333333333' }), b = await mkHv('Ngay B', '0955660002', { classId: cls.id });
+    const r = (await admin.post(`/api/class-form/${cls.id}/gui-tin-khoa`).expect(201)).body;
+    expect(r).toMatchObject({ dot: 1, guiNgay: true });
+    expect(await until(() => gotHooks.length === 2)).toBe(true);
+    const ha = gotHooks.find((h) => h.body.hv_id === hv(a))!;
+    expect(ha.headers['x-schedule-key']).toBe(KEY);
+    expect(ha.body).toMatchObject({ su_kien: 'khai_giang', job_id: `thong_bao_khoa:${hv(a)}:${cls.id}-1`, loai: 'thong_bao_khoa', du_lieu: { khoa: 'Khóa gửi ngay', ngay_ly_thuyet_online: '2026-12-29', thang_thi: '2027-04', ten_dang_nhap: '079333333333' } });
+    expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(0); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(0);   // đã gửi webhook: không trả lại
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: ha.body.job_id, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
+    expect((await prisma.xacNhanLich.findUnique({ where: { maViec: ha.body.job_id } }))!.status).toBe('xong');
+  });
+  it('webhook khai giảng lỗi: việc rơi vào API 1', async () => {
+    gotHooks.length = 0; hookStatus = 500;
+    const cls = await prisma.class.create({ data: { name: 'Khóa webhook lỗi', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { datTu: '2027-01-30' } } } });
+    const a = await mkHv('Lỗi A', '0955660003', { classId: cls.id });
+    await admin.post(`/api/class-form/${cls.id}/gui-tin-khoa`).expect(201);
+    const ma = `thong_bao_khoa:${hv(a)}:${cls.id}-1`;
+    expect(await until(async () => (await prisma.xacNhanLich.findUnique({ where: { maViec: ma } }))?.status === 'api1', 6000)).toBe(true);
+    expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(1);
+    hookStatus = 200;
+  });
+  it('hồ sơ mới tạo trong lớp có lịch lý thuyết theo khóa: webhook ho_so_moi báo ly_thuyet_theo_khoa', async () => {
+    gotHooks.length = 0; hookStatus = 200;
+    await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: `http://127.0.0.1:${hookPort}/hook` } });
+    const cls = await prisma.class.create({ data: { name: 'Khóa có LT', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { ltOnline: '2026-12-29' } } } });
+    await admin.post('/api/students').send({ fullName: 'Vào Khóa Sẵn', licenseClass: 'B', phone: '0769628660', classId: cls.id }).expect(201);
+    expect(await until(() => gotHooks.length === 1)).toBe(true);
+    expect(gotHooks[0].body).toMatchObject({ su_kien: 'ho_so_moi', ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: '2026-12-29' });
+  });
+});

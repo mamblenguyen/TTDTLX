@@ -80,11 +80,11 @@ export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
 };
 
 /** Tin xác nhận đăng ký / đổi / hủy: công tắc con theo sự kiện và địa chỉ webhook n8n (trống = chỉ đưa vào API 1 lúc 8h05). */
-export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string }
-export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '' };
+export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string }
+export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' };
 export const normalizeXacNhanLich = (raw: unknown): XacNhanLichCfg => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = XAC_NHAN_LICH_DEFAULT, on = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 'true');
-  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300) };
+  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300) };
 };
 
 export const N8N_RULES = {
@@ -161,6 +161,8 @@ export const GHEP_RUOC_JOBS = ['ghep_ruoc', 'cho_ghep_ruoc_qua_han'] as const;
 export const HO_SO_MOI_JOB = 'ho_so_moi' as const;
 /** Tin khai giảng của khóa (lớp): nhân viên bấm gửi ở trang Lớp học, mỗi học viên trong lớp một việc cho mỗi đợt. Mã việc: thong_bao_khoa:<hv_id>:<id lớp>-<đợt>. */
 export const THONG_BAO_KHOA_JOB = 'thong_bao_khoa' as const;
+/** Giá trị cột su_kien (bảng xac_nhan_lich) của tin khai giảng gửi qua webhook. */
+export const KHAI_GIANG_SU_KIEN = 'khai_giang' as const;
 export const JOB_KINDS = [...STUDENT_JOB_KINDS, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];

@@ -4,7 +4,7 @@ export interface ClassList { rows: ClassRow[]; total: number; page: number; perP
 
 export interface CurriculumRow { ten: string; so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number; bat_buoc?: boolean; ap_dung_tu?: string[] }
 export interface ClassCourse { id: number; title: string; license: string; curriculum: CurriculumRow[] | null }
-export interface ClassCandidate { id: number; name: string; phone: string; license: string; course: number; branch: number; owner: number; cccd: string; inClass: boolean; locked: boolean }
+export interface ClassCandidate { id: number; name: string; phone: string; license: string; course: number; branch: number; owner: number; cccd: string; inClass: boolean; locked: boolean; nhan: string[]; uuTien: boolean }
 export interface ClassFormData {
   id: number | null; isAdmin: boolean; canAssign: boolean; studentsOnly: boolean;
   khoa: { truongId: number; ltOnline: string; datTu: string; thiThang: string; ghiChu: string; dot: number; guiLuc: string }; truongs: { id: number; name: string; coLink: boolean }[];
