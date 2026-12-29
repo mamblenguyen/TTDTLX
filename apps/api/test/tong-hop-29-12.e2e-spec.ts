@@ -72,22 +72,21 @@ afterAll(async () => { await app?.close(); server?.close(); await prisma.$discon
 
 const mkHv = async (name: string, phone: string, extra: Record<string, any> = {}) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone, ...extra } })).id;
 
-const mkHv = async (name: string, phone: string, extra: Record<string, any> = {}) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone, ...extra } })).id;
 
 const today = () => nowVN().date;
 const task = (studentId: number, items: any[]) => prisma.zaloTask.create({ data: { studentId, reason: 'no_push', items: items as any } });
-const it = (type: string, title: string, message: string, key: string) => ({ type, title, message, at: new Date().toISOString(), key });
+const tin = (type: string, title: string, message: string, key: string) => ({ type, title, message, at: new Date().toISOString(), key });
 const queue = async () => (await admin.get('/api/zalo-tasks').expect(200)).body.items as any[];
 
 describe('M1-M4: làm mới tin trong hàng chờ lúc gửi', () => {
   it('link localhost → địa chỉ công khai, che số CCCD, tính lại số nợ, bỏ tin hết nợ / chưa tới hạn / hồ sơ mới', async () => {
     process.env.PUBLIC_ORIGIN = 'https://admin.thu-nghiem.vn';
     const t0 = today(), sched = (d1: number, d2: number) => [{ date: addDays(t0, d1), amount: 8000000 }, { date: addDays(t0, d2), amount: 8000000 }];
-    const debt = (id: number) => it('debt', 'Nhắc học phí còn thiếu', 'Học viên: A\nBạn còn nợ 14,000,000 VNĐ học phí. Vui lòng liên hệ trung tâm để đóng học phí.', `debt-${id}-2026W52`);
+    const debt = (id: number) => tin('debt', 'Nhắc học phí còn thiếu', 'Học viên: A\nBạn còn nợ 14,000,000 VNĐ học phí. Vui lòng liên hệ trung tâm để đóng học phí.', `debt-${id}-2026W52`);
     const mk = (name: string, phone: string, extra: Record<string, any>) => mkHv(name, phone, { tuitionTotal: 16000000, data: { openingPaid: 8000000 }, ...extra });
     const due = await mk('Nợ Đến Hạn', '0955110001', { feeSchedule: sched(-10, -2) }), notDue = await mk('Nợ Chưa Hạn', '0955110002', { feeSchedule: sched(-10, 40) });
     const fresh = await mk('Hồ Sơ Mới', '0955110003', { status: 'Mới tiếp nhận', feeSchedule: sched(-10, -2) }), paid = await mk('Đã Đóng Đủ', '0955110004', { data: { openingPaid: 16000000 }, feeSchedule: sched(-10, -2) });
-    const tDue = await task(due, [debt(due), it('schedule', 'Lịch học mới', 'Bấm vào link: http://localhost:3000/admin/xac-nhan-ly-thuyet?t=abc. Tài khoản: số CCCD của bạn (079111111111)', 'k-s-1')]);
+    const tDue = await task(due, [debt(due), tin('schedule', 'Lịch học mới', 'Bấm vào link: http://localhost:3000/admin/xac-nhan-ly-thuyet?t=abc. Tài khoản: số CCCD của bạn (079111111111)', 'k-s-1')]);
     const tNot = await task(notDue, [debt(notDue)]), tNew = await task(fresh, [debt(fresh)]), tPaid = await task(paid, [debt(paid)]);
     const rows = await queue(), mine = rows.find((r) => r.id === tDue.id);
     expect(mine).toBeTruthy();
@@ -105,7 +104,7 @@ describe('M1-M4: làm mới tin trong hàng chờ lúc gửi', () => {
       const s = await prisma.session.create({ data: { type: 'Lý thuyết', category: 'ly_thuyet', classId: null, date: dateToDb(addDays(t0, d)), startTime: '19:00', endTime: '21:00', data: { theory: true, mode: 'online' } } });
       await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: id, kind: 'guest' } }); void i;
     }
-    const t = await task(id, [it('schedule', 'Lịch học lý thuyết (học online)', '6 buổi lý thuyết, mỗi tuần một buổi:\nBuổi 1: Thứ Năm 10/12/2026 lúc 18:00\nBuổi 2: Thứ Năm 17/12/2026 lúc 18:00', `theory-${id}-1`)]);
+    const t = await task(id, [tin('schedule', 'Lịch học lý thuyết (học online)', '6 buổi lý thuyết, mỗi tuần một buổi:\nBuổi 1: Thứ Năm 10/12/2026 lúc 18:00\nBuổi 2: Thứ Năm 17/12/2026 lúc 18:00', `theory-${id}-1`)]);
     const r = (await queue()).find((x) => x.id === t.id);
     expect(r).toBeTruthy();
     const noiDung: string = r.tin[0].noi_dung;
@@ -114,23 +113,23 @@ describe('M1-M4: làm mới tin trong hàng chờ lúc gửi', () => {
     // mọi buổi đã qua → bỏ qua
     const old = await mkHv('Lịch Qua Hết', '0955110011', { data: { theory: { mode: 'online', startDate: addDays(t0, -30), endDate: addDays(t0, -9), enrolledAt: new Date().toISOString() } } });
     for (const d of [-30, -23, -16, -9]) { const s = await prisma.session.create({ data: { type: 'Lý thuyết', category: 'ly_thuyet', classId: null, date: dateToDb(addDays(t0, d)), startTime: '19:00', endTime: '21:00', data: { theory: true, mode: 'online' } } }); await prisma.sessionParticipant.create({ data: { sessionId: s.id, studentId: old, kind: 'guest' } }); }
-    const t2 = await task(old, [it('schedule', 'Lịch học lý thuyết (học online)', '4 buổi lý thuyết', `theory-${old}-1`)]);
+    const t2 = await task(old, [tin('schedule', 'Lịch học lý thuyết (học online)', '4 buổi lý thuyết', `theory-${old}-1`)]);
     expect((await queue()).some((x) => x.id === t2.id)).toBe(false); expect((await prisma.zaloTask.findUnique({ where: { id: t2.id } }))!.status).toBe('skipped');
   });
 });
 
 describe('M5: bỏ qua việc tạo trước mốc', () => {
   it('nút bỏ qua: việc cũ chuyển Bỏ qua, việc tạo sau mốc giữ nguyên; tắt môi trường thử cũng tự bỏ qua', async () => {
-    const a = await mkHv('Việc Cũ', '0955110020'), t1 = await task(a, [it('schedule', 'Lịch', 'x', 'k-old')]);
+    const a = await mkHv('Việc Cũ', '0955110020'), t1 = await task(a, [tin('schedule', 'Lịch', 'x', 'k-old')]);
     await new Promise((r) => setTimeout(r, 30));
     const r = (await admin.post('/api/test-env/bo-qua-truoc').send({}).expect(201)).body;
     expect(r.ok).toBe(true); expect(r.tasks).toBeGreaterThanOrEqual(1);
     expect(await prisma.zaloTask.findUnique({ where: { id: t1.id } })).toMatchObject({ status: 'skipped', note: expect.stringContaining('Bỏ qua') });
-    const b = await mkHv('Việc Mới', '0955110021'), t2 = await task(b, [it('schedule', 'Lịch', 'x', 'k-new')]);
+    const b = await mkHv('Việc Mới', '0955110021'), t2 = await task(b, [tin('schedule', 'Lịch', 'x', 'k-new')]);
     expect((await prisma.zaloTask.findUnique({ where: { id: t2.id } }))!.status).toBe('pending');
     // bật rồi tắt môi trường thử: việc đang chờ khi tắt bị bỏ qua
     await admin.put('/api/test-env').send({ enabled: true, hoSo: hv(a) }).expect(200);
-    const t3 = await task(b, [it('schedule', 'Lịch khác', 'y', 'k-new-2')]);
+    const t3 = await task(b, [tin('schedule', 'Lịch khác', 'y', 'k-new-2')]);
     await new Promise((res) => setTimeout(res, 30));
     await admin.put('/api/test-env').send({ enabled: false }).expect(200);
     expect(await prisma.zaloTask.findUnique({ where: { id: t3.id } })).toMatchObject({ status: 'skipped' });
