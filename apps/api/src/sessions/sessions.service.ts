@@ -1,4 +1,5 @@
 import { lessonEndsOf } from './pickup-info';
+import { DAT_CAT, SRC_TAY, datChoThay, ganDiemDen } from '../common/diem-den';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Gear, studentGear, teachesEvening } from '../common/auto-limits';
 import { sheetBusySlots } from '../common/sheet-busy';
@@ -58,6 +59,7 @@ export class SessionsService {
     if (members.includes(studentId)) throw new BadRequestException('Học viên đã có trong buổi này.');
     const st = await tx.student.findUnique({ where: { id: studentId }, select: { classId: true } });
     const guests = [...by('guest'), ...(st && cur.classId && st.classId !== cur.classId ? [studentId] : [])];   // buổi chưa gắn lớp: không ai là khách
+    if (cur.category === DAT_CAT) await ganDiemDen(tx, { ids: [sessionId] });   // ghi nhận điểm đến theo người thứ nhất TRƯỚC khi thêm người thứ hai
     const v = await this.validate(tx, u, { classId: cur.classId, teacherId: cur.teacherId, vehicleId: cur.vehicleId, date: dbToDate(cur.date), startTime: cur.startTime, endTime: cur.endTime, type: cur.type, category: cur.category, content: cur.content, location: cur.location, room: cur.room, km: Number(cur.km), participantIds: [...members, studentId], excludedIds: by('excluded'), guestIds: guests, allocationMode: cur.allocationMode, requestId: cur.requestId }, sessionId);
     await tx.sessionParticipant.deleteMany({ where: { sessionId } });
     await tx.session.update({ where: { id: sessionId }, data: { ...v.data, participants: { create: v.participants } } });
@@ -202,9 +204,16 @@ export class SessionsService {
     if (conflicts.length) throw new BadRequestException(conflicts.join(' '));
     return {
       data: { classId, teacherId, vehicleId, studentId: type === 'Thực hành' && studentIds.length === 1 ? studentIds[0] : null, date: dateToDb(date), startTime: start, endTime: end, type, category: category || null,
-        content: str(input.content, 1000), location: str(input.location, 1000) ?? cls?.location ?? null, ...(input.destination !== undefined ? { destination: str(input.destination, 100) ?? null } : {}), room: cand.room || null, km: Number(input.km ?? 0) || 0, allocationMode: input.allocationMode ?? (type === 'Thực hành' ? 'individual' : null), requestId: input.requestId ?? null },
+        content: str(input.content, 1000), location: str(input.location, 1000) ?? cls?.location ?? null, ...(input.destination !== undefined && category === 'duong_truong' ? await this.destData(db, existingId, str(input.destination, 100) ?? null) : {}), room: cand.room || null, km: Number(input.km ?? 0) || 0, allocationMode: input.allocationMode ?? (type === 'Thực hành' ? 'individual' : null), requestId: input.requestId ?? null },
       participants: [...studentIds.map((id) => ({ studentId: id, kind: 'participant' })), ...excluded.map((id) => ({ studentId: id, kind: 'excluded' })), ...guests.map((id) => ({ studentId: id, kind: 'guest' }))],
     };
+  }
+
+  /** Điểm đến do nhân viên gửi lên: chọn một tỉnh = "tay" (không tự gán đè); để trống = tự động; gửi lại đúng giá trị đang có = giữ nguyên nguồn. */
+  private async destData(db: Db, existingId: number, den: string | null): Promise<{ destination: string | null; destinationSrc?: string | null }> {
+    if (!den) return { destination: null, destinationSrc: null };
+    const cur = existingId ? await db.session.findUnique({ where: { id: existingId }, select: { destination: true } }) : null;
+    return cur && String(cur.destination ?? '') === den ? { destination: den } : { destination: den, destinationSrc: SRC_TAY };
   }
 
   /** Kiểm tra thử một buổi (chưa lưu): trả lỗi nếu trùng thầy, xe, học viên, ngoài khung dạy, thầy không đủ điều kiện… */
@@ -226,10 +235,11 @@ export class SessionsService {
     const id = await this.withLock(async (tx) => {
       const v = await this.validate(tx, u, input, 0, { noVehicle: opts.noVehicle });
       const s = await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } });
+      if (s.category === DAT_CAT) await ganDiemDen(tx, { ids: [s.id] });   // điểm đến theo tỉnh nơi ở của học viên
       return s.id;
     });
     await this.audit.log(u, 'create', 'lich-hoc', id);
-    if (!opts.quiet) await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}`, `ses-${id}-new`);
+    if (!opts.quiet) { const dd = await datChoThay(this.prisma, id).catch(() => ''); await this.notifyTeacher(input.teacherId!, 'Lịch dạy mới', `Buổi ${input.type} ngày ${input.date} ${input.startTime}–${input.endTime}${dd ? '. ' + dd : ''}`, `ses-${id}-new`); }
     return this.get(u, id);
   }
 
@@ -273,7 +283,8 @@ export class SessionsService {
       const v = await this.validate(tx, u, input, id, relax);
       if (moved) { const ps = await tx.sessionParticipant.findMany({ where: { sessionId: id, kind: { in: ['participant', 'guest'] } }, select: { studentId: true } }); const sids = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...ps.map((p: any) => p.studentId)])]; if (sids.length) ev = { suKien: 'doi', studentIds: sids, nguon: 'nhan_vien', cu: snapOf(cur) }; }
       await tx.sessionParticipant.deleteMany({ where: { sessionId: id } });
-      await tx.session.update({ where: { id }, data: { ...v.data, requestId: v.data.requestId ?? cur.requestId, participants: { create: v.participants } } });   // sửa/kéo lịch không làm mất liên kết với đơn đăng ký (sheet LLV dựa vào đó)
+      await tx.session.update({ where: { id }, data: { ...v.data, requestId: v.data.requestId ?? cur.requestId, participants: { create: v.participants } } });
+      if (v.data.category === DAT_CAT) await ganDiemDen(tx, { ids: [id] });   // sửa/kéo lịch không làm mất liên kết với đơn đăng ký (sheet LLV dựa vào đó)
     });
     await this.audit.log(u, 'update', 'lich-hoc', id);
     if (ev) { const after = await this.prisma.session.findUnique({ where: { id } }); if (after) emitLich({ ...(ev as LichEvent), moi: snapOf(after) }); }   // tin xác nhận đổi lịch (nếu bật)

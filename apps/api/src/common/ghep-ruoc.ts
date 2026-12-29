@@ -4,6 +4,7 @@
  * Giờ đón = giờ bắt đầu buổi + thời gian xe từ trung tâm tới điểm đón. Kịp giờ = B tới điểm đón trước giờ đón (cộng phút dự phòng), trong bán kính tối đa.
  */
 import { toMinutes } from './time';
+import { TuKhoaTinh, normalizeTuKhoa } from './noi-o';
 
 export interface GhepRuocCfg {
   /** Bật tính năng (API R1–R4 trả "chưa mở" khi tắt). */
@@ -29,10 +30,12 @@ export interface GhepRuocCfg {
   tinhDiemDen: string[];
   /** Buổi DAT / điểm đón chưa chọn tỉnh thì coi là tỉnh này. */
   diemDenMacDinh: string;
+  /** Bảng từ khóa trong địa chỉ → tỉnh (gợi ý tỉnh nơi ở). */
+  tuKhoaTinh: TuKhoaTinh[];
 }
 export const GHEP_RUOC_KEY = 'ghep_ruoc_dat';
 export const GHEP_RUOC_DEFAULT: GhepRuocCfg = { bat: false, banKinhKm: 10, phutDuPhong: 10, tocDo: 30, tocDoXa: 40, nguongXaKm: 20, heSoDuong: 1.3, gioCanhBao: 24, trungTamLat: null, trungTamLng: null, vanPhong: ['Bến Tre', 'Trà Vinh', 'Rạch Giá'],
-  tinhDiemDen: ['Cần Thơ', 'Vĩnh Long', 'Hậu Giang', 'Sóc Trăng', 'An Giang', 'Đồng Tháp', 'Kiên Giang', 'Bến Tre', 'Trà Vinh', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang'], diemDenMacDinh: 'Cần Thơ' };
+  tinhDiemDen: ['Cần Thơ', 'Vĩnh Long', 'Hậu Giang', 'Sóc Trăng', 'An Giang', 'Đồng Tháp', 'Kiên Giang', 'Bến Tre', 'Trà Vinh', 'Bạc Liêu', 'Cà Mau', 'Tiền Giang'], diemDenMacDinh: 'Cần Thơ', tuKhoaTinh: normalizeTuKhoa(undefined) };
 const listOf = (v: unknown, def: string[]): string[] => (v === undefined ? [...def] : [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\n,;]+/)).map((x: unknown) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)).filter(Boolean))].slice(0, 70) as string[]);
 
 const num = (v: unknown, def: number, min: number, max: number) => { const n = Number(String(v ?? '').replace(',', '.')); return String(v ?? '').trim() !== '' && Number.isFinite(n) && n >= min && n <= max ? n : def; };
@@ -46,7 +49,7 @@ export function normalizeGhepRuoc(raw: unknown): GhepRuocCfg {
     tocDo: num(r.tocDo, d.tocDo, 5, 120), tocDoXa: num(r.tocDoXa, d.tocDoXa, 5, 120), nguongXaKm: num(r.nguongXaKm, d.nguongXaKm, 1, 500), heSoDuong: num(r.heSoDuong, d.heSoDuong, 1, 3),
     gioCanhBao: Math.round(num(r.gioCanhBao, d.gioCanhBao, 1, 720)),
     trungTamLat: lat !== null && lng !== null ? lat : null, trungTamLng: lat !== null && lng !== null ? lng : null,
-    vanPhong: listOf(r.vanPhong, d.vanPhong).slice(0, 30), ...diemDen(r),
+    vanPhong: listOf(r.vanPhong, d.vanPhong).slice(0, 30), ...diemDen(r), tuKhoaTinh: normalizeTuKhoa(r.tuKhoaTinh),
   };
 }
 

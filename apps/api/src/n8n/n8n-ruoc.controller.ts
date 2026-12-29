@@ -17,6 +17,8 @@ import { PickupKind } from '../common/pickup';
 import { PickupService } from '../sessions/pickup.service';
 import { PickupRouteService } from '../sessions/pickup-route.service';
 import { parsePickupCode } from '../sessions/pickup-info';
+import { validLatLng } from '../common/ghep-ruoc';
+import { kickSheetSync } from '../common/sheet-kick';
 import { N8nApiService, N8nKeyGuard, err } from './n8n-api.service';
 
 @Injectable()
@@ -45,6 +47,22 @@ export class N8nRuocService {
       if (s && buoiCode(r.kind === 'cam_ung' ? 'cam_ung' : 'san_tho', hv, ngay, s.startTime) === maBuoi) return { kind: r.kind as PickupKind, sourceId: r.sourceId };
     }
     return null;
+  }
+
+  /** Vị trí đón học viên tự nhắn qua Zalo: lưu vào hồ sơ, hiện ở tin báo thầy và ghi chú sheet. Tin cũ hơn tin đang lưu thì bỏ qua. */
+  async viTriDon(b: any) {
+    const st = await this.studentOf(b), noiDung = String(b?.noi_dung ?? '').replace(/\s+/g, ' ').trim(), co = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== '';
+    const coToaDo = co(b?.lat) || co(b?.lng), loc = coToaDo && co(b?.lat) && co(b?.lng) ? validLatLng(b.lat, b.lng) : null;
+    if (coToaDo && !loc) throw err(400, 'du_lieu_sai', 'lat, lng phải là tọa độ hợp lệ và gửi đủ cả hai (hoặc để null cả hai).');
+    if (!noiDung && !loc) throw err(400, 'du_lieu_sai', 'Cần noi_dung hoặc lat, lng.');
+    if (noiDung.length > 500) throw err(400, 'du_lieu_sai', 'noi_dung tối đa 500 ký tự.');
+    const luc = co(b?.luc) ? new Date(String(b.luc)) : new Date();
+    if (isNaN(luc.getTime())) throw err(400, 'du_lieu_sai', 'luc phải là thời điểm ISO (vd. 2026-12-29T10:00:00+07:00).');
+    const cu = await this.prisma.student.findUniqueOrThrow({ where: { id: st.id }, select: { pickupSpotAt: true } });
+    if (cu.pickupSpotAt && cu.pickupSpotAt.getTime() > luc.getTime()) return { ok: true, hv_id: hvIdOf(st.id), da_luu: false, ly_do: 'Đã có vị trí đón mới hơn.' };
+    await this.prisma.student.update({ where: { id: st.id }, data: { pickupSpot: noiDung || null, pickupLat: loc?.lat ?? null, pickupLng: loc?.lng ?? null, pickupSpotAt: luc } });
+    kickSheetSync();
+    return { ok: true, hv_id: hvIdOf(st.id), da_luu: true };
   }
 
   async khongCan(b: any) {
@@ -96,4 +114,12 @@ export class N8nRuocController {
   @Post('khong-can') async khongCan(@Body() b: any, @Res({ passthrough: true }) res: any) { const r = await this.api.once(b?.request_id, 'ruoc-khong-can', () => this.s.khongCan(b), 200); res.status(r.status); return r.body; }
   @Post('ve-sau') async veSau(@Body() b: any, @Res({ passthrough: true }) res: any) { const r = await this.api.once(b?.request_id, 'ruoc-ve-sau', () => this.s.veSau(b), 200); res.status(r.status); return r.body; }
   @Get('ngay-co-xe') ngayCoXe(@Query() q: any) { return this.s.ngayCoXe(q); }
+}
+
+@Controller('n8n/hoc-vien')
+@Public()
+@UseGuards(N8nKeyGuard)
+export class N8nViTriDonController {
+  constructor(private s: N8nRuocService, private api: N8nApiService) {}
+  @Post('vi-tri-don') async viTriDon(@Body() b: any, @Res({ passthrough: true }) res: any) { if (!b?.request_id) { res.status(200); return this.s.viTriDon(b); } const r = await this.api.once(b.request_id, 'vi-tri-don', () => this.s.viTriDon(b), 200); res.status(r.status); return r.body; }
 }

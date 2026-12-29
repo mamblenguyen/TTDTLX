@@ -5,7 +5,7 @@ import { api, getMe } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 
 const FAIL = 'Chưa thực hiện được. Hãy kiểm tra lại danh sách rồi thử lại.';
-export interface PreviewRow { line: number; name: string; phone: string; license: string; errors: string[]; dup?: string }
+export interface PreviewRow { line: number; name: string; phone: string; license: string; tinh_noi_o?: string; can_xac_nhan_tinh?: boolean; errors: string[]; dup?: string }
 export interface Preview { rows: PreviewRow[]; ok: number; dup: number; bad: number; truncated?: boolean; max?: number }
 export type PreviewResult = { error: string } | { preview: Preview };
 export type CommitResult = { error: string } | { message: string; bad: { line: number; name: string; message: string }[] };

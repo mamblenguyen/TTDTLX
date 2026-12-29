@@ -50,7 +50,7 @@ test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Họ
 test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học chỉ cho quản trị, Lịch gộp một mục', () => {
   const slugs = (m: Parameters<typeof buildNav>[0]) => buildNav(m).flatMap((g) => g.items).flatMap((i) => i.slugs);
   assert.ok(!slugs(sched).includes('dashboard')); assert.ok(slugs(sched).includes('viec-hom-nay')); assert.ok(slugs(superAdmin).includes('dashboard')); assert.ok(slugs(teacher).includes('dashboard'));
-  assert.deepEqual(tabsOf(sched, 'hoc-vien')[0].pages.map((p) => p.slug), ['hoc-vien', 'tien-do']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Lớp học')!.pages.map((p) => p.slug), ['lop-hoc']);
+  assert.deepEqual(tabsOf(sched, 'hoc-vien')[0].pages.map((p) => p.slug), ['hoc-vien', 'tien-do', 'tinh-noi-o']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Lớp học')!.pages.map((p) => p.slug), ['lop-hoc']);
   const lich = tabsOf(sched, 'lich')[0].pages;   // Lịch tổng thuộc nhóm nhưng không hiện thành nút riêng: chuyển kiểu xem ngay trong trang
   assert.deepEqual(lich.map((p) => [p.slug, !!p.hidden]), [['lich-tong', true], ['lich-ca-nhan', false]]);
 });

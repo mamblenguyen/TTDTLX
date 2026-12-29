@@ -1,4 +1,5 @@
 /** Đơn trực tuyến + Duyệt đơn (port của views/yeu-cau.php, views/thanh-toan.php, biz_booking_create/review, reschedule.php — đổi buổi cùng bài học giữa các lớp). */
+import { DAT_CAT, ganDiemDen } from '../common/diem-den';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { createHash, randomBytes } from 'crypto';
@@ -225,6 +226,7 @@ export class RequestsService {
           const input: any = { classId: st.classId, teacherId: Number(b.teacher_id) || 0, vehicleId: Number(b.vehicle_id) || 0, date, startTime: s, endTime: e, type, location: sanitizeText(b.location), content: 'Duyệt yêu cầu #' + id, km: 0, participantIds: [st.id], allocationMode: 'individual', category: type === 'Thực hành' ? sanitizeText(b.category) : '' };
           const v = await this.sessions.validate(tx, u, input);
           const created = await tx.session.create({ data: { ...v.data, requestId: id, participants: { create: v.participants } } }); session = created.id;
+          if (created.category === DAT_CAT) await ganDiemDen(tx, { ids: [created.id] });
         }
       }
       if (approved && r!.requestType === 'reserve') {

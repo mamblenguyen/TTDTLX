@@ -11,6 +11,8 @@ import { LICENSE_CLASSES } from '../common/constants';
 import { normalizePhone, sanitizeText } from '../common/fee-schedule';
 import { IMPORT_MAX_ROWS, markDuplicates, parseStudentImport, phoneKey } from '../common/student-import';
 import { StudentFormService } from './student-form.service';
+import { ruocCfg } from '../common/diem-den';
+import { docTinhNoiO, goiYTinh } from '../common/noi-o';
 
 const REG_MODULE = 'dang-ky-online', REG_PER_HOUR = 60;
 
@@ -28,7 +30,9 @@ export class StudentImportService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const parsed = parseStudentImport(String(text ?? ''));
     if (!parsed.rows.length) throw new BadRequestException('Chưa có dòng nào. Hãy dán danh sách học viên (mỗi dòng một người: Họ tên, Số điện thoại, Hạng).');
-    const ex = await this.existing(), rows = markDuplicates(parsed.rows, ex.phones, ex.cccd);
+    const ex = await this.existing(), cfg = await ruocCfg(this.prisma);
+    // Có cột "Tỉnh nơi ở" khớp danh sách → đã xác nhận; không thì gợi ý theo địa chỉ (hoặc chữ ở cột tỉnh), đánh dấu cần xác nhận
+    const rows = markDuplicates(parsed.rows, ex.phones, ex.cccd).map((r) => { const chon = docTinhNoiO(r.province, cfg) || ''; return { ...r, tinh_noi_o: chon || goiYTinh([r.address, r.province].filter(Boolean).join(', '), cfg), can_xac_nhan_tinh: !chon }; });
     const ok = rows.filter((r) => !r.errors.length && !r.dup).length;
     return { rows, ok, bad: rows.filter((r) => r.errors.length).length, dup: rows.filter((r) => !r.errors.length && r.dup).length, truncated: parsed.truncated, max: IMPORT_MAX_ROWS, header: parsed.header };
   }
@@ -45,9 +49,9 @@ export class StudentImportService {
       try {
         const token = randomBytes(16).toString('hex');
         await this.prisma.businessToken.create({ data: { token, actionName: 'student-create', accountId: u.accountId } });
-        await this.form.save(u, null, { operation_token: token, ho_ten: r.name, sdt: r.phone, hang_dang_ky: r.license, cccd: r.cccd, email: r.email, ghi_chu: r.note, source: 'nhap-hang-loat', trang_thai: go ? 'Đang học' : 'Mới tiếp nhận', ho_so_du_f: '1', ho_so_du: go ? '1' : '' });
+        await this.form.save(u, null, { operation_token: token, ho_ten: r.name, sdt: r.phone, hang_dang_ky: r.license, cccd: r.cccd, email: r.email, ghi_chu: r.note, dia_chi: r.address || (r.can_xac_nhan_tinh ? r.province : ''), tinh_noi_o: r.can_xac_nhan_tinh ? '' : r.tinh_noi_o, source: 'nhap-hang-loat', trang_thai: go ? 'Đang học' : 'Mới tiếp nhận', ho_so_du_f: '1', ho_so_du: go ? '1' : '' }, [], { choXacNhanTinh: true });
         created++; if (go) started++;
-        results.push({ line: r.line, name: r.name, ok: true, message: go ? 'Đã tạo, đang học' : 'Đã tạo, mới tiếp nhận' });
+        results.push({ line: r.line, name: r.name, ok: true, message: (go ? 'Đã tạo, đang học' : 'Đã tạo, mới tiếp nhận') + (r.can_xac_nhan_tinh ? ', cần xác nhận tỉnh nơi ở' : '') });
       } catch (e: any) { results.push({ line: r.line, name: r.name, ok: false, message: String(e?.response?.message ?? e?.message ?? 'Không tạo được') }); }
     }
     if (created) await this.audit.log(u, 'create', 'hoc-vien', 0, `Nhập nhiều học viên: ${created} hồ sơ`);

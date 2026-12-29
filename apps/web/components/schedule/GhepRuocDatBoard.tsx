@@ -143,7 +143,7 @@ function Points({ say }: { say: Say }) {
 
 function Config({ say }: { say: Say }) {
   const [c, setC] = useState<any | null>(null);
-  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '', vanPhong: (r.data.vanPhong ?? []).join('\n'), tinhDiemDen: (r.data.tinhDiemDen ?? []).join('\n') }); }); }, []);
+  useEffect(() => { void call('/config').then((r) => { if (r.ok) setC({ ...r.data, trung_tam: r.data.trungTamLat != null ? `${r.data.trungTamLat}, ${r.data.trungTamLng}` : '', vanPhong: (r.data.vanPhong ?? []).join('\n'), tinhDiemDen: (r.data.tinhDiemDen ?? []).join('\n'), tuKhoaTinh: (r.data.tuKhoaTinh ?? []).map((x: any) => `${x.tu} = ${x.tinh}`).join('\n') }); }); }, []);
   async function save() { const r = await call('/config', 'PUT', c); say(r.ok ? { t: 'Đã lưu cài đặt ghép rước DAT.' } : { t: r.message, bad: true }); }
   if (!c) return <Card>Đang tải…</Card>;
   const N = (k: string, label: string) => <label className="text-xs font-semibold">{label}<input className={input} inputMode="decimal" value={String(c[k] ?? '')} onChange={(e) => setC({ ...c, [k]: e.target.value })} /></label>;
@@ -158,6 +158,7 @@ function Config({ say }: { say: Say }) {
         <label className="text-xs font-semibold sm:row-span-2">Tỉnh điểm đến của buổi DAT (mỗi dòng một tỉnh; dùng cho ô "Điểm đến" trên trang Lịch và tỉnh của điểm đón)<textarea className={`${input} min-h-[90px] py-1.5`} value={c.tinhDiemDen} onChange={(e) => setC({ ...c, tinhDiemDen: e.target.value })} /></label>
         <label className="text-xs font-semibold">Tỉnh mặc định (buổi / điểm đón chưa chọn tỉnh)<input className={input} value={c.diemDenMacDinh ?? ''} onChange={(e) => setC({ ...c, diemDenMacDinh: e.target.value })} /></label>
         <label className="text-xs font-semibold sm:col-span-2">Tọa độ trung tâm (nơi xe xuất phát; dán link Google Maps hoặc "vĩ độ, kinh độ")<input className={input} value={c.trung_tam} onChange={(e) => setC({ ...c, trung_tam: e.target.value })} /></label>
+        <label className="text-xs font-semibold sm:col-span-3">Từ khóa địa chỉ → tỉnh nơi ở (mỗi dòng "từ khóa = tỉnh"; dùng để gợi ý tỉnh cho hồ sơ chưa xác nhận; tỉnh phải có trong danh sách tỉnh điểm đến, không thì tính là ngoài vùng)<textarea className={`${input} min-h-[160px] py-1.5 font-mono`} value={c.tuKhoaTinh} onChange={(e) => setC({ ...c, tuKhoaTinh: e.target.value })} /></label>
       </div>
       <p className="mb-0 mt-3 text-xs text-slate-500">Giờ đón = giờ bắt đầu buổi + thời gian xe từ trung tâm tới điểm đón (học viên đang lái chạy quãng đi đón; thầy báo km như bình thường, km tính cho người lái). Chưa nhập tọa độ trung tâm thì giờ đón = giờ bắt đầu buổi.</p>
       <div className="mt-3"><Button onClick={() => void save()}>Lưu cài đặt</Button></div>

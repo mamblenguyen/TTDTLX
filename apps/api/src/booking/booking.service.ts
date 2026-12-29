@@ -1,4 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { datChoThay, ganDiemDen, ruocCfg, NOI_O_SELECT } from '../common/diem-den';
+import { diemDenCua } from '../common/noi-o';
+import { tinhOf } from '../common/ghep-ruoc';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { ProgressService } from '../common/progress.service';
@@ -215,14 +218,20 @@ export class BookingService {
     const out = { teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), rows: [] as any[], slots: [] as any[], message: '' };
     const now = Date.now() + SETTINGS.leadMinutes * 60_000;
     // Sân thô: buổi nhóm đã có cùng khung giờ còn chỗ → cho chọn để ghép (giáo viên/xe theo buổi đó).
-    const groups = new Map<string, { vehicle: number; plate: string; seats: number; sessionId: number }>();
+    const groups = new Map<string, { vehicle: number; plate: string; seats: number; sessionId: number; den?: string; lech?: boolean }>();
+    // DAT: xe chạy về một tỉnh. Người thứ hai chỉ thấy buổi cùng tỉnh với mình; không có buổi nào cùng tỉnh thì cho chọn buổi đi tỉnh mặc định, kèm cờ lệch điểm đến.
+    const rc = q.hang_muc === DAT && st ? await ruocCfg(this.prisma) : null, denToi = rc ? tinhOf(diemDenCua(st!, rc).den, rc) : '';
     const joinCat = q.hang_muc === SAN_THO || (q.hang_muc === DAT && q.blocks) ? String(q.hang_muc) : '';   // DAT chỉ ghép qua link (khối giờ cố định)
     if (joinCat && !source) {
       for (const g of await this.sessions.sanThoGroups(this.prisma, { from: q.date, to: q.date }, joinCat)) {
         if (g.members.includes(studentId) || !g.teacherId || !g.vehicleId) continue;
         const gv = vById.get(g.vehicleId); if (gv && !gearOk(gear, isAutomatic(vehicleTraits(gv.vehicleType, gv.licenseClass).auto, gv.licenseClass))) continue;   // buổi nhóm đi xe khác loại số
         const info = await this.groupSlot(this.prisma, { teacher: g.teacherId, vehicle: g.vehicleId, date: q.date, start: g.startTime, end: g.endTime }, joinCat, studentId);
-        if (info.seats > 0 && !vOff(vById.get(g.vehicleId), q.date, g.startTime, g.endTime)) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id });
+        if (info.seats > 0 && !vOff(vById.get(g.vehicleId), q.date, g.startTime, g.endTime)) groups.set(`${g.teacherId}|${g.startTime}|${g.endTime}`, { vehicle: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', seats: info.seats, sessionId: g.id, ...(rc ? { den: tinhOf(g.destination, rc) } : {}) });
+      }
+      if (rc) {
+        const cung = [...groups.values()].some((g) => g.den === denToi);
+        for (const [k, g] of groups) if (g.den !== denToi) { if (!cung && g.den === rc.diemDenMacDinh) g.lech = true; else groups.delete(k); }
       }
     }
     const teachIssues = (t: any, start: string, end: string): string[] => {
@@ -248,7 +257,7 @@ export class BookingService {
           const rowsNoGroup = rows.filter((x) => x.id !== grp.sessionId);
           if (!sessionConflicts({ ...base, teacherId: null, vehicleId: null }, rowsNoGroup, ctx).length) {
             cell.ok = true; cell.vehicle = grp.vehicle; cell.vehicle_name = `${grp.plate} · ghép nhóm, còn ${grp.seats} chỗ`; cell.night = false; cell.group = true; cell.seats = grp.seats;
-            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: grp.vehicle, vehicle_name: cell.vehicle_name, date: q.date, start, end, night: false, group: true });
+            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: grp.vehicle, vehicle_name: cell.vehicle_name, date: q.date, start, end, night: false, group: true, ...(rc ? { diem_den: grp.den, lech_diem_den: !!grp.lech } : {}) });
             row.cells[t.id] = cell; continue;
           }
         }
@@ -261,7 +270,7 @@ export class BookingService {
           for (const v of vehicles) if (!(q.blocks && taken.has(v.id)) && !vOff(v, q.date, start, end) && !sessionConflicts({ ...base, vehicleId: v.id }, rows, ctx).length) {
             const night = nightFraction(start, end) > 0;
             cell.ok = true; cell.reason = ''; cell.vehicle = v.id; cell.vehicle_name = v.plateNumber; cell.night = night;
-            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night }); taken.add(v.id); break;
+            out.slots.push({ teacher: t.id, teacher_name: t.fullName, vehicle: v.id, vehicle_name: v.plateNumber, date: q.date, start, end, night, ...(rc ? { diem_den: denToi, lech_diem_den: false } : {}) }); taken.add(v.id); break;
           }
         }
         row.cells[t.id] = cell;
@@ -438,6 +447,7 @@ export class BookingService {
       } else if (p.kind === 'book') {
         const v = await this.sessions.validate(tx, u, { classId: p.lop_id ?? st!.classId, teacherId: slot.teacher, vehicleId: slot.vehicle, date: slot.date, startTime: slot.start, endTime: slot.end, type: 'Thực hành', category: p.hang_muc, content: p.noi_dung, studentId: r.studentId, requestId: id });
         sessionId = (await tx.session.create({ data: { ...v.data, participants: { create: v.participants } } })).id;
+        if (p.hang_muc === DAT) await ganDiemDen(tx, { ids: [sessionId] });   // điểm đến theo tỉnh nơi ở của học viên
       } else {
         const cur = await tx.session.findUnique({ where: { id: srcId } });
         if (!cur || (await tx.attendance.count({ where: { sessionId: srcId } }))) return infeasible(['Lịch gốc đã thay đổi hoặc đã diễn ra sau khi gửi đề nghị.']);
@@ -456,7 +466,7 @@ export class BookingService {
     else if (result.kind === 'next') { const to = nextReviewer(p, result.next); await this.notify.send(to.role, to.id, 'request', 'Đề nghị đặt/đổi giờ học chờ duyệt', label, `bk-${id}-${result.next}`); }
     else if (result.kind === 'infeasible') await this.notify.send('hoc_vien', r.studentId, 'request', 'Không thể xếp giờ học đã chọn', `Khung giờ không còn khả dụng (${result.errors.join(' ')}). Bạn có thể chọn khung giờ khác.`, `bk-${id}-infeasible`);
     else { if (!(p as any).zalo) await this.notify.send('hoc_vien', r.studentId, 'schedule', 'Giờ học đã được xếp', 'Lịch chính thức: ' + label, `bk-${id}-done-hv`);   // đặt qua Zalo: n8n đã nhắn kết quả, không gửi lặp
-      await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', label, `bk-${id}-done-gv`); }
+      await this.notify.send('giao_vien', p.to.giao_vien_id, 'request', 'Có buổi thực hành mới', [label, await datChoThay(this.prisma, (result as any).sessionId).catch(() => '')].filter(Boolean).join('. '), `bk-${id}-done-gv`); }
     if (result.kind === 'done') for (const sid of result.datMates) await this.notify.send('hoc_vien', sid, 'schedule', 'Buổi DAT của bạn có thêm bạn học ghép', `${label}. Hai học viên chia nhau giờ chạy trong buổi.`, `bk-${id}-ghep-${sid}`).catch(() => false);
     if (result.kind === 'done') kickSheetSync();   // buổi mới thành chính thức → ghi sang Google Sheet (nếu đã bật)
     if (result.kind === 'done') { const s = await this.prisma.session.findUnique({ where: { id: (result as any).sessionId } }); if (s) emitLich({ suKien: p.kind === 'move' ? 'doi' : 'dang_ky', studentIds: [r.studentId], nguon: (p as any).zalo ? 'zalo' : (p as any).auto ? 'link' : 'nhan_vien', moi: snapOf(s), ...(moveCu ? { cu: moveCu } : {}) }); }   // tin xác nhận (nếu bật)

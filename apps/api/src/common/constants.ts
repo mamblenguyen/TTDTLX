@@ -18,7 +18,7 @@ export const STUDENT_STATUSES = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã
 export const ACTIVE_FOR_TRAINING = ['Đang học', 'Chờ thi'];
 export const INACTIVE_STATUSES = ['Bảo lưu', 'Nghỉ', 'Lưu trữ'];
 /** Trang/module mà người Sắp lịch được vào (mặc định chặn, chỉ mở những mục cần dùng). */
-export const SCHEDULER_PAGES = ['dashboard', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'bao-zalo', 'viec-hom-nay', 'nhap-hoc-vien', 'duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'chay-tu-dong'];
+export const SCHEDULER_PAGES = ['dashboard', 'thong-bao', 'lich-ca-nhan', 'lich-hoc', 'hoc-vien', 'lop-hoc', 'tien-do', 'gio-day', 'dang-ky-lich', 'xin-nghi', 'lich-tong', 'bao-zalo', 'viec-hom-nay', 'nhap-hoc-vien', 'tinh-noi-o', 'duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'chay-tu-dong'];
 /** Mục Sắp lịch KHÔNG có sẵn nhưng quản trị viên cấp cao có thể cấp thêm (người xếp xe: xe, chi phí xe, bảo dưỡng, thuê xe). */
 export const SCHEDULER_EXTRA_MODULES = ['xe-tap-lai', 'chi-phi-xe', 'bao-duong-xe', 'thue-xe', 'don-thue-xe'];
 export const MODULES: Record<string, string> = {

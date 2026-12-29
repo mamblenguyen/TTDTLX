@@ -4,6 +4,8 @@
  * Km quãng đi đón do thầy báo cáo như km DAT bình thường và tính cho người đang lái (A).
  * Học viên ở văn phòng tỉnh (ô "tỉnh" có giá trị) học DAT tại nơi đăng ký và dùng luồng rước sân thô / cảm ứng / thi đã có (PickupService), không dùng luồng này.
  */
+import { noiOChoN8n, viTriDonOut } from '../common/diem-den';
+import { capNhatDiemDen } from '../sessions/diem-den.service';
 import { BadRequestException, Body, Controller, Get, HttpException, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser, OfficeOnly, Public } from '../auth/decorators';
@@ -51,6 +53,7 @@ export class GhepRuocDatService {
     const cfg = normalizeGhepRuoc(raw);
     await this.settings.set(u, GHEP_RUOC_KEY, cfg);
     await this.audit.log(u, 'config', 'ghep-ruoc-dat', 0, `Cài đặt ghép rước DAT: ${cfg.bat ? 'bật' : 'tắt'}, bán kính ${cfg.banKinhKm} km`).catch(() => undefined);
+    if (['tuKhoaTinh', 'tinhDiemDen', 'diemDenMacDinh'].some((k) => b?.[k] !== undefined)) await capNhatDiemDen(this.prisma, { tatCa: true }).catch(() => undefined);   // bảng từ khóa đổi: buổi tự gán tính lại
     return cfg;
   }
   async points(all = true): Promise<Point[]> { return this.prisma.pickupPoint.findMany({ where: all ? {} : { active: true }, orderBy: [{ active: 'desc' }, { code: 'asc' }] }) as any; }
@@ -76,7 +79,7 @@ export class GhepRuocDatService {
   private async studentOf(q: any, needZalo: boolean) {
     const hv = String(q?.hv_id ?? '').trim().toLowerCase(), id = parseHvId(hv);
     if (!id) throw err(400, 'du_lieu_sai', 'Cần hv_id hợp lệ.');
-    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, fullName: true, phone: true, status: true, province: true, licenseClass: true, ownerId: true, data: true } });
+    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, fullName: true, phone: true, status: true, province: true, licenseClass: true, ownerId: true, data: true, homeProvince: true, address: true } });
     if (!st || !testAllowsHv(await this.testEnv.get(), hvIdOf(id))) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên.');
     if (needZalo) {
       const z = String(q?.zalo_id ?? '').trim();
@@ -175,12 +178,12 @@ export class GhepRuocDatService {
     if (ngay && !isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     if (khung && !KHUNG.includes(khung)) throw err(400, 'du_lieu_sai', 'khung chỉ nhận sang, chieu hoặc toi.');
     const no = await this.notAllowed(st, cfg);
-    if (no) return { ok: true, duoc_ruoc: false, ly_do_khong: no, chuyen: [] };
+    if (no) return { ok: true, duoc_ruoc: false, ly_do_khong: no, ...noiOChoN8n(st, cfg), chuyen: [] };
     await this.syncStale(st.id);
     const chuyen = await this.trips(st, loc, { ngay: ngay || undefined, khung: khung || undefined });
     // Chưa có buổi DAT nào và chưa mở đăng ký DAT: báo lý do thay vì "không có chuyến"
-    if (!chuyen.length) { const why = await this.sanTho.n8nIneligible(st.id, DAT); if (why) return { ok: true, duoc_ruoc: false, ly_do_khong: why, chuyen: [] }; }
-    return { ok: true, duoc_ruoc: true, ly_do_khong: '', chuyen };
+    if (!chuyen.length) { const why = await this.sanTho.n8nIneligible(st.id, DAT); if (why) return { ok: true, duoc_ruoc: false, ly_do_khong: why, ...noiOChoN8n(st, cfg), chuyen: [] }; }
+    return { ok: true, duoc_ruoc: true, ly_do_khong: '', ...noiOChoN8n(st, cfg), chuyen };
   }
 
   /** R2: tạo (hoặc cập nhật) yêu cầu chờ ghép rước. */
@@ -203,14 +206,14 @@ export class GhepRuocDatService {
   async chon(b: any) {
     const st = await this.studentOf(b, true), cfg = await this.config();
     const no = await this.notAllowed(st, cfg);
-    if (no) return { ok: false, ma_loi: 'khong_duoc_chon', ly_do: no };
+    if (no) return { ok: false, ma_loi: 'khong_duoc_chon', ly_do: no, ...noiOChoN8n(st, cfg) };
     const t = parseTripCode(b?.ma_chuyen);
     if (!t) throw err(400, 'du_lieu_sai', 'ma_chuyen không hợp lệ.');
     const code = String(b?.ma_diem_don ?? t.pointCode).trim().toUpperCase();
     const point = await this.prisma.pickupPoint.findFirst({ where: { code, active: true } });
     const s = await this.prisma.session.findUnique({ where: { id: t.sessionId }, include: { participants: { select: { studentId: true, kind: true } } } });
     if (!point || !s || s.category !== DAT) return { ok: false, ma_loi: 'khong_tim_thay', ly_do: 'Không tìm thấy chuyến rước này. Quý học viên chọn lại chuyến khác nhé.' };
-    return this.assign(st, s, point, { nguon: 'hoc_vien_chon', by: 0, loc: validLatLng(b?.lat, b?.lng) });
+    return { ...(await this.assign(st, s, point, { nguon: 'hoc_vien_chon', by: 0, loc: validLatLng(b?.lat, b?.lng) })), ...noiOChoN8n(st, cfg) };
   }
 
   /**
@@ -359,13 +362,13 @@ export class GhepRuocDatService {
 
   /** Trang chi tiết học viên: nơi đăng ký, có rước hay không, luồng rước, các chuyến ghép rước DAT và các lượt rước sân thô / cảm ứng / thi. */
   async studentPanel(id: number) {
-    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, province: true, data: true } });
+    const st = await this.prisma.student.findUnique({ where: { id }, select: { id: true, province: true, data: true, homeProvince: true, address: true, pickupSpot: true, pickupLat: true, pickupLng: true, pickupSpotAt: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     await this.syncStale(id);
     const rides = await this.prisma.datRide.findMany({ where: { studentId: id }, orderBy: { id: 'desc' }, take: 30, select: { id: true, createdAt: true, viTri: true } });
     const pk = await this.prisma.pickupRequest.findMany({ where: { studentId: id }, orderBy: [{ date: 'desc' }, { id: 'desc' }], take: 30, include: { datSession: { include: { teacher: { select: { fullName: true, phone: true } }, vehicle: { select: { plateNumber: true } } } } } });
     return {
-      noi_dang_ky: needsPickup(st.province) ? String(st.province) : 'Cần Thơ', ruoc: noPickup(st.data) ? 'khong' : 'co', luong: pickupFlowLabel(st.province, st.data),
+      noi_dang_ky: needsPickup(st.province) ? String(st.province) : 'Cần Thơ', ruoc: noPickup(st.data) ? 'khong' : 'co', luong: pickupFlowLabel(st.province, st.data), ...noiOChoN8n(st, await this.config()), vi_tri_don: viTriDonOut(st),
       ghep_ruoc_dat: await Promise.all(rides.map(async (r) => ({ ma_ghep: rideCode(r.id), tao_luc: r.createdAt, vi_tri: r.viTri, ...(await this.rideOut(r.id)) }))),
       ruoc_tinh: pk.map((p) => ({ loai: PICKUP_KIND_LABEL[p.kind as keyof typeof PICKUP_KIND_LABEL] ?? p.kind, ngay: dbToDate(p.date), noi_dung: p.label, dia_chi_don: p.address ?? '', ghi_chu: p.note ?? '',
         buoi_dat: p.datSession ? { ngay: dbToDate(p.datSession.date), bat_dau: p.datSession.startTime, ket_thuc: p.datSession.endTime, giao_vien: p.datSession.teacher?.fullName ?? '', sdt_giao_vien: p.datSession.teacher?.phone ?? '', xe: p.datSession.vehicle?.plateNumber ?? '' } : null })),

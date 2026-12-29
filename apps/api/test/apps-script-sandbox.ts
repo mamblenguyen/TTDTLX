@@ -8,6 +8,7 @@ export const SECRET = 'bi-mat-thu-nghiem-123456', SSID = 'SheetIdThuNghiem123456
 export const SCRIPT_CODE = readFileSync(join(__dirname, '../../../docs/apps-script/ghi-lich-san-tho.gs'), 'utf8').replace("'DAN_MA_BI_MAT_VAO_DAY';", `'${SECRET}';`);
 
 export class FakeSheet {
+  notes: Record<string, string> = {};   // "r,c" (từ 1) → ghi chú
   constructor(public name: string, public grid: string[][], public merged: { r: number; c: number; nr: number; nc: number }[] = [], public cols = 0) {}
   getName() { return this.name; }
   getMaxRows() { return this.grid.length; }
@@ -17,6 +18,8 @@ export class FakeSheet {
     return {
       getDisplayValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => this.grid[r - 1 + i]?.[c - 1 + j] ?? '')),
       setValue: (v: string) => { this.grid[r - 1][c - 1] = v; },
+      getNotes: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => this.notes[`${r + i},${c + j}`] ?? '')),
+      setNote: (v: string) => { if (v) this.notes[`${r},${c}`] = v; else delete this.notes[`${r},${c}`]; },
       merge: () => { for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (i || j) this.grid[r - 1 + i][c - 1 + j] = ''; this.merged.push({ r, c, nr, nc }); },   // như Google: chỉ giữ ô trên-trái
       breakApart: () => { this.merged = this.merged.filter((m) => !(m.r >= r && m.r < r + nr && m.c >= c && m.c < c + nc)); },
     };

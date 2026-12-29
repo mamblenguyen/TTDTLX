@@ -20,7 +20,7 @@ export function shift(ev: { start: string; end: string }, date: string, time?: s
 export interface DatRideItem { ma_ghep: string; trang_thai: string; gio_don: string; tra_loi?: string; hoc_vien?: string; sdt?: string; diem_don: { ten: string; dia_chi: string; tinh: string; lat: number; lng: number; ghi_chu: string } | null }
 export interface CalEvent {
   id: number; date: string; start: string; end: string; type: string; class_id?: number; class_name: string; teacher_id?: number; teacher_name?: string; vehicle_id?: number; vehicle_name?: string;
-  location?: string; /** Điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định. */ destination?: string; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
+  location?: string; /** Điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định. */ destination?: string; /** Điểm đến tự gán theo tỉnh nơi ở của học viên. */ destination_auto?: boolean; /** Học viên ngoài vùng: nhân viên cần chọn điểm đến. */ can_chon_diem_den?: boolean; /** Buổi ghép có học viên tỉnh khác điểm đến. */ lech_diem_den?: boolean; content?: string; distance?: number; participants?: number[]; student_id?: number; hang?: string[]; category?: string; room?: string; revision?: string; editable?: boolean; attendance_locked?: boolean; attendance_url?: string;
   pickups?: PickupItem[]; pickup_source?: PickupItem[];
   /** Ghép rước DAT của buổi: học viên được đón (nhân viên / thầy thấy tên, SĐT; học viên chỉ thấy lượt của mình). */
   dat_rides?: DatRideItem[];   // thông tin rước: buổi DAT (học viên phải đón) / buổi sân thô, cảm ứng (học viên cần rước)
