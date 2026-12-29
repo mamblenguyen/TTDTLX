@@ -36,7 +36,8 @@ export class TinLamMoiService {
     const today = nowVN().date, out: QueueItem[] = []; let theoryMsg: { title: string; message: string } | null | undefined, theoryDone = false;
     for (const x of items) {
       let it: QueueItem = { ...x, title: cleanTinText(x.title), message: cleanTinText(x.message) };
-      if (st && (x.type === 'debt' || x.type === 'installment')) {
+      // Chỉ tin học phí do hệ thống tạo (khóa debt-… / installment-…); tin nhập tay hoặc tin khác giữ nguyên
+      if (st && ((x.type === 'debt' && /^debt-/.test(x.key)) || (x.type === 'installment' && /^installment-/.test(x.key)))) {
         const total = Number(st.tuitionTotal), p = await paidNow(), rows = scheduleBalance(Array.isArray(st.feeSchedule) ? (st.feeSchedule as any) : [], p, today), manual = /^debt-manual-/.test(x.key);
         if (x.type === 'debt') {
           if (total <= p) continue;                                          // đã đóng đủ
