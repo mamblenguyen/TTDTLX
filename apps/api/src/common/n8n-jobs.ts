@@ -14,6 +14,7 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   xac_nhan_lich: false,
   san_tho_chua_diem_danh: false,
   ghep_ruoc: false, cho_ghep_ruoc_qua_han: false,
+  ho_so_moi: false, thong_bao_khoa: false,
 };
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
@@ -26,6 +27,8 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
   xac_nhan_lich: 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)',
   san_tho_chua_diem_danh: 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh (khi bật "Sân thô cần điểm danh")',
   ghep_ruoc: 'Báo học viên đã xếp / sửa / hủy chuyến rước DAT (webhook W1, gửi ngay)', cho_ghep_ruoc_qua_han: 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn',
+  thong_bao_khoa: 'Tin khai giảng khóa: ngày lý thuyết online, ngày chạy DAT, tháng thi, link + tài khoản học treo giờ (nhân viên bấm gửi ở trang Lớp học)',
+  ho_so_moi: 'Chào học viên mới + mời quan tâm OA + mời chọn hình thức lý thuyết (gửi ngay khi tạo hồ sơ, webhook)',
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
@@ -46,10 +49,10 @@ export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
   moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
   moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
   du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
-  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa',
+  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa', ho_so_moi: 'oa_zbs', thong_bao_khoa: 'oa_zbs',
 };
 /** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
-export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
+export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
 export const normalizeKenhGui = (raw: unknown): Record<string, KenhGui> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, KenhGui> = {};
   for (const [k, d] of Object.entries(KENH_GUI_DEFAULT)) out[k] = (KENH_GUI_VALUES as readonly string[]).includes(r[k]) ? r[k] : d;
@@ -77,11 +80,11 @@ export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
 };
 
 /** Tin xác nhận đăng ký / đổi / hủy: công tắc con theo sự kiện và địa chỉ webhook n8n (trống = chỉ đưa vào API 1 lúc 8h05). */
-export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string }
-export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '' };
+export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string }
+export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' };
 export const normalizeXacNhanLich = (raw: unknown): XacNhanLichCfg => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = XAC_NHAN_LICH_DEFAULT, on = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 'true');
-  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300) };
+  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300) };
 };
 
 export const N8N_RULES = {
@@ -154,7 +157,13 @@ export const XAC_NHAN_JOB = 'xac_nhan_lich' as const;
 export const SAN_THO_DD_JOB = 'san_tho_chua_diem_danh' as const;
 /** Ghép rước DAT: tin W1 cho học viên (đi qua webhook, hết cách thì vào API 1) và việc nhóm 'chờ ghép rước quá hạn'. */
 export const GHEP_RUOC_JOBS = ['ghep_ruoc', 'cho_ghep_ruoc_qua_han'] as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
+/** Học viên vừa được tạo hồ sơ: gọi webhook n8n ngay (chào + mời quan tâm OA + mời lý thuyết). Mã việc: ho_so_moi:<hv_id>:1. */
+export const HO_SO_MOI_JOB = 'ho_so_moi' as const;
+/** Tin khai giảng của khóa (lớp): nhân viên bấm gửi ở trang Lớp học, mỗi học viên trong lớp một việc cho mỗi đợt. Mã việc: thong_bao_khoa:<hv_id>:<id lớp>-<đợt>. */
+export const THONG_BAO_KHOA_JOB = 'thong_bao_khoa' as const;
+/** Giá trị cột su_kien (bảng xac_nhan_lich) của tin khai giảng gửi qua webhook. */
+export const KHAI_GIANG_SU_KIEN = 'khai_giang' as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
 export const NOTICE_SKIP_TYPES = ['reminder'];
 

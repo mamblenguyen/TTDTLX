@@ -3,3 +3,13 @@ export interface RegistrationEvent { token: string; studentId: number; /** Hạn
 let handler: ((e: RegistrationEvent) => void) | null = null;
 export const onRegistration = (fn: ((e: RegistrationEvent) => void) | null) => { handler = fn; };
 export const emitRegistration = (e: RegistrationEvent) => { try { handler?.(e); } catch { /* không để lỗi bên nhận ảnh hưởng đăng ký */ } };
+
+/** Hồ sơ học viên vừa được tạo mới (chỉ khi tạo, không phải khi sửa). */
+let hsmHandler: ((studentId: number) => void) | null = null;
+export const onHoSoMoi = (fn: ((studentId: number) => void) | null) => { hsmHandler = fn; };
+export const emitHoSoMoi = (studentId: number) => { try { hsmHandler?.(studentId); } catch { /* không để lỗi bên nhận ảnh hưởng việc tạo hồ sơ */ } };
+
+/** Nhân viên vừa bấm "Gửi tin khai giảng" của một lớp (mã lớp). */
+let kgHandler: ((classId: number) => void) | null = null;
+export const onKhaiGiang = (fn: ((classId: number) => void) | null) => { kgHandler = fn; };
+export const emitKhaiGiang = (classId: number) => { try { kgHandler?.(classId); } catch { /* không để lỗi bên nhận ảnh hưởng thao tác */ } };

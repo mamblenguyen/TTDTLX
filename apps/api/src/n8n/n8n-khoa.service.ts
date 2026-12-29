@@ -1,0 +1,67 @@
+import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { SettingsService } from '../common/settings.service';
+import { TestEnvService } from '../common/test-env.service';
+import { testAllowsHv } from '../common/test-env';
+import { INACTIVE_STATUSES } from '../common/constants';
+import { hangLabel, hvIdOf } from '../common/n8n-api';
+import { khoaOf, khoaTinNhan } from '../common/khoa-info';
+import { KHAI_GIANG_SU_KIEN, THONG_BAO_KHOA_JOB, normalizeN8nRules, normalizeTkConfig, tkActiveLink } from '../common/n8n-jobs';
+import { SCHOOLS_KEY, normalizeSchools, schoolOf, treoGioLink } from '../common/schools';
+import { onKhaiGiang } from '../common/hook-bus';
+import { N8nXacNhanService } from './n8n-xac-nhan.service';
+
+/**
+ * Tin khai giảng của khóa (loại `thong_bao_khoa`): mỗi học viên đang học trong lớp một việc cho mỗi đợt nhân viên đã bấm gửi.
+ * Có địa chỉ webhook khóa thì gửi NGAY (thử lại 3 lần, hết cách vào API 1); không thì chỉ vào API 1.
+ */
+@Injectable()
+export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShutdown {
+  private log = new Logger('TinKhaiGiang');
+  constructor(private prisma: PrismaService, private settings: SettingsService, private testEnv: TestEnvService, private xacNhan: N8nXacNhanService) {}
+  onApplicationBootstrap() { onKhaiGiang((id) => void this.sendNow(id).catch((e) => this.log.warn(`Gửi tin khai giảng lỗi: ${String(e?.message ?? e).slice(0, 120)}`))); }
+  onApplicationShutdown() { onKhaiGiang(null); }
+
+  /** Việc của các lớp đã bấm gửi; `onlyClass` giới hạn một lớp. Việc đã báo xong (API 2) hoặc đang / đã gửi qua webhook thì không trả. */
+  async jobs(zaloBy: Map<number, string>, onlyClass = 0): Promise<any[]> {
+    const classes = (await this.prisma.class.findMany({ where: { status: 'Đang mở', ...(onlyClass ? { id: onlyClass } : {}) }, select: { id: true, name: true, data: true } })).map((c) => ({ id: c.id, name: c.name, k: khoaOf(c.data) })).filter((c) => c.k.dot > 0);
+    if (!classes.length) return [];
+    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), tk = normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null));
+    const students = await this.prisma.student.findMany({ where: { classId: { in: classes.map((c) => c.id) }, status: { notIn: INACTIVE_STATUSES } }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, classId: true, data: true }, orderBy: { id: 'asc' } });
+    const byClass = new Map(classes.map((c) => [c.id, c])), code = (s: (typeof students)[number]) => { const c = byClass.get(s.classId!)!; return `${THONG_BAO_KHOA_JOB}:${hvIdOf(s.id)}:${c.id}-${c.k.dot}`; };
+    const codes = students.map(code), done = new Set<string>();
+    if (codes.length) {
+      for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: THONG_BAO_KHOA_JOB, jobCode: { in: codes } }, select: { jobCode: true } })) done.add(j.jobCode);
+      for (const r of await this.prisma.xacNhanLich.findMany({ where: { maViec: { in: codes }, status: { in: ['cho', 'da_gui', 'xong'] } }, select: { maViec: true } })) done.add(r.maViec);
+    }
+    const out: any[] = [];
+    for (const s of students) {
+      const c = byClass.get(s.classId!)!, ma = code(s); if (done.has(ma)) continue;
+      const classSchool = c.k.truongId ? schools.find((x) => x.id === c.k.truongId) ?? null : null;
+      // Trường của khóa (nếu chọn và có link) được ưu tiên; không thì trường đã chọn trên hồ sơ; không thì link chung đang dùng.
+      const own = treoGioLink(schools, s.data, tkActiveLink(tk)), school = classSchool?.link ? classSchool : own.school ?? schoolOf(schools, s.data), link = classSchool?.link ? classSchool.link : own.link;
+      const tin = khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong: school?.name ?? '', link, tenDangNhap: s.cccd ?? '', matKhau: tk.matKhau });
+      out.push({ ma_viec: ma, loai: THONG_BAO_KHOA_JOB, doi_tuong: 'hoc_vien', hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt: s.phone ?? '', zalo_id: zaloBy.get(s.id) ?? '', hang: hangLabel(s.licenseClass, undefined), lan: c.k.dot,
+        du_lieu: { khoa: c.name, ngay_ly_thuyet_online: c.k.ltOnline, ngay_chay_dat: c.k.datTu, thang_thi: c.k.thiThang, ghi_chu: c.k.ghiChu, truong: school?.name ?? '', link, ten_dang_nhap: s.cccd ?? '', mat_khau: tk.matKhau, tin_nhan: tin } });
+    }
+    return out;
+  }
+
+  /** Gửi ngay qua webhook (khi loại tin bật và đã nhập địa chỉ webhook khóa). Trả số việc đã đưa vào hàng gửi. */
+  async sendNow(classId: number): Promise<number> {
+    const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null));
+    if (!rules.loaiBat[THONG_BAO_KHOA_JOB] || !rules.xacNhanLich.webhookKhoa) return 0;
+    const zaloBy = new Map<number, string>();
+    for (const z of await this.prisma.zaloContact.findMany({ where: { studentId: { gt: 0 }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } })) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
+    const env = await this.testEnv.get(); let n = 0;
+    for (const j of await this.jobs(zaloBy, classId)) {
+      if (!testAllowsHv(env, j.hv_id)) continue;
+      const sid = parseInt(String(j.hv_id), 36), thu = (await this.prisma.student.findUnique({ where: { id: sid }, select: { data: true } }))?.data as any;
+      const payload = { request_id: `kg-${j.ma_viec}`, su_kien: KHAI_GIANG_SU_KIEN, job_id: j.ma_viec, kenh_gui: rules.kenhGui[THONG_BAO_KHOA_JOB] ?? 'oa_zbs', ho_so_thu: thu?.hoSoThu === true, ...j };
+      const row = await this.prisma.xacNhanLich.upsert({ where: { maViec: j.ma_viec }, create: { maViec: j.ma_viec, studentId: sid, suKien: KHAI_GIANG_SU_KIEN, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt: new Date() }, update: {} });
+      if (row.status !== 'cho') continue;
+      await this.xacNhan.send(row.id); n++;
+    }
+    return n;
+  }
+}

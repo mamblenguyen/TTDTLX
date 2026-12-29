@@ -11,6 +11,7 @@ import { INACTIVE_STATUSES, LICENSE_CLASSES, STUDENT_STATUSES } from '../common/
 import { hashPassword } from '../auth/auth.service';
 import { paidAmount, studentChanges, studentFingerprint } from '../common/student-rules';
 import { withNamedLock } from '../common/lock';
+import { emitHoSoMoi } from '../common/hook-bus';
 
 const APPROVAL = ['Đã duyệt hồ sơ', 'Đang học'];
 
@@ -152,12 +153,14 @@ export class StudentsService {
   async create(u: AuthUser, body: any) {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền thêm học viên.');
     const d = await this.build(u, body, null);
+    if (body.hoSoThu === true) d.data = { ...(d.data && typeof d.data === 'object' ? d.data : {}), hoSoThu: true };   // tạo thẳng hồ sơ thử
     const code = str(body.profileCode, 100);
     if (code && (await this.prisma.student.count({ where: { profileCode: code } }))) throw new BadRequestException('Mã hồ sơ đã tồn tại.');
     const created = await this.prisma.student.create({ data: { ...d, profileCode: code, status: d.status ?? 'Mới tiếp nhận', intakeDate: d.intakeDate ?? dateOrNull(nowVN().date) } });
     if (!code) await this.prisma.student.update({ where: { id: created.id }, data: { profileCode: 'HV-' + String(created.id).padStart(6, '0') } });
     if (body.username && body.password) await this.createAccount(created.id, String(body.username), String(body.password));
     await this.audit.log(u, 'create', 'hoc-vien', created.id, created.fullName);
+    emitHoSoMoi(created.id);   // báo n8n ngay (chạy nền, chỉ khi tạo mới)
     return this.get(u, created.id);
   }
 

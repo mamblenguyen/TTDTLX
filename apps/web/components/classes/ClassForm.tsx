@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
-import { saveClassAction } from '@/app/admin/(shell)/lop-hoc/actions';
+import { saveClassAction, sendKhoaNoticeAction } from '@/app/admin/(shell)/lop-hoc/actions';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -72,6 +72,20 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               <Field label="Ngày khai giảng *" type="date" name="ngay_khai_giang" value={start} required onChange={(e) => { setStart(e.target.value); suggest(e.target.value); }} />
             </div>
             <TeacherPicker data={data} license={license} start={start} />
+            <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open>
+              <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin khóa (dùng cho tin khai giảng)</summary>
+              <p className="mb-3 mt-0 text-xs text-slate-500">Cả lớp dùng chung các mốc này. Học viên trong lớp nhận link học treo giờ của trường được chọn, không cần chọn trường từng hồ sơ.</p>
+              <div className="mb-4"><label htmlFor="khoa_truong_id" className={label}>Trường đào tạo của khóa</label>
+                <select id="khoa_truong_id" name="khoa_truong_id" defaultValue={String(data.khoa.truongId || '')} className={select}>
+                  <option value="">— Theo trường của từng hồ sơ —</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
+                </select></div>
+              <div className="grid gap-x-4 sm:grid-cols-3">
+                <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
+                <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
+                <Field label="Dự kiến thi tháng" type="month" name="khoa_thi_thang" defaultValue={data.khoa.thiThang} />
+              </div>
+              <Field label="Ghi chú gửi kèm tin (không bắt buộc)" name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Đăng ký thi tháng 4, thi tốt nghiệp" />
+            </details>
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!id}>
               <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin thêm của lớp</summary>
               <div className="grid gap-x-4 sm:grid-cols-2">
@@ -90,8 +104,18 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               </div>
             </details>
           </fieldset>
-          {data.canAssign ? <StudentAssigner data={data} license={license} courseId={Number(courseId) || 0} /> : null}
+          {data.canAssign ? <div className="min-w-0"><StudentAssigner data={data} license={license} courseId={Number(courseId) || 0} classId={id} />{id ? <ImportList classId={id} /> : null}</div> : null}
         </div>
+        {id && data.canAssign ? (
+          <div className="mt-5 rounded-[10px] border border-slate-200 bg-white p-4">
+            <h3 className="mb-1 mt-0 text-sm font-bold text-slate-800">Tin khai giảng cho học viên của lớp</h3>
+            <p className="mb-3 mt-0 text-xs text-slate-500">
+              {data.khoa.dot ? `Đã gửi đợt ${data.khoa.dot}${data.khoa.guiLuc ? ` lúc ${new Date(data.khoa.guiLuc).toLocaleString('vi-VN')}` : ''}. ` : 'Chưa gửi lần nào. '}
+              Bấm Lưu lớp trước nếu vừa sửa thông tin khóa. Mỗi lần bấm tạo một đợt mới: mọi học viên đang học trong lớp nhận lại tin (ngày lý thuyết online, ngày chạy DAT, tháng thi, link và tài khoản học treo giờ). Cần bật loại tin "Tin khai giảng khóa" ở Mốc nhắc việc cho n8n; có nhập địa chỉ webhook khai giảng thì tin gửi ngay, không thì n8n nhận ở lần lấy việc kế tiếp.
+            </p>
+            <Button type="submit" variant="secondary" formAction={sendKhoaNoticeAction.bind(null, id)} onClick={(e) => { if (!window.confirm('Gửi tin khai giảng cho tất cả học viên đang học trong lớp này?')) e.preventDefault(); }}>Gửi tin khai giảng</Button>
+          </div>
+        ) : null}
         <div className="mt-5 flex flex-wrap gap-2.5"><Submit /><LinkButton href={adminUrl('lop-hoc')}>Hủy</LinkButton></div>
       </form>
     </Card>
@@ -138,7 +162,16 @@ function TeacherPicker({ data, license, start }: { data: ClassFormData; license:
   );
 }
 
-function StudentAssigner({ data, license, courseId }: { data: ClassFormData; license: string; courseId: number }) {
+function StudentAssigner({ data, license, courseId, classId }: { data: ClassFormData; license: string; courseId: number; classId: number }) {
+  const [over, setOver] = useState<Record<number, { nhan: string[]; uuTien: boolean }>>({});
+  const tags = (s: ClassCandidate) => over[s.id] ?? { nhan: s.nhan, uuTien: s.uuTien };
+  const editTags = async (s: ClassCandidate) => {
+    const cur = tags(s), v = window.prompt(`Nhãn của ${s.name} (cách nhau dấu phẩy, ví dụ TD, VT, COL). Thêm chữ "ưu tiên" để đánh dấu ưu tiên:`, [...(cur.uuTien ? ['ưu tiên'] : []), ...cur.nhan].join(', '));
+    if (v === null) return;
+    const parts = v.split(/[,;]/).map((x) => x.trim()).filter(Boolean), uu = parts.some((x) => /^(ưu tiên|uu tien)$/i.test(x));
+    const r = await fetch(`/api/class-form/${classId}/nhan-hoc-vien`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ studentId: s.id, nhan: parts.filter((x) => !/^(ưu tiên|uu tien)$/i.test(x)).join(','), uuTien: uu }) });
+    if (r.ok) { const j = await r.json(); setOver((o) => ({ ...o, [s.id]: { nhan: j.nhan, uuTien: j.uuTien } })); } else window.alert('Chưa lưu được nhãn. Hãy thử lại.');
+  };
   const [picked, setPicked] = useState<Set<number>>(new Set()), [removed, setRemoved] = useState<Set<number>>(new Set());
   const [branch, setBranch] = useState('all'), [owner, setOwner] = useState(data.defaultOwner ? String(data.defaultOwner) : 'all'), [q, setQ] = useState(''), [limit, setLimit] = useState(STEP);
   const bnames = useMemo(() => new Map(data.branchOptions.map((b) => [b.id, b.name])), [data]);
@@ -173,6 +206,9 @@ function StudentAssigner({ data, license, courseId }: { data: ClassFormData; lic
             {s.phone ? <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600" title="Số điện thoại">{s.phone}</span> : null}
             {s.cccd ? <span className="rounded bg-slate-100 px-1.5 text-xs text-slate-600" title="Số CCCD">{s.cccd}</span> : null}
             {bnames.get(s.branch) ? <span className="rounded bg-blue-50 px-1.5 text-xs text-blue-800" title="Chi nhánh">{bnames.get(s.branch)}</span> : null}
+            {tags(s).uuTien ? <span className="rounded bg-amber-100 px-1.5 text-xs font-bold text-amber-800">Ưu tiên</span> : null}
+            {tags(s).nhan.map((t) => <span key={t} className="rounded bg-violet-50 px-1.5 text-xs text-violet-800">{t}</span>)}
+            {s.inClass && classId ? <button type="button" onClick={() => editTags(s)} className="text-xs text-brand underline">Nhãn</button> : null}
             {s.inClass ? <em className="text-xs text-slate-500">{s.locked ? '(đã trong lớp, đã có điểm danh nên không gỡ được)' : '(đang trong lớp, bỏ tick rồi Lưu để gỡ)'}</em> : null}
           </label>
         ))}
@@ -188,5 +224,46 @@ function StudentAssigner({ data, license, courseId }: { data: ClassFormData; lic
       </div>
       <p className="mb-0 mt-1.5 text-xs text-slate-500">Chỉ hiện học viên cùng hạng, cùng khóa (hoặc chưa chọn khóa) và chưa có lớp. Chi nhánh và người sắp lịch chỉ để lọc cho dễ tìm.</p>
     </div>
+  );
+}
+
+const TRANG_THAI: Record<string, [string, string]> = {
+  xep_moi: ['Sẽ xếp vào lớp', 'text-green-700'], da_trong_lop: ['Đã trong lớp', 'text-slate-600'], khong_thay: ['Không tìm thấy hồ sơ', 'text-red-700'], nhieu: ['Trùng nhiều hồ sơ', 'text-red-700'],
+  lop_khac: ['Đang ở lớp khác', 'text-red-700'], sai_hang: ['Khác hạng của lớp', 'text-red-700'], sai_khoa_hoc: ['Khác khóa học của lớp', 'text-red-700'], trung: ['Trùng dòng khác', 'text-amber-700'],
+};
+interface NhapKetQua { items: { dong: number; ten: string; trangThai: string; hoSo: string; uuTien: boolean; nhan: string[] }[]; tongKet: { xepMoi: number; daTrongLop: number; khongXep: number }; applied: boolean; message: string }
+
+/** Dán danh sách từ Excel / Google Sheet: khớp hồ sơ (CCCD, SĐT, họ tên + ngày sinh), xem trước rồi xếp cả nhóm vào lớp, ghi nhãn và ưu tiên. */
+function ImportList({ classId }: { classId: number }) {
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [res, setRes] = useState<NhapKetQua | null>(null), [err, setErr] = useState('');
+  const run = async (apply: boolean) => {
+    setBusy(true); setErr('');
+    try {
+      const r = await fetch(`/api/class-form/${classId}/nhap-danh-sach`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, apply }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setErr(j?.message || 'Chưa thực hiện được. Hãy kiểm tra lại nội dung dán.'); setRes(null); } else setRes(j);
+    } catch { setErr('Không kết nối được máy chủ. Hãy thử lại.'); } finally { setBusy(false); }
+  };
+  return (
+    <details className="mt-5 rounded-[10px] border border-slate-200 bg-slate-50 px-4">
+      <summary className="cursor-pointer py-3.5 font-bold text-brand">Nhập danh sách học viên từ Excel</summary>
+      <p className="mb-2 mt-0 text-xs text-slate-500">Copy các dòng trong Excel / Google Sheet (cột họ tên, ngày sinh; cột ghi chú như TD, VT, BT, COL, LẬP; chữ "ưu tiên" thì đánh dấu ưu tiên) rồi dán vào đây. Hệ thống khớp với hồ sơ có sẵn theo CCCD, SĐT, hoặc họ tên + ngày sinh. Bấm Kiểm tra để xem trước, chưa ghi gì.</p>
+      <textarea value={text} onChange={(e) => { setText(e.target.value); setRes(null); }} rows={8} placeholder={'1\tBùi Thanh Sương\t11/11/1997\tTD\n2\tLý Minh Phát\t22/11/2006\tTD\tưu tiên'} aria-label="Danh sách học viên dán từ Excel" className="w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-[13px]" />
+      <div className="my-2 flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" disabled={busy || !text.trim()} onClick={() => run(false)}>Kiểm tra</Button>
+        <Button size="sm" disabled={busy || !res || res.applied || !res.items.length} onClick={() => run(true)}>{res && !res.applied ? `Xếp ${res.tongKet.xepMoi} học viên vào lớp` : 'Xếp vào lớp'}</Button>
+        {res?.applied ? <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>Tải lại danh sách lớp</Button> : null}
+      </div>
+      {err ? <p role="alert" className="my-1 text-[13px] text-red-700">{err}</p> : null}
+      {res ? (
+        <div className="pb-3">
+          <p role="status" className="my-1 text-[13px] font-bold text-slate-700">{res.message}</p>
+          <div className="max-h-[320px] overflow-auto rounded-lg border border-slate-200 bg-white">
+            <table className="w-full text-left text-[13px]"><thead className="sticky top-0 bg-slate-100"><tr><th className="px-2 py-1">Dòng</th><th className="px-2 py-1">Họ tên trong danh sách</th><th className="px-2 py-1">Kết quả</th><th className="px-2 py-1">Nhãn</th></tr></thead>
+              <tbody>{res.items.map((x) => { const [t, c] = TRANG_THAI[x.trangThai] ?? [x.trangThai, '']; return <tr key={x.dong} className="border-t border-slate-100"><td className="px-2 py-1">{x.dong}</td><td className="px-2 py-1">{x.ten}{x.hoSo && x.hoSo !== x.ten ? <small className="text-slate-500"> → {x.hoSo}</small> : null}</td><td className={`px-2 py-1 font-semibold ${c}`}>{t}</td><td className="px-2 py-1">{x.uuTien ? 'Ưu tiên ' : ''}{x.nhan.join(', ')}</td></tr>; })}</tbody></table>
+          </div>
+        </div>
+      ) : null}
+    </details>
   );
 }

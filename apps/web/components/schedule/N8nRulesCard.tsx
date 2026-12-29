@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
 interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; xacNhanLich?: XacNhan; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
-interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string }
-const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '' };
+interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; webhookHoSoMoi: string; webhookKhoa: string }
+const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' };
 interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
 const TH0: TuHuy = { bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
 const TH_LOAI: [string, string][] = [['dat', 'DAT'], ['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['cam_ung', 'Cảm ứng']];
@@ -42,6 +42,8 @@ const LOAI: [string, string, string][] = [
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
   ['xac_nhan_lich', 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)', 'Mới. Gửi ngay qua webhook khi học viên chọn, đổi hoặc hủy buổi; cấu hình ở khối bên dưới.'],
+  ['ho_so_moi', 'Chào học viên mới + mời quan tâm OA + mời lý thuyết (gửi ngay khi tạo hồ sơ)', 'Mới. Chỉ hạng có học lý thuyết theo lịch; cấu hình webhook riêng ở khối bên dưới.'],
+  ['thong_bao_khoa', 'Tin khai giảng khóa (ngày lý thuyết online, chạy DAT, tháng thi, link + tài khoản treo giờ)', 'Mới. Nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học; n8n lấy việc ở API 1.'],
   ['ghep_ruoc', 'Báo học viên khi xếp / sửa / hủy rước (gửi ngay)', 'Mới. Cả trang Ghép rước DAT và Chờ xếp rước; cùng webhook với tin xác nhận lịch. Bật thêm dòng nhắc ngày đón trong API buổi học.'],
   ['san_tho_chua_diem_danh', 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh', 'Chỉ khi bật "Sân thô cần điểm danh" (Cài đặt sân thô).'],
   ['cho_ghep_ruoc_qua_han', 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn', 'Mới. Số giờ chờ cài ở Ghép rước DAT → Cài đặt.'],
@@ -51,7 +53,7 @@ const LOAI: [string, string, string][] = [
 const KENH: Record<string, [string, string][]> = {
   moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_sa_hinh: [['moi_sa_hinh', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_cam_ung: [['moi_cam_ung', '']], moi_dat: [['moi_dat', '']],
   bo_sung_ho_so: [['bo_sung_ho_so', '']], kham_suc_khoe_het_han: [['kham_suc_khoe_het_han', '']], thong_bao: [['thong_bao_tien_do', 'Tin tiến độ'], ['thong_bao_khac', 'Tin khác']],
-  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']],
+  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']], ho_so_moi: [['ho_so_moi', '']], thong_bao_khoa: [['thong_bao_khoa', '']],
 };
 const KENH_OPT: [string, string][] = [['oa_zbs', 'OA + ZBS (tốn phí)'], ['chi_oa', 'Chỉ OA'], ['chi_oa_bo_qua', 'Chỉ OA, bỏ qua']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
@@ -101,6 +103,8 @@ export function N8nRulesCard() {
           <p className="mb-2 mt-0 text-xs text-slate-500">Khi bật loại tin "Xác nhận…" ở trên, hệ thống gọi webhook n8n NGAY khi học viên chọn, đổi hoặc hủy buổi (nhân viên đổi hoặc hủy trên web cũng gửi). Webhook lỗi 3 lần hoặc chưa nhập địa chỉ thì tin vào danh sách việc lúc 8h05 như các loại khác. Khóa gửi kèm là khóa n8n đã lưu ở "Kết nối n8n".</p>
           <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Gửi tin khi:</span>{([['dangKy', 'Đăng ký buổi'], ['doi', 'Đổi buổi'], ['huy', 'Hủy buổi']] as const).map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={xn[k]} onChange={(e) => setXn({ ...xn, [k]: e.target.checked })} className="size-4" />{l}</label>)}</div>
           <label className="block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin xác nhận (https)<input type="url" inputMode="url" value={xn.webhook} onChange={(e) => setXn({ ...xn, webhook: e.target.value })} placeholder="https://…/webhook/lich-hoc-xac-nhan" className={`${input} mt-1 font-normal`} /></label>
+          <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin hồ sơ mới (https)<input type="url" inputMode="url" value={xn.webhookHoSoMoi ?? ''} onChange={(e) => setXn({ ...xn, webhookHoSoMoi: e.target.value })} placeholder="https://…/webhook/lich-hoc-ho-so-moi" className={`${input} mt-1 font-normal`} /></label>
+          <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin khai giảng khóa (https, không bắt buộc)<input type="url" inputMode="url" value={xn.webhookKhoa ?? ''} onChange={(e) => setXn({ ...xn, webhookKhoa: e.target.value })} placeholder="https://…/webhook/lich-hoc-khai-giang" className={`${input} mt-1 font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Có địa chỉ này thì bấm "Gửi tin khai giảng" ở trang Lớp học sẽ gửi ngay; để trống thì n8n nhận ở lần lấy việc kế tiếp.</span></label>
         </fieldset>
       </div>
       <div role="tabpanel" hidden={sec !== 'moc'}>
