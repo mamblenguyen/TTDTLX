@@ -50,7 +50,7 @@ Trả lời `YEU-CAU-BE-TONG-HOP-29-12-2026` (12 mục và 5 câu hỏi), gộp 
 - **Trả lời câu hỏi 1 (giờ 18:00):** giờ trong tin cũ lấy từ cấu hình giờ bắt đầu của hình thức học (Cài đặt → Lịch lý thuyết) **tại lúc tạo tin** rồi lưu cứng vào tin; lớp online thật chạy 19:00 trên hệ thống. Cấu hình lịch sử không tra lại được từ mã, nên đây là kết luận từ cách code tạo tin. Từ nay tin được dựng lại từ buổi thật nên không còn lệch.
 
 ### 5. Không gửi dồn tin cũ
-- **Tự động:** khi tắt môi trường thử, hoặc khi thêm mã vào ô "Hồ sơ thử" lúc môi trường thử đang bật, hệ thống chuyển mọi việc "Cần báo Zalo" đang chờ (không có hoạt động sau thời điểm đó) sang **Bỏ qua** với ghi chú `Bỏ qua (tạo khi đang thử)`, và đóng các việc gửi ngay (xác nhận lịch, hồ sơ mới, khai giảng, ghép rước) chưa gửi. Đồng thời đặt mốc "bật từ" của mọi loại tin để tin tạo trước mốc không gửi bù.
+- **Tự động:** khi tắt môi trường thử, hoặc khi thêm mã vào ô "Hồ sơ thử" lúc môi trường thử **đã đang bật** (bật môi trường thử lần đầu thì không bỏ qua gì), hệ thống chuyển mọi việc "Cần báo Zalo" đang chờ (không có hoạt động sau thời điểm đó) sang **Bỏ qua** với ghi chú `Bỏ qua (tạo khi đang thử)`, và đóng các việc gửi ngay (xác nhận lịch, hồ sơ mới, khai giảng, ghép rước) chưa gửi. Đồng thời đặt mốc "bật từ" của mọi loại tin để tin tạo trước mốc không gửi bù.
 - **Thủ công:** nút "Bỏ qua tất cả việc tạo trước một ngày" ở trang Báo khách qua Zalo (chỉ quản trị), tương ứng `POST /api/test-env/bo-qua-truoc {"truoc": "yyyy-mm-dd"}` (trống = ngay bây giờ).
 - **Giới hạn:** các việc API 1 tính tại chỗ theo quy tắc (mời lý thuyết, sân thô, DAT…) không có "ngày tạo" nên không bị bỏ qua; chúng vẫn theo mốc nhắc riêng như trước.
 

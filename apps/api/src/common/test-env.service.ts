@@ -26,7 +26,7 @@ export class TestEnvService {
     await this.audit.log(u, 'config', 'cai-dat-lich-gui', 0, (env.enabled ? `Bật môi trường thử (hồ sơ: ${env.hoSo})` : 'Tắt môi trường thử') + (env.moDat ? ` · Mở DAT để thử: ${env.moDat}` : '')).catch(() => undefined);
     // Chuyển sang chạy thật (tắt môi trường thử) hoặc thêm hồ sơ vào danh sách thử: việc tạo từ trước đó không gửi dồn cho học viên
     const added = testIds(env).some((x) => !testIds(prev).includes(x));
-    if ((prev.enabled && !env.enabled) || (env.enabled && added)) await this.boQuaViecTruoc(u, Date.now(), 'Bỏ qua (tạo khi đang thử)').catch(() => undefined);
+    if (prev.enabled && (!env.enabled || added)) await this.boQuaViecTruoc(u, Date.now(), 'Bỏ qua (tạo khi đang thử)').catch(() => undefined);
     return env;
   }
 
