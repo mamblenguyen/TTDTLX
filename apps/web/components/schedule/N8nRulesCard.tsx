@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
 interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; xacNhanLich?: XacNhan; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
-interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; webhookHoSoMoi: string }
-const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '' };
+interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; webhookHoSoMoi: string; webhookKhoa: string }
+const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' };
 interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
 const TH0: TuHuy = { bat: false, loaiDuocHuy: ['dat', 'san_tho', 'sa_hinh', 'cam_ung'], huyTruocGio: 12, soLanHuy: 3, soLanDoi: 3, doiTrongNgay: 7, chiHoSo: '4t3h' };
 const TH_LOAI: [string, string][] = [['dat', 'DAT'], ['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['cam_ung', 'Cảm ứng']];
@@ -104,6 +104,7 @@ export function N8nRulesCard() {
           <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Gửi tin khi:</span>{([['dangKy', 'Đăng ký buổi'], ['doi', 'Đổi buổi'], ['huy', 'Hủy buổi']] as const).map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={xn[k]} onChange={(e) => setXn({ ...xn, [k]: e.target.checked })} className="size-4" />{l}</label>)}</div>
           <label className="block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin xác nhận (https)<input type="url" inputMode="url" value={xn.webhook} onChange={(e) => setXn({ ...xn, webhook: e.target.value })} placeholder="https://…/webhook/lich-hoc-xac-nhan" className={`${input} mt-1 font-normal`} /></label>
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin hồ sơ mới (https)<input type="url" inputMode="url" value={xn.webhookHoSoMoi ?? ''} onChange={(e) => setXn({ ...xn, webhookHoSoMoi: e.target.value })} placeholder="https://…/webhook/lich-hoc-ho-so-moi" className={`${input} mt-1 font-normal`} /></label>
+          <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin khai giảng khóa (https, không bắt buộc)<input type="url" inputMode="url" value={xn.webhookKhoa ?? ''} onChange={(e) => setXn({ ...xn, webhookKhoa: e.target.value })} placeholder="https://…/webhook/lich-hoc-khai-giang" className={`${input} mt-1 font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Có địa chỉ này thì bấm "Gửi tin khai giảng" ở trang Lớp học sẽ gửi ngay; để trống thì n8n nhận ở lần lấy việc kế tiếp.</span></label>
         </fieldset>
       </div>
       <div role="tabpanel" hidden={sec !== 'moc'}>

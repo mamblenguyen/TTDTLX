@@ -15,7 +15,8 @@ import { TheoryService } from '../sessions/theory.service';
 import { theoryLicenseOk } from '../common/theory';
 import { onHoSoMoi } from '../common/hook-bus';
 import { keysFromText, localPhone } from '../common/zalo-cs';
-import { HO_SO_MOI_JOB } from '../common/n8n-jobs';
+import { HO_SO_MOI_JOB, KHAI_GIANG_SU_KIEN } from '../common/n8n-jobs';
+import { khoaOf } from '../common/khoa-info';
 
 const TEN_LOAI: Record<string, string> = { lt_online: 'Lý thuyết online', lt_truc_tiep: 'Lý thuyết trực tiếp', san_tho: 'Sân thô', dat: 'DAT', sa_hinh: 'Sa hình', cam_ung: 'Cảm ứng' };
 const timeoutMs = () => Number(process.env.N8N_HOOK_TIMEOUT_MS) || 8000;
@@ -107,7 +108,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     if (!claim.count) return;
     const row = await this.prisma.xacNhanLich.findUnique({ where: { id } });
     if (!row) return;
-    const xn = (await this.rules()).xacNhanLich, url = row.suKien === HO_SO_MOI_JOB ? xn.webhookHoSoMoi : xn.webhook, key = await this.hook.keyForSend();
+    const xn = (await this.rules()).xacNhanLich, url = row.suKien === HO_SO_MOI_JOB ? xn.webhookHoSoMoi : row.suKien === KHAI_GIANG_SU_KIEN ? xn.webhookKhoa : xn.webhook, key = await this.hook.keyForSend();
     if (!url || !key) { await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'api1', lastError: !url ? 'chưa nhập địa chỉ webhook' : 'chưa nhập khóa' } }); return; }
     let ok = false, final = false, error = '';
     try {
@@ -126,7 +127,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
 
   /** Việc cho API 1: dòng đã hết cách gửi webhook (chưa báo qua API 2), trong 3 ngày gần nhất. */
   async api1Jobs(zaloBy: Map<number, string>, since = 0) {
-    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', suKien: { notIn: ['ghep_ruoc', HO_SO_MOI_JOB] }, createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } }), out: any[] = [];
+    const rows = await this.prisma.xacNhanLich.findMany({ where: { status: 'api1', suKien: { notIn: ['ghep_ruoc', HO_SO_MOI_JOB, KHAI_GIANG_SU_KIEN] }, createdAt: { gte: new Date(Math.max(Date.now() - 3 * 86400e3, since)) } }, orderBy: { id: 'asc' } }), out: any[] = [];
     for (const r of rows) {
       const p: any = r.payload ?? {};
       out.push({ ma_viec: r.maViec, loai: 'xac_nhan_lich', doi_tuong: 'hoc_vien', hv_id: p.hv_id, ho_ten: p.ho_ten, sdt: p.sdt ?? '', zalo_id: zaloBy.get(r.studentId) ?? p.zalo_id ?? '', hang: p.hang ?? '', lan: 1, du_lieu: { su_kien: p.su_kien, nguon: p.nguon, ...(p.buoi_moi ? { buoi_moi: p.buoi_moi } : {}), ...(p.buoi_cu ? { buoi_cu: p.buoi_cu } : {}) } });
@@ -167,8 +168,8 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     if (env.enabled && !thu && !testAllowsHv(env, hv)) return;   // môi trường thử: chỉ hồ sơ thử
     const maViec = `${HO_SO_MOI_JOB}:${hv}:1`;
     if (await this.prisma.xacNhanLich.findUnique({ where: { maViec }, select: { id: true } })) return;
-    const [cls, course, zalo] = await Promise.all([st.classId ? this.prisma.class.findUnique({ where: { id: st.classId }, select: { name: true } }) : null, st.courseId ? this.prisma.course.findUnique({ where: { id: st.courseId }, select: { title: true } }) : null, this.zaloForNew(st)]);
-    const payload = { request_id: `hsm-${hv}`, su_kien: 'ho_so_moi', job_id: maViec, ma_viec: maViec, loai: HO_SO_MOI_JOB, kenh_gui: rules.kenhGui[HO_SO_MOI_JOB] ?? 'oa_zbs', hv_id: hv, ho_ten: st.fullName, sdt, hang: hangLabel(st.licenseClass, undefined), khoa: cls?.name ?? course?.title ?? '', zalo_id: zalo, ho_so_thu: thu, tao_luc: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00' };
+    const [cls, course, zalo] = await Promise.all([st.classId ? this.prisma.class.findUnique({ where: { id: st.classId }, select: { name: true, data: true } }) : null, st.courseId ? this.prisma.course.findUnique({ where: { id: st.courseId }, select: { title: true } }) : null, this.zaloForNew(st)]);
+    const payload = { request_id: `hsm-${hv}`, su_kien: 'ho_so_moi', job_id: maViec, ma_viec: maViec, loai: HO_SO_MOI_JOB, kenh_gui: rules.kenhGui[HO_SO_MOI_JOB] ?? 'oa_zbs', hv_id: hv, ho_ten: st.fullName, sdt, hang: hangLabel(st.licenseClass, undefined), khoa: cls?.name ?? course?.title ?? '', ...(khoaOf(cls?.data).ltOnline ? { ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: khoaOf(cls?.data).ltOnline } : { ly_thuyet_theo_khoa: false }), zalo_id: zalo, ho_so_thu: thu, tao_luc: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00' };
     const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: st.id, suKien: HO_SO_MOI_JOB, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt: new Date() } });
     await this.send(row.id);
   }
