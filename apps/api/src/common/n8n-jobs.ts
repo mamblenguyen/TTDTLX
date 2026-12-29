@@ -80,11 +80,11 @@ export const normalizeTuHuyDoi = (raw: unknown): TuHuyDoi => {
 };
 
 /** Tin xác nhận đăng ký / đổi / hủy: công tắc con theo sự kiện và địa chỉ webhook n8n (trống = chỉ đưa vào API 1 lúc 8h05). */
-export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string; /** Chỉ hồ sơ tạo từ ngày này (YYYY-MM-DD) cần tin chào (loại ho_so_moi) trước các tin khác; trống = từ lúc bật loại tin. */ hoSoMoiTu: string }
-export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '', hoSoMoiTu: '' };
+export interface XacNhanLichCfg { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; /** Webhook riêng cho tin hồ sơ mới (loại ho_so_moi). */ webhookHoSoMoi: string; /** Webhook riêng cho tin khai giảng khóa (loại thong_bao_khoa); trống = chỉ đưa vào API 1. */ webhookKhoa: string; /** Chỉ hồ sơ tạo từ ngày này (YYYY-MM-DD) cần tin chào (loại ho_so_moi) trước các tin khác; trống = từ lúc bật loại tin. */ hoSoMoiTu: string; /** Giữ các việc khác chờ tin chào tối đa bấy nhiêu ngày; quá hạn mà n8n chưa báo thì thả các việc khác. */ chaoGiuNgay: number; /** Gửi kèm mật khẩu mặc định trong tin khai giảng khóa. */ guiMatKhauKhaiGiang: boolean }
+export const XAC_NHAN_LICH_DEFAULT: XacNhanLichCfg = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '', hoSoMoiTu: '', chaoGiuNgay: 3, guiMatKhauKhaiGiang: false };
 export const normalizeXacNhanLich = (raw: unknown): XacNhanLichCfg => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = XAC_NHAN_LICH_DEFAULT, on = (v: unknown, def: boolean) => (v === undefined || v === null ? def : v === true || v === 'true');
-  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300), hoSoMoiTu: /^\d{4}-\d{2}-\d{2}$/.test(String(r.hoSoMoiTu ?? '').trim()) && !Number.isNaN(Date.parse(String(r.hoSoMoiTu).trim() + 'T00:00:00Z')) ? String(r.hoSoMoiTu).trim() : '' };
+  return { dangKy: on(r.dangKy, d.dangKy), doi: on(r.doi, d.doi), huy: on(r.huy, d.huy), webhook: String(r.webhook ?? '').trim().slice(0, 300), webhookHoSoMoi: String(r.webhookHoSoMoi ?? '').trim().slice(0, 300), webhookKhoa: String(r.webhookKhoa ?? '').trim().slice(0, 300), hoSoMoiTu: /^\d{4}-\d{2}-\d{2}$/.test(String(r.hoSoMoiTu ?? '').trim()) && !Number.isNaN(Date.parse(String(r.hoSoMoiTu).trim() + 'T00:00:00Z')) ? String(r.hoSoMoiTu).trim() : '', chaoGiuNgay: clampInt(r.chaoGiuNgay, d.chaoGiuNgay, 1, 30), guiMatKhauKhaiGiang: on(r.guiMatKhauKhaiGiang, d.guiMatKhauKhaiGiang) };
 };
 
 export const N8N_RULES = {
@@ -220,6 +220,8 @@ export interface StudentFacts {
   sanThoChuaXong?: boolean;
   /** Chọn lịch theo tuần đang bật cho loại mời này: ngày mời / dừng mời đã xét ở chỗ khác (theo số tuần liên tiếp không chọn), bỏ giới hạn tổng số lần mời. */
   moiTuan?: Partial<Record<'moi_san_tho' | 'moi_dat' | 'moi_sa_hinh', boolean>>;
+  /** Ngày bắt đầu mời sân thô theo lịch lý thuyết hiện tại (sanThoMoTu); bỏ trống = buổi lý thuyết đầu + sanThoAfterTheoryDays. */
+  sanThoTu?: string | null;
   /** Tên giấy tờ bắt buộc còn thiếu (rỗng = đủ). */
   boSung?: string[];
   /** Hạn giấy khám sức khỏe nếu đã hết hạn hoặc còn trong số ngày cảnh báo; null nếu không. */
@@ -229,6 +231,8 @@ export interface StudentFacts {
   /** Học viên đã trả lời "chưa có tài khoản" và nhân viên chưa cấp: chưa hỏi tiến độ treo giờ vội. */
   tkChuaCo?: boolean;
 }
+/** Lý do n8n được báo khi bỏ qua một việc (API 2, `trang_thai: "bo_qua"`). */
+export const BO_QUA_LY_DO: Record<string, string> = { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo', zbs_loi: 'Gửi ZBS lỗi' };
 export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk: string }>>;
 
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -253,7 +257,7 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
   if (bat('bo_sung_ho_so') && f.boSung?.length) { const j = ask('bo_sung_ho_so'); if (j) return j; }
   if (bat('kham_suc_khoe_het_han') && f.khamHan) { const j = ask('kham_suc_khoe_het_han'); if (j) return j; }
   if (bat('moi_ly_thuyet') && f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) { const j = ask('moi_ly_thuyet'); if (j) return j; }
-  if (bat('moi_san_tho') && f.hasTheory && f.theoryStart && daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) { const j = ask('moi_san_tho'); if (j) return j; }
+  if (bat('moi_san_tho') && f.hasTheory && f.theoryStart && (f.sanThoTu ? today >= f.sanThoTu : daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays) && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) { const j = ask('moi_san_tho'); if (j) return j; }
   if (bat('moi_sa_hinh') && !f.sanThoChuaXong && f.saHinh && f.saHinh.open && f.saHinh.daHoc + f.saHinh.daXep < f.saHinh.can) { /* sa hình chỉ mời khi đã xong sân thô */ const j = ask('moi_sa_hinh'); if (j) return j; }
   if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };   // sau mời sân thô và sa hình: cùng ngày thì các việc đó trước, hỏi tài khoản vào lượt sau
   if (bat('hoi_treo_gio') && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo) {
@@ -308,13 +312,15 @@ export interface TkConfig {
   matKhau: string;
   /** Chỉ áp cho các hv_id này (cách nhau dấu phẩy); để trống = áp cho mọi học viên đủ điều kiện. */
   chiHoSo: string;
+  /** Che số CCCD trong `ten_dang_nhap` (chỉ còn "…4 số cuối"). Bật sau khi n8n báo đã chuyển sang dùng `tai_khoan`. */
+  cheTenDangNhap: boolean;
 }
-export const TK_DEFAULT: TkConfig = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' };
+export const TK_DEFAULT: TkConfig = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '', cheTenDangNhap: false };
 export const tkIds = (v: unknown): string[] => [...new Set(String(v ?? '').toLowerCase().split(/[\s,;]+/).filter((x) => /^[0-9a-z]{1,10}$/.test(x)))];
 export const tkLinkOk = (v: unknown): boolean => /^https?:\/\/\S{3,290}$/i.test(String(v ?? '').trim());
 export function normalizeTkConfig(raw: unknown): TkConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {}, link = String(r.link ?? '').trim(), link2 = String(r.link2 ?? '').trim();
-  return { enabled: r.enabled === true, link: tkLinkOk(link) ? link : '', link2: tkLinkOk(link2) ? link2 : '', dangDung: Number(r.dangDung) === 2 ? 2 : 1, matKhau: String(r.matKhau ?? '').trim().slice(0, 60) || TK_DEFAULT.matKhau, chiHoSo: tkIds(r.chiHoSo).join(',') };
+  return { enabled: r.enabled === true, link: tkLinkOk(link) ? link : '', link2: tkLinkOk(link2) ? link2 : '', dangDung: Number(r.dangDung) === 2 ? 2 : 1, matKhau: String(r.matKhau ?? '').trim().slice(0, 60) || TK_DEFAULT.matKhau, chiHoSo: tkIds(r.chiHoSo).join(','), cheTenDangNhap: r.cheTenDangNhap === true };
 }
 /** Link đang dùng để gửi học viên, và link còn lại (rỗng nếu chưa nhập). */
 export const tkActiveLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link2 : c.link);

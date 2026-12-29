@@ -178,7 +178,7 @@ describe('M7-M9: buổi đầu, đổi lịch, treo giờ', () => {
   });
   it('xếp lại sang hình thức khác tạo tin xác nhận "đổi" (buổi cũ → buổi mới) khi bật loại tin; tom-tat có san_tho.mo_tu', async () => {
     await setRules({ loaiBat: { xac_nhan_lich: true } });
-    const id = await mkHv('Đổi Hình Thức', '0955110041', { courseId });
+    const id = await mkHv('Đổi Hình Thức', '0955110041', { courseId }); await prisma.zaloContact.create({ data: { userId: '9990000000000000041', studentId: id, following: true } });
     await admin.post(`/api/theory/students/${id}/enroll`).send({ mode: 'online' }).expect(201);
     await admin.post(`/api/theory/students/${id}/enroll`).send({ mode: 'offline' }).expect(201);
     const row = await until(async () => !!(await prisma.xacNhanLich.findFirst({ where: { studentId: id, suKien: 'doi' } })), 3000);

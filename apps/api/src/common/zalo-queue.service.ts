@@ -49,7 +49,7 @@ export class ZaloQueueService {
     const out = new Map<number, AutoState>(); if (!rows.length) return out;
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), env = await this.testEnv.get(), n = nowVN(), nowMs = Date.now(), since = nowMs - rules.noticeMaxAgeHours * 3600e3;
     const codeOf = (r: { id: number; studentId: number; items: unknown }) => {
-      const base = ((r.items as unknown as QueueItem[]) ?? []).filter((x) => !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
+      const base = (((r as any).goc ?? r.items) as unknown as QueueItem[] ?? []).filter((x) => !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
       return `thong_bao:${hvIdOf(r.studentId)}:${r.id}-${createHash('md5').update(base.map((x) => x.key).join('|')).digest('hex').slice(0, 8)}`;
     };
     const codes = new Map(rows.map((r) => [r.id, codeOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()] } }, select: { jobCode: true, ok: true, channel: true, error: true } });
@@ -77,10 +77,10 @@ export class ZaloQueueService {
     const where: any = { status, ...(q.mine === '1' && u.role === 'sap_lich' ? { ownerId: { in: [0, u.entityId] } } : {}) };
     let [rows, center] = await Promise.all([this.prisma.zaloTask.findMany({ where, orderBy: status === 'pending' ? { createdAt: 'asc' } : { updatedAt: 'desc' }, take: 300 }), this.center()]);
     // Làm mới nội dung tin lúc xem (link, CCCD, số nợ, lịch); việc đang chờ mà không còn tin hiệu lực thì tự chuyển Bỏ qua
-    const fresh = new Map<number, QueueItem[]>(); const gone: number[] = [];
-    if (status === 'pending') for (const r of rows) { const cur = await this.lamMoi.lamMoi(r.studentId, (r.items as unknown as QueueItem[]) ?? []); if (!cur.length) gone.push(r.id); else fresh.set(r.id, cur); }
+    const nowQ = nowVN(), fresh = new Map<number, QueueItem[]>(); const gone: number[] = [];
+    if (status === 'pending') for (const r of rows) { const cur = await this.lamMoi.lamMoi(r.studentId, (r.items as unknown as QueueItem[]) ?? []); if (!cur.length || cur.every((x) => itemPast(x, nowQ))) gone.push(r.id); else fresh.set(r.id, cur); }
     if (gone.length) { await this.prisma.zaloTask.updateMany({ where: { id: { in: gone }, status: 'pending' }, data: { status: 'skipped', doneBy: 0, doneAt: new Date(), note: 'Tin đã lỗi thời (hết nợ, chưa tới hạn hoặc buổi học đã qua), hệ thống tự bỏ qua' } }); rows = rows.filter((r) => !gone.includes(r.id)); }
-    for (const r of rows) if (fresh.has(r.id)) (r as any).items = fresh.get(r.id);
+    for (const r of rows) if (fresh.has(r.id)) { (r as any).goc = r.items; (r as any).items = fresh.get(r.id); }   // `goc`: tin gốc, để tính đúng mã việc của n8n
     const ids = rows.map((r) => r.studentId), studentsArr = await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, phone: true, profileCode: true, classId: true, status: true, ownerId: true, owner: { select: { fullName: true } } } }), students = new Map(studentsArr.map((s) => [s.id, s]));
     const now = new Date(), next = status === 'pending' ? await this.nextSessions(ids, studentsArr) : new Map<number, number | null>();
     const rulesNow = normalizeN8nRules(await this.settings.get('n8n_rules', null));

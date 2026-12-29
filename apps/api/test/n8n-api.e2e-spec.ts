@@ -281,7 +281,7 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
     expect(r).toMatchObject({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, chiHoSo: '' } });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
-    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 40 }).expect(200);
+    await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 35 }).expect(200);
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
     await admin.put('/api/n8n-rules').send({}).expect(200);
     expect((await admin.get('/api/n8n-rules').expect(200)).body.sanThoAfterTheoryDays).toBe(7);
@@ -494,7 +494,7 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
 
 describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   const today = () => nowVN().date;
-  const TK_OFF = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: '' };
+  const TK_OFF = { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: '', cheTenDangNhap: false };
   const LINK = 'https://hoc.example.vn/treo-gio';
   const row = (loai: string, so_luong: number, don_vi: string) => ({ id: loai, ten: loai, loai, so_luong, don_vi, bat_buoc: true });
   const jobs = async () => ((await get('/api/n8n/viec-can-nhan').expect(200)).body.viec as any[]).filter((v) => v.loai === 'hoi_tk_treo_gio');
@@ -536,7 +536,7 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
     await ag.put('/api/theory/config').send({ online: on0 }).expect(200);
     expect((await rules()).tkTreoGio).toEqual(TK_OFF);
     const ok = await save({}, { enabled: true, link: LINK, matKhau: '  123456 ', chiHoSo: ` ${s1.toString(36).toUpperCase()}, zz!! ` });
-    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: s1.toString(36) });
+    expect(ok.status).toBe(200); expect(ok.body.tkTreoGio).toEqual({ enabled: true, link: LINK, link2: '', dangDung: 1, matKhau: '', coMatKhau: true, laMacDinh: true, chiHoSo: s1.toString(36), cheTenDangNhap: false });
     expect(ok.body).toMatchObject({ sanThoAfterTheoryDays: 7, remindEveryDays: 3 });   // các mốc khác giữ nguyên khi chỉ đổi phần này
   });
 

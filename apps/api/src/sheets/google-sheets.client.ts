@@ -12,6 +12,8 @@ export interface SheetsApi {
   tabs(spreadsheetId: string): Promise<TabInfo[]>;
   values(spreadsheetId: string, tab: string, lastCol?: string): Promise<string[][]>;
   write(spreadsheetId: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void>;
+  /** Màu nền (0–1) của một cột, dòng 1 → 1200, chỉ số 0 = dòng 1. Chỉ đọc. Không có thì không so được theo màu. */
+  colors?(spreadsheetId: string, tab: string, col: number): Promise<({ r: number; g: number; b: number } | null)[]>;
   /** Gộp hoặc tách ô (chỉ số 0, cuối loại trừ). Không có thì hệ thống không tự gộp/tách ô. */
   layout?(spreadsheetId: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void>;
   /** Chép định dạng của dòng mẫu sang các dòng (chỉ số 0), không chép màu nền đánh dấu. */
@@ -70,6 +72,15 @@ export class GoogleSheetsClient implements SheetsApi {
   async values(id: string, tab: string, lastCol = 'Z'): Promise<string[][]> {
     const j = await this.call(`${encodeURIComponent(id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:${lastCol}1200`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`);
     return ((j.values ?? []) as any[][]).map((r) => r.map((x) => String(x ?? '')));
+  }
+
+  async colors(id: string, tab: string, col: number) {
+    const [a, b] = [a1(tab, 0, col), a1(tab, 1199, col).split('!').pop()!];
+    const j = await this.call(`${encodeURIComponent(id)}?ranges=${encodeURIComponent(`${a}:${b}`)}&fields=${encodeURIComponent('sheets(data(startRow,rowData(values(effectiveFormat(backgroundColor)))))')}`);
+    const d = j.sheets?.[0]?.data?.[0] ?? {}, out: ({ r: number; g: number; b: number } | null)[] = Array(d.startRow ?? 0).fill(null);
+    // Google bỏ các thành phần bằng 0 (xanh dương thuần không có `red`)
+    for (const x of d.rowData ?? []) { const c = x.values?.[0]?.effectiveFormat?.backgroundColor; out.push(c ? { r: Number(c.red) || 0, g: Number(c.green) || 0, b: Number(c.blue) || 0 } : null); }
+    return out;
   }
 
   async layout(id: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void> {

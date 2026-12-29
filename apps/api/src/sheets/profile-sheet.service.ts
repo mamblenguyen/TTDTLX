@@ -10,7 +10,7 @@ import { AuthUser } from '../auth/access';
 import { dbToDate, nowVN } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
-import { CompareFacts, DiffField, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
+import { CompareFacts, DiffField, MauO, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
 import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
@@ -160,11 +160,14 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const lay = profileLayout(grid); if (typeof lay === 'string') throw new BadRequestException(lay);
     const rows = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, province: true, data: true } });
     const facts: CompareFacts[] = rows.map((s) => { const d: any = s.data ?? {}, m = d.theory?.mode; return { id: s.id, name: s.fullName, phone: s.phone ?? '', province: s.province ?? '', treoStart: String(d.treoGioBatDau ?? ''), mode: m === 'online' || m === 'offline' ? m : '' }; });
-    return { cfg, client, grid, lay, res: compareProfile(grid, lay, facts, nowVN().date) };
+    // Hình thức lý thuyết nhân viên chỉ tô màu ô LT B1: đọc thêm màu (chỉ đọc). Lỗi thì vẫn so sánh các mục khác.
+    let mau: MauO[] | undefined;
+    if (lay.lt.length && client.colors) { try { mau = await client.colors(cfg.spreadsheetId, cfg.tab, lay.lt[0]); } catch (e: any) { this.log.warn(`Không đọc được màu ô LT B1: ${String(e?.message ?? e).slice(0, 200)}`); } }
+    return { cfg, client, grid, lay, coMau: !!mau, res: compareProfile(grid, lay, facts, nowVN().date, mau) };
   }
   async soSanh() {
     const x = await this.compare();
-    return { khop: x.res.matched, thieu_cot: { dia_diem: x.lay.place < 0, treo_gio: x.lay.treo < 0, hinh_thuc: x.lay.mode < 0 }, ghi_chu: 'Màu ô LT B1 (xanh = Online) chưa đọc được; so sánh theo cột chữ HÌNH THỨC LT nếu sheet có.', lech: x.res.diffs.map((d) => ({ dong: d.row, hv_id: d.hvId.toString(36), ho_ten: d.ten, truong: d.truong, ten_truong: diffLabel(d.truong), sheet: d.sheet, he_thong: d.heThong, ap_dung_duoc: d.apDung, gia_tri: d.giaTri })), canh_bao: x.res.issues };
+    return { khop: x.res.matched, thieu_cot: { dia_diem: x.lay.place < 0, treo_gio: x.lay.treo < 0, hinh_thuc: x.lay.mode < 0 && !x.coMau }, doc_duoc_mau: x.coMau, ghi_chu: x.coMau ? 'Hình thức lý thuyết: theo cột chữ HÌNH THỨC LT; ô trống thì theo màu ô LT B1 (xanh dương = Online, trắng = Trực tiếp).' : 'Chưa đọc được màu ô LT B1; so sánh hình thức theo cột chữ HÌNH THỨC LT nếu sheet có.', lech: x.res.diffs.map((d) => ({ dong: d.row, hv_id: d.hvId.toString(36), ho_ten: d.ten, truong: d.truong, ten_truong: diffLabel(d.truong), sheet: d.sheet, he_thong: d.heThong, ap_dung_duoc: d.apDung, gia_tri: d.giaTri })), canh_bao: x.res.issues };
   }
   /** Nhân viên bấm "Cập nhật vào hệ thống" cho một chỗ lệch: đọc lại sheet để chắc giá trị vẫn như lúc so sánh rồi mới ghi. */
   async apDung(u: AuthUser, b: any) {

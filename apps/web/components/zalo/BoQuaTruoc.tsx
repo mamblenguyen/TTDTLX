@@ -19,7 +19,7 @@ export function BoQuaTruoc() {
   return (
     <details className="mb-4 rounded-xl border border-slate-200 bg-white p-3 text-[13px]">
       <summary className="cursor-pointer font-bold text-slate-700">Bỏ qua tất cả việc tạo trước một ngày (dùng khi chuyển sang chạy thật)</summary>
-      <p className="mb-2 mt-2 text-xs text-slate-600">Tắt môi trường thử hoặc thêm hồ sơ vào danh sách thử thì hệ thống đã tự làm việc này. Nút này để làm tay khi cần: việc tạo trước mốc chuyển sang &quot;Bỏ qua&quot; và không đưa cho n8n; việc tạo sau mốc không bị ảnh hưởng.</p>
+      <p className="mb-2 mt-2 text-xs text-slate-600">Tắt môi trường thử thì hệ thống tự bỏ qua mọi việc đang chờ; thêm mã vào danh sách hồ sơ thử thì chỉ bỏ qua việc đang chờ của các mã vừa thêm. Nút này để làm tay khi cần: việc tạo trước mốc chuyển sang &quot;Bỏ qua&quot; và không đưa cho n8n; việc tạo sau mốc không bị ảnh hưởng.</p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="text-xs font-bold text-slate-700">Trước ngày (để trống = ngay bây giờ)<input type="date" value={ngay} onChange={(e) => setNgay(e.target.value)} className="mt-1 block min-h-[38px] rounded-lg border border-slate-300 px-2 text-sm font-normal" /></label>
         <Button size="sm" variant="danger" disabled={busy} onClick={run}>Bỏ qua các việc này</Button>

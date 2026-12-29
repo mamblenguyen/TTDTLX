@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { askConfirm } from '@/components/ui/dialog';
 
 interface Env { enabled: boolean; hoSo: string; chanPush: boolean; moDat?: string }
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
@@ -14,6 +15,10 @@ export function TestEnvCard() {
   useEffect(() => { void load(); }, [load]);
   async function save(next: Env) {
     setBusy(true); setMsg(null);
+    // Hỏi lại khi việc lưu làm bỏ qua các việc đang chờ (thêm mã hồ sơ thử, hoặc tắt môi trường thử)
+    const d = await fetch('/api/test-env/dem-bo-qua', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(next) }), n = await d.json().catch(() => ({}));
+    if (!d.ok) { setBusy(false); setMsg({ t: n.message || 'Chưa lưu được.', bad: true }); return; }
+    if (n.so_viec > 0 && !(await askConfirm(n.kieu === 'them' ? `Sẽ bỏ qua ${n.so_viec} việc đang chờ của các mã vừa thêm. Tiếp tục?` : `Tắt môi trường thử sẽ bỏ qua ${n.so_viec} việc đang chờ của mọi học viên (tạo khi đang thử). Tiếp tục?`))) { setBusy(false); return; }
     const r = await fetch('/api/test-env', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(next) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }

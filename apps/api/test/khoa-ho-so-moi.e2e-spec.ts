@@ -130,10 +130,14 @@ describe('thong_bao_khoa: tin khai giảng của khóa', () => {
     const va = mine(await jobs(), a, 'thong_bao_khoa');
     expect(va).toHaveLength(1);
     expect(va[0]).toMatchObject({ ma_viec: `thong_bao_khoa:${hv(a)}:${cls.id}-1`, doi_tuong: 'hoc_vien', lan: 1, kenh_gui: 'oa_zbs' });
-    expect(va[0].du_lieu).toMatchObject({ khoa: 'C1K46 BXT', ngay_ly_thuyet_online: '2026-12-29', ngay_chay_dat: '2027-01-30', thang_thi: '2027-04', truong: 'Cần Thơ (BXT)', link: 'https://shlxcgdbcantho.huelms.com', ten_dang_nhap_kieu: 'so_cccd', tai_khoan: 'số CCCD của bạn (…1111)', cccd_4_so_cuoi: '…1111', mat_khau: '123456' });
+    expect(va[0].du_lieu).toMatchObject({ khoa: 'C1K46 BXT', ngay_ly_thuyet_online: '2026-12-29', ngay_chay_dat: '2027-01-30', thang_thi: '2027-04', truong: 'Cần Thơ (BXT)', link: 'https://shlxcgdbcantho.huelms.com', ten_dang_nhap_kieu: 'so_cccd', tai_khoan: 'số CCCD của bạn (…1111)', cccd_4_so_cuoi: '…1111' }); expect(va[0].du_lieu).not.toHaveProperty('mat_khau'); expect(va[0].du_lieu.tin_nhan).toContain('Mật khẩu: trung tâm gửi riêng khi anh/chị đăng nhập lần đầu'); expect(JSON.stringify(va[0])).not.toContain('123456');
     expect(JSON.stringify(va[0])).not.toContain('079111111111');
     expect(va[0].du_lieu.tin_nhan).toContain('29/12/2026'); expect(va[0].du_lieu.tin_nhan).toContain('tháng 4/2027');
     expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(1);
+    // bật công tắc: gửi kèm mật khẩu như trước
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: true } });
+    const vb = mine(await jobs(), b, 'thong_bao_khoa')[0]; expect(vb.du_lieu.mat_khau).toBe('123456'); expect(vb.du_lieu.tin_nhan).toContain('Mật khẩu: 123456');
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: false } });
     // n8n báo đã gửi cho A: chỉ còn B
     await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: va[0].ma_viec, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
     expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(0); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(1);
