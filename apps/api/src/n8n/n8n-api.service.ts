@@ -1,5 +1,5 @@
 import { BadRequestException, CanActivate, Body, ConflictException, Controller, ExecutionContext, Get, HttpException, HttpStatus, Injectable, NotFoundException, Post, Query, Res, UseGuards } from '@nestjs/common';
-import { publicOrigin } from '../common/tin-text';
+import { cccdCuoi, publicOrigin, taiKhoanCccd } from '../common/tin-text';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -412,7 +412,7 @@ export class N8nApiService {
       if (job.loai === 'moi_cam_ung' && linkCu) row.du_lieu = { gio_da_hoc: linkCu.gioDaHoc, gio_can: linkCu.gioCan, link: linkCu.url, han_link: linkCu.han };
       if (job.loai === 'bo_sung_ho_so') row.du_lieu = { giay_to_thieu: facts.boSung ?? [] };
       if (job.loai === 'kham_suc_khoe_het_han') row.du_lieu = { han: facts.khamHan };
-      if (job.loai === TK_JOB) row.du_lieu = { ...tkLink, ten_dang_nhap: st.cccd ?? '', mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
+      if (job.loai === TK_JOB) row.du_lieu = { ...tkLink, ten_dang_nhap: st.cccd ?? '', tai_khoan: taiKhoanCccd(st.cccd), cccd_4_so_cuoi: cccdCuoi(st.cccd), mat_khau: tk.matKhau, tra_loi_truoc: tkState === 'chua_co' ? 'chua_co' : '' };
       if (job.loai === 'moi_dat' && datLink) row.du_lieu = { ...(datStats ?? {}), link: datLink.url, han_link: datLink.han, ...(tuanDat?.du ?? {}) };
       return row;
     };

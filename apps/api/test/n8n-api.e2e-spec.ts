@@ -543,7 +543,7 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   it('chỉ hồ sơ thử được hỏi; việc có link, tên đăng nhập là CCCD, mật khẩu; bỏ qua hạng không có mục treo giờ', async () => {
     const j = await jobs();
     expect(j.map((v) => v.hv_id)).toEqual([s1.toString(36)]);   // s2 đủ điều kiện nhưng nằm ngoài danh sách thử
-    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', ho_so_thu: false, kenh_gui: 'chi_oa', lan: 1, du_lieu: { link: LINK, link_khac: '', truong: '', ten_dang_nhap: '079300000001', mat_khau: '123456', tra_loi_truoc: '' } });
+    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', ho_so_thu: false, kenh_gui: 'chi_oa', lan: 1, du_lieu: { link: LINK, link_khac: '', truong: '', ten_dang_nhap: '079300000001', tai_khoan: 'số CCCD của bạn (…0001)', cccd_4_so_cuoi: '…0001', mat_khau: '123456', tra_loi_truoc: '' } });
     // bỏ danh sách thử → mọi học viên đủ điều kiện; học viên không có mục treo giờ vẫn không bị hỏi
     await save({}, { chiHoSo: '' });
     const all = (await jobs()).map((v) => v.hv_id);
