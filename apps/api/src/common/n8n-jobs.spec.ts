@@ -1,4 +1,4 @@
-import { StudentFacts, TkFacts, dueTk, normalizeTkConfig, tkActiveLink, tkOtherLink, pickStudentJob } from './n8n-jobs';
+import { HO_SO_MOI_JOB, JOB_KINDS, normalizeN8nRules, StudentFacts, TkFacts, dueTk, normalizeTkConfig, tkActiveLink, tkOtherLink, pickStudentJob } from './n8n-jobs';
 
 const base: StudentFacts = { paidFirst: true, theoryEligible: true, hasTheory: false, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: false };
 const T = '2026-12-15';
@@ -208,5 +208,21 @@ describe('mục treo_gio trong tóm tắt học viên', () => {
     const off = normalizeTkConfig({});
     expect(treoGioTomTat({ tk: off, schools, data: { tkTreoGio: { trang_thai: 'xyz' } }, lms, coCccd: true, online: null })).toMatchObject({ link_hoc: 'https://lt.huelms.com', trang_thai_tk: 'chua_tra_loi', mat_khau_mac_dinh: '123456' });
     expect(treoGioTomTat({ tk, schools, data: { tkTreoGio: { trang_thai: 'da_cap' } }, lms, coCccd: true, online: null }).trang_thai_tk).toBe('da_cap');
+  });
+});
+
+describe('tin hồ sơ mới (ho_so_moi)', () => {
+  it('là loại việc hợp lệ, mặc định TẮT, kênh OA + ZBS', () => {
+    const r = normalizeN8nRules({});
+    expect(HO_SO_MOI_JOB).toBe('ho_so_moi');
+    expect((JOB_KINDS as readonly string[]).includes('ho_so_moi')).toBe(true);
+    expect(r.loaiBat.ho_so_moi).toBe(false);
+    expect(r.kenhGui.ho_so_moi).toBe('oa_zbs');
+    expect(r.xacNhanLich.webhookHoSoMoi).toBe('');
+  });
+  it('lưu địa chỉ webhook riêng, không lẫn webhook xác nhận lịch', () => {
+    const r = normalizeN8nRules({ xacNhanLich: { webhook: 'https://a.test/xn', webhookHoSoMoi: ' https://a.test/hsm ' }, loaiBat: { ho_so_moi: true } });
+    expect(r.xacNhanLich).toMatchObject({ webhook: 'https://a.test/xn', webhookHoSoMoi: 'https://a.test/hsm' });
+    expect(r.loaiBat.ho_so_moi).toBe(true);
   });
 });

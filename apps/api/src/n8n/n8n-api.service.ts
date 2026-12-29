@@ -19,7 +19,7 @@ import { CHO_GHEP_RUOC_JOB, GHEP_RUOC_JOB, overdueRideJob, ridesForSessions } fr
 import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { lessonEndsOf, pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
-import { normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
+import { HO_SO_MOI_JOB, normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
 import { inviteStreak } from '../common/week-streak';
@@ -126,6 +126,7 @@ export class N8nApiService {
     if (r.guiNhanhWebhook) { const bad = hookUrlError(r.guiNhanhWebhook); if (bad) throw new BadRequestException(`Địa chỉ webhook gửi nhanh: ${bad}`); }
     if (r.guiThuWebhook) { const bad = hookUrlError(r.guiThuWebhook); if (bad) throw new BadRequestException(`Địa chỉ webhook trang thử tin: ${bad}`); }
     if (r.xacNhanLich.webhook) { const bad = hookUrlError(r.xacNhanLich.webhook); if (bad) throw new BadRequestException(`Địa chỉ webhook tin xác nhận lịch: ${bad}`); }
+    if (r.xacNhanLich.webhookHoSoMoi) { const bad = hookUrlError(r.xacNhanLich.webhookHoSoMoi); if (bad) throw new BadRequestException(`Địa chỉ webhook tin hồ sơ mới: ${bad}`); }
     // Tự hủy / đổi: gửi từng phần được (khóa thiếu giữ giá trị đang lưu); khi lưu "chiHoSo" trống thì áp cho mọi học viên.
     r.tuHuyDoi = normalizeTuHuyDoi({ ...cur.tuHuyDoi, ...(body?.tuHuyDoi && typeof body.tuHuyDoi === 'object' ? body.tuHuyDoi : {}) });
     const kgIn = body?.kenhGui && typeof body.kenhGui === 'object' ? Object.fromEntries(Object.entries(body.kenhGui).filter(([, v]) => (KENH_GUI_VALUES as readonly string[]).includes(v as string))) : {};   // giá trị lạ bị bỏ qua, giữ giá trị đang lưu
@@ -432,6 +433,7 @@ export class N8nApiService {
     if (bat('xac_nhan_lich')) viec.push(...(await this.xacNhan.api1Jobs(zaloBy, since('xac_nhan_lich'))));
     if (bat('canh_bao_tien_do')) viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours, since('canh_bao_tien_do'))));
     if (bat(SAN_THO_DD_JOB)) { const x = await this.sanThoChuaDiemDanh(ngay); if (x) viec.push(x); }
+    if (bat(HO_SO_MOI_JOB)) viec.push(...(await this.xacNhan.api1HoSoMoiJobs(zaloBy, since(HO_SO_MOI_JOB))));   // tin hồ sơ mới gửi webhook không được
     if (bat(GHEP_RUOC_JOB)) viec.push(...(await this.xacNhan.api1GhepRuocJobs(zaloBy, since(GHEP_RUOC_JOB))));   // tin W1 ghép rước DAT gửi webhook không được
     if (bat(CHO_GHEP_RUOC_JOB)) { const x = await overdueRideJob(this.prisma, this.settings, await this.testEnv.get(), ngay); if (x) viec.push(x); }
     if (bat('bo_sung_ho_so')) viec.push(...(await this.extra.boSungChuaHoc(ngay, rules, zaloBy)));
@@ -690,7 +692,7 @@ export class N8nApiService {
       if (old?.ok) return { ok: true };   // đã gửi được rồi thì không đổi thành bỏ qua
       const d = { studentId, kind: m[1], channel: 'bo_qua', ok: false, error: String(b.ly_do), sentAt: new Date() };
       await this.prisma.n8nJob.upsert({ where: { jobCode: code }, create: { jobCode: code, ...d }, update: d });
-      if (m[1] === 'xac_nhan_lich' || m[1] === GHEP_RUOC_JOB) await this.xacNhan.markDone(code);   // n8n đã xử lý (bỏ qua): xong, không trả lại
+      if (m[1] === 'xac_nhan_lich' || m[1] === GHEP_RUOC_JOB || m[1] === HO_SO_MOI_JOB) await this.xacNhan.markDone(code);   // n8n đã xử lý (bỏ qua): xong, không trả lại
       return { ok: true };
     }
     const data = { studentId, kind: m[1], channel: kenh, ok: b.ok || !!old?.ok, error: b.ok ? '' : String(b?.loi ?? '').slice(0, 300), sentAt };
@@ -703,7 +705,11 @@ export class N8nApiService {
       else { const me = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, phone: true } }); const t = me ? await this.zaloTransferable(c.studentId, me) : { ok: false, why: '' };
         if (t.ok) { await this.prisma.zaloContact.update({ where: { userId: zalo }, data: { studentId, following: true } }); await this.audit.log(SYSTEM, 'update', 'hoc-vien', studentId, `Chuyển Zalo ID sang hồ sơ này (${t.why})`).catch(() => undefined); } }
     }
-    if (m[1] === 'xac_nhan_lich' || m[1] === GHEP_RUOC_JOB) await this.xacNhan.markDone(code);
+    if (m[1] === 'xac_nhan_lich' || m[1] === GHEP_RUOC_JOB || m[1] === HO_SO_MOI_JOB) await this.xacNhan.markDone(code);
+    if (m[1] === HO_SO_MOI_JOB && b.ok) {   // tin chào đã mời lý thuyết: tính là lần mời 1 để API 1 không mời lại hôm sau (nhắc lại sau remindEveryDays ngày nếu chưa chọn)
+      const inv = `moi_ly_thuyet:${m[2]}:1`;
+      if (!(await this.prisma.n8nJob.findUnique({ where: { jobCode: inv } }))) await this.prisma.n8nJob.create({ data: { jobCode: inv, studentId, kind: 'moi_ly_thuyet', channel: kenh, ok: true, error: '', sentAt } });
+    }
     if (b.ok && ([...NOTICE_JOB_KINDS, 'nhac_buoi_hoc'] as readonly string[]).includes(m[1])) await this.closeNotice(code, studentId, kenh).catch(() => undefined);
     return { ok: true };
   }
