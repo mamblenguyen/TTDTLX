@@ -1,4 +1,4 @@
-import { HO_SO_MOI_JOB, JOB_KINDS, normalizeN8nRules, StudentFacts, TkFacts, dueTk, normalizeTkConfig, tkActiveLink, tkOtherLink, pickStudentJob } from './n8n-jobs';
+import { HO_SO_MOI_JOB, JOB_KINDS, StudentFacts, TkFacts, dueTk, normalizeTkConfig, tkActiveLink, tkOtherLink, pickStudentJob } from './n8n-jobs';
 
 const base: StudentFacts = { paidFirst: true, theoryEligible: true, hasTheory: false, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: false };
 const T = '2026-12-15';
