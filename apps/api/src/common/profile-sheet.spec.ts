@@ -1,5 +1,5 @@
 import { paidAmount } from './student-rules';
-import { CompareFacts, ProfileFacts, ProfileLayout, compareProfile, sheetDay, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
+import { CompareFacts, ProfileFacts, ProfileLayout, compareProfile, hinhThucTheoMau, sheetDay, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
 const sub = ['', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'TỔNG', 'Km', 'ngày', 'Km', 'ngày', 'MÃ LINK', 'GIỜ DAT (tổng / đêm / STĐ)'];
@@ -155,6 +155,16 @@ describe('so sánh sheet → hệ thống', () => {
     expect(r.diffs.map((d) => [d.truong, d.sheet, d.heThong, d.apDung, d.giaTri])).toEqual([['dia_diem', 'Vị Thanh', 'Cần Thơ', true, 'Vị Thanh'], ['treo_gio', '24/12', '', true, '2026-12-24'], ['hinh_thuc', 'Online', 'Trực tiếp', false, 'Online']]);
     const same = compareProfile([h, sb, ['1', 'Võ Văn Test', '0352000001', 'cần thơ', '', '', '', '', '', '24/12/2026', 'Trực tiếp']], L, [{ ...base, treoStart: '2026-12-24' }], '2026-12-29');
     expect(same.diffs).toEqual([]);
+  });
+  it('hình thức theo màu ô LT B1: xanh = Online, trắng = Trực tiếp; chữ được ưu tiên; màu lạ hoặc không đọc được màu thì ghi "chưa ghi hình thức"', () => {
+    const xanh = { r: 0, g: 0.6, b: 1 }, trang = { r: 1, g: 1, b: 1 }, vang = { r: 1, g: 1, b: 0 };
+    expect([xanh, { r: 0, g: 0, b: 1 }, trang, vang, { r: 0, g: 1, b: 0 }, null, undefined].map((m) => hinhThucTheoMau(m))).toEqual(['online', 'online', 'offline', '', '', '', '']);
+    const row = (b1: string, chu = '') => ['1', 'Võ Văn Test', '0352000001', '', b1, '', '', '', '', '', chu], so = (b1: string, chu: string, mau?: any) => { const r = compareProfile([h, sb, row(b1, chu)], L, [base], '2026-12-29', mau && [null, null, mau]); return [r.diffs.map((d) => `${d.truong}:${d.sheet}`), r.issues]; };
+    expect(so('24/12', '', xanh)).toEqual([['hinh_thuc:Online (theo màu ô LT B1)'], []]);
+    expect(so('24/12', '', trang)).toEqual([[], []]);
+    expect(so('24/12', 'Trực tiếp', xanh)).toEqual([[], []]);
+    for (const m of [vang, undefined]) expect(so('24/12', '', m)).toEqual([[], [expect.stringContaining('Chưa ghi hình thức (sheet chỉ tô màu)')]]);
+    expect(so('', '', trang)).toEqual([[], []]); expect(so('', '')).toEqual([[], []]);
   });
   it('khác SĐT báo khi khớp theo mã; không khớp hồ sơ thì báo, ngày đọc không được thì báo', () => {
     const lay = { ...L, code: 11 } as ProfileLayout, row = ['1', 'Võ Văn Test', '0911111111', '', '', '', '', '', '', 'abc', '', '7'];

@@ -170,16 +170,19 @@ export function practiceAccess(cfg: TheoryConfig, license: string | null | undef
   if (theoryFinished(th, now)) return { access: 'full', noTheory: false, unscheduled: false };
   return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
 }
-/** Học viên tự đăng ký (link, ứng dụng): đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu thì được học sớm sân thô, sa hình như khi người sắp lịch bật "học sớm". */
 /**
- * Ngày dự kiến mở đăng ký sân thô / sa hình: ngày đến sớm hơn giữa (buổi lý thuyết đầu + `earlyAfterDays`) và (ngày sau buổi lý thuyết cuối trong lịch).
- * null = chưa có lịch lý thuyết trong hệ thống.
+ * Ngày mở đăng ký sân thô / sa hình. null = chưa có lịch lý thuyết trong hệ thống.
+ * - `earlyAfterDays` dài bằng cả chuỗi lý thuyết trở lên (6 buổi = 36 ngày) hoặc bằng 0: ý là "học xong lý thuyết mới mở", nên tính theo buổi CUỐI của lịch hiện tại
+ *   (đổi lịch thì ngày mở dời theo), không cộng ngày từ buổi đầu;
+ * - ngắn hơn (học sớm): ngày đến sớm hơn giữa (buổi đầu + `earlyAfterDays`) và (ngày sau buổi cuối).
  */
-export function sanThoMoTu(cfg: { earlyAfterDays: number }, th: { startDate?: string; endDate?: string } | null | undefined): string | null {
+export function sanThoMoTu(cfg: { earlyAfterDays: number; sessions: number }, th: { startDate?: string; endDate?: string } | null | undefined): string | null {
   const byDays = cfg.earlyAfterDays > 0 && th?.startDate && isDate(th.startDate) ? addDays(th.startDate, cfg.earlyAfterDays) : '';
   const byEnd = th?.endDate && isDate(th.endDate) ? addDays(th.endDate, 1) : '';
+  if (byEnd && cfg.earlyAfterDays >= (cfg.sessions - 1) * 7 + 1) return byEnd;
   return [byDays, byEnd].filter(Boolean).sort()[0] ?? null;
 }
-export const earlyByDays = (cfg: TheoryConfig, th: { startDate?: string } | null | undefined, now: { date: string }): boolean => cfg.earlyAfterDays > 0 && !!th?.startDate && isDate(th.startDate) && daysBetween(th.startDate, now.date) >= cfg.earlyAfterDays;
+/** Học viên tự đăng ký (link, ứng dụng): tới ngày mở (sanThoMoTu) thì được học sớm sân thô, sa hình như khi người sắp lịch bật "học sớm". */
+export const earlyByDays = (cfg: TheoryConfig, th: { startDate?: string; endDate?: string } | null | undefined, now: { date: string }): boolean => { const mo = cfg.earlyAfterDays > 0 && th?.startDate && isDate(th.startDate) ? sanThoMoTu(cfg, th) : null; return !!mo && now.date >= mo; };
 /** `earlyDat` (cài đặt): cho học viên học sớm cũng được xếp đường trường (DAT). */
 export const categoryAllowed = (access: PracticeAccess, category: string, earlyDat = false): boolean => access === 'full' || (access === 'early' && (EARLY_CATEGORIES.includes(category) || (earlyDat && category === 'duong_truong')));

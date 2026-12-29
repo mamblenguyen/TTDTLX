@@ -251,7 +251,16 @@ export function sheetDay(text: string, today: string): string {
   return iso;
 }
 const modeOfText = (t: string): 'online' | 'offline' | '' => { const n = normName(t); return /^online/.test(n) ? 'online' : /^truc tiep/.test(n) ? 'offline' : ''; };
-export function compareProfile(grid: string[][], lay: ProfileLayout, students: CompareFacts[], today: string): { diffs: SheetDiff[]; issues: string[]; matched: number } {
+/** Màu nền một ô (0–1); null = không đọc được hoặc ô không có định dạng. */
+export type MauO = { r: number; g: number; b: number } | null;
+/** Nhân viên đánh dấu hình thức bằng màu nền ô LT B1: xanh dương (không có đỏ) = Online, trắng = Trực tiếp; màu khác không kết luận. */
+export function hinhThucTheoMau(m: MauO | undefined): 'online' | 'offline' | '' {
+  if (!m) return '';
+  if (m.r <= 0.35 && m.b >= 0.6 && m.b - m.r >= 0.4) return 'online';
+  return m.r >= 0.97 && m.g >= 0.97 && m.b >= 0.97 ? 'offline' : '';
+}
+/** `mau`: màu nền cột LT B1 theo chỉ số dòng của `grid` (bỏ trống = không đọc được màu). Có chữ ở cột HÌNH THỨC LT thì theo chữ, không có mới xét màu. */
+export function compareProfile(grid: string[][], lay: ProfileLayout, students: CompareFacts[], today: string, mau?: MauO[]): { diffs: SheetDiff[]; issues: string[]; matched: number } {
   const byId = new Map(students.map((s) => [s.id, s])), byKey = new Map<string, CompareFacts[]>();
   for (const s of students) { const k = `${phoneKey(s.phone)}|${normName(s.name)}`; byKey.set(k, [...(byKey.get(k) ?? []), s]); }
   const out = { diffs: [] as SheetDiff[], issues: [] as string[], matched: 0 }, used = new Set<number>();
@@ -268,7 +277,10 @@ export function compareProfile(grid: string[][], lay: ProfileLayout, students: C
     if (phoneCell && phoneKey(phoneCell) && phoneKey(phoneCell) !== phoneKey(st.phone)) push('sdt', phoneCell, st.phone, true);
     if (lay.place >= 0) { const v = cell(grid, r, lay.place); if (v && normName(v) !== normName(st.province)) push('dia_diem', v, st.province, true); }
     if (lay.treo >= 0) { const v = cell(grid, r, lay.treo); if (v) { const iso = sheetDay(v, today); if (!iso) out.issues.push(`${at}: ngày học treo giờ "${v}" không đọc được.`); else if (iso !== st.treoStart) push('treo_gio', v, st.treoStart ? dmy(st.treoStart) : '', true, iso); } }
-    if (lay.mode >= 0) { const v = cell(grid, r, lay.mode), m = modeOfText(v); if (v && m && m !== st.mode) push('hinh_thuc', v, st.mode === 'online' ? 'Online' : st.mode === 'offline' ? 'Trực tiếp' : '', false); }
+    const chu = lay.mode >= 0 ? cell(grid, r, lay.mode) : '', ngayB1 = lay.lt.length ? cell(grid, r, lay.lt[0]) : '';
+    const theoMau = chu ? '' : hinhThucTheoMau(mau?.[r]), m = chu ? modeOfText(chu) : theoMau === 'offline' && !ngayB1 ? '' : theoMau;   // ô trắng chưa có ngày: chưa ghi gì, không phải "Trực tiếp"
+    if (m && m !== st.mode) push('hinh_thuc', chu || `${m === 'online' ? 'Online' : 'Trực tiếp'} (theo màu ô LT B1)`, st.mode === 'online' ? 'Online' : st.mode === 'offline' ? 'Trực tiếp' : '', false);
+    else if (!chu && !m && ngayB1) out.issues.push(`${at}: Chưa ghi hình thức (sheet chỉ tô màu).`);
   }
   return out;
 }

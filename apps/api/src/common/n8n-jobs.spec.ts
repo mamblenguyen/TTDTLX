@@ -116,10 +116,10 @@ describe('hỏi tài khoản học treo giờ', () => {
     expect(pickStudentJob({ ...h, tkChuaCo: true }, T, {})).toBeNull();
   });
   it('cấu hình: mặc định tắt, mật khẩu 123456, link phải http(s), hồ sơ thử gọn lại; mốc ngoài khoảng về mặc định', () => {
-    expect(normalizeTkConfig(null)).toEqual({ enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '' });
+    expect(normalizeTkConfig(null)).toEqual({ enabled: false, link: '', link2: '', dangDung: 1, matKhau: '123456', chiHoSo: '', cheTenDangNhap: false });
     expect(normalizeTkConfig({ enabled: true, link: 'ftp://x.vn/a' }).link).toBe('');
     expect(normalizeTkConfig({ enabled: true, link: 'http://x.gov.vn/a' }).link).toBe('http://x.gov.vn/a');
-    expect(normalizeTkConfig({ enabled: true, link: ' https://hoc.example.vn/treo ', matKhau: 'abc999', chiHoSo: '4T35, 4t35; zz!!  1a' })).toEqual({ enabled: true, link: 'https://hoc.example.vn/treo', link2: '', dangDung: 1, matKhau: 'abc999', chiHoSo: '4t35,1a' });
+    expect(normalizeTkConfig({ enabled: true, link: ' https://hoc.example.vn/treo ', matKhau: 'abc999', chiHoSo: '4T35, 4t35; zz!!  1a' })).toEqual({ enabled: true, link: 'https://hoc.example.vn/treo', link2: '', dangDung: 1, matKhau: 'abc999', chiHoSo: '4t35,1a', cheTenDangNhap: false });
     const c2 = normalizeTkConfig({ link: 'https://a.vn', link2: 'https://b.vn', dangDung: '2' });
     expect([c2.dangDung, tkActiveLink(c2), tkOtherLink(c2)]).toEqual([2, 'https://b.vn', 'https://a.vn']);
     const c1 = normalizeTkConfig({ link: 'https://a.vn', link2: 'khong-hop-le', dangDung: 7 });

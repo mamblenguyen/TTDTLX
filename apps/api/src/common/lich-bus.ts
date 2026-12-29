@@ -5,7 +5,7 @@ export interface SessSnap { id?: number; date: string; start: string; end: strin
 export type LichSuKien = 'dang_ky' | 'doi' | 'huy';
 /** Học viên đăng ký / đổi / hủy buổi thành công. nguon: link (học viên chọn trên link), zalo (n8n gọi), nhan_vien (nhân viên trên web). */
 /** khongBao: nhân viên chọn "Hủy, không báo học viên" (dọn hồ sơ thử, nhập nhầm): chỉ gỡ tin lịch cũ, không gửi tin xác nhận. */
-export interface LichEvent { suKien: LichSuKien; studentIds: number[]; nguon: 'link' | 'zalo' | 'nhan_vien'; moi?: SessSnap; cu?: SessSnap; khongBao?: boolean; /** doi_tuyen: buổi DAT chỉ đổi điểm đến (giờ học không đổi). */ lyDo?: 'doi_tuyen' }
+export interface LichEvent { suKien: LichSuKien; studentIds: number[]; nguon: 'link' | 'zalo' | 'nhan_vien'; moi?: SessSnap; cu?: SessSnap; /** Đổi lịch lý thuyết: mọi buổi chưa diễn ra của lịch mới (moi = buổi gần nhất). */ moiDs?: SessSnap[]; /** Link học online của lịch lý thuyết mới. */ linkHoc?: string; khongBao?: boolean; /** doi_tuyen: buổi DAT chỉ đổi điểm đến (giờ học không đổi). */ lyDo?: 'doi_tuyen' }
 
 let handler: ((e: LichEvent) => void) | null = null;
 export const onLich = (fn: ((e: LichEvent) => void) | null) => { handler = fn; };

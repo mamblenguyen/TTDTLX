@@ -37,6 +37,8 @@ export function queueReason(i: QueueInput): QueueReason | null {
 
 export interface QueueItem { type: string; title: string; message: string; at: string; key: string }
 
+/** Tin lịch lý thuyết (xếp lịch, xếp lại): nội dung luôn là toàn bộ lịch lý thuyết của học viên. */
+export const isTheoryTin = (x: QueueItem) => x.type === 'schedule' && (/^Lịch học lý thuyết/.test(x.title) || /^theory-\d/.test(x.key) || /buổi lý thuyết, mỗi tuần một buổi/.test(x.message));
 /** Gộp tin mới vào danh sách đang chờ: cùng khóa thì bỏ; cùng loại + cùng tiêu đề thì giữ bản mới nhất (đổi giờ rồi đổi lại). */
 export function mergeItems(old: QueueItem[], add: QueueItem): QueueItem[] {
   if (old.some((x) => x.key === add.key)) return old;
@@ -189,7 +191,7 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
   const bq = i.jobs.find((j) => j.channel === 'bo_qua');
-  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo' } as Record<string, string>)[bq.error] ?? bq.error}).`);
+  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo', zbs_loi: 'gửi ZBS lỗi' } as Record<string, string>)[bq.error] ?? bq.error}).`);
   const loi = i.jobs.find((j) => !j.ok);
   if (loi) return tay(`n8n gửi lỗi${loi.error ? ': ' + loi.error : ''}.`);
   const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);

@@ -1,4 +1,4 @@
-import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, lmsLines, DEFAULT_LMS, practiceAccess, earlyByDays, categoryAllowed } from './theory';
+import { DEFAULT_THEORY, confirmState, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryMessage, lmsLines, DEFAULT_LMS, practiceAccess, earlyByDays, sanThoMoTu, categoryAllowed } from './theory';
 
 const on = { ...DEFAULT_THEORY.online, weekday: 7, start: '07:00', end: '10:00' }, off = { ...DEFAULT_THEORY.offline, weekday: 4, start: '07:00', end: '10:00' };
 // 2026-11-28 là thứ Bảy; 2026-11-29 là Chủ nhật; 2026-12-03 là thứ Năm
@@ -147,6 +147,15 @@ describe('tự mở học thực hành sớm sau N ngày kể từ buổi lý th
     expect(earlyByDays(cfg, { startDate: '2026-12-04' }, now)).toBe(false);
     expect(earlyByDays(cfg, null, now)).toBe(false);
     expect(practiceAccess(cfg, 'B', { endDate: '2027-01-31', endTime: '21:00' }, false, now).access).toBe('blocked');   // người sắp lịch: vẫn phải bật tay
+  });
+  it('36 ngày trở lên (6 buổi): mở sau buổi CUỐI của lịch hiện tại, đổi lịch thì dời theo; ngắn hơn: mốc nào tới trước', () => {
+    const c = { ...cfg, earlyAfterDays: 36 };
+    expect(sanThoMoTu(c, { startDate: '2026-12-03', endDate: '2027-01-07' })).toBe('2027-01-08');
+    expect(sanThoMoTu(c, { startDate: '2026-12-03', endDate: '2027-02-07' })).toBe('2027-02-08');   // đổi lịch, buổi cuối lùi: không còn 03/12 + 36
+    expect(earlyByDays(c, { startDate: '2026-12-03', endDate: '2027-02-07' }, { date: '2027-01-20' })).toBe(false);
+    expect(sanThoMoTu(c, { startDate: '2026-12-03' })).toBe('2027-01-08');
+    expect(sanThoMoTu(cfg, { startDate: '2026-12-03', endDate: '2027-01-07' })).toBe('2026-12-10');
+    expect(sanThoMoTu({ ...cfg, earlyAfterDays: 0 }, { startDate: '2026-12-03', endDate: '2027-01-07' })).toBe('2027-01-08'); expect(sanThoMoTu(c, null)).toBeNull();
   });
   it('đặt 0 thì tắt; giá trị sai quay về mặc định; trần 60 ngày', () => {
     expect(earlyByDays({ ...cfg, earlyAfterDays: 0 }, { startDate: '2026-11-01' }, now)).toBe(false);

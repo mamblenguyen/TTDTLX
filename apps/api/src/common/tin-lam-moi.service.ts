@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
-import { QueueItem } from './zalo-queue';
+import { QueueItem, isTheoryTin } from './zalo-queue';
 import { cleanTinText } from './tin-text';
 import { nowVN } from './time';
 import { paidAmount } from './student-rules';
@@ -9,7 +9,6 @@ import { scheduleBalance } from './fee-schedule';
 import type { TheoryService } from '../sessions/theory.service';
 
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
-const isTheoryTin = (x: QueueItem) => x.type === 'schedule' && (/^Lịch học lý thuyết/.test(x.title) || /^theory-\d/.test(x.key) || /buổi lý thuyết, mỗi tuần một buổi/.test(x.message));
 
 /**
  * Làm mới các tin trong hàng đợi "Cần báo Zalo" NGAY LÚC GỬI (n8n lấy việc, nhân viên bấm Sao chép hoặc Gửi ngay), vì nội dung được soạn từ lúc tạo tin:
@@ -33,7 +32,7 @@ export class TinLamMoiService {
     const needDb = items.some((x) => x.type === 'debt' || x.type === 'installment');
     const st = needDb ? await this.prisma.student.findUnique({ where: { id: studentId }, select: { status: true, tuitionTotal: true, feeSchedule: true, data: true } }) : null;
     let paid = -1; const paidNow = async () => { if (paid < 0) { const a = await this.prisma.payment.aggregate({ where: { studentId }, _sum: { amount: true }, _count: { _all: true } }), d = (st?.data as any) ?? {}; paid = paidAmount(d.openingPaid, Number(a._sum.amount ?? 0), a._count._all, d.paidLegacy); } return paid; };
-    const today = nowVN().date, out: QueueItem[] = []; let theoryMsg: { title: string; message: string } | null | undefined, theoryDone = false;
+    const today = nowVN().date, out: QueueItem[] = []; let theoryMsg: { title: string; message: string } | null | undefined, theoryDone = false, theoryOut = false;
     for (const x of items) {
       let it: QueueItem = { ...x, title: cleanTinText(x.title), message: cleanTinText(x.message) };
       // Chỉ tin học phí do hệ thống tạo (khóa debt-… / installment-…); tin nhập tay hoặc tin khác giữ nguyên
@@ -55,6 +54,8 @@ export class TinLamMoiService {
       } else if (isTheoryTin(x)) {
         if (!theoryDone) { theoryMsg = await this.theory().lichConLai(studentId).catch(() => undefined); theoryDone = true; }
         if (theoryMsg === null) continue;                                    // hết buổi chưa diễn ra
+        if (theoryMsg && theoryOut) continue;                                // nhiều tin lịch lý thuyết chờ cùng lúc: nội dung đều là lịch hiện tại, chỉ giữ một
+        if (theoryMsg) theoryOut = true;
         if (theoryMsg) it = { ...it, title: theoryMsg.title, message: cleanTinText(theoryMsg.message) };
       }
       out.push(it);

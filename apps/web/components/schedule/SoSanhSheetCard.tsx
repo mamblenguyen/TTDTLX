@@ -28,13 +28,14 @@ export function SoSanhSheetCard() {
   return (
     <Card className="mb-5">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">So sánh sheet hồ sơ với hệ thống</h2>
-      <p className="mb-3 mt-0 text-[13px] text-slate-500">Đọc sheet DANH SÁCH HỒ SƠ (nhân viên cập nhật hằng ngày) và liệt kê chỗ lệch: nơi đăng ký, số điện thoại, ngày bắt đầu học treo giờ (cột 120H › NGÀY HỌC), hình thức lý thuyết. Chỉ đọc; bấm &quot;Cập nhật vào hệ thống&quot; từng dòng khi sheet đúng. Màu ô LT B1 chưa đọc được.</p>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Đọc sheet DANH SÁCH HỒ SƠ (nhân viên cập nhật hằng ngày) và liệt kê chỗ lệch: nơi đăng ký, số điện thoại, ngày bắt đầu học treo giờ (cột 120H › NGÀY HỌC), hình thức lý thuyết. Chỉ đọc; bấm &quot;Cập nhật vào hệ thống&quot; từng dòng khi sheet đúng. Cột hình thức để trống thì đọc theo màu ô LT B1 (xanh dương = Online, trắng = Trực tiếp).</p>
       <Button size="sm" disabled={!!busy} onClick={chay}>{busy === 'so' ? 'Đang đọc sheet…' : 'So sánh với sheet'}</Button>
       {msg ? <div role="status" className={`mt-3 rounded-lg border p-2.5 text-sm ${msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900'}`}>{msg.t}</div> : null}
       {kq ? (
         <div className="mt-3 text-sm">
           <p className="m-0 mb-1 font-semibold">Khớp {kq.khop} học viên · {kq.lech.length ? `${kq.lech.length} chỗ lệch` : 'không có chỗ lệch'}</p>
           {Object.entries(kq.thieu_cot).filter(([, v]) => v).length ? <p className="my-1 text-xs text-amber-800">Sheet chưa có cột: {Object.entries(kq.thieu_cot).filter(([, v]) => v).map(([k]) => ({ dia_diem: 'ĐỊA ĐIỂM', treo_gio: '120H › NGÀY HỌC', hinh_thuc: 'HÌNH THỨC LT' }[k] ?? k)).join(', ')} nên chưa so sánh phần đó.</p> : null}
+          <p className="my-1 text-xs text-slate-500">{kq.ghi_chu}</p>
           {kq.lech.length ? (
             <div className="max-h-[360px] overflow-auto rounded-lg border border-slate-200">
               <table className="w-full text-left text-[13px]"><thead className="sticky top-0 bg-slate-100"><tr><th className="px-2 py-1">Dòng</th><th className="px-2 py-1">Học viên</th><th className="px-2 py-1">Mục</th><th className="px-2 py-1">Sheet</th><th className="px-2 py-1">Hệ thống</th><th className="px-2 py-1" /></tr></thead>
