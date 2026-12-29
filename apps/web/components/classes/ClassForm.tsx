@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
-import { saveClassAction } from '@/app/admin/(shell)/lop-hoc/actions';
+import { saveClassAction, sendKhoaNoticeAction } from '@/app/admin/(shell)/lop-hoc/actions';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -72,6 +72,20 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               <Field label="Ngày khai giảng *" type="date" name="ngay_khai_giang" value={start} required onChange={(e) => { setStart(e.target.value); suggest(e.target.value); }} />
             </div>
             <TeacherPicker data={data} license={license} start={start} />
+            <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open>
+              <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin khóa (dùng cho tin khai giảng)</summary>
+              <p className="mb-3 mt-0 text-xs text-slate-500">Cả lớp dùng chung các mốc này. Học viên trong lớp nhận link học treo giờ của trường được chọn, không cần chọn trường từng hồ sơ.</p>
+              <div className="mb-4"><label htmlFor="khoa_truong_id" className={label}>Trường đào tạo của khóa</label>
+                <select id="khoa_truong_id" name="khoa_truong_id" defaultValue={String(data.khoa.truongId || '')} className={select}>
+                  <option value="">— Theo trường của từng hồ sơ —</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
+                </select></div>
+              <div className="grid gap-x-4 sm:grid-cols-3">
+                <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
+                <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
+                <Field label="Dự kiến thi tháng" type="month" name="khoa_thi_thang" defaultValue={data.khoa.thiThang} />
+              </div>
+              <Field label="Ghi chú gửi kèm tin (không bắt buộc)" name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Đăng ký thi tháng 4, thi tốt nghiệp" />
+            </details>
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!id}>
               <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin thêm của lớp</summary>
               <div className="grid gap-x-4 sm:grid-cols-2">
@@ -92,6 +106,16 @@ export function ClassForm({ data }: { data: ClassFormData }) {
           </fieldset>
           {data.canAssign ? <StudentAssigner data={data} license={license} courseId={Number(courseId) || 0} /> : null}
         </div>
+        {id && data.canAssign ? (
+          <div className="mt-5 rounded-[10px] border border-slate-200 bg-white p-4">
+            <h3 className="mb-1 mt-0 text-sm font-bold text-slate-800">Tin khai giảng cho học viên của lớp</h3>
+            <p className="mb-3 mt-0 text-xs text-slate-500">
+              {data.khoa.dot ? `Đã gửi đợt ${data.khoa.dot}${data.khoa.guiLuc ? ` lúc ${new Date(data.khoa.guiLuc).toLocaleString('vi-VN')}` : ''}. ` : 'Chưa gửi lần nào. '}
+              Bấm Lưu lớp trước nếu vừa sửa thông tin khóa. Mỗi lần bấm tạo một đợt mới: mọi học viên đang học trong lớp nhận lại tin (ngày lý thuyết online, ngày chạy DAT, tháng thi, link và tài khoản học treo giờ). Cần bật loại tin "Tin khai giảng khóa" ở Mốc nhắc việc cho n8n.
+            </p>
+            <Button type="submit" variant="secondary" formAction={sendKhoaNoticeAction.bind(null, id)} onClick={(e) => { if (!window.confirm('Gửi tin khai giảng cho tất cả học viên đang học trong lớp này?')) e.preventDefault(); }}>Gửi tin khai giảng</Button>
+          </div>
+        ) : null}
         <div className="mt-5 flex flex-wrap gap-2.5"><Submit /><LinkButton href={adminUrl('lop-hoc')}>Hủy</LinkButton></div>
       </form>
     </Card>

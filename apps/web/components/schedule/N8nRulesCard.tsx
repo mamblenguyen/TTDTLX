@@ -43,6 +43,7 @@ const LOAI: [string, string, string][] = [
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
   ['xac_nhan_lich', 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)', 'Mới. Gửi ngay qua webhook khi học viên chọn, đổi hoặc hủy buổi; cấu hình ở khối bên dưới.'],
   ['ho_so_moi', 'Chào học viên mới + mời quan tâm OA + mời lý thuyết (gửi ngay khi tạo hồ sơ)', 'Mới. Chỉ hạng có học lý thuyết theo lịch; cấu hình webhook riêng ở khối bên dưới.'],
+  ['thong_bao_khoa', 'Tin khai giảng khóa (ngày lý thuyết online, chạy DAT, tháng thi, link + tài khoản treo giờ)', 'Mới. Nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học; n8n lấy việc ở API 1.'],
   ['ghep_ruoc', 'Báo học viên khi xếp / sửa / hủy rước (gửi ngay)', 'Mới. Cả trang Ghép rước DAT và Chờ xếp rước; cùng webhook với tin xác nhận lịch. Bật thêm dòng nhắc ngày đón trong API buổi học.'],
   ['san_tho_chua_diem_danh', 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh', 'Chỉ khi bật "Sân thô cần điểm danh" (Cài đặt sân thô).'],
   ['cho_ghep_ruoc_qua_han', 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn', 'Mới. Số giờ chờ cài ở Ghép rước DAT → Cài đặt.'],
@@ -52,7 +53,7 @@ const LOAI: [string, string, string][] = [
 const KENH: Record<string, [string, string][]> = {
   moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_sa_hinh: [['moi_sa_hinh', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_cam_ung: [['moi_cam_ung', '']], moi_dat: [['moi_dat', '']],
   bo_sung_ho_so: [['bo_sung_ho_so', '']], kham_suc_khoe_het_han: [['kham_suc_khoe_het_han', '']], thong_bao: [['thong_bao_tien_do', 'Tin tiến độ'], ['thong_bao_khac', 'Tin khác']],
-  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']], ho_so_moi: [['ho_so_moi', '']],
+  du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']], ho_so_moi: [['ho_so_moi', '']], thong_bao_khoa: [['thong_bao_khoa', '']],
 };
 const KENH_OPT: [string, string][] = [['oa_zbs', 'OA + ZBS (tốn phí)'], ['chi_oa', 'Chỉ OA'], ['chi_oa_bo_qua', 'Chỉ OA, bỏ qua']];
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';

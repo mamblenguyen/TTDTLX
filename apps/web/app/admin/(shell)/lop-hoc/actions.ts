@@ -21,6 +21,13 @@ export async function saveClassAction(id: number, _prev: FormState, form: FormDa
   redirect(adminUrl('lop-hoc', { msg: r.data.message, type: 'success' }));
 }
 
+/** Bấm "Gửi tin khai giảng": tạo việc cho n8n gửi từng học viên của lớp (xem ClassFormService.guiTinKhoa). */
+export async function sendKhoaNoticeAction(id: number, _form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const r = await api<{ message?: string }>(`/class-form/${id}/gui-tin-khoa`, { body: {} });
+  redirect(adminUrl('lop-hoc', { action: 'sua', id, msg: r.status < 400 ? r.data.message : r.data?.message || FAIL, type: r.status < 400 ? 'success' : 'error' }));
+}
+
 /** Xóa lớp (chỉ quản trị viên). */
 export async function deleteClassAction(id: number): Promise<void> {
   const me = await getMe();

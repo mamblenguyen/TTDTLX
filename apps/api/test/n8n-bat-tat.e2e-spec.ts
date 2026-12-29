@@ -248,7 +248,7 @@ describe('K1 + K3: kênh gửi từng loại tin', () => {
     const r = (await admin.get('/api/n8n-rules').expect(200)).body;
     expect(r.kenhGui).toMatchObject({ moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs', moi_sa_hinh: 'chi_oa', nhac_buoi_hoc: 'chi_oa', thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', nhan_bang: 'chi_oa' });
     expect(r.kenhGui.het_han_giay_to).toBeUndefined(); expect(r.kenhGui.canh_bao_tien_do).toBeUndefined();
-    expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
+    expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
     const a = await kenh({ moi_san_tho: 'chi_oa' });
     expect(a.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_ly_thuyet: 'oa_zbs' });
     const b = await kenh({ moi_san_tho: 'tat', moi_dat: 'chi_oa_bo_qua', khong_co: 'chi_oa' });

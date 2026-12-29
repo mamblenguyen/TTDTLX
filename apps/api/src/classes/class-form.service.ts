@@ -9,6 +9,11 @@ import { sanitizeText } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
 import { BranchService } from '../common/branch.service';
 import { NotifyService } from '../common/notify.service';
+import { SettingsService } from '../common/settings.service';
+import { KhoaInfo, khoaErrors, khoaOf, normalizeKhoa } from '../common/khoa-info';
+import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
+import { normalizeN8nRules } from '../common/n8n-jobs';
+import { INACTIVE_STATUSES } from '../common/constants';
 import { studentChanges } from '../common/student-rules';
 import { EXAM_PARTS, REQ_KEYS, classTeacherIds, normalizeTeacherPick, teacherIssues, teacherNames, validateClass } from '../common/class-rules';
 
@@ -20,7 +25,7 @@ const PER_PAGE = 20;
 /** Lớp học theo views/lop-hoc.php: danh sách có tìm kiếm + phân trang, form thêm/sửa, lưu có đầy đủ kiểm tra. */
 @Injectable()
 export class ClassFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService, private notify: NotifyService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService, private notify: NotifyService, private settings: SettingsService) {}
 
   /** Giáo viên chỉ sửa được lớp mình được phân công. */
   private async teacherCanEdit(u: AuthUser, id: number) {
@@ -81,6 +86,7 @@ export class ClassFormService {
     const more = extra.length ? await this.prisma.staff.findMany({ where: { id: { in: extra } }, select: { id: true, fullName: true } }) : [];
     return {
       classNames, id, isAdmin: isAdmin(u), canAssign: isOffice(u),   // quản trị và Sắp lịch xếp / gỡ học viên được cả khi tạo lớp lẫn lớp có sẵn
+      khoa: khoaOf(d), truongs: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)).map((s) => ({ id: s.id, name: s.name, coLink: !!s.link })),
       studentsOnly: !!id && isScheduler(u),   // Sắp lịch mở lớp có sẵn chỉ để xếp / gỡ học viên, không sửa thông tin lớp
       values: c ? { name: c.name, courseId: c.courseId ?? 0, license: c.licenseClass ?? '', location: c.location ?? '', start: dbToDate(c.startDate), end: dbToDate(c.endDate), capacity: c.capacity || 30, status: c.status || 'Đang mở', parts: Array.isArray(d.exam_parts) ? d.exam_parts : EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, Number(d[k]) || 0])) } : { name: '', courseId: defCourse, license: '', location: '', start: defStart, end: '', capacity: 30, status: 'Đang mở', parts: EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, 0])) },
       branch: c ? c.branchId || (await this.branches.defaultId()) : (await this.branches.options(u)).current, branchOptions: (await this.branches.options(u)).branches,
@@ -184,7 +190,15 @@ export class ClassFormService {
         if (msgs.length) fail(msgs.join(' '));
       }
       const legacyHours = !!before && Math.max(...REQ_KEYS.map((k) => Number(bd[k]) || 0)) > 0;
-      const data = { ...bd, exam_parts: v.parts, curriculum_mode: legacyHours ? Number(bd.curriculum_mode) || 0 : 1, ...v.req, giao_vien_id: Math.max(0, parseInt(String(body.giao_vien_id ?? bd.giao_vien_id ?? '0'), 10) || 0) };
+      // Thông tin khóa (trường, ngày mốc, tháng thi): chỉ quản trị / sắp lịch; form không gửi các ô này (vd. giáo viên) thì giữ nguyên.
+      const khoaKeys = ['khoa_truong_id', 'khoa_lt_online', 'khoa_dat_tu', 'khoa_thi_thang', 'khoa_ghi_chu'];
+      let khoa: KhoaInfo = khoaOf(bd);
+      if (isOffice(u) && khoaKeys.some((k) => k in body)) {
+        const inp = { truongId: body.khoa_truong_id, ltOnline: body.khoa_lt_online, datTu: body.khoa_dat_tu, thiThang: body.khoa_thi_thang }, errs = khoaErrors(inp, normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)));
+        if (errs.length) fail(errs.join(' '));
+        khoa = normalizeKhoa({ ...khoa, truongId: inp.truongId, ltOnline: inp.ltOnline, datTu: inp.datTu, thiThang: inp.thiThang, ghiChu: body.khoa_ghi_chu });
+      }
+      const data = { ...bd, khoa, exam_parts: v.parts, curriculum_mode: legacyHours ? Number(bd.curriculum_mode) || 0 : 1, ...v.req, giao_vien_id: Math.max(0, parseInt(String(body.giao_vien_id ?? bd.giao_vien_id ?? '0'), 10) || 0) };
       const row = { name: name.slice(0, 255), licenseClass: v.grade, courseId, location: sanitizeText(body.san_tap) || null, startDate: dateToDb(v.from), endDate: v.to ? dateToDb(v.to) : null, capacity: v.size, status: v.status, theoryTeacherId: pickLt.def || null, practiceTeacherId: pickTh.def || null, data,
         branchId: before && !String(body.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(body.chi_nhanh, before?.branchId ?? 0) };
       const saved = id ? await tx.class.update({ where: { id }, data: row }) : await tx.class.create({ data: row });
@@ -283,6 +297,26 @@ export class ClassFormService {
     return toAdd.length;
   }
 
+  /**
+   * Bấm "Gửi tin khai giảng": tăng đợt của khóa; mỗi học viên đang học trong lớp có một việc `thong_bao_khoa` mới trong API 1
+   * (mã việc có số đợt nên gửi lại được). Tin gồm ngày lý thuyết online, ngày chạy DAT, tháng thi, link + tài khoản treo giờ.
+   */
+  async guiTinKhoa(u: AuthUser, id: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được gửi tin khai giảng.');
+    const c = await this.prisma.class.findUnique({ where: { id }, select: { id: true, name: true, data: true, status: true } });
+    if (!c) throw new NotFoundException('Không tìm thấy lớp học.');
+    if (!(await this.scope.canSeeClass(u, id))) throw new ForbiddenException('Lớp ngoài phạm vi quản lý.');
+    const k = khoaOf(c.data);
+    if (!k.ltOnline && !k.datTu && !k.thiThang && !k.ghiChu) fail('Hãy nhập ít nhất một ngày mốc của khóa (lý thuyết online, chạy DAT hoặc tháng thi) và lưu lớp trước khi gửi.');
+    const n = await this.prisma.student.count({ where: { classId: id, status: { notIn: INACTIVE_STATUSES } } });
+    if (!n) fail('Lớp chưa có học viên đang học để gửi tin.');
+    const next = { ...khoaOf(c.data), dot: k.dot + 1, guiLuc: new Date().toISOString() }, d = dataOf(c);
+    await this.prisma.class.update({ where: { id }, data: { data: { ...d, khoa: next } as any } });
+    await this.audit.log(u, 'update', 'lop-hoc', id, `Gửi tin khai giảng đợt ${next.dot} cho ${n} học viên`);
+    const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), on = rules.loaiBat.thong_bao_khoa === true;
+    return { ok: true, dot: next.dot, soHocVien: n, loaiTinBat: on, message: `Đã tạo tin khai giảng đợt ${next.dot} cho ${n} học viên của lớp ${c.name}. n8n nhận ở lần lấy việc kế tiếp.` + (on ? '' : ' Lưu ý: loại tin "Tin khai giảng khóa" đang TẮT ở Mốc nhắc việc cho n8n; bật lên thì n8n mới nhận được.') };
+  }
+
   async remove(u: AuthUser, id: number) {
     if (!isAdmin(u)) throw new ForbiddenException('Không có quyền.');
     const c = await this.prisma.class.findUnique({ where: { id } });
@@ -304,5 +338,6 @@ export class ClassFormController {
   @Get(':id') form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.form(u, id); }
   @Post('save') create(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.save(u, null, b); }
   @Post(':id/save') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.save(u, id, b); }
+  @Post(':id/gui-tin-khoa') guiTinKhoa(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.guiTinKhoa(u, id); }
   @Post(':id/delete') remove(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remove(u, id); }
 }
