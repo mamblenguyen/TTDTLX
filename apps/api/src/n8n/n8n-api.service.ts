@@ -19,7 +19,8 @@ import { CHO_GHEP_RUOC_JOB, GHEP_RUOC_JOB, overdueRideJob, ridesForSessions } fr
 import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { lessonEndsOf, pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
-import { HO_SO_MOI_JOB, normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
+import { HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
+import { N8nKhoaService } from './n8n-khoa.service';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
 import { inviteStreak } from '../common/week-streak';
@@ -82,7 +83,7 @@ export class N8nKeyGuard implements CanActivate {
 
 @Injectable()
 export class N8nApiService {
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService, private testEnv: TestEnvService, private extra: N8nExtraService, private xacNhan: N8nXacNhanService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService, private testEnv: TestEnvService, private extra: N8nExtraService, private xacNhan: N8nXacNhanService, private khoa: N8nKhoaService) {}
 
   /** Mốc đang dùng. Mốc mời sân thô lấy từ cài đặt "tự mở học sân thô sau N ngày" (một nơi duy nhất; 0 = chỉ sau khi xong lý thuyết nên dùng mốc mặc định). */
   async rules(): Promise<N8nRules> {
@@ -433,6 +434,7 @@ export class N8nApiService {
     if (bat('xac_nhan_lich')) viec.push(...(await this.xacNhan.api1Jobs(zaloBy, since('xac_nhan_lich'))));
     if (bat('canh_bao_tien_do')) viec.push(...(await this.progressStaffJobs(rules.noticeMaxAgeHours, since('canh_bao_tien_do'))));
     if (bat(SAN_THO_DD_JOB)) { const x = await this.sanThoChuaDiemDanh(ngay); if (x) viec.push(x); }
+    if (bat(THONG_BAO_KHOA_JOB)) viec.push(...(await this.khoa.jobs(zaloBy)));   // tin khai giảng khóa (nhân viên bấm gửi ở trang Lớp học)
     if (bat(HO_SO_MOI_JOB)) viec.push(...(await this.xacNhan.api1HoSoMoiJobs(zaloBy, since(HO_SO_MOI_JOB))));   // tin hồ sơ mới gửi webhook không được
     if (bat(GHEP_RUOC_JOB)) viec.push(...(await this.xacNhan.api1GhepRuocJobs(zaloBy, since(GHEP_RUOC_JOB))));   // tin W1 ghép rước DAT gửi webhook không được
     if (bat(CHO_GHEP_RUOC_JOB)) { const x = await overdueRideJob(this.prisma, this.settings, await this.testEnv.get(), ngay); if (x) viec.push(x); }
