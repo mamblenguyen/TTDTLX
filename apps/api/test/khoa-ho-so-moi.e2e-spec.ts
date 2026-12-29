@@ -150,7 +150,7 @@ describe('thong_bao_khoa: tin khai giảng của khóa', () => {
 describe('nhập danh sách khóa, nhãn và gửi tin khai giảng ngay', () => {
   it('xem trước rồi xếp học viên từ danh sách dán: khớp theo ngày sinh, ghi nhãn và ưu tiên; sửa nhãn từng người', async () => {
     const cls = await prisma.class.create({ data: { name: 'Lớp nhập DS', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30 } });
-    const mk = (name: string, dob: string, extra: Record<string, any> = {}) => prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', dob: dateToDb(dob), ...extra } });
+    const mk = async (name: string, dob: string, extra: Record<string, any> = {}) => (await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', dob: dateToDb(dob), ...extra } })).id;
     const a = await mk('Bùi Thanh Sương', '1997-11-11'), b = await mk('Lý Minh Phát', '2006-11-22'), c1 = await mk('Trùng Tên', '1990-01-01'), c2 = await mk('Trùng Tên', '1991-01-01');
     await mk('Ở Lớp Khác', '1989-02-09', { classId: (await prisma.class.create({ data: { name: 'Lớp khác', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30 } })).id });
     const text = ['STT\tHọ và tên\tNgày sinh\tGhi chú', '1\tBùi Thanh Sương\t11/11/1997\tTD', '2\tLý Minh Phát\t22/11/2006\tTD\tưu tiên', '3\tTrùng Tên\t01/01/1991\tVT', '4\tTrùng Tên', '5\tỞ Lớp Khác\t09/02/1989', '6\tKhông Có Người Này\t01/01/2000'].join('\n');
