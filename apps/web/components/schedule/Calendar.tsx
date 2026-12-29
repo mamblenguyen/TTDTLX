@@ -2,6 +2,7 @@
 
 import { datRideLine, hasPickup } from '@/components/schedule/PickupBox';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { DiemDenVuaDoi } from './DiemDenVuaDoi';
 import { useRouter } from 'next/navigation';
 import { calendarWriteAction, type CalResult } from '@/app/admin/(shell)/lich-ca-nhan/actions';
 import { Button } from '@/components/ui/Button';
@@ -118,7 +119,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
     <button key={e.id} type="button" draggable={(!!e.editable || (cfg.student && canMove(e))) && !e.pending} title={[e.type, e.content, e.teacher_name, e.vehicle_name, e.location, e.destination ? `Điểm đến: ${e.destination}` : ''].filter(Boolean).join(' · ')}
       onClick={() => { if (e.pending) { router.push(adminUrl('dang-ky-lich', { tuan: e.date }) + '#dk-' + e.request_id); return; } if (!resizing.current && !busy) setDialog({ event: e, day: e.date, time: '' }); }} onDragStart={(ev) => { if (busy || !(e.editable || (cfg.student && canMove(e))) || resizing.current) { ev.preventDefault(); return; } drag.current = e; ev.dataTransfer.setData('text/plain', String(e.id)); }} onDragEnd={() => { drag.current = null; }}
       className={cn('relative block w-full overflow-hidden rounded-md border px-1.5 py-0.5 text-left text-[11px] leading-tight', e.pending ? 'border-amber-500 bg-[repeating-linear-gradient(135deg,#fff3c4,#fff3c4_4px,#fff_4px,#fff_7px)] text-amber-950' : kindOf(e).cls, e.changed && 'ring-2 ring-amber-500', tl && 'h-full')}>
-      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · <b>{kindOf(e).label}</b>{hasPickup(e) ? <span title="Buổi này có rước học viên" aria-label="Có rước"> 🚗</span> : null}{e.class_name && e.class_name !== kindOf(e).label && e.class_name !== e.content ? ` · ${e.class_name}` : ''}{who(e) ? <span className="block truncate opacity-80">{who(e)}</span> : null}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
+      {e.pending ? <b>CHỜ BẠN DUYỆT · </b> : null}<b>{e.start || 'Chưa có giờ'}{e.end ? `–${e.end}` : ''}</b> · <b>{kindOf(e).label}</b>{hasPickup(e) ? <span title="Buổi này có rước học viên" aria-label="Có rước"> 🚗</span> : null}{e.destination ? ` → ${e.destination}` : ''}{e.can_chon_diem_den ? <span className="block font-bold text-red-800">Cần nhân viên chọn điểm đến</span> : e.lech_diem_den ? <span className="block font-bold text-amber-800">Lệch điểm đến</span> : null}{e.class_name && e.class_name !== kindOf(e).label && e.class_name !== e.content ? ` · ${e.class_name}` : ''}{who(e) ? <span className="block truncate opacity-80">{who(e)}</span> : null}{e.attendance_locked ? <span className="text-slate-500"> · Đã điểm danh</span> : null}{e.changed ? <span className="font-bold text-amber-800"> ✱ Vừa đổi</span> : null}
       {tl && e.editable ? <span aria-hidden="true" title="Kéo để đổi giờ kết thúc" className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize bg-black/10"
         onClick={(ev) => ev.stopPropagation()} onPointerDown={(ev) => {
           if (busy) return; ev.preventDefault(); ev.stopPropagation(); resizing.current = true;
@@ -169,6 +170,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
       <b className="w-20 shrink-0 sm:w-24">{e.start || '--'}{e.end ? `–${e.end}` : ''}</b>
       <span className="min-w-0"><strong>{e.thu ? <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">THỬ</span> : null}{kindOf(e).label}{e.class_name && e.class_name !== kindOf(e).label ? ` · ${e.class_name}` : ''}</strong><span className="block text-xs">{[e.content !== kindOf(e).label ? e.content : ''].filter(Boolean).join(' · ')}</span>
         <span className="block text-xs">{[e.teacher_name ? `GV: ${e.teacher_name}` : '', e.vehicle_name ? `Xe: ${e.vehicle_name}` : '', e.participants?.length ? `${e.participants.length} học viên` : e.student_name, e.room ? `Phòng ${e.room}` : '', e.location, e.destination ? `Điểm đến: ${e.destination}` : '', datRideLine(e)].filter(Boolean).join(' · ')}</span>
+        {e.can_chon_diem_den ? <span className="block text-xs font-bold text-red-800">Cần nhân viên chọn điểm đến</span> : e.lech_diem_den ? <span className="block text-xs font-bold text-amber-800">Lệch điểm đến</span> : null}
         {e.attendance_locked ? <span className="block text-xs text-slate-500">Đã điểm danh</span> : null}{e.changed ? <span className="block text-xs font-semibold text-amber-800">✱ Vừa đổi ({e.changed.at}): {e.changed.parts.join('; ')}</span> : null}</span>
     </button>
   );
@@ -190,6 +192,7 @@ export function Calendar({ cfg, pendingList, panel }: { cfg: CalConfig; pendingL
   const seed = { day: dialog?.day ?? date, time: dialog?.time || '08:00', type: filters.type, cls: filters.class_id, teacher: filters.teacher_id, vehicle: filters.vehicle_id };
   return (
     <section id="dtlx-calendar" aria-busy={busy}>
+      {cfg.admin && !cfg.student ? <DiemDenVuaDoi /> : null}
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-slate-500"><p className="m-0 basis-full sm:flex-1 sm:basis-0">{cfg.student ? 'Bấm buổi học để xem giờ, giáo viên và địa điểm.' : 'Bấm ngày hoặc khung giờ để xếp lịch; bấm buổi để xem chi tiết và bấm Điểm danh. Kéo buổi sang ngày/giờ khác để đổi lịch.'}</p>
         {cfg.student ? null : <><a href={adminUrl('lich-hoc', { bang: 1 })} className="inline-flex min-h-[38px] items-center rounded-lg border border-slate-400 bg-white px-3 font-semibold text-slate-800 hover:border-brand">Danh sách / Sửa lịch</a><Button onClick={() => openNew(date)}>+ Xếp lịch</Button></>}</div>
       <div role="status" aria-live="polite" className={cn('mb-2 min-h-[20px] text-sm', status.bad ? 'text-danger' : 'text-emerald-700')}>{status.t}</div>

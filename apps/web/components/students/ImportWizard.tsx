@@ -36,7 +36,7 @@ export function ImportWizard() {
         <Card className="mb-5">
           <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Xem trước: {preview.rows.length} dòng</h2>
           <p className="mb-3 mt-0 flex flex-wrap items-center gap-2 text-sm"><Tag tone="ok">{preview.ok} tạo được</Tag><Tag tone="warn">{preview.dup} trùng hồ sơ đã có</Tag><Tag tone="bad">{preview.bad} có lỗi</Tag>{preview.truncated ? <strong>Chỉ đọc {preview.max} dòng đầu.</strong> : null}</p>
-          <DataTable head={['Dòng', 'Họ tên', 'Số điện thoại', 'Hạng', 'Kết quả']} rows={preview.rows.map((x) => [x.line, x.name, x.phone, x.license, x.errors.length ? <Tag key="r" tone="bad">{x.errors.join('; ')}</Tag> : x.dup ? <Tag key="r" tone="warn">{x.dup} — bỏ qua</Tag> : <Tag key="r" tone="ok">Tạo mới</Tag>])} />
+          <DataTable head={['Dòng', 'Họ tên', 'Số điện thoại', 'Hạng', 'Tỉnh nơi ở', 'Kết quả']} rows={preview.rows.map((x) => [x.line, x.name, x.phone, x.license, <span key="t">{x.tinh_noi_o || 'Chưa rõ'}{x.can_xac_nhan_tinh ? <> <Tag tone="warn">Cần xác nhận</Tag></> : null}</span>, x.errors.length ? <Tag key="r" tone="bad">{x.errors.join('; ')}</Tag> : x.dup ? <Tag key="r" tone="warn">{x.dup} — bỏ qua</Tag> : <Tag key="r" tone="ok">Tạo mới</Tag>])} />
           {preview.ok ? (
             <div className="mt-4">
               <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} className="mt-0.5 size-4 accent-brand" />Cho vào học ngay (coi như hồ sơ đã đủ; chỉ áp dụng cho dòng có số điện thoại và hạng)</label>
@@ -47,7 +47,7 @@ export function ImportWizard() {
       ) : (
         <Card className="mb-5">
           <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Nhập nhiều học viên</h2>
-          <p className="mb-3 mt-0 text-[13px] text-slate-500">Dán danh sách từ Excel hoặc Google Sheet (mỗi dòng một học viên). Cột theo thứ tự <strong>Họ tên, Số điện thoại, Hạng</strong>; có thể thêm CCCD, Email, Ghi chú. Nếu dòng đầu là tiêu đề cột thì hệ thống tự nhận. Tối đa 200 dòng mỗi lần.</p>
+          <p className="mb-3 mt-0 text-[13px] text-slate-500">Dán danh sách từ Excel hoặc Google Sheet (mỗi dòng một học viên). Cột theo thứ tự <strong>Họ tên, Số điện thoại, Hạng</strong>; có thể thêm CCCD, Email, Ghi chú, Địa chỉ, Tỉnh nơi ở. Dòng không có tỉnh nơi ở vẫn tạo được, hệ thống gợi ý theo địa chỉ và đánh dấu cần xác nhận. Nếu dòng đầu là tiêu đề cột thì hệ thống tự nhận. Tối đa 200 dòng mỗi lần.</p>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} required placeholder={EXAMPLE} aria-label="Danh sách học viên" className="block w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono text-sm" />
           <div className="mt-3"><Button onClick={doPreview} disabled={pending || !text.trim()}>{pending ? 'Đang kiểm tra…' : 'Xem trước'}</Button></div>
         </Card>

@@ -31,18 +31,21 @@ export function kindOfText(raw: string): 'san_tho' | 'sa_hinh' | 'duong_truong' 
   if (/\bduong truong\b|^dat$|\bdat\b/.test(k)) return 'duong_truong';
   return '';
 }
-export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string; /** san_tho (mặc định) | sa_hinh | duong_truong */ category?: string }
+export interface LineInfo { start: string; end: string; name: string; dob?: string; klass?: string; phone?: string; vehicle?: string; /** san_tho (mặc định) | sa_hinh | duong_truong */ category?: string; /** Buổi DAT: tỉnh điểm đến, ghi ở cuối dòng. */ destination?: string }
 /** "7h30-11h | Sân thô | Họ tên | dd/mm/yyyy | lớp | SĐT | - | Xe 65A-xxx" (đúng thứ tự cột như các ô đang nhập tay). */
 export function lineText(i: LineInfo): string {
   const dob = i.dob && /^\d{4}-\d{2}-\d{2}$/.test(i.dob) ? i.dob.split('-').reverse().join('/') : '-';
-  return [`${hLabel(i.start)}-${hLabel(i.end)}`, KIND_LABEL[i.category ?? 'san_tho'] ?? 'Sân thô', i.name.trim().replace(/\s+/g, ' '), dob, i.klass || '-', i.phone || '-', '-', i.vehicle ? `Xe ${i.vehicle}` : '-'].join(' | ');
+  return [`${hLabel(i.start)}-${hLabel(i.end)}`, KIND_LABEL[i.category ?? 'san_tho'] ?? 'Sân thô', i.name.trim().replace(/\s+/g, ' '), dob, i.klass || '-', i.phone || '-', '-', i.vehicle ? `Xe ${i.vehicle}` : '-'].join(' | ') + (i.destination ? ` → ${i.destination}` : '');
 }
 
-export interface DesiredLine { id: string; date: string; period: Period; teacherId: number; teacher: string; text: string }
+/** Bỏ đoạn " → <tỉnh điểm đến>" ở cuối (dòng hoặc từng cột) khi đọc ngược sheet. */
+export const boDiemDen = (t: string): string => String(t ?? '').replace(/\s*→.*$/, '');
+
+export interface DesiredLine { id: string; date: string; period: Period; teacherId: number; teacher: string; text: string; /** Ghi chú ô của học viên này (buổi DAT). */ note?: string }
 export interface StateEntry { id: string; text: string; teacher: string; date: string; period: Period; manual?: boolean }
 /** Ô "NGHỈ" do HỆ THỐNG đã ghi lên sheet (từ khung nghỉ nhập trong hệ thống): khóa `ngày|buổi đầu|mã thầy`. */
 export interface MarkState { date: string; period: Period; teacher: string }
-export interface SyncState { entries: Record<string, StateEntry[]>; marks?: Record<string, MarkState>; /** chữ ký các khung nghỉ trong hệ thống ở lần đồng bộ đầy đủ gần nhất */ markSig?: string }
+export interface SyncState { entries: Record<string, StateEntry[]>; marks?: Record<string, MarkState>; /** chữ ký các khung nghỉ trong hệ thống ở lần đồng bộ đầy đủ gần nhất */ markSig?: string; /** ghi chú ô hệ thống đã ghi (xem sheet-notes.ts) */ notes?: Record<string, { text: string; teacher: string; date: string; period: Period; khac?: boolean }>; /** chữ ký ghi chú cần có ở lần đồng bộ gần nhất */ noteSig?: string }
 export const keyOf = (date: string, period: string, teacherId: number) => `${date}|${period}|${teacherId}`;
 
 interface Located { cols: Map<string, number>; rows: Map<string, Partial<Record<Period, number>>>; headerRow: number }
@@ -77,6 +80,7 @@ export function locate(grid: string[][], year: number, month: number): Located |
   return { cols, rows, headerRow: h };
 }
 
+export const masterCell = (r: number, c: number, merges: Merge[]): { r: number; c: number } => masterOf(r, c, merges);
 function masterOf(r: number, c: number, merges: Merge[]): { r: number; c: number; span: boolean } {
   const m = merges.find((x) => r >= x.r1 && r < x.r2 && c >= x.c1 && c < x.c2);
   return m ? { r: m.r1, c: m.c1, span: m.r2 - m.r1 > 1 || m.c2 - m.c1 > 1 } : { r, c, span: false };
@@ -303,7 +307,7 @@ export function planTab(o: { year: number; month: number; grid: string[][]; merg
     for (const w of wants) {
       if (next.some((e) => e.id === w.id)) continue;
       // học viên đã có dòng sân thô trong ô (người sắp lịch tự nhập từ trước): coi như đã có, không thêm dòng trùng và không đụng tới
-      const who = normName(w.text.split(' | ')[2] ?? ''), kind = kindOfText(w.text.split(' | ')[1] ?? ''), typed = lines.some((l) => kindOfText(l.split('|')[1] ?? '') === kind && normName(l.split('|')[2] ?? '') === who);
+      const who = normName(w.text.split(' | ')[2] ?? ''), kind = kindOfText(w.text.split(' | ')[1] ?? ''), typed = lines.some((l) => kindOfText(l.split('|')[1] ?? '') === kind && normName(boDiemDen(l.split('|')[2] ?? '')) === who);
       if (typed && !lines.includes(w.text)) { next.push({ id: w.id, text: w.text, teacher: w.teacher, date: w.date, period: w.period, manual: true }); continue; }
       if (!lines.includes(w.text)) { lines.push(w.text); res.written++; }
       mine.add(w.text);

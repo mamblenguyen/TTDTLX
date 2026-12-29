@@ -25,6 +25,8 @@ export interface StudentFormData {
   branches: { id: number; name: string }[]; currentBranch: number; today: string; siteName: string;
   /** Văn phòng tỉnh (Cài đặt → Ghép rước DAT); ô Nơi đăng ký = Cần Thơ hoặc một văn phòng tỉnh. */
   vanPhong?: string[];
+  /** Danh sách "Tỉnh nơi ở" (tỉnh điểm đến + "Tỉnh khác"). */
+  tinhNoiO?: string[];
   /** Trường đào tạo (Cài đặt → Trường đào tạo): quyết định link học online 120 giờ gửi cho học viên. */
   schools?: { id: number; name: string; link: string }[];
 }
@@ -109,7 +111,16 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
           <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD{isNew && !foreign ? <span className="text-red-600"> *</span> : null}</label><input id="cccd" name="cccd" required={isNew && !foreign} maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
-        <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
+          <div>
+            <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
+            <div className="mb-4"><label htmlFor="tinh_noi_o" className={lab}>Tỉnh nơi ở{isNew ? <span className="text-red-600"> *</span> : null}</label>
+              <select id="tinh_noi_o" name="tinh_noi_o" required={isNew} defaultValue={String(m('tinh_noi_o'))} className={select}
+                onInvalid={(e) => e.currentTarget.setCustomValidity('Chọn tỉnh nơi ở của học viên')} onChange={(e) => e.currentTarget.setCustomValidity('')}>
+                <option value="">{isNew ? '— Chọn tỉnh —' : `— Chưa xác nhận${m('tinh_noi_o_goi_y') ? ` (tạm dùng gợi ý: ${m('tinh_noi_o_goi_y')})` : ''} —`}</option>
+                {[...(data.tinhNoiO ?? []), ...(m('tinh_noi_o') && !(data.tinhNoiO ?? []).includes(String(m('tinh_noi_o'))) ? [String(m('tinh_noi_o'))] : [])].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <p className="m-0 mt-1 text-xs text-slate-500">Buổi DAT của học viên có rước chạy về tỉnh này.</p></div>
+          </div>
           <div className="mb-4"><label htmlFor="tinh" className={lab}>Nơi đăng ký</label>
             <select id="tinh" name="tinh" value={noiDk} onChange={(e) => setNoiDk(e.target.value)} className={select}>
               <option value="">Cần Thơ (văn phòng chính)</option>
@@ -119,6 +130,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <div className="mb-4"><label htmlFor="ruoc" className={lab}>Rước</label>
             <select id="ruoc" name="ruoc" defaultValue={m('ruoc') || 'co'} className={select}><option value="co">Có rước (theo nơi đăng ký)</option><option value="khong">Không rước (học viên tự đi)</option></select>
             <p className="m-0 mt-1 text-xs text-slate-500">Không rước: không vào danh sách chờ rước, Zalo báo học viên không có rước.</p></div>
+          {isNew ? null : <BizField name="vi_tri_don" f={{ label: 'Vị trí đón (học viên báo)', value: m('vi_tri_don') }} />}
         </Grid>
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Đăng ký học</h3>
         <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">

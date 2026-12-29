@@ -1,3 +1,4 @@
+import { noiOChoN8n, ruocCfg, viTriDonOut } from '../common/diem-den';
 import { Controller, Get, Injectable, Query, UseGuards } from '@nestjs/common';
 import { sanThoMoTu } from '../common/theory';
 import { ModuleRef } from '@nestjs/core';
@@ -194,7 +195,7 @@ export class N8nTomTatService {
       giay_to_thieu: await this.extra.boSung(st.id).catch(() => []), kham_suc_khoe_het_han: isDate(String(d.gks_han ?? '')) ? String(d.gks_han) : null,
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },
       ghep_ruoc: await this.ghepRuoc.summary(st.id).catch(() => []),
-      noi_dang_ky: needsPickup(st.province) ? String(st.province).trim() : 'Cần Thơ', co_ruoc: !noPickup(st.data),
+      noi_dang_ky: needsPickup(st.province) ? String(st.province).trim() : 'Cần Thơ', co_ruoc: !noPickup(st.data), ...noiOChoN8n(st, await ruocCfg(this.prisma)), vi_tri_don: viTriDonOut(st),
       treo_gio: treoGioTomTat({ tk: await this.api.tkConfig(), schools: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), data: d, lms: tcfg.lms, coCccd: !!st.cccd, online: onl ? { can: Number(onl.row.so_luong), da: r2(onl.value) } : null }),
       cac_buoi: cac_buoi.map(({ _cat, _sid, _eid, ...b }) => b),
     };

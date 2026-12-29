@@ -168,6 +168,11 @@ model Student {
   photoFileId        Int?      @map("photo_file_id")
   contactChannel     String    @default("auto") @map("contact_channel") @db.VarChar(10) // auto | zalo | app – kênh nhận thông báo
   province           String?   @db.VarChar(100) // tỉnh của học viên ở xa; có giá trị = cần rước khi tập sân thô / cảm ứng / thi
+  homeProvince       String?   @map("home_province") @db.VarChar(100) // tỉnh nơi ở do nhân viên chọn / xác nhận; trống = chưa xác nhận (dùng tạm gợi ý từ địa chỉ)
+  pickupSpot         String?   @map("pickup_spot") @db.VarChar(500) // vị trí đón học viên báo (chữ tự do)
+  pickupLat          Float?    @map("pickup_lat")
+  pickupLng          Float?    @map("pickup_lng")
+  pickupSpotAt       DateTime? @map("pickup_spot_at") // lúc học viên báo vị trí đón
   note               String?   @db.Text // ghi chú của hồ sơ
   data               Json? // giấy tờ pháp lý, GKSK, bằng cũ… (trường ít dùng)
   createdAt          DateTime  @default(now()) @map("created_at")
@@ -231,6 +236,7 @@ model Session {
   content        String?  @db.VarChar(1000)
   location       String?  @db.VarChar(1000)
   destination    String?  @db.VarChar(100) // điểm đến (tỉnh) của buổi DAT; trống = tỉnh mặc định (Ghép rước DAT → Cài đặt)
+  destinationSrc String?  @map("destination_src") @db.VarChar(20) // 'tay' = nhân viên chọn; 'auto:<id học viên>' = tự gán theo học viên đó; trống = chưa gán
   room           String?  @db.VarChar(100)
   km             Decimal  @default(0) @db.Decimal(10, 2)
   allocationMode String?  @map("allocation_mode") @db.VarChar(20)
@@ -984,17 +990,17 @@ model N8nJob {
 
 /// Học viên tự hủy / tự đổi buổi qua Zalo (n8n): đếm lượt mỗi khóa, trả "đã hủy" khi gọi lại, thống kê trong ngày.
 model StudentSelfAction {
-  id         Int      @id @default(autoincrement())
-  studentId  Int      @map("student_id")
-  action     String   @db.VarChar(8) // huy | doi
-  maBuoi     String   @map("ma_buoi") @db.VarChar(60)
-  loai       String   @db.VarChar(20)
-  buoiDate   DateTime @map("buoi_date") @db.Date
-  buoiStart  String   @map("buoi_start") @db.VarChar(5)
-  reason     String   @default("") @db.VarChar(300)
-  requestId  String   @default("") @map("request_id") @db.VarChar(100)
-  source     String   @default("zalo") @db.VarChar(20)
-  createdAt  DateTime @default(now()) @map("created_at")
+  id        Int      @id @default(autoincrement())
+  studentId Int      @map("student_id")
+  action    String   @db.VarChar(8) // huy | doi
+  maBuoi    String   @map("ma_buoi") @db.VarChar(60)
+  loai      String   @db.VarChar(20)
+  buoiDate  DateTime @map("buoi_date") @db.Date
+  buoiStart String   @map("buoi_start") @db.VarChar(5)
+  reason    String   @default("") @db.VarChar(300)
+  requestId String   @default("") @map("request_id") @db.VarChar(100)
+  source    String   @default("zalo") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([studentId, maBuoi, action])
   @@index([studentId, action])
@@ -1004,20 +1010,20 @@ model StudentSelfAction {
 
 /// Tin xác nhận đăng ký / đổi / hủy buổi học gửi ngay cho n8n (webhook), có hàng dự phòng cho API 1 khi webhook lỗi.
 model XacNhanLich {
-  id        Int      @id @default(autoincrement())
-  maViec    String   @unique @map("ma_viec") @db.VarChar(120)
-  studentId Int      @map("student_id")
-  suKien    String   @map("su_kien") @db.VarChar(12) // dang_ky | doi | huy
-  nguon     String   @db.VarChar(12) // link | zalo | nhan_vien
-  moiKey    String   @default("") @map("moi_key") @db.VarChar(20) // "yyyy-mm-dd HH:MM" của buổi mới
-  cuKey     String   @default("") @map("cu_key") @db.VarChar(20)
+  id        Int       @id @default(autoincrement())
+  maViec    String    @unique @map("ma_viec") @db.VarChar(120)
+  studentId Int       @map("student_id")
+  suKien    String    @map("su_kien") @db.VarChar(12) // dang_ky | doi | huy
+  nguon     String    @db.VarChar(12) // link | zalo | nhan_vien
+  moiKey    String    @default("") @map("moi_key") @db.VarChar(20) // "yyyy-mm-dd HH:MM" của buổi mới
+  cuKey     String    @default("") @map("cu_key") @db.VarChar(20)
   payload   Json
-  status    String   @default("cho") @db.VarChar(12) // cho | da_gui | api1 | xong
-  attempts  Int      @default(0)
+  status    String    @default("cho") @db.VarChar(12) // cho | da_gui | api1 | xong
+  attempts  Int       @default(0)
   nextAt    DateTime? @map("next_at")
-  lastError String   @default("") @map("last_error") @db.VarChar(200)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  lastError String    @default("") @map("last_error") @db.VarChar(200)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
 
   @@index([studentId, createdAt])
   @@index([status, nextAt])

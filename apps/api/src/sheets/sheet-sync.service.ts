@@ -7,6 +7,11 @@ import { AuthUser } from '../auth/access';
 import { CurrentUser } from '../auth/decorators';
 import { addDays, dateToDb, dbToDate, nowVN, overlaps, toMinutes, weekdayOf } from '../common/time';
 import { DesiredLine, LeaveFound, MarkPlan, Merge, SyncState, SysLeave, TabAnalysis, a1, analyzeTab, colLetters, coversBlock, findLeaves, lineText, normName, periodOf, planLeaveMarks, planTab, sameDesired } from '../common/sheet-plan';
+import { NoteState, ghiChuHocVien, notesChanged, planNotes, wantNotes } from '../common/sheet-notes';
+import { NOI_O_SELECT, ruocCfg } from '../common/diem-den';
+import { noiOCua, viTriDonText } from '../common/noi-o';
+import { tinhOf } from '../common/ghep-ruoc';
+import { noPickup } from '../common/pickup';
 import { BusyItem, setSheetBusy } from '../common/sheet-busy';
 import { NotifyService } from '../common/notify.service';
 import { createHash } from 'crypto';
@@ -25,7 +30,7 @@ type Method = 'google' | 'script' | 'oauth';
 export const LEAVE_REASON = 'NGHỈ (nhập từ Google Sheet LLV)';
 export interface LeaveItem { teacher: string; teacherId: number | null; date: string; from: string; to: string; state: 'moi' | 'da_co' | 'khong_khop'; conflicts: { id: number; time: string; what: string }[] }
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
-export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; pending?: number; dryRun?: boolean; preview?: string[] }
+export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; /** số ô được ghi / gỡ ghi chú */ noted?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; pending?: number; dryRun?: boolean; preview?: string[] }
 const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
 /**
@@ -242,15 +247,17 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   /** Các dòng sân thô cần có trên sheet (mỗi học viên của mỗi buổi một dòng). */
   async desired(from: string, to: string): Promise<DesiredLine[]> {
     const booked = (await this.prisma.request.findMany({ where: { requestType: 'booking', status: 'approved', dateFrom: { gte: dateToDb(addDays(from, -90)) }, makeupSessionId: { not: null } }, select: { makeupSessionId: true } })).map((r) => r.makeupSessionId!);
-    const ss = await this.prisma.session.findMany({ where: { type: 'Thực hành', teacherId: { not: null }, date: { gte: dateToDb(from), lte: dateToDb(to) }, OR: [{ category: 'san_tho' }, { category: { in: ['sa_hinh', 'duong_truong'] }, OR: [{ requestId: { not: null } }, { id: { in: booked } }] }] }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], include: { teacher: { select: { id: true, fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } } } });
-    const ids = [...new Set(ss.flatMap((s) => [...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]))];
-    const st = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, dob: true, phone: true, licenseClass: true, class: { select: { name: true } } } })).map((x) => [x.id, x]));
+    const ss = await this.prisma.session.findMany({ where: { type: 'Thực hành', teacherId: { not: null }, date: { gte: dateToDb(from), lte: dateToDb(to) }, OR: [{ category: 'san_tho' }, { category: { in: ['sa_hinh', 'duong_truong'] }, OR: [{ requestId: { not: null } }, { id: { in: booked } }] }] }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }, { id: 'asc' }], include: { teacher: { select: { id: true, fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } }, datRides: { where: { status: 'da_xep' }, select: { studentId: true, gioDon: true, point: { select: { name: true } } } } } });
+    const rcfg = await ruocCfg(this.prisma), ids = [...new Set(ss.flatMap((s) => [...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)]))];
+    const st = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { ...NOI_O_SELECT, fullName: true, dob: true, phone: true, licenseClass: true, pickupSpot: true, pickupLat: true, pickupLng: true, class: { select: { name: true } } } })).map((x) => [x.id, x]));
     const out: DesiredLine[] = [];
     for (const s of ss) {
       const members = [...new Set([...(s.studentId ? [s.studentId] : []), ...s.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId)])];
       for (const sid of members) {
         const x = st.get(sid); if (!x || !s.teacher) continue;
-        out.push({ id: `${s.id}:${sid}`, date: dbToDate(s.date), period: periodOf(s.startTime), teacherId: s.teacher.id, teacher: s.teacher.fullName, text: lineText({ start: s.startTime, end: s.endTime, name: x.fullName, dob: x.dob ? dbToDate(x.dob) : '', klass: x.class?.name || x.licenseClass || '', phone: x.phone ?? '', vehicle: s.vehicle?.plateNumber ?? '', category: s.category ?? undefined }) });
+        const dat = s.category === 'duong_truong', ride = s.datRides.find((r) => r.studentId === sid);
+        const note = dat ? ghiChuHocVien({ ten: x.fullName, sdt: x.phone, tinh: noiOCua(x, rcfg).tinh, diaChi: x.address, don: ride?.point ? `${ride.point.name} ${ride.gioDon ?? ''}` : noPickup(x.data) ? 'học viên tự đi' : viTriDonText(x) }) : undefined;
+        out.push({ ...(note ? { note } : {}), id: `${s.id}:${sid}`, date: dbToDate(s.date), period: periodOf(s.startTime), teacherId: s.teacher.id, teacher: s.teacher.fullName, text: lineText({ start: s.startTime, end: s.endTime, name: x.fullName, dob: x.dob ? dbToDate(x.dob) : '', klass: x.class?.name || x.licenseClass || '', phone: x.phone ?? '', vehicle: s.vehicle?.plateNumber ?? '', category: s.category ?? undefined, destination: dat ? tinhOf(s.destination, rcfg) : undefined }) });
       }
     }
     return out;
@@ -374,7 +381,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
   }
 
   async run(trigger = 'thủ công', dryRun = false): Promise<SheetStatus> {
-    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, marked: 0, leaveAdded: 0, leaveRemoved: 0, busy: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
+    const base: SheetStatus = { at: new Date().toISOString(), trigger, ok: true, written: 0, removed: 0, merged: 0, unmerged: 0, marked: 0, noted: 0, leaveAdded: 0, leaveRemoved: 0, busy: 0, conflicts: [], error: '', skipped: '', ...(dryRun ? { dryRun: true, preview: [] } : {}) };
     if (this.running) return { ...base, skipped: 'Đang có một lượt đồng bộ khác đang chạy.' };
     this.running = true;
     try {
@@ -384,15 +391,15 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       const today = nowVN().date, from = addDays(today, -WINDOW_BACK), to = addDays(today, WINDOW_AHEAD);
       let state = await this.state();
       const before = JSON.stringify(state), desired = await this.desired(from, to);
-      const sysLeaves = c.autoLeave ? await this.systemLeaves(today, to) : [], markSig = this.leaveSig(sysLeaves);
-      if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to) && (!c.autoLeave || state.markSig === markSig)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô/lịch nghỉ: không gọi Google, không đổi "lần chạy gần nhất"
+      const sysLeaves = c.autoLeave ? await this.systemLeaves(today, to) : [], markSig = this.leaveSig(sysLeaves), noteSig = createHash('md5').update(desired.filter((d) => d.note).map((d) => `${d.id}|${d.note}`).sort().join(';')).digest('hex');
+      if (trigger === 'có thay đổi' && sameDesired(desired, state, from, to) && state.noteSig === noteSig && (!c.autoLeave || state.markSig === markSig)) return { ...base, skipped: 'Không có thay đổi sân thô.' };   // thay đổi không liên quan sân thô/lịch nghỉ: không gọi Google, không đổi "lần chạy gần nhất"
       const staff = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, select: { id: true, fullName: true } }), byName = new Map<string, number>(); for (const t of staff) { const k = normName(t.fullName); if (!byName.has(k)) byName.set(k, t.id); }
       const mine = new Set<string>([...desired.map((d) => d.text), ...Object.values(state.entries).flatMap((v) => v.map((e) => e.text))]);
       const tabs = await this.client.tabs(c.spreadsheetId), layoutOk = c.autoMerge && typeof this.client.layout === 'function';   // client giả/không hỗ trợ thì không tự gộp/tách ô
       const months: { y: number; m: number }[] = [];
       for (let d = from; d <= to; d = addDays(d, 1)) { const y = +d.slice(0, 4), m = +d.slice(5, 7); if (!months.some((x) => x.y === y && x.m === m)) months.push({ y, m }); }
       const analyses: { y: number; m: number; res: TabAnalysis }[] = [], busyItems: BusyItem[] = [];
-      let marks = state.marks ?? {};
+      let marks = state.marks ?? {}, notes: Record<string, NoteState> = state.notes ?? {}, notesOff = false;
       for (const { y, m } of months) {
         const title = tabTitle(m, y), tab = tabs.find((t) => t.title === title), prefix = `${y}-${String(m).padStart(2, '0')}-`;
         if (!tab) { if (desired.some((d) => d.date.startsWith(prefix))) base.conflicts.push(`Chưa có tab "${title}" trên sheet: các buổi sân thô tháng ${m}/${y} chưa được ghi.`); continue; }
@@ -410,8 +417,21 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
           if (edits.length) await this.client.write(c.spreadsheetId, title, edits);
           if (plan.layout.merge.length) await this.client.layout!(c.spreadsheetId, tab, 'merge', plan.layout.merge);
         }
+        if (this.client.notes && this.client.writeNotes) {   // ghi chú ô buổi DAT: SĐT, tỉnh, địa chỉ, chỗ đón (đọc lại ghi chú đang có trước khi ghi; của người khác thì không đụng)
+          const t0 = { year: y, month: m, grid: usedGrid, merges: usedMerges, from, to }, want = wantNotes({ ...t0, desired, entries: plan.state.entries });
+          if (want && (notesChanged({ ...t0, want, prev: notes }) || (trigger === 'bấm tay' && want.size))) {
+            const current = await this.client.notes(c.spreadsheetId, title);
+            if (!current) { notesOff = true; base.conflicts.push('Apps Script đang dùng là bản cũ, chưa hỗ trợ ghi chú ô: hãy dán lại mã mới (Cài đặt → Cách ghi → Apps Script) và triển khai phiên bản mới. Tạm thời chưa ghi SĐT, tỉnh, chỗ đón vào ghi chú.'); }
+            else {
+              const np = planNotes({ ...t0, want, prev: notes, current });
+              if (dryRun) for (const e of np.edits.slice(0, 40)) base.preview!.push(`${title} · ghi chú ô ${a1(title, e.row, e.col).split('!')[1]}: ${e.note ? e.note.replace(/\n+/g, ' ⏎ ') : 'gỡ ghi chú'}`);
+              else await this.client.writeNotes(c.spreadsheetId, tab, np.edits);
+              notes = np.notes; base.noted! += np.edits.length; base.conflicts.push(...np.conflicts);
+            }
+          }
+        }
         base.merged! += plan.layout.merge.length; base.unmerged! += plan.layout.unmerge.length; base.marked! += (mp?.written ?? 0) + (mp?.cleared ?? 0);
-        marks = mp?.marks ?? marks; state = { ...plan.state, marks, ...(c.autoLeave ? { markSig } : state.markSig ? { markSig: state.markSig } : {}) };
+        marks = mp?.marks ?? marks; state = { ...plan.state, marks, notes, ...(notesOff ? {} : { noteSig }), ...(c.autoLeave ? { markSig } : state.markSig ? { markSig: state.markSig } : {}) };
         base.written += plan.written; base.removed += plan.removed; base.conflicts.push(...plan.conflicts, ...(mp?.conflicts ?? []));
         const res = analyzeTab(usedGrid, usedMerges, y, m, mine); analyses.push({ y, m, res });
         if (res.recognized && c.readBusy) for (const b of res.busy) { const tid = byName.get(normName(b.teacher)); if (tid !== undefined && b.date >= today && b.date <= to) busyItems.push({ teacherId: tid, teacher: b.teacher, date: b.date, from: b.from, to: b.to, text: b.text }); }
@@ -423,7 +443,7 @@ export class SheetSyncService implements OnApplicationBootstrap, OnApplicationSh
       if (!dryRun) await this.saveBusy(c.readBusy ? busyItems : []);
       base.conflicts = [...new Set(base.conflicts)];
       if (dryRun) return base;   // xem trước: không ghi sheet, không lưu trạng thái, không đổi "lần chạy gần nhất"
-      if (base.written || base.removed || base.leaveAdded || base.leaveRemoved || base.marked) this.log.log(`Đồng bộ sheet (${trigger}): ghi ${base.written}, xóa ${base.removed}, NGHỈ lên sheet ${base.marked}, nghỉ từ sheet +${base.leaveAdded}/-${base.leaveRemoved}, bận ${base.busy}, cảnh báo ${base.conflicts.length}`);
+      if (base.written || base.removed || base.leaveAdded || base.leaveRemoved || base.marked || base.noted) this.log.log(`Đồng bộ sheet (${trigger}): ghi ${base.written}, xóa ${base.removed}, NGHỈ lên sheet ${base.marked}, ghi chú ${base.noted}, nghỉ từ sheet +${base.leaveAdded}/-${base.leaveRemoved}, bận ${base.busy}, cảnh báo ${base.conflicts.length}`);
       return (this.last = base);
     } catch (e: any) {
       this.log.warn(`Đồng bộ sheet lỗi: ${e?.message ?? e}`);

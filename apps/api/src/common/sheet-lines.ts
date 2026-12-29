@@ -1,4 +1,4 @@
-import { normName, parseLineRange } from './sheet-plan';
+import { boDiemDen, normName, parseLineRange } from './sheet-plan';
 
 /**
  * Nhận dạng dòng học viên người sắp lịch gõ tay trên Sheet (hàm thuần, có test):
@@ -16,7 +16,7 @@ export const phoneKey = (t: string): string => { const d = digits(t); return d.l
 export const plateKey = (t: string): string => String(t ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');
 
 export function parseStudentLine(line: string): SheetStudentLine | null {
-  const parts = String(line ?? '').split('|').map((x) => x.trim());
+  const parts = String(line ?? '').split('|').map((x) => boDiemDen(x).trim());   // " → Đồng Tháp" là tỉnh điểm đến, không phải tên
   if (parts.length < 6) return null;
   const dobM = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(parts[3]); if (!dobM) return null;
   const d = +dobM[1], m = +dobM[2], y = +dobM[3]; if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1900 || y > 2100) return null;

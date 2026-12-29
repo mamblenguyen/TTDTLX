@@ -243,7 +243,7 @@ export class SanThoPublicService {
     for (const s of r.slots) { const k = `${s.start}-${s.end}`; (byWindow.get(k) ?? byWindow.set(k, []).get(k)!).push(s); }
     const items = [...byWindow.values()].sort((a, b) => a[0].start.localeCompare(b[0].start) || a[0].end.localeCompare(b[0].end)).map((c) => ({
       start: c[0].start, end: c[0].end, night: c.some((s) => !!s.night),
-      options: orderByLoad(c, load).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, teacher: String(s.teacher_name ?? ''), group: !!s.group })),
+      options: orderByLoad(c, load).map((s) => ({ slot: `${s.teacher}|${s.vehicle}|${s.date}|${s.start}|${s.end}`, teacher: String(s.teacher_name ?? ''), group: !!s.group, ...(s.diem_den ? { diem_den: String(s.diem_den), lech_diem_den: !!s.lech_diem_den } : {}) })),
     }));
     return { items, message: r.message };
   }
@@ -448,7 +448,7 @@ export class SanThoPublicService {
         const w = items.find((x) => x.start === b.start && !pend.some((p) => p.date === d && p.start === x.start));
         if (!w || !w.options.length) continue;
         const [, vId] = w.options[0].slot.split('|').map(Number), v = vId ? await this.prisma.vehicle.findUnique({ where: { id: vId }, select: { plateNumber: true } }) : null;
-        out.push({ ngay: d, khung: b.key, bat_dau: b.start, ket_thuc: b.end, giao_vien: w.options[0].teacher, xe: v?.plateNumber ?? '', phuong_an: w.options.length, ghep_nhom: !!w.options[0].group });
+        out.push({ ngay: d, khung: b.key, bat_dau: b.start, ket_thuc: b.end, giao_vien: w.options[0].teacher, xe: v?.plateNumber ?? '', phuong_an: w.options.length, ghep_nhom: !!w.options[0].group, ...(w.options[0].diem_den ? { diem_den: w.options[0].diem_den, lech_diem_den: !!w.options[0].lech_diem_den } : {}) });
       }
     }
     return { from: lo, until: hi, window: win, items: out, tuanDu };

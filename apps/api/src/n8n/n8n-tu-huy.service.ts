@@ -1,4 +1,6 @@
 import { lessonEndsOf } from '../sessions/pickup-info';
+import { DAT_CAT, ganDiemDen, ruocCfg } from '../common/diem-den';
+import { tinhOf } from '../common/ghep-ruoc';
 import { Body, Controller, Get, HttpException, Injectable, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
@@ -193,6 +195,7 @@ export class N8nTuHuyService {
         await tx.sessionParticipant.deleteMany({ where: { sessionId: cur.id, studentId: st.id } });
         const history = [...(Array.isArray(cur.history) ? (cur.history as any[]) : []), { at: new Date().toISOString(), event: `Học viên ${st.fullName} tự ${verb} qua Zalo` }];
         await tx.session.update({ where: { id: cur.id }, data: { ...(cur.studentId === st.id ? { studentId: null } : {}), history: history as any } });
+        if (cur.category === DAT_CAT) await ganDiemDen(tx, { ids: [cur.id] });   // người thứ nhất rời buổi: điểm đến theo người còn lại
         return others.length;
       });
     } catch (e) { await this.prisma.studentSelfAction.delete({ where: { id: rec.id } }).catch(() => undefined); throw e; }
@@ -236,7 +239,7 @@ export class N8nTuHuyService {
     if (why) return no(why);
     const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude, doiTu);
     const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
-    const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom }));
+    const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom, ...(x.diem_den ? { diem_den: x.diem_den, lech_diem_den: x.lech_diem_den } : {}) }));
     { const f = await this.sanTho.coXeFor(st.id, cat, buoi.map((b: any) => ({ date: b.ngay, start: b.bat_dau, end: b.ket_thuc }))); if (f) buoi.forEach((b: any, k: number) => { b.co_xe_dua_don = f[k]; }); }   // học viên tỉnh: khung có xe đưa đón 2 chiều
     /* Ngày gần nhất còn trống (tối đa 3) trong khoảng được chọn, bỏ các ngày đã hỏi: ưu tiên sau ngày hỏi, rồi tới các ngày trước đó (gần nhất trước).
        Ngày hỏi nằm ngoài khoảng (trước hoặc sau) vẫn gợi ý được các ngày trong khoảng. Có lọc khung thì ngày đã hỏi còn khung khác cũng được gợi ý. */
@@ -299,7 +302,7 @@ export class N8nTuHuyService {
     const rules = (await this.api.rules()).tuHuyDoi, con = await this.conLai(st.id, rules);
     return {
       ok: true, ket_qua: o ? 'da_doi' : 'da_dat', ma_buoi_cu: cu || undefined,
-      buoi_moi: { ma_buoi: buoiCode(loai, hv, date, placed.start), loai: cat === 'duong_truong' ? 'dat' : cat, ngay: date, bat_dau: placed.start, ket_thuc: placed.end, giao_vien: placed.teacher, xe: placed.vehicle, dia_diem: sess?.location || sess?.class?.location || '', hoc_cung: placed.members > 1 ? placed.members - 1 : 0 },
+      buoi_moi: { ma_buoi: buoiCode(loai, hv, date, placed.start), loai: cat === 'duong_truong' ? 'dat' : cat, ngay: date, bat_dau: placed.start, ket_thuc: placed.end, giao_vien: placed.teacher, xe: placed.vehicle, dia_diem: sess?.location || sess?.class?.location || '', hoc_cung: placed.members > 1 ? placed.members - 1 : 0, ...(sess?.category === DAT_CAT ? { diem_den: tinhOf(sess.destination, await ruocCfg(this.prisma)) } : {}) },
       con_lai_doi: con.doi, con_lai_huy: con.huy,
       ruoc_canh_bao: await this.sanTho.ruocCanhBao(st.id, cat, date, placed.start ?? null, placed.end ?? null),   // học viên tỉnh: ngày mới đã có xe rước chưa (không chặn)
     };
@@ -311,7 +314,7 @@ export class N8nTuHuyService {
       const cur = await tx.session.findUnique({ where: { id: sessionId }, include: { participants: true } }); if (!cur) return;
       const members = [...new Set<number>([...(cur.studentId ? [cur.studentId] : []), ...cur.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])].filter((x) => x !== studentId);
       if (!members.length) await tx.session.delete({ where: { id: cur.id } });
-      else { await tx.sessionParticipant.deleteMany({ where: { sessionId: cur.id, studentId } }); if (cur.studentId === studentId) await tx.session.update({ where: { id: cur.id }, data: { studentId: null } }); }
+      else { await tx.sessionParticipant.deleteMany({ where: { sessionId: cur.id, studentId } }); if (cur.studentId === studentId) await tx.session.update({ where: { id: cur.id }, data: { studentId: null } }); if (cur.category === DAT_CAT) await ganDiemDen(tx, { ids: [cur.id] }); }
     });
     kickSheetSync();
   }

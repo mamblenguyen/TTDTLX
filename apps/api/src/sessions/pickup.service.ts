@@ -503,7 +503,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
       if (opts.onlyA && cand.mode !== 'a') throw new BadRequestException('Buổi DAT chưa chốt tuyến: cần nhân viên đặt tuyến.');
       const ds = await tx.session.findUnique({ where: { id: dsId } });
       const setRoute = cand.mode === 'b' && !String(ds.destination ?? '').trim();
-      await tx.session.update({ where: { id: dsId }, data: { endTime: cand.newEnd, ...(setRoute ? { destination: String(like.province).trim().slice(0, 100) } : {}) } });
+      await tx.session.update({ where: { id: dsId }, data: { endTime: cand.newEnd, ...(setRoute ? { destination: String(like.province).trim().slice(0, 100), destinationSrc: 'tay' } : {}) } });
       const meta = metaOf(req.meta); delete meta.canGhepLai; delete meta.daNhan; delete meta.xinDoi;
       await tx.pickupRequest.update({ where: { id }, data: { datSessionId: dsId, extraMinutes: cand.extra, address, meta: meta as any } });
       return { cand, setRoute };

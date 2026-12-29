@@ -111,7 +111,7 @@ export function pickupTiming(newEnd: string, province: unknown, learnStart?: str
 /* ---------- Luật ghép học viên tỉnh vào một buổi DAT (chốt 26/12/2026) ---------- */
 /** Mỗi buổi DAT rước tối đa bấy nhiêu học viên tỉnh, và các học viên phải CÙNG TỈNH. */
 export const PICKUP_MAX_PER_DAT = 2;
-const provKey = (p: unknown) => String(p ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/^(tinh|tp\.?|thanh pho)\s+/, '').replace(/\s+/g, ' ').trim();
+const provKey = (p: unknown) => String(p ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/^(tinh|tp\.?|thanh pho)\s+/, '').replace(/\s+/g, ' ').trim().replace(/^rach gia$/, 'kien giang');   // văn phòng Rạch Giá = tỉnh Kiên Giang
 export const sameProvince = (a: unknown, b: unknown): boolean => provKey(a) === provKey(b);
 /**
  * Lý do KHÔNG ghép được một học viên tỉnh vào buổi DAT (rỗng = được):
