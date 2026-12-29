@@ -1,4 +1,5 @@
 /** Lịch tuần/tháng/ngày (port của views/lich-ca-nhan.php + calendar.php): cấu hình, ghi lịch (save/move/delete/adjust), giáo viên rảnh. */
+import { DAT_CAT, NOI_O_SELECT, coDiemDen, datChoThay, nguoiHoc, ownerOfSrc, ruocCfg } from '../common/diem-den';
 import { lessonEnd } from '../common/pickup';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, Post, Query } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
@@ -95,6 +96,7 @@ export class CalendarService {
     if (!r) return null;
     const e = await this.toEvent(u, r, await this.scope.visibleClassIds(u), (await this.pickup.infoFor(u, [r])).get(r.id));
     const dr = (await this.datRides(u, [r])).get(r.id); if (dr) e.dat_rides = dr;
+    Object.assign(e, (await this.diemDen(u, [r])).get(r.id));
     return e;
   }
 
@@ -111,6 +113,14 @@ export class CalendarService {
         ...(isStudent(u) ? {} : { hoc_vien: x.student.fullName, sdt: x.student.phone ?? '' }) };
       (out.get(x.sessionId!) ?? out.set(x.sessionId!, []).get(x.sessionId!)!).push(item);
     }
+    return out;
+  }
+
+  /** Buổi DAT (nhân viên, thầy): điểm đến tự gán hay chọn tay, cờ cần nhân viên chọn điểm đến, cờ buổi ghép lệch điểm đến. */
+  private async diemDen(u: AuthUser, rows: any[]): Promise<Map<number, Record<string, unknown>>> {
+    const out = new Map<number, Record<string, unknown>>(), dat = isStudent(u) ? [] : rows.filter((r) => r.category === DAT_CAT); if (!dat.length) return out;
+    const cfg = await ruocCfg(this.prisma), st = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set(dat.flatMap(nguoiHoc))] } }, select: NOI_O_SELECT })).map((x) => [x.id, x]));
+    for (const r of dat) { const c = coDiemDen(r, st, cfg); out.set(r.id, { destination_auto: ownerOfSrc(r.destinationSrc) > 0, ...(c.can_chon ? { can_chon_diem_den: true } : {}), ...(c.lech ? { lech_diem_den: true } : {}) }); }
     return out;
   }
 
@@ -133,8 +143,8 @@ export class CalendarService {
     const rows = events.length ? await this.prisma.session.findMany({ where: { id: { in: events } }, include: CalendarService.INCLUDE, orderBy: [{ date: 'asc' }, { startTime: 'asc' }] }) : [];
     const evs = [];
     const pk = await this.pickup.infoFor(u, rows);
-    const dr = await this.datRides(u, rows);
-    for (const r of rows) { const e = await this.toEvent(u, r, visible, pk.get(r.id)); const x = dr.get(r.id); if (x) e.dat_rides = x; evs.push(e); }
+    const dr = await this.datRides(u, rows), dd = await this.diemDen(u, rows);
+    for (const r of rows) { const e = await this.toEvent(u, r, visible, pk.get(r.id)); const x = dr.get(r.id); if (x) e.dat_rides = x; Object.assign(e, dd.get(r.id)); evs.push(e); }
     // hạng của từng buổi (lớp + học viên tham gia) để lọc lịch theo nhiều hạng
     const stuIds = [...new Set(evs.flatMap((e: any) => [...(e.participants ?? []), e.student_id]).filter((n: number) => n > 0))] as number[], clsIds = [...new Set(evs.map((e: any) => e.class_id).filter((n: number) => n > 0))] as number[];
     const stuLic = new Map((stuIds.length ? await this.prisma.student.findMany({ where: { id: { in: stuIds } }, select: { id: true, licenseClass: true } }) : []).map((s) => [s.id, s.licenseClass]));
@@ -210,7 +220,8 @@ export class CalendarService {
       }
       // buổi DAT bị hủy: học viên đang được rước theo buổi đó cần biết để sắp xếp lại
       if (action === 'delete' && !khongBao) for (const sid of before?.pickupStudents ?? []) await this.notify.send('hoc_vien', sid, 'schedule', 'Lịch rước cần sắp xếp lại', `Buổi DAT ${when(before)} đã hủy nên lượt rước của bạn trong ngày đó chưa còn. Trung tâm sẽ sắp xếp lại và báo bạn.`, `${src}-pk-${sid}`);
-      for (const t of [...new Set([before?.teacherId, after?.teacherId].filter(Boolean))] as number[]) await this.notify.send('giao_vien', t, 'schedule', label, msg, `${src}-gv-${t}`);
+      const dcho = action === 'delete' ? '' : await datChoThay(this.prisma, id).catch(() => '');   // chỉ thầy nhận điểm đến, tỉnh nơi ở và chỗ đón của từng học viên
+      for (const t of [...new Set([before?.teacherId, after?.teacherId].filter(Boolean))] as number[]) await this.notify.send('giao_vien', t, 'schedule', label, dcho ? `${msg} ${dcho}` : msg, `${src}-gv-${t}`);
     } catch (e) { console.error('Thông báo lịch lỗi:', (e as Error).message); }
   }
   private snap(r: any) { const p = this.partsOf(r); return { classId: r.classId, teacherId: r.teacherId, date: dbToDate(r.date), startTime: r.startTime, endTime: r.endTime, type: r.type, location: r.location, participants: p.p, excluded: p.x, guests: p.g, studentId: r.studentId ?? null, category: r.category ?? '' }; }

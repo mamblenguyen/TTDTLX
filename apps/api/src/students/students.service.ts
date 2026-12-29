@@ -12,6 +12,9 @@ import { hashPassword } from '../auth/auth.service';
 import { paidAmount, studentChanges, studentFingerprint } from '../common/student-rules';
 import { withNamedLock } from '../common/lock';
 import { emitHoSoMoi } from '../common/hook-bus';
+import { ruocCfg } from '../common/diem-den';
+import { docTinhNoiO } from '../common/noi-o';
+import { capNhatDiemDen } from '../sessions/diem-den.service';
 
 const APPROVAL = ['Đã duyệt hồ sơ', 'Đang học'];
 
@@ -64,7 +67,7 @@ export class StudentsService {
     // Học viên chỉ xem hồ sơ của chính mình (không xem bạn cùng lớp); nhân viên theo phạm vi lớp.
     if (u.role === 'hoc_vien' ? u.entityId !== id : !(await this.scope.canSeeStudent(u, s))) throw new ForbiddenException('Học viên ngoài phạm vi quản lý.');
     const { tuitionTotal, feeSchedule, extraFees, ...rest } = s;
-    const base: any = { ...rest, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
+    const base: any = { ...rest, tinh_noi_o: s.homeProvince ?? null, dob: dbToDate(s.dob), intakeDate: dbToDate(s.intakeDate), cccdIssuedAt: dbToDate(s.cccdIssuedAt), classJoinedAt: dbToDate(s.classJoinedAt) };
     if (!isScheduler(u)) {
       const paid = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
       Object.assign(base, { tuitionTotal: Number(tuitionTotal), feeSchedule, extraFees, paid: paidAmount((s.data as any)?.openingPaid, Number(paid._sum.amount ?? 0), paid._count._all, (s.data as any)?.paidLegacy) });
@@ -83,6 +86,9 @@ export class StudentsService {
     const id = before?.id ?? 0;
     d.fullName = reqStr(body.fullName ?? before?.fullName, 'họ tên');
     for (const k of ['phone', 'email', 'address', 'gender', 'cccd', 'cccdIssuedPlace', 'emergencyName', 'emergencyPhone', 'currentLicense']) if (k in body) d[k] = str(body[k], k === 'address' ? 500 : 190);
+    const tinh = 'tinh_noi_o' in body ? docTinhNoiO(body.tinh_noi_o, await ruocCfg(this.prisma), before?.homeProvince) : '';
+    if (tinh === null || (!before && !tinh)) throw new BadRequestException('Chọn tỉnh nơi ở của học viên');
+    if (tinh) d.homeProvince = tinh;
     if (d.cccd && !/^\d{9,12}$/.test(d.cccd)) throw new BadRequestException('CCCD phải gồm 9–12 chữ số.');
     if (d.email && !/^\S+@\S+\.\S+$/.test(d.email)) throw new BadRequestException('Email không hợp lệ.');
     for (const [k, label] of [['dob', 'Ngày sinh'], ['cccdIssuedAt', 'Ngày cấp CCCD'], ['intakeDate', 'Ngày tiếp nhận']] as const) if (k in body) d[k] = dateOrNull(body[k], label);
@@ -176,6 +182,7 @@ export class StudentsService {
     }
     await this.prisma.student.update({ where: { id }, data: d });
     await this.audit.log(u, 'update', 'hoc-vien', id, d.fullName, { before });
+    if ((d.homeProvince && d.homeProvince !== before.homeProvince) || ('address' in d && d.address !== before.address)) await capNhatDiemDen(this.prisma, { studentIds: [id] }).catch(() => undefined);
     return this.get(u, id);
   }
 

@@ -11,6 +11,9 @@ import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
 import { planFeeSchedule, allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { cleanProvince } from '../common/pickup';
+import { ruocCfg } from '../common/diem-den';
+import { docTinhNoiO, noiOCua } from '../common/noi-o';
+import { capNhatDiemDen } from '../sessions/diem-den.service';
 import { checklistComplete, paidAmount, studentChanges, studentChecklist, studentTransition, STUDENT_STATUS_LIST } from '../common/student-rules';
 import { dropExtraFeeError, extraFeeDescription, extraFeeStatus, reconcileExtraFee, validateExtraFees } from '../common/extra-fees';
 import { curriculumChecks, curriculumLine, curriculumReasons, eligibility, parseOnlineHours, profileReady } from '../common/eligibility';
@@ -59,6 +62,7 @@ export class StudentFormService {
     const pay = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', email: s.email ?? '',
+      tinh_noi_o: s.homeProvince ?? '', tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: s.pickupSpot ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
       ruoc: d.ruoc === 'khong' ? 'khong' : 'co', truong_id: schoolIdOf(d) ? String(schoolIdOf(d)) : '',
@@ -72,14 +76,14 @@ export class StudentFormService {
   }
 
   /** Lưu hồ sơ (thêm: id=null, sửa: id). Mọi kiểm tra theo đúng thứ tự và câu chữ của views/hoc-vien.php. */
-  async save(u: AuthUser, id: number | null, b: Record<string, any>, files: Express.Multer.File[] = []) {
+  async save(u: AuthUser, id: number | null, b: Record<string, any>, files: Express.Multer.File[] = [], opt: { /** Nhập hàng loạt: chưa có tỉnh nơi ở vẫn tạo, hồ sơ vào trang "chưa xác nhận". */ choXacNhanTinh?: boolean } = {}) {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
     const created: string[] = [];
     const today = nowVN().date;
     const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const name = sanitizeText(b.ho_ten);
     if (!name) fail('Vui lòng nhập Họ tên.');
-    let docWarn = '';   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
+    let docWarn = '', doiNoiO = false;   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
     const result = await withNamedLock(this.prisma, 'student-save', async (tx) => {
       let before: any = null;
       if (id) {
@@ -91,6 +95,9 @@ export class StudentFormService {
         if (!/^[a-f0-9]{32}$/.test(tok) || (await tx.businessToken.deleteMany({ where: { token: tok } })).count === 0) fail('Biểu mẫu đã được xử lý hoặc hết hạn. Vui lòng mở lại trang.');
       }
       const bd = dataOf(before);
+      const tinhNoiO = b.tinh_noi_o === undefined ? '' : docTinhNoiO(b.tinh_noi_o, await ruocCfg(tx), before?.homeProvince);
+      if (tinhNoiO === null || (!id && !tinhNoiO && !opt.choXacNhanTinh)) fail('Chọn tỉnh nơi ở của học viên');
+      const viTri = b.vi_tri_don === undefined ? String(before?.pickupSpot ?? '') : sanitizeText(b.vi_tri_don).slice(0, 500), viTriDoi = viTri !== String(before?.pickupSpot ?? '');
       // Ô tick "đã nhận trực tiếp": trình duyệt không gửi ô bỏ tick, nên biểu mẫu gửi kèm cờ để biết cần xóa dấu cũ.
       if (b.gplx_cu_truc_tiep_f !== undefined) b.gplx_cu_truc_tiep = b.gplx_cu_truc_tiep ? '1' : '';
       if (before && Number(bd.person_id) > 0) { // thông tin cá nhân dùng chung nhiều lần ghi danh phải sửa ở module Ghi danh
@@ -269,6 +276,9 @@ export class StudentFormService {
         contactChannel: normChannel(b.kenh_nhan_tin !== undefined ? b.kenh_nhan_tin : before?.contactChannel), currentLicense: sanitizeText(b.gplx_cu_hang) || null, courseId, ownerId, data, note: sanitizeTextarea(b.ghi_chu).slice(0, 5000) || null,
         branchId: before && !String(b.chi_nhanh ?? '') ? before.branchId : await this.branches.pick(b.chi_nhanh, before?.branchId ?? 0),
       };
+      row.homeProvince = tinhNoiO || before?.homeProvince || null;
+      if (viTriDoi) Object.assign(row, { pickupSpot: viTri || null, pickupLat: null, pickupLng: null, pickupSpotAt: viTri ? new Date() : null });   // nhân viên sửa chữ: bỏ tọa độ cũ
+      doiNoiO = !!before && (viTriDoi || row.homeProvince !== before.homeProvince || row.address !== before.address || row.province !== before.province || (data.ruoc === 'khong') !== (bd.ruoc === 'khong') || row.fullName !== before.fullName || row.phone !== before.phone);
       if (!id) row.intakeDate = dateToDb(today);
       if (code) row.profileCode = code;
       // Lộ trình đã chốt thuộc khóa cũ (hoặc hạng GPLX cũ) mà hồ sơ đổi sang khóa khác (vd. B số tự động → B số sàn): chốt lại theo khóa mới, nếu không số km/giờ DAT gửi học viên sẽ sai
@@ -326,6 +336,7 @@ export class StudentFormService {
       return { id: saved.id, receiptId, generatedPassword };
     }).catch(async (e) => { await this.pfiles.cleanup(created); throw e; });
     await this.audit.log(u, id ? 'update' : 'create', 'hoc-vien', result.id, name);
+    if (doiNoiO) await capNhatDiemDen(this.prisma, { studentIds: [result.id] }).catch(() => undefined);   // buổi DAT sắp tới tự gán lại điểm đến; sheet ghi lại tỉnh, địa chỉ, chỗ đón
     // Chọn học lý thuyết online/trực tiếp → ghi nhận, văn phòng duyệt (ngày nào cũng được) mới xếp (lỗi không làm mất hồ sơ đã lưu).
     let theoryNote = '';
     if (b.ly_thuyet_mode !== undefined && (isTheoryMode(b.ly_thuyet_mode) || b.ly_thuyet_mode === "")) {
@@ -342,7 +353,7 @@ export class StudentFormService {
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
   metaOf(s: any): Meta {
     const d = dataOf(s);
-    return { ...d, ghi_chu: s.note ?? '', cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
+    return { ...d, ghi_chu: s.note ?? '', cccd: s.cccd ?? '', ngay_sinh: dbToDate(s.dob), sdt: s.phone ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', tinh_noi_o: s.homeProvince ?? '', vi_tri_don: s.pickupSpot ?? '', hang_dang_ky: s.licenseClass ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', gplx_cu_hang: s.currentLicense ?? '', anh_the_private: s.photoFileId || d.anh_the_private || '', intake_date: dbToDate(s.intakeDate) || d.intake_date || '' };
   }
 
   /** legal_document_status(...)['ok'] cho từng loại giấy tờ của hồ sơ (id=0: hồ sơ chưa lưu). */
@@ -579,7 +590,7 @@ export class StudentFormService {
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
-      meta: { truong: schoolOf(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d)?.name ?? '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
+      meta: { truong: schoolOf(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d)?.name ?? '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, tinh_noi_o: m.tinh_noi_o, tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: m.vi_tri_don, vi_tri_don_toa_do: s.pickupLat != null && s.pickupLng != null ? `${s.pickupLat},${s.pickupLng}` : '', hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
     };

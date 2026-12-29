@@ -1,4 +1,5 @@
 /** Lịch rảnh / đối soát giờ dạy (port của business-screen.php mục giao-vien-nghiep-vu + biz_slot_weekly, schedule_propose/review, slot_review). */
+import { DAT_CAT, ganDiemDen } from '../common/diem-den';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -132,6 +133,7 @@ export class TeacherHubService {
         if (payload.date < nowVN().date) fail('Ngày đăng ký đã qua.');
         const v = await this.sessions.validate(tx, u, payload);
         const s = await tx.session.create({ data: { ...v.data, allocationMode: 'individual', participants: { create: v.participants } } }); sessionId = s.id;
+        if (s.category === DAT_CAT) await ganDiemDen(tx, { ids: [s.id] });
       }
       payload.session_id = sessionId; tid = r!.entityId;
       await tx.businessOperation.update({ where: { id }, data: { status: approved ? 'applied' : 'rejected', payload, reviewedBy: u.entityId, reviewNote: note, reviewedAt: new Date() } });

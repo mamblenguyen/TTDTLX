@@ -10,7 +10,8 @@ import { PickupController, PickupService } from './pickup.service';
 import { AutoRunController, AutoRunService } from './auto-run.service';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { PickupRefreshInterceptor } from './pickup-refresh.interceptor';
+import { DiemDenController, DiemDenService } from './diem-den.service';
 import { PickupRouteController, PickupRouteService } from './pickup-route.service';
 
-@Module({ controllers: [SessionsController, TheoryController, PracticeController, PracticeMeController, PickupController, PickupRouteController, AutoRunController, CalendarController, AttendanceController, GioDayController], providers: [SessionsService, TheoryService, PracticeService, PickupService, PickupRouteService, PickupRefreshInterceptor, { provide: APP_INTERCEPTOR, useExisting: PickupRefreshInterceptor }, AutoRunService, CalendarService, AttendanceService, GioDayService], exports: [SessionsService, TheoryService, PracticeService, PickupService, PickupRouteService, AttendanceService] })
+@Module({ controllers: [SessionsController, DiemDenController, TheoryController, PracticeController, PracticeMeController, PickupController, PickupRouteController, AutoRunController, CalendarController, AttendanceController, GioDayController], providers: [SessionsService, DiemDenService, TheoryService, PracticeService, PickupService, PickupRouteService, PickupRefreshInterceptor, { provide: APP_INTERCEPTOR, useExisting: PickupRefreshInterceptor }, AutoRunService, CalendarService, AttendanceService, GioDayService], exports: [SessionsService, DiemDenService, TheoryService, PracticeService, PickupService, PickupRouteService, AttendanceService] })
 export class SessionsModule {}

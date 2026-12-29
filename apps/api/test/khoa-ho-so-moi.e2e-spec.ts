@@ -76,10 +76,10 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
   const url = () => `http://127.0.0.1:${hookPort}/hook`;
   it('mặc định tắt; bật thì tạo hồ sơ gọi webhook đúng nội dung; báo da_gui thì tính là mời lý thuyết lần 1', async () => {
     gotHooks.length = 0; hookStatus = 200;
-    await admin.post('/api/students').send({ fullName: 'Hồ Sơ Mới Tắt', licenseClass: 'B', phone: '0769628650' }).expect(201);
+    await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Hồ Sơ Mới Tắt', licenseClass: 'B', phone: '0769628650' }).expect(201);
     await new Promise((r) => setTimeout(r, 300)); expect(gotHooks).toHaveLength(0);
     await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: url(), hoSoMoiTu: '2999-01-01' } });   // tin chào qua API 1 để dành cho test riêng
-    const r = await admin.post('/api/students').send({ fullName: 'Hồ Sơ Mới Một', licenseClass: 'B', phone: '0769628651', hoSoThu: true }).expect(201), id = r.body.id as number;
+    const r = await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Hồ Sơ Mới Một', licenseClass: 'B', phone: '0769628651', hoSoThu: true }).expect(201), id = r.body.id as number;
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     const h = gotHooks[0];
     expect(h.headers['x-schedule-key']).toBe(KEY);
@@ -95,17 +95,17 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
   });
   it('hạng A1 không gọi; có Zalo ID chưa gắn nhắn đúng SĐT thì tự gắn và gửi kèm zalo_id', async () => {
     gotHooks.length = 0;
-    await admin.post('/api/students').send({ fullName: 'Hạng A1', licenseClass: 'A1', phone: '0769628652' }).expect(201);
+    await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Hạng A1', licenseClass: 'A1', phone: '0769628652' }).expect(201);
     await new Promise((r) => setTimeout(r, 300)); expect(gotHooks).toHaveLength(0);
     await prisma.zaloContact.create({ data: { userId: '9990000000000000001', studentId: 0, following: true, lastInteractAt: new Date(), lastText: 'Em muốn học, sdt em 0769 628 653' } });
-    const r = await admin.post('/api/students').send({ fullName: 'Có Zalo Sẵn', licenseClass: 'B', phone: '0769628653' }).expect(201);
+    const r = await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Có Zalo Sẵn', licenseClass: 'B', phone: '0769628653' }).expect(201);
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     expect(gotHooks[0].body.zalo_id).toBe('9990000000000000001');
     expect((await prisma.zaloContact.findUnique({ where: { userId: '9990000000000000001' } }))!.studentId).toBe(r.body.id);
   });
   it('webhook lỗi 3 lần thì việc vào API 1 (loai ho_so_moi, cùng ma_viec); n8n báo xong thì hết', async () => {
     gotHooks.length = 0; hookStatus = 500;
-    const r = await admin.post('/api/students').send({ fullName: 'Webhook Lỗi', licenseClass: 'B', phone: '0769628654', hoSoThu: true }).expect(201), id = r.body.id as number, ma = `ho_so_moi:${hv(id)}:1`;
+    const r = await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Webhook Lỗi', licenseClass: 'B', phone: '0769628654', hoSoThu: true }).expect(201), id = r.body.id as number, ma = `ho_so_moi:${hv(id)}:1`;
     expect(await until(async () => (await prisma.xacNhanLich.findUnique({ where: { maViec: ma } }))?.status === 'api1', 6000)).toBe(true);
     expect(gotHooks.length).toBe(3);
     const v = mine(await jobs(), id, 'ho_so_moi');
@@ -211,7 +211,7 @@ describe('nhập danh sách khóa, nhãn và gửi tin khai giảng ngay', () =>
     gotHooks.length = 0; hookStatus = 200;
     await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: `http://127.0.0.1:${hookPort}/hook` } });
     const cls = await prisma.class.create({ data: { name: 'Khóa có LT', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { ltOnline: '2026-12-29' } } } });
-    await admin.post('/api/students').send({ fullName: 'Vào Khóa Sẵn', licenseClass: 'B', phone: '0769628660', classId: cls.id }).expect(201);
+    await admin.post('/api/students').send({ tinh_noi_o: 'Cần Thơ', fullName: 'Vào Khóa Sẵn', licenseClass: 'B', phone: '0769628660', classId: cls.id }).expect(201);
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     expect(gotHooks[0].body).toMatchObject({ su_kien: 'ho_so_moi', ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: '2026-12-29' });
   });

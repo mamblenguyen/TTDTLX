@@ -6,7 +6,7 @@ import { addDays, addMonths, kindOf, monthRange, parseDate, weekStart } from '@/
 import { dmy, weekdayOf } from '@/lib/format';
 
 interface Ev { id: number; date: string; start: string; end: string; type: string; category: string; theory: boolean; content: string; teacher_name: string; vehicle_name: string; class_name: string; location: string; pending: boolean }
-interface Opt { slot: string; teacher: string; group: boolean }
+interface Opt { slot: string; teacher: string; group: boolean; /** buổi DAT: tỉnh xe chạy về */ diem_den?: string; lech_diem_den?: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[]; /** học viên tỉnh: khung có xe đưa đón cả 2 chiều */ co_xe_dua_don?: boolean }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
@@ -176,7 +176,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
               <div className="grid grid-cols-3 gap-1.5">
                 {PARTS.map((pt) => { const key = `${sel}|${pt.key}`, ok = avail.some((x) => x.key === pt.key), on_ = picked.includes(key); return (
                   <button key={pt.key} type="button" disabled={!ok || (!on_ && picked.length >= cap)} onClick={() => toggle(key)} className={cn('rounded-lg border px-2 py-3 text-center text-[13px] leading-tight', on_ ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50', !ok && 'cursor-not-allowed opacity-40')}>
-                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}<span className="block text-[10px] opacity-80">{ok ? pt.time : whyNo(pt)}</span>{ok && (free[sel] ?? []).some((w) => pt.test(w.start) && w.co_xe_dua_don) ? <span className="block text-[10px] font-bold text-emerald-700">Có xe đưa đón</span> : null}
+                    {on_ ? '✓ ' : ''}{pt.label.replace('Buổi ', '')}<span className="block text-[10px] opacity-80">{ok ? pt.time : whyNo(pt)}</span>{ok && (free[sel] ?? []).some((w) => pt.test(w.start) && w.co_xe_dua_don) ? <span className="block text-[10px] font-bold text-emerald-700">Có xe đưa đón</span> : null}{ok ? (() => { const o = (free[sel] ?? []).find((w) => pt.test(w.start))?.options[0]; return o?.diem_den ? <span className={cn('block text-[10px] font-bold', !on_ && 'text-violet-800')}>Chạy về {o.diem_den}{o.lech_diem_den ? ' (lệch điểm đến)' : ''}</span> : null; })() : null}
                   </button>
                 ); })}
               </div>

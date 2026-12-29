@@ -6,16 +6,17 @@ import { LICENSE_CLASSES } from './constants';
 import { isEmail, normalizePhone, sanitizeText } from './fee-schedule';
 
 export const IMPORT_MAX_ROWS = 200;
-export type ImportField = 'name' | 'phone' | 'license' | 'cccd' | 'email' | 'note';
-export interface ImportRow { line: number; name: string; phone: string; license: string; cccd: string; email: string; note: string; errors: string[] }
+export type ImportField = 'name' | 'phone' | 'license' | 'cccd' | 'email' | 'note' | 'address' | 'province';
+export interface ImportRow { line: number; name: string; phone: string; license: string; cccd: string; email: string; note: string; address: string; /** Cột "Tỉnh nơi ở" đúng như dán (chưa đối chiếu danh sách). */ province: string; errors: string[] }
 
 const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const HEAD: [ImportField, RegExp][] = [
   ['name', /^(ho va ten|ho ten|ten hoc vien|ten|hoten|name|full name)$/], ['phone', /^(so dien thoai|dien thoai|sdt|sdt lien he|phone|so dt|dt)$/],
   ['license', /^(hang|hang bang|hang gplx|hang dang ky|hang hoc|bang lai|license|hang xe)$/], ['cccd', /^(cccd|cmnd|can cuoc|can cuoc cong dan|so cccd)$/],
   ['email', /^(email|thu dien tu|mail)$/], ['note', /^(ghi chu|note|ghichu|nguon)$/],
+  ['address', /^(dia chi|dia chi thuong tru|noi cu tru|cho o|address)$/], ['province', /^(tinh noi o|tinh|tinh thanh|tinh thanh pho|noi o|province)$/],
 ];
-const DEFAULT_ORDER: ImportField[] = ['name', 'phone', 'license', 'cccd', 'email', 'note'];
+const DEFAULT_ORDER: ImportField[] = ['name', 'phone', 'license', 'cccd', 'email', 'note', 'address', 'province'];
 
 /** Chọn dấu ngăn cột theo dòng đầu: Tab (dán từ bảng tính) > chấm phẩy > phẩy. */
 export function detectDelimiter(text: string): string {
@@ -56,7 +57,7 @@ export function parseStudentImport(text: string): { rows: ImportRow[]; truncated
     if (cccd && !/^[0-9]{12}$/.test(cccd)) errors.push('CCCD phải đủ 12 chữ số');
     const email = String(v.email ?? '').trim();
     if (email && !isEmail(email)) errors.push('Email không hợp lệ');
-    return { line, name, phone: ph ?? '', license: LICENSE_CLASSES.includes(license) ? license : '', cccd, email, note: sanitizeText(v.note ?? '').slice(0, 500), errors };
+    return { line, name, phone: ph ?? '', license: LICENSE_CLASSES.includes(license) ? license : '', cccd, email, note: sanitizeText(v.note ?? '').slice(0, 500), address: sanitizeText(v.address ?? '').slice(0, 500), province: sanitizeText(v.province ?? '').slice(0, 100), errors };
   });
   return { rows, truncated, header };
 }

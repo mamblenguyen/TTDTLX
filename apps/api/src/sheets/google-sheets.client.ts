@@ -16,6 +16,10 @@ export interface SheetsApi {
   colors?(spreadsheetId: string, tab: string, col: number): Promise<({ r: number; g: number; b: number } | null)[]>;
   /** Gộp hoặc tách ô (chỉ số 0, cuối loại trừ). Không có thì hệ thống không tự gộp/tách ô. */
   layout?(spreadsheetId: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void>;
+  /** Ghi chú (note) của các ô A1:Z1200, chỉ số 0. null = bên kia chưa hỗ trợ (Apps Script bản cũ). Không có thì không ghi ghi chú. */
+  notes?(spreadsheetId: string, tab: string): Promise<string[][] | null>;
+  /** Ghi ghi chú ô; chuỗi rỗng = xóa ghi chú. */
+  writeNotes?(spreadsheetId: string, tab: TabInfo, edits: { row: number; col: number; note: string }[]): Promise<void>;
   /** Chép định dạng của dòng mẫu sang các dòng (chỉ số 0), không chép màu nền đánh dấu. */
   formatRows?(spreadsheetId: string, tab: TabInfo, template: number, rows: number[], width: number): Promise<void>;
   /** Kiểm tra bên kia có hiểu lệnh gộp/tách ô không (Apps Script bản cũ thì không). Không có thì coi là có. */
@@ -81,6 +85,19 @@ export class GoogleSheetsClient implements SheetsApi {
     // Google bỏ các thành phần bằng 0 (xanh dương thuần không có `red`)
     for (const x of d.rowData ?? []) { const c = x.values?.[0]?.effectiveFormat?.backgroundColor; out.push(c ? { r: Number(c.red) || 0, g: Number(c.green) || 0, b: Number(c.blue) || 0 } : null); }
     return out;
+  }
+
+  async notes(id: string, tab: string): Promise<string[][]> {
+    const j = await this.call(`${encodeURIComponent(id)}?ranges=${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!A1:Z1200`)}&fields=${encodeURIComponent('sheets(data(startRow,startColumn,rowData(values(note))))')}`);
+    const d = j.sheets?.[0]?.data?.[0] ?? {}, out: string[][] = [], r0 = d.startRow ?? 0, c0 = d.startColumn ?? 0;
+    (d.rowData ?? []).forEach((x: any, i: number) => (x.values ?? []).forEach((v: any, k: number) => { if (v?.note) (out[r0 + i] ??= [])[c0 + k] = String(v.note); }));
+    return out;
+  }
+
+  async writeNotes(id: string, tab: TabInfo, edits: { row: number; col: number; note: string }[]): Promise<void> {
+    if (!edits.length) return;
+    if (tab.sheetId === undefined) throw new Error('Không biết mã tab (sheetId) nên chưa ghi được ghi chú ô.');
+    for (let i = 0; i < edits.length; i += 100) await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: edits.slice(i, i + 100).map((e) => ({ updateCells: { range: { sheetId: tab.sheetId, startRowIndex: e.row, endRowIndex: e.row + 1, startColumnIndex: e.col, endColumnIndex: e.col + 1 }, rows: [{ values: [e.note ? { note: e.note } : {}] }], fields: 'note' } })) }) });
   }
 
   async layout(id: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void> {

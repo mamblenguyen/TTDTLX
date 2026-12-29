@@ -119,7 +119,7 @@ export class EnrollmentService {
       const docs = Array.isArray(course.documentRequirements) ? course.documentRequirements : ['CCCD', 'Giấy khám sức khỏe'];
       const data: Record<string, any> = { ...Object.fromEntries(['gks_so', 'gks_ngay_cap', 'gks_co_so', 'gks_han', 'anh_the_id', 'anh_the_private'].filter((k) => k in sd).map((k) => [k, sd[k]])), person_id: person, opening_paid: '0', document_policy: docs, intake_staff: u.entityId, source: text(b, 'source', false, 100), studentRevision: 1, events: [] };
       const created = await tx.student.create({ data: {
-        fullName: source.fullName, cccd: source.cccd, gender: source.gender, dob: source.dob, cccdIssuedAt: source.cccdIssuedAt, cccdIssuedPlace: source.cccdIssuedPlace, phone: source.phone, email: source.email, address: source.address,
+        fullName: source.fullName, cccd: source.cccd, gender: source.gender, dob: source.dob, cccdIssuedAt: source.cccdIssuedAt, cccdIssuedPlace: source.cccdIssuedPlace, phone: source.phone, email: source.email, address: source.address, homeProvince: source.homeProvince, pickupSpot: source.pickupSpot, pickupLat: source.pickupLat, pickupLng: source.pickupLng, pickupSpotAt: source.pickupSpotAt,
         emergencyName: source.emergencyName, emergencyPhone: source.emergencyPhone, photoFileId: source.photoFileId, courseId, licenseClass: license, currentLicense: source.currentLicense ?? null, classId: classId || null, status: 'Mới tiếp nhận',
         tuitionTotal: centsToDecimal(fee.value), intakeDate: dateToDb(nowVN().date), data,
       } });

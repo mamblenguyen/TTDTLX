@@ -51,6 +51,23 @@ function doPost(e) {
       return out_({ ok: true });
     }
 
+    if (b.action === 'notes') {   // đọc ghi chú ô
+      return out_({ notes: s.getRange(1, 1, Math.min(MAX_ROWS, s.getMaxRows()), Math.min(MAX_COLS, s.getMaxColumns())).getNotes() });
+    }
+
+    if (b.action === 'write-notes') {   // ghi chú ô buổi DAT (chuỗi rỗng = xóa ghi chú)
+      var lock3 = LockService.getScriptLock();
+      lock3.waitLock(30000);
+      try {
+        (b.edits || []).forEach(function (x) {
+          if (x.row < 0 || x.col < 0 || x.row >= s.getMaxRows() || x.col >= s.getMaxColumns()) throw new Error('Ô ngoài vùng sheet (dòng ' + (x.row + 1) + ', cột ' + (x.col + 1) + ').');
+          s.getRange(x.row + 1, x.col + 1).setNote(String(x.note || ''));
+        });
+        SpreadsheetApp.flush();
+      } finally { lock3.releaseLock(); }
+      return out_({ ok: true });
+    }
+
     if (b.action === 'write') {
       var lock = LockService.getScriptLock();
       lock.waitLock(30000);

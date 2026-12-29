@@ -51,6 +51,14 @@ export class AppsScriptClient implements SheetsApi {
     catch (e: any) { if (String(e?.message ?? '').includes('Lệnh không hợp lệ')) return false; throw e; }
   }
 
+  async notes(id: string, tab: string): Promise<string[][] | null> {
+    try { return ((await this.call('notes', { id, tab })).notes ?? []) as string[][]; }
+    catch (e: any) { if (String(e?.message ?? '').includes('Lệnh không hợp lệ')) return null; throw e; }
+  }
+  async writeNotes(id: string, tab: TabInfo, edits: { row: number; col: number; note: string }[]): Promise<void> {
+    for (let i = 0; i < edits.length; i += 100) await this.call('write-notes', { id, tab: tab.title, edits: edits.slice(i, i + 100) });
+  }
+
   async layout(id: string, tab: TabInfo, kind: 'merge' | 'unmerge', ranges: Merge[]): Promise<void> {
     if (ranges.length) await this.call('layout', { id, tab: tab.title, kind, ranges });
   }
