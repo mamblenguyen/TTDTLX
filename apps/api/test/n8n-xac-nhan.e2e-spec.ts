@@ -109,7 +109,7 @@ describe('X2: tin xác nhận đăng ký / đổi / hủy', () => {
   let L = 0, doneRow: any;
   it('cài đặt: mặc định tắt, kênh chi_oa_bo_qua; webhook sai bị từ chối; tắt thì chọn buổi trên link không gọi webhook', async () => {
     const r = (await admin.get('/api/n8n-rules').expect(200)).body;
-    expect(r.loaiBat.xac_nhan_lich).toBe(false); expect(r.kenhGui.xac_nhan_lich).toBe('chi_oa_bo_qua'); expect(r.xacNhanLich).toEqual({ dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '' });
+    expect(r.loaiBat.xac_nhan_lich).toBe(false); expect(r.kenhGui.xac_nhan_lich).toBe('chi_oa_bo_qua'); expect(r.xacNhanLich).toEqual({ dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '', hoSoMoiTu: '', chaoGiuNgay: 3, guiMatKhauKhaiGiang: false });
     expect((await admin.put('/api/n8n-rules').send({ xacNhanLich: { webhook: 'http://10.0.0.5/x' } }).expect(400)).body.message).toContain('webhook');
     L = await mkHv('HV Xác Nhận L', '0955880010', { curriculumSnapshot: { rows: [row('duong_truong', 4, 'gio')] } as any, data: { theory: { startDate: addDays(nowVN().date, -40), endDate: addDays(nowVN().date, -3) } } });
     await prisma.zaloContact.create({ data: { userId: ZB, studentId: L, following: true } });

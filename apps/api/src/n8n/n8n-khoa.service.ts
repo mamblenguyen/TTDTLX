@@ -6,6 +6,7 @@ import { testAllowsHv } from '../common/test-env';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { hangLabel, hvIdOf } from '../common/n8n-api';
 import { khoaOf, khoaTinNhan } from '../common/khoa-info';
+import { cccdCuoi, taiKhoanCccd } from '../common/tin-text';
 import { KHAI_GIANG_SU_KIEN, THONG_BAO_KHOA_JOB, normalizeN8nRules, normalizeTkConfig, tkActiveLink } from '../common/n8n-jobs';
 import { SCHOOLS_KEY, normalizeSchools, schoolOf, treoGioLink } from '../common/schools';
 import { onKhaiGiang } from '../common/hook-bus';
@@ -27,6 +28,7 @@ export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShut
     const classes = (await this.prisma.class.findMany({ where: { status: 'Đang mở', ...(onlyClass ? { id: onlyClass } : {}) }, select: { id: true, name: true, data: true } })).map((c) => ({ id: c.id, name: c.name, k: khoaOf(c.data) })).filter((c) => c.k.dot > 0);
     if (!classes.length) return [];
     const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), tk = normalizeTkConfig(await this.settings.get('n8n_tk_treo_gio', null));
+    const matKhau = normalizeN8nRules(await this.settings.get('n8n_rules', null)).xacNhanLich.guiMatKhauKhaiGiang ? tk.matKhau : '';   // mặc định không gửi kèm mật khẩu
     const students = await this.prisma.student.findMany({ where: { classId: { in: classes.map((c) => c.id) }, status: { notIn: INACTIVE_STATUSES } }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, classId: true, data: true }, orderBy: { id: 'asc' } });
     const byClass = new Map(classes.map((c) => [c.id, c])), code = (s: (typeof students)[number]) => { const c = byClass.get(s.classId!)!; return `${THONG_BAO_KHOA_JOB}:${hvIdOf(s.id)}:${c.id}-${c.k.dot}`; };
     const codes = students.map(code), done = new Set<string>();
@@ -40,9 +42,9 @@ export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShut
       const classSchool = c.k.truongId ? schools.find((x) => x.id === c.k.truongId) ?? null : null;
       // Trường của khóa (nếu chọn và có link) được ưu tiên; không thì trường đã chọn trên hồ sơ; không thì link chung đang dùng.
       const own = treoGioLink(schools, s.data, tkActiveLink(tk)), school = classSchool?.link ? classSchool : own.school ?? schoolOf(schools, s.data), link = classSchool?.link ? classSchool.link : own.link;
-      const tin = khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong: school?.name ?? '', link, tenDangNhap: s.cccd ?? '', matKhau: tk.matKhau });
+      const tin = khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong: school?.name ?? '', link, cccd: s.cccd ?? '', matKhau });
       out.push({ ma_viec: ma, loai: THONG_BAO_KHOA_JOB, doi_tuong: 'hoc_vien', hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt: s.phone ?? '', zalo_id: zaloBy.get(s.id) ?? '', hang: hangLabel(s.licenseClass, undefined), lan: c.k.dot,
-        du_lieu: { khoa: c.name, ngay_ly_thuyet_online: c.k.ltOnline, ngay_chay_dat: c.k.datTu, thang_thi: c.k.thiThang, ghi_chu: c.k.ghiChu, truong: school?.name ?? '', link, ten_dang_nhap: s.cccd ?? '', mat_khau: tk.matKhau, tin_nhan: tin } });
+        du_lieu: { khoa: c.name, ngay_ly_thuyet_online: c.k.ltOnline, ngay_chay_dat: c.k.datTu, thang_thi: c.k.thiThang, ghi_chu: c.k.ghiChu, truong: school?.name ?? '', link, ten_dang_nhap_kieu: 'so_cccd', tai_khoan: taiKhoanCccd(s.cccd), cccd_4_so_cuoi: cccdCuoi(s.cccd), ...(matKhau ? { mat_khau: matKhau } : {}), tin_nhan: tin } });
     }
     return out;
   }

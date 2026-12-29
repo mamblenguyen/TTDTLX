@@ -21,13 +21,13 @@ export class NotifyService {
   sender: { email: (to: string, subject: string, text: string) => Promise<void>; sms: (body: object) => Promise<void>; zalo?: (req: ZaloRequest) => Promise<void>; zaloCs?: (req: CsRequest) => Promise<void> } = { email: (to, subject, text) => this.smtp(to, subject, text), sms: (body) => this.esms(body), zalo: (req) => this.zns(req), zaloCs: (req) => this.zns(req) };
   constructor(private prisma: PrismaService, private settings: SettingsService, private push: PushService, private zaloQueue: ZaloQueueService, private zaloContacts: ZaloContactService, private testEnv: TestEnvService) {}
 
-  async send(role: Role, id: number, type: string, title: string, message: string, sourceKey: string): Promise<boolean> {
+  async send(role: Role, id: number, type: string, title: string, message: string, sourceKey: string, opts: { chiApp?: boolean } = {}): Promise<boolean> {
     let notificationId = 0;
     try {
       notificationId = (await this.prisma.notification.create({ data: { recipientRole: role, recipientId: id, notificationType: type, title: title.slice(0, 255), message, sourceKey: sourceKey.slice(0, 191) } })).id;
     } catch (e: any) { if (e?.code !== 'P2002') throw e; return false; /* đã gửi */ }
     // Thông báo trong hệ thống đã lưu; lỗi gửi ngoài không được làm hỏng nghiệp vụ gọi vào.
-    await this.deliver(role, id, title, message, type, sourceKey, notificationId).catch((e) => this.log.warn('Gửi thông báo ra ngoài lỗi: ' + (e?.message ?? e)));
+    await this.deliver(role, id, title, message, type, sourceKey, notificationId, opts.chiApp === true).catch((e) => this.log.warn('Gửi thông báo ra ngoài lỗi: ' + (e?.message ?? e)));
     return true;
   }
 
@@ -61,7 +61,7 @@ export class NotifyService {
       .catch((e) => this.log.warn('Không ghi được lần gửi thông báo: ' + (e?.message ?? e)));
   }
 
-  async deliver(role: Role, id: number, title: string, message: string, type = '', sourceKey = '', notificationId = 0) {
+  async deliver(role: Role, id: number, title: string, message: string, type = '', sourceKey = '', notificationId = 0, chiApp = false) {
     const s = ((await this.settings.get<NotifySettings>('dtlx_qldt_notify_settings')) ?? {}) as NotifySettings;
     let channel = 'auto';
     // Môi trường thử đang bật: học viên ngoài danh sách hồ sơ thử KHÔNG nhận Zalo, email, SMS và không vào hàng đợi báo Zalo (thông báo trong ứng dụng vẫn tạo; thông báo đẩy chỉ bị chặn nếu bật "chặn cả thông báo đẩy").
@@ -72,6 +72,7 @@ export class NotifyService {
     const pushed = channel === 'zalo' || noPush ? 0 : await this.push.notify(role, id, type, title, message, s as any, sourceKey, notificationId);   // thông báo đẩy PWA
     if (channel !== 'zalo' && id && !noPush) await this.track(notificationId, role, id, type, 'push', pushed > 0 ? 'sent' : hadPush ? 'failed' : 'no_subscription', title, message, sourceKey, pushed, pushed > 0 ? '' : hadPush ? 'Thiết bị từ chối hoặc subscription hết hạn.' : 'Chưa đăng ký thông báo đẩy.');
     if (blocked) { await this.track(notificationId, role, id, type, 'moi_truong_thu', 'skipped', title, message, sourceKey, 0, 'Môi trường thử đang bật: không gửi Zalo, email, SMS cho học viên ngoài danh sách hồ sơ thử.'); return; }
+    if (chiApp) return;   // nội dung này đã có tin riêng qua Zalo (tin xác nhận lịch): chỉ báo trong ứng dụng, không gửi thêm Zalo, email, SMS
     const wantZalo = channel === 'zalo' || (channel === 'auto' && pushed === 0);
     // Học viên đã nhắn OA và còn trong khung: gửi tin tư vấn tự soạn (một tin gộp), không cần mẫu ZNS và không phải báo tay.
     const cs = role === 'hoc_vien' && id > 0 && wantZalo ? await this.sendCs(s, id, type, title, message, sourceKey, notificationId) : false;

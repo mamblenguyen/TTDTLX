@@ -78,7 +78,7 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
     gotHooks.length = 0; hookStatus = 200;
     await admin.post('/api/students').send({ fullName: 'Hồ Sơ Mới Tắt', licenseClass: 'B', phone: '0769628650' }).expect(201);
     await new Promise((r) => setTimeout(r, 300)); expect(gotHooks).toHaveLength(0);
-    await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: url() } });
+    await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: url(), hoSoMoiTu: '2999-01-01' } });   // tin chào qua API 1 để dành cho test riêng
     const r = await admin.post('/api/students').send({ fullName: 'Hồ Sơ Mới Một', licenseClass: 'B', phone: '0769628651', hoSoThu: true }).expect(201), id = r.body.id as number;
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     const h = gotHooks[0];
@@ -130,9 +130,14 @@ describe('thong_bao_khoa: tin khai giảng của khóa', () => {
     const va = mine(await jobs(), a, 'thong_bao_khoa');
     expect(va).toHaveLength(1);
     expect(va[0]).toMatchObject({ ma_viec: `thong_bao_khoa:${hv(a)}:${cls.id}-1`, doi_tuong: 'hoc_vien', lan: 1, kenh_gui: 'oa_zbs' });
-    expect(va[0].du_lieu).toMatchObject({ khoa: 'C1K46 BXT', ngay_ly_thuyet_online: '2026-12-29', ngay_chay_dat: '2027-01-30', thang_thi: '2027-04', truong: 'Cần Thơ (BXT)', link: 'https://shlxcgdbcantho.huelms.com', ten_dang_nhap: '079111111111', mat_khau: '123456' });
+    expect(va[0].du_lieu).toMatchObject({ khoa: 'C1K46 BXT', ngay_ly_thuyet_online: '2026-12-29', ngay_chay_dat: '2027-01-30', thang_thi: '2027-04', truong: 'Cần Thơ (BXT)', link: 'https://shlxcgdbcantho.huelms.com', ten_dang_nhap_kieu: 'so_cccd', tai_khoan: 'số CCCD của bạn (…1111)', cccd_4_so_cuoi: '…1111' }); expect(va[0].du_lieu).not.toHaveProperty('mat_khau'); expect(va[0].du_lieu.tin_nhan).toContain('Mật khẩu: trung tâm gửi riêng khi anh/chị đăng nhập lần đầu'); expect(JSON.stringify(va[0])).not.toContain('123456');
+    expect(JSON.stringify(va[0])).not.toContain('079111111111');
     expect(va[0].du_lieu.tin_nhan).toContain('29/12/2026'); expect(va[0].du_lieu.tin_nhan).toContain('tháng 4/2027');
     expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(1);
+    // bật công tắc: gửi kèm mật khẩu như trước
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: true } });
+    const vb = mine(await jobs(), b, 'thong_bao_khoa')[0]; expect(vb.du_lieu.mat_khau).toBe('123456'); expect(vb.du_lieu.tin_nhan).toContain('Mật khẩu: 123456');
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: false } });
     // n8n báo đã gửi cho A: chỉ còn B
     await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: va[0].ma_viec, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
     expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(0); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(1);
@@ -186,7 +191,8 @@ describe('nhập danh sách khóa, nhãn và gửi tin khai giảng ngay', () =>
     expect(await until(() => gotHooks.length === 2)).toBe(true);
     const ha = gotHooks.find((h) => h.body.hv_id === hv(a))!;
     expect(ha.headers['x-schedule-key']).toBe(KEY);
-    expect(ha.body).toMatchObject({ su_kien: 'khai_giang', job_id: `thong_bao_khoa:${hv(a)}:${cls.id}-1`, loai: 'thong_bao_khoa', du_lieu: { khoa: 'Khóa gửi ngay', ngay_ly_thuyet_online: '2026-12-29', thang_thi: '2027-04', ten_dang_nhap: '079333333333' } });
+    expect(ha.body).toMatchObject({ su_kien: 'khai_giang', job_id: `thong_bao_khoa:${hv(a)}:${cls.id}-1`, loai: 'thong_bao_khoa', du_lieu: { khoa: 'Khóa gửi ngay', ngay_ly_thuyet_online: '2026-12-29', thang_thi: '2027-04', tai_khoan: 'số CCCD của bạn (…3333)' } });
+    expect(JSON.stringify(ha.body)).not.toContain('079333333333');
     expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(0); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(0);   // đã gửi webhook: không trả lại
     await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: ha.body.job_id, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
     expect((await prisma.xacNhanLich.findUnique({ where: { maViec: ha.body.job_id } }))!.status).toBe('xong');

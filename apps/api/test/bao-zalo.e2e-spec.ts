@@ -151,15 +151,14 @@ describe('Nút Gửi ngay', () => {
 });
 
 describe('Tin đã qua ngày và buổi lý thuyết theo lịch cố định', () => {
-  it('việc chỉ có tin về buổi đã diễn ra → "Tin đã qua ngày", không tính cần gửi tay, Gửi ngay bị chặn', async () => {
+  it('việc chỉ có tin về buổi đã diễn ra: Gửi ngay bị chặn, không tính cần gửi tay, mở danh sách thì tự chuyển Bỏ qua', async () => {
     const sid = await mkHv('HV Tin Qua Ngày', '0911000010'), d = addDays(nowVN().date, -3).split('-').reverse().join('/');
     const tid = await task(sid, [it_('reminder', 'Nhắc lịch học ngày mai', `Ngày mai (${d}) bạn có buổi sân thô 07:30–09:00`, 'p1', ago(80))]);
     const before = (await admin.get('/api/zalo-tasks/count').expect(200)).body.can_gui_tay;
-    const b = await list(), t = byId(b, tid);
-    expect(t.tuDong.state).toBe('het_han'); expect(t.tin[0].da_qua).toBe(true); expect(b.counts.het_han).toBeGreaterThanOrEqual(1);
-    expect((await list('?tu_dong=het_han')).items.map((x: any) => x.id)).toContain(tid);
     expect((await admin.post(`/api/zalo-tasks/${tid}/send`).send({ kenh: 'oa' }).expect(400)).body.message).toMatch(/đã diễn ra/);
     expect((await admin.get('/api/zalo-tasks/count').expect(200)).body.can_gui_tay).toBe(before);
+    expect((await list()).items.map((x: any) => x.id)).not.toContain(tid);
+    expect(await prisma.zaloTask.findUniqueOrThrow({ where: { id: tid } })).toMatchObject({ status: 'skipped', note: expect.stringContaining('buổi học đã qua') });
   });
 
   it('trang thử và "Lịch học sắp tới" (L1) thấy buổi lý thuyết của học viên lịch cố định (guest)', async () => {

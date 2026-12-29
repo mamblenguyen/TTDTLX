@@ -43,9 +43,23 @@ export class ProgressService {
       hours: Number(a.hours), km: Number(a.distanceKm), nightHours: a.nightHours == null ? null : Number(a.nightHours), vehicleKind: a.session.vehicle?.vehicleType, vehicleClass: a.session.vehicle?.licenseClass,
     }));
     const metrics = metricsOf([...attended, ...(await this.sanThoDone(studentId))]);
+    if (hasPlan) {   // lý thuyết theo lịch: buổi đã qua giờ kết thúc là đã học, không cần điểm danh, không cần học bù
+      const q = await this.theoryPassed(studentId), c = (metrics.cats.ly_thuyet ??= { sessions: 0, hours: 0, km: 0, days: 0 });
+      c.sessions = Math.max(c.sessions, q.count); c.days = Math.max(c.days, q.count); c.hours = Math.max(c.hours, q.hours);
+    }
     applyTheory(metrics, rows, theoryFinished((st.data as any)?.theory, nowVN())); // xong chuỗi 6 buổi theo lịch → mặc định đủ lý thuyết
     const items = progressOf(rows, metrics, Number(st.onlineHours));
     return { rows, metrics, items, percent: overallPercent(items) };
+  }
+
+  /** Số buổi lý thuyết theo lịch (chung, không thuộc lớp) của học viên đã qua giờ kết thúc, và tổng số giờ. */
+  async theoryPassed(studentId: number): Promise<{ count: number; hours: number }> {
+    const now = nowVN(), seen = new Set<number>(); let count = 0, hours = 0;
+    for (const p of await this.prisma.sessionParticipant.findMany({ where: { studentId, kind: { in: ['guest', 'confirmed'] }, session: { type: 'Lý thuyết', classId: null } }, select: { session: { select: { id: true, date: true, startTime: true, endTime: true, data: true } } } })) {
+      const s = p.session; if (seen.has(s.id) || (s.data as any)?.theory !== true) continue; seen.add(s.id);
+      const d = dbToDate(s.date); if (d < now.date || (d === now.date && toMinutes(s.endTime) <= now.minutes)) { count++; hours += Math.max(0, (toMinutes(s.endTime) - toMinutes(s.startTime)) / 60); }
+    }
+    return { count, hours: Math.round(hours * 100) / 100 };
   }
 
   /**

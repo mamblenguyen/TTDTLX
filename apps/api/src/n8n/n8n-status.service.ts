@@ -1,7 +1,8 @@
 import { BadRequestException, Controller, Get, Injectable, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly } from '../auth/decorators';
-import { LOAI_BAT_LABEL } from '../common/n8n-jobs';
+import { BO_QUA_LY_DO, LOAI_BAT_LABEL } from '../common/n8n-jobs';
+import { maskCccdInText } from '../common/tin-text';
 import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { nowVN, dateToDb, isDate } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
@@ -36,7 +37,7 @@ export class N8nStatusService {
     const slot = (loai: string) => { let x = by.get(loai); if (!x) { x = { dem: { da_oa: 0, da_zbs: 0, gui_tay: 0, bo_qua: 0, cho_gui: 0 }, ds: { da_oa: [], da_zbs: [], gui_tay: [], bo_qua: [], cho_gui: [] } }; by.set(loai, x); } return x; };
     const put = (loai: string, tt: string, r: Row) => { const x = slot(loai); x.dem[tt]++; if (x.ds[tt].length < CAP) x.ds[tt].push(r); };
     for (const l of logs) {
-      if (l.channel === 'bo_qua') put(l.kind, 'bo_qua', row(l.studentId, '', { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo' }[l.error] ?? l.error));
+      if (l.channel === 'bo_qua') put(l.kind, 'bo_qua', row(l.studentId, '', BO_QUA_LY_DO[l.error] ?? l.error));
       else if (!l.ok) continue;
       else if (l.channel === 'oa') put(l.kind, 'da_oa', row(l.studentId, ''));
       else if (l.channel === 'zbs') put(l.kind, 'da_zbs', row(l.studentId, ''));
@@ -59,8 +60,11 @@ export class N8nStatusService {
 @Injectable()
 export class N8nPreviewService {
   constructor(private api: N8nApiService) {}
-  async day(ngayIn: unknown) {
+  /** `hvIds`: chỉ xem các học viên này (mã hv_id, cách nhau dấu phẩy); trống = tất cả. */
+  async day(ngayIn: unknown, hvIds: unknown = '') {
     const rules = await this.api.rules(), j = await this.api.pendingJobs(ngayIn, true), b = await this.api.buoiHoc(j.ngay, true);
+    const only = new Set(String(hvIds ?? '').toLowerCase().split(/[\s,;]+/).filter((x) => /^[0-9a-z]{1,10}$/.test(x)));
+    if (only.size) { j.viec = j.viec.filter((v: any) => only.has(String(v.hv_id ?? '').toLowerCase())); j.giu = (j.giu ?? []).filter((v: any) => only.has(String(v.hv_id ?? '').toLowerCase())); b.buoi = b.buoi.filter((r: any) => only.has(String(r.hv_id ?? '').toLowerCase())); }
     const by = new Map<string, { so: number; hv: Set<string>; zbs: number; kenh: string }>();
     const add = (loai: string, hv: string, kenh: string, giaKey: string) => {
       const x = by.get(loai) ?? { so: 0, hv: new Set<string>(), zbs: 0, kenh };
@@ -73,7 +77,17 @@ export class N8nPreviewService {
     }
     for (const r of b.buoi) add('nhac_buoi_hoc', r.hv_id, b.kenh_gui ?? '', 'nhac_buoi_hoc');
     const loai = [...by.entries()].map(([ma, x]) => ({ ma, ten: LOAI_BAT_LABEL[ma] ?? ma, so_viec: x.so, so_hoc_vien: x.hv.size, kenh_gui: x.kenh, uoc_tinh_zbs_toi_da: x.zbs })).sort((a, c) => c.so_viec - a.so_viec);
-    return { ngay: j.ngay, che_do_thu_dang_bat: j.che_do_thu, tong_viec: loai.reduce((n, l) => n + l.so_viec, 0), tong_hoc_vien: new Set([...j.viec.map((v: any) => v.hv_id), ...b.buoi.map((r: any) => r.hv_id)].filter(Boolean)).size, uoc_tinh_zbs_toi_da: loai.reduce((n, l) => n + l.uoc_tinh_zbs_toi_da, 0), loai_tat: j.loai_tat, loai };
+    // Chi tiết từng học viên sẽ nhận tin gì (tối đa 1000 dòng); số CCCD trong du_lieu được che
+    const che = (x: unknown) => JSON.parse(maskCccdInText(JSON.stringify(x ?? null)));
+    const tenLoai = (k: string) => LOAI_BAT_LABEL[k] ?? k;
+    // Việc đang giữ chờ tin chào liệt kê kèm trang_thai riêng, không tính vào các số tổng
+    const dong = (v: any, trang_thai: string, ghi_chu: string) => ({ hv_id: v.hv_id ?? '', ho_ten: v.ho_ten ?? '', loai: v.loai, ten_loai: tenLoai(v.loai), kenh_gui: v.kenh_gui ?? '', co_zalo_id: !!v.zalo_id, ma_viec: v.ma_viec, doi_tuong: v.doi_tuong, noi_dung_du_kien: typeof v.du_lieu?.tin_nhan === 'string' ? maskCccdInText(v.du_lieu.tin_nhan) : null, du_lieu: che(v.du_lieu), trang_thai, ghi_chu });
+    const chi_tiet = [
+      ...j.viec.map((v: any) => dong(v, 'se_gui', '')),
+      ...(j.giu ?? []).map((v: any) => dong(v, 'dang_giu_cho_tin_chao', 'đang giữ chờ tin chào')),
+      ...b.buoi.map((r: any) => ({ hv_id: r.hv_id ?? '', ho_ten: r.ho_ten ?? '', loai: 'nhac_buoi_hoc', ten_loai: tenLoai('nhac_buoi_hoc'), kenh_gui: b.kenh_gui ?? '', co_zalo_id: !!r.zalo_id, ma_viec: r.ma_buoi ?? '', doi_tuong: 'hoc_vien', noi_dung_du_kien: typeof r.tin_nhan === 'string' ? maskCccdInText(r.tin_nhan) : null, du_lieu: null, trang_thai: 'se_gui', ghi_chu: '' })),
+    ].slice(0, 1000);
+    return { ngay: j.ngay, che_do_thu_dang_bat: j.che_do_thu, tong_viec: loai.reduce((n, l) => n + l.so_viec, 0), tong_hoc_vien: new Set([...j.viec.map((v: any) => v.hv_id), ...b.buoi.map((r: any) => r.hv_id)].filter(Boolean)).size, uoc_tinh_zbs_toi_da: loai.reduce((n, l) => n + l.uoc_tinh_zbs_toi_da, 0), loai_tat: j.loai_tat, dang_giu: (j.giu ?? []).length, giu_toi_da_ngay: j.giu_ngay ?? null, loai, chi_tiet, loc_theo_hv: only.size ? [...only] : null };
   }
 }
 
@@ -81,5 +95,5 @@ export class N8nPreviewService {
 export class N8nStatusController {
   constructor(private s: N8nStatusService, private p: N8nPreviewService) {}
   @OfficeOnly() @Get() get(@Query('ngay') ngay: string) { return this.s.day(ngay); }
-  @OfficeOnly() @Get('xem-truoc') preview(@Query('ngay') ngay: string) { return this.p.day(ngay); }
+  @OfficeOnly() @Get('xem-truoc') preview(@Query('ngay') ngay: string, @Query('hv_ids') hvIds: string) { return this.p.day(ngay, hvIds); }
 }

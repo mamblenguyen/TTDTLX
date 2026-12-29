@@ -10,7 +10,7 @@ import { AuthUser } from '../auth/access';
 import { dbToDate, nowVN } from '../common/time';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
-import { DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
+import { CompareFacts, DiffField, MauO, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
 import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
@@ -101,7 +101,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const paidBefore = Number((st.data as any)?.openingPaid) > 0 || Number((st.data as any)?.paidLegacy) > 0;
       const khoa = st.class?.name ?? (st.licenseClass === 'B' && gear ? (gear === 'auto' ? 'Bstd' : 'Bss') : st.licenseClass ?? '');
       const ltDates = [...new Set(lt)], status = statusText({ lt: ltDates, hasMode: !!mode, done: ok }, nowVN().date);
-      out.push({ id: st.id, status, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      out.push({ id: st.id, ltAt: String((st.data as any)?.theory?.enrolledAt ?? ''), status, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
         done: ok ? { course: khoa, hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
@@ -151,6 +151,38 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
   }
   async preview() { return this.view(await this.build()); }
 
+  /** Đọc sheet và so với hệ thống (chiều ngược, chỉ đọc): nơi đăng ký, SĐT, ngày bắt đầu treo giờ, hình thức lý thuyết. */
+  private async compare() {
+    const cfg = await this.config();
+    if (!cfg.spreadsheetId) throw new BadRequestException('Chưa nhập Google Sheet danh sách hồ sơ.');
+    const client = await this.sync.directClient();
+    let grid: string[][]; try { grid = await client.values(cfg.spreadsheetId, cfg.tab, LAST_COL); } catch (e: any) { throw new BadRequestException(`Không đọc được tab "${cfg.tab}": ${String(e?.message ?? e)}`); }
+    const lay = profileLayout(grid); if (typeof lay === 'string') throw new BadRequestException(lay);
+    const rows = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, province: true, data: true } });
+    const facts: CompareFacts[] = rows.map((s) => { const d: any = s.data ?? {}, m = d.theory?.mode; return { id: s.id, name: s.fullName, phone: s.phone ?? '', province: s.province ?? '', treoStart: String(d.treoGioBatDau ?? ''), mode: m === 'online' || m === 'offline' ? m : '' }; });
+    // Hình thức lý thuyết nhân viên chỉ tô màu ô LT B1: đọc thêm màu (chỉ đọc). Lỗi thì vẫn so sánh các mục khác.
+    let mau: MauO[] | undefined;
+    if (lay.lt.length && client.colors) { try { mau = await client.colors(cfg.spreadsheetId, cfg.tab, lay.lt[0]); } catch (e: any) { this.log.warn(`Không đọc được màu ô LT B1: ${String(e?.message ?? e).slice(0, 200)}`); } }
+    return { cfg, client, grid, lay, coMau: !!mau, res: compareProfile(grid, lay, facts, nowVN().date, mau) };
+  }
+  async soSanh() {
+    const x = await this.compare();
+    return { khop: x.res.matched, thieu_cot: { dia_diem: x.lay.place < 0, treo_gio: x.lay.treo < 0, hinh_thuc: x.lay.mode < 0 && !x.coMau }, doc_duoc_mau: x.coMau, ghi_chu: x.coMau ? 'Hình thức lý thuyết: theo cột chữ HÌNH THỨC LT; ô trống thì theo màu ô LT B1 (xanh dương = Online, trắng = Trực tiếp).' : 'Chưa đọc được màu ô LT B1; so sánh hình thức theo cột chữ HÌNH THỨC LT nếu sheet có.', lech: x.res.diffs.map((d) => ({ dong: d.row, hv_id: d.hvId.toString(36), ho_ten: d.ten, truong: d.truong, ten_truong: diffLabel(d.truong), sheet: d.sheet, he_thong: d.heThong, ap_dung_duoc: d.apDung, gia_tri: d.giaTri })), canh_bao: x.res.issues };
+  }
+  /** Nhân viên bấm "Cập nhật vào hệ thống" cho một chỗ lệch: đọc lại sheet để chắc giá trị vẫn như lúc so sánh rồi mới ghi. */
+  async apDung(u: AuthUser, b: any) {
+    const id = parseHvId(String(b?.hv_id ?? '')), truong = String(b?.truong ?? '') as DiffField;
+    if (!id || !['dia_diem', 'sdt', 'treo_gio'].includes(truong)) throw new BadRequestException('Chỉ cập nhật được nơi đăng ký, số điện thoại và ngày bắt đầu treo giờ.');
+    const x = await this.compare(), d = x.res.diffs.find((y) => y.hvId === id && y.truong === truong);
+    if (!d || d.giaTri !== String(b?.gia_tri ?? '')) throw new BadRequestException('Sheet đã thay đổi hoặc chỗ lệch này không còn. Hãy bấm So sánh lại.');
+    const st = await this.prisma.student.findUnique({ where: { id } }); if (!st) throw new BadRequestException('Không tìm thấy học viên.');
+    if (truong === 'sdt') await this.prisma.student.update({ where: { id }, data: { phone: d.giaTri.replace(/[^\d+]/g, '').slice(0, 20) } });
+    else if (truong === 'dia_diem') await this.prisma.student.update({ where: { id }, data: { province: d.giaTri.trim().slice(0, 100) } });
+    else { const iso = sheetDay(d.giaTri.includes('-') ? d.giaTri.split('-').reverse().join('/') : d.giaTri, nowVN().date) || d.giaTri; await this.prisma.student.update({ where: { id }, data: { data: { ...((st.data as any) ?? {}), treoGioBatDau: iso } } }); }
+    await this.audit.log(u, 'update', 'hoc-vien', id, `Cập nhật ${diffLabel(truong).toLowerCase()} theo sheet hồ sơ: ${d.sheet}`);
+    return { ok: true, message: `Đã cập nhật ${diffLabel(truong).toLowerCase()} của ${st.fullName}.` };
+  }
+
   private async apply(u: AuthUser, x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<number> {
     const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
     await put(x.cfg.tab, x.plan.edits);
@@ -193,5 +225,7 @@ export class ProfileSheetController {
   @AdminOnly() @Get() config() { return this.s.overview(); }
   @AdminOnly() @Put() save(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.setConfig(u, b); }
   @AdminOnly() @Post('preview') preview() { return this.s.preview(); }
+  @AdminOnly() @Post('so-sanh') soSanh() { return this.s.soSanh(); }
+  @AdminOnly() @Post('so-sanh/ap-dung') apDung(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.apDung(u, b); }
   @AdminOnly() @Post('write') write(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.write(u, b?.revision); }
 }

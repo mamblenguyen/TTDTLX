@@ -7,7 +7,7 @@ import { AuditService } from '../common/audit.service';
 import { ProgressService } from '../common/progress.service';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
 import { LICENSE_CLASSES } from '../common/constants';
-import { dateToDb, dbToDate, isDate, nowVN } from '../common/time';
+import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { hashPassword } from '../auth/auth.service';
 import { planFeeSchedule, allocationLabel, scheduleBalance, isEmail, normalizePhone, sanitizeText, sanitizeTextarea, sanitizeUser, splitTuition, validateSchedule } from '../common/fee-schedule';
 import { cleanProvince } from '../common/pickup';
@@ -464,6 +464,22 @@ export class StudentFormService {
     await this.prisma.student.update({ where: { id }, data: { data } });
     await this.audit.log(u, 'update', 'hoc-vien', id, on ? 'Đánh dấu đã cấp tài khoản học treo giờ' : 'Bỏ đánh dấu đã cấp tài khoản học treo giờ').catch(() => undefined);
     return { message: on ? `Đã đánh dấu ${s.fullName} đã được cấp tài khoản học treo giờ.` : `Đã bỏ đánh dấu đã cấp tài khoản của ${s.fullName}.`, changed: true };
+  }
+
+  /** Ngày học viên bắt đầu học treo giờ (nhân viên ghi theo sheet hồ sơ); ngày rỗng = xóa. Hiện ở trang Tiến độ và trả cho n8n ở `treo_gio.ngay_bat_dau`. */
+  async setTreoGioBatDau(u: AuthUser, id: number, ngayRaw: unknown) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const s = await this.prisma.student.findUnique({ where: { id } });
+    if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
+    const ngay = String(ngayRaw ?? '').trim();
+    if (ngay && !isDate(ngay)) fail('Ngày bắt đầu học treo giờ không hợp lệ (dạng yyyy-mm-dd).');
+    if (ngay && ngay > addDays(nowVN().date, 7)) fail('Ngày bắt đầu học treo giờ không được ở xa trong tương lai.');
+    const data: any = { ...dataOf(s) };
+    if ((data.treoGioBatDau ?? '') === ngay) return { message: ngay ? 'Ngày bắt đầu học treo giờ đã được ghi từ trước.' : 'Hồ sơ chưa ghi ngày bắt đầu học treo giờ.', changed: false };
+    if (ngay) data.treoGioBatDau = ngay; else delete data.treoGioBatDau;
+    await this.prisma.student.update({ where: { id }, data: { data } });
+    await this.audit.log(u, 'update', 'hoc-vien', id, ngay ? `Ghi ngày bắt đầu học treo giờ ${ngay.split('-').reverse().join('/')}` : 'Xóa ngày bắt đầu học treo giờ').catch(() => undefined);
+    return { message: ngay ? `Đã ghi ngày bắt đầu học treo giờ của ${s.fullName}: ${ngay.split('-').reverse().join('/')}.` : `Đã xóa ngày bắt đầu học treo giờ của ${s.fullName}.`, changed: true, ngay };
   }
 
   async markOnlineDone(u: AuthUser, id: number, on: unknown) {

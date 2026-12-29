@@ -1,5 +1,5 @@
 import { paidAmount } from './student-rules';
-import { ProfileFacts, ProfileLayout, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
+import { CompareFacts, ProfileFacts, ProfileLayout, compareProfile, hinhThucTheoMau, sheetDay, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
 const sub = ['', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'TỔNG', 'Km', 'ngày', 'Km', 'ngày', 'MÃ LINK', 'GIỜ DAT (tổng / đêm / STĐ)'];
@@ -31,6 +31,18 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const q = planProfile(g2, lay(), [facts({ lt: ['2026-12-10'], san: [], summary: '8 / 1 / 0' })], p.state);
     expect(q.edits.map((e) => [e.col, e.value])).toEqual([[6, ''], [14, '8 / 1 / 0']]);
   });
+  it('xếp lại lịch lý thuyết (mốc ltAt đổi): ghi đè đủ ô LT, kể cả ô gõ tay; cùng mốc thì giữ ô gõ tay', () => {
+    const g = [head, sub, blank('Võ Văn Test', '0352000001')], f1 = facts({ ltAt: 'A', lt: ['2026-12-10', '2026-12-17'], san: [], dat: [], summary: '' }), p = planProfile(g, lay(), [f1], {});
+    expect(p.state['7|ltAt']).toBe('A');
+    const g2 = apply(g, p.edits); g2[2][3] = '24/12';   // nhân viên gõ tay ô B1
+    expect(planProfile(g2, lay(), [f1], p.state).edits.filter((e) => e.col === 3)).toEqual([]);   // cùng mốc: ô gõ tay B1 được giữ
+    const f2 = facts({ ltAt: 'B', lt: ['2026-12-31', '2027-01-07', '2027-01-14'], san: [], dat: [], summary: '' }), q = planProfile(g2, lay(), [f2], p.state);
+    expect(q.edits.filter((e) => e.col <= 5).map((e) => [e.col, e.value])).toEqual([[3, '31/12/2026'], [4, '07/01/2027'], [5, '14/01/2027']]);
+    expect(q.state['7|ltAt']).toBe('B');
+    // lần ghi đầu tiên sau khi nâng cấp (chưa có mốc cũ): chỉ ghi nhớ mốc, không ghi đè ô đã có
+    const first = planProfile(g2, lay(), [f2], { '7|lt0': '10/12/2026' });
+    expect(first.edits.filter((e) => e.col === 3)).toEqual([]); expect(first.state['7|ltAt']).toBe('B');
+  });
   it('không khớp hoặc trùng thì bỏ qua và báo; không thêm dòng mới', () => {
     const p = planProfile([head, sub, blank('Người Lạ', '0900000000'), blank('Võ Văn Test', '0352000001'), blank('Võ Văn Test', '0352000001')], lay(), [facts()], {});
     expect(p.matched).toBe(1); expect(p.issues).toHaveLength(2); expect(p.edits.every((e) => e.row === 3)).toBe(true);
@@ -49,7 +61,7 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const b = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'];
     const bottom = [...Array(14).fill(''), ...b, ...b, 'NGÀY HỌC', 'TIẾN ĐỘ', 'TỔNG', ...Array(5).fill(['Km', 'ngày']).flat(), 'HẠNG', 'ZALO ID', 'HÌNH THỨC LT', 'TRẠNG THÁI', 'MÃ LINK', 'NHẬT KÝ HỆ THỐNG', 'HẠN GIẤY TỜ HV', 'GIỜ DAT (tổng / đêm / STĐ)'];
     expect(bottom).toHaveLength(47);
-    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, status: 42, hp: [8, 9, 10], stt: 0, dob: 2, cccd: 3, course: 4 });
+    expect(profileLayout([top, bottom])).toEqual({ data: 2, name: 1, phone: 6, code: -1, lt: [14, 15, 16, 17, 18, 19], san: [20, 21, 22, 23, 24, 25], dat: [[29, 30], [31, 32], [33, 34], [35, 36], [37, 38]], hours: 46, hang: 39, mode: 41, status: 42, hp: [8, 9, 10], place: 12, treo: 26, stt: 0, dob: 2, cccd: 3, course: 4 });
   });
 
   it('chỉ ghi cột được bật; HẠNG và HÌNH THỨC LT chỉ khi bật; cột tắt không bị sửa hay xoá', () => {
@@ -129,5 +141,38 @@ describe('ghi sheet danh sách hồ sơ', () => {
     expect(p2.edits.map((e) => e.value)).toEqual(['Đang học LT (3/6)', 'Trực tiếp']);
     g2[2][16] = 'gõ tay';
     expect(planProfile(g2, l, [facts({ status: 'Đủ LT' })], p1.state, ['status']).edits).toEqual([]);
+  });
+});
+
+describe('so sánh sheet → hệ thống', () => {
+  const h = ['STT', 'HỌ TÊN', 'SĐT', 'ĐỊA ĐIỂM', 'LT', '', '', 'SÂN THÔ', '', '120H', 'HỆ THỐNG'], sb = ['', '', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'NGÀY HỌC', 'HÌNH THỨC LT'];
+  const L = profileLayout([h, sb]) as ProfileLayout, base: CompareFacts = { id: 7, name: 'Võ Văn Test', phone: '0352000001', province: 'Cần Thơ', treoStart: '', mode: 'offline' };
+  it('nhận cột ĐỊA ĐIỂM và 120H › NGÀY HỌC', () => { expect(L).toMatchObject({ place: 3, treo: 9, mode: 10 }); });
+  it('liệt kê chỗ lệch: nơi đăng ký, ngày treo giờ, hình thức; cùng giá trị thì không báo', () => {
+    const row = ['1', 'Võ Văn Test', '0352000001', 'Vị Thanh', '', '', '', '', '', '24/12', 'Online'];
+    const r = compareProfile([h, sb, row], L, [base], '2026-12-29');
+    expect(r.matched).toBe(1);
+    expect(r.diffs.map((d) => [d.truong, d.sheet, d.heThong, d.apDung, d.giaTri])).toEqual([['dia_diem', 'Vị Thanh', 'Cần Thơ', true, 'Vị Thanh'], ['treo_gio', '24/12', '', true, '2026-12-24'], ['hinh_thuc', 'Online', 'Trực tiếp', false, 'Online']]);
+    const same = compareProfile([h, sb, ['1', 'Võ Văn Test', '0352000001', 'cần thơ', '', '', '', '', '', '24/12/2026', 'Trực tiếp']], L, [{ ...base, treoStart: '2026-12-24' }], '2026-12-29');
+    expect(same.diffs).toEqual([]);
+  });
+  it('hình thức theo màu ô LT B1: xanh = Online, trắng = Trực tiếp; chữ được ưu tiên; màu lạ hoặc không đọc được màu thì ghi "chưa ghi hình thức"', () => {
+    const xanh = { r: 0, g: 0.6, b: 1 }, trang = { r: 1, g: 1, b: 1 }, vang = { r: 1, g: 1, b: 0 };
+    expect([xanh, { r: 0, g: 0, b: 1 }, trang, vang, { r: 0, g: 1, b: 0 }, null, undefined].map((m) => hinhThucTheoMau(m))).toEqual(['online', 'online', 'offline', '', '', '', '']);
+    const row = (b1: string, chu = '') => ['1', 'Võ Văn Test', '0352000001', '', b1, '', '', '', '', '', chu], so = (b1: string, chu: string, mau?: any) => { const r = compareProfile([h, sb, row(b1, chu)], L, [base], '2026-12-29', mau && [null, null, mau]); return [r.diffs.map((d) => `${d.truong}:${d.sheet}`), r.issues]; };
+    expect(so('24/12', '', xanh)).toEqual([['hinh_thuc:Online (theo màu ô LT B1)'], []]);
+    expect(so('24/12', '', trang)).toEqual([[], []]);
+    expect(so('24/12', 'Trực tiếp', xanh)).toEqual([[], []]);
+    for (const m of [vang, undefined]) expect(so('24/12', '', m)).toEqual([[], [expect.stringContaining('Chưa ghi hình thức (sheet chỉ tô màu)')]]);
+    expect(so('', '', trang)).toEqual([[], []]); expect(so('', '')).toEqual([[], []]);
+  });
+  it('khác SĐT báo khi khớp theo mã; không khớp hồ sơ thì báo, ngày đọc không được thì báo', () => {
+    const lay = { ...L, code: 11 } as ProfileLayout, row = ['1', 'Võ Văn Test', '0911111111', '', '', '', '', '', '', 'abc', '', '7'];
+    const r = compareProfile([h, sb, row, ['2', 'Người Lạ', '0900000000']], lay, [base], '2026-12-29');
+    expect(r.diffs.map((d) => d.truong)).toEqual(['sdt']); expect(r.issues.length).toBe(2);
+  });
+  it('đọc ngày trên sheet', () => {
+    expect(sheetDay('24/12', '2026-12-29')).toBe('2026-12-24'); expect(sheetDay('3/1', '2026-12-29')).toBe('2026-01-03'); expect(sheetDay('15/03', '2026-12-29')).toBe('2026-03-15');
+    expect(sheetDay('24/12/26', '2026-12-29')).toBe('2026-12-24'); expect(sheetDay('31/02', '2026-12-29')).toBe(''); expect(sheetDay('abc', '2026-12-29')).toBe('');
   });
 });

@@ -3,7 +3,7 @@ import { ActionForm } from '@/components/forms/ActionForm';
 import { Field } from '@/components/ui/Field';
 import { isOffice } from '@/lib/permissions';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
-import { onlineDoneAction, onlineHoursAction, onlineInfoAction, readyForExamAction, tkTreoGioAction } from './actions';
+import { onlineDoneAction, onlineHoursAction, onlineInfoAction, readyForExamAction, tkTreoGioAction, treoGioBatDauAction } from './actions';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
 type Bar = { pct: number | null; text: string } | null;
 interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean; status?: string; tk?: string }
-interface Detail { treoGio?: { trang_thai: string; at: string } | null; tk?: { trang_thai: string; at: string; nguon?: string } | null;
+interface Detail { treoGioBatDau?: string; treoGio?: { trang_thai: string; at: string } | null; tk?: { trang_thai: string; at: string; nguon?: string } | null;
   name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
@@ -66,6 +66,12 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
               {!d.online.done && d.tk?.trang_thai !== 'da_cap' && d.tk?.trang_thai !== 'da_co' ? <div className="mt-2"><ConfirmForm action={tkTreoGioAction} fields={{ id, on: 1 }} label="✓ Đã cấp tài khoản" variant="primary" confirm="Xác nhận đã cấp tài khoản học treo giờ cho học viên này? Hệ thống sẽ ngừng hỏi học viên về tài khoản." /></div> : null}
               {d.tk?.trang_thai === 'da_cap' ? <div className="mt-2"><ConfirmForm action={tkTreoGioAction} fields={{ id, on: 0 }} label="Bỏ đánh dấu đã cấp" variant="secondary" confirm="Bỏ đánh dấu đã cấp tài khoản? Hệ thống có thể hỏi lại học viên khi đến hạn." /></div> : null}
             </div>
+            <form action={treoGioBatDauAction} className="my-2 flex flex-wrap items-end gap-2 text-sm">
+              <input type="hidden" name="id" value={id} />
+              <label className="text-[13px] font-bold text-slate-700">Ngày bắt đầu học treo giờ<input type="date" name="ngay" defaultValue={d.treoGioBatDau ?? ''} className="mt-1 block min-h-[38px] rounded-lg border border-slate-300 px-2 text-sm font-normal" /></label>
+              <button type="submit" className="min-h-[38px] rounded-lg border border-slate-400 bg-white px-3 text-sm font-semibold text-slate-800 hover:border-brand">Lưu ngày</button>
+              <span className="text-xs text-slate-500">Theo cột 120H › NGÀY HỌC của sheet hồ sơ; để trống rồi lưu là xóa.</span>
+            </form>
             <p className="my-2 text-sm"><Tag tone={d.online.done ? 'ok' : 'warn'}>{d.online.done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</Tag> <span className="ml-1.5">{Number(d.online.hours)}/{d.online.required} giờ</span></p>
             <div className="flex flex-wrap gap-2.5">
               {d.online.done ? <ConfirmForm action={onlineDoneAction} fields={{ id, on: 0 }} confirm="Bỏ ghi nhận hoàn thành học online?" label="Bỏ tick hoàn thành" variant="secondary" /> : <ConfirmForm action={onlineDoneAction} fields={{ id, on: 1 }} confirm={`Học viên đã học xong ${d.online.required} giờ online? Hệ thống sẽ ghi nhận hoàn thành.`} label={`Đã học xong ${d.online.required} giờ: tick hoàn thành`} variant="primary" />}
