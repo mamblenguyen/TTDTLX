@@ -115,7 +115,7 @@ describe('học online 120 giờ (LMS)', () => {
   it('ghi sẵn số CCCD của học viên', () => {
     const t = lmsLines(DEFAULT_LMS, '079123456789').join('\n');
     expect(t).toContain('https://shlxcgdbtaydo.huelms.com');
-    expect(t).toContain('079123456789');
+    expect(t).toContain('…6789'); expect(t).not.toContain('079123456789');
     expect(t).toContain('123456');
   });
   it('chưa cấu hình link thì không gửi', () => { expect(lmsLines({ url: '', account: '', password: '' }, '1')).toEqual([]); });

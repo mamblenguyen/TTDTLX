@@ -356,14 +356,14 @@ describe('Tóm tắt hồ sơ + thông tin trung tâm (n8n tự trả lời họ
       hoc_phi: { tong: 17400000, da_dong: 7000000, con_lai: 10400000, cac_dot: [{ dot: 1, so_tien: 7000000, da_dong: 7000000, xong: true }, { dot: 2, so_tien: 10400000, han: null, da_dong: 0, xong: false }] },
       tien_do: { ly_thuyet: { hinh_thuc: 'offline', can: 6, xong: false }, treo_gio: { can_gio: 120, da_xac_nhan_du: false }, san_tho: { dang_ky: true, can: 6, toi_thieu: 4, da_xep: 1, mo: false, ngay_mo: addDays(start, 7) }, dat: { km_can: 825, gio_can: 24, mo: false } },
       tu_huy_doi: { truoc_gio: expect.any(Number) } });
-    expect(r.tien_do.san_tho.ly_do_chua_mo).toContain(`Sân thô mở đăng ký từ ngày ${addDays(start, 7).split('-').reverse().join('/')}`);
+    expect(r.tien_do.san_tho.ly_do_chua_mo).toContain(`thì mới đăng ký sân thô, dự kiến từ ngày ${addDays(start, 7).split('-').reverse().join('/')}`); expect(r.tien_do.san_tho.mo_tu).toBe(addDays(start, 7));
     expect(r.buoc_tiep_theo).toMatch(/^Học sân thô từ /);
     expect(r.phu_trach).toMatchObject({ ten: expect.any(String) });
     expect(r.con_thieu.some((x: string) => /ly_thuyet_online: còn 120 giờ/.test(x))).toBe(true);
     expect(r.cac_buoi.find((b: any) => b.loai === 'san_tho')).toMatchObject({ trang_thai: 'sap_hoc', bat_dau: '13:00' });
     expect(JSON.stringify(r)).not.toMatch(/"(link|url|t|token|cccd|mat_khau)":/i);
     const l = await link(t, 'san_tho');
-    expect(l).toMatchObject({ state: 'closed', ngay_mo: addDays(start, 7) }); expect(l.message).toMatch(/^Sân thô mở đăng ký từ ngày/);
+    expect(l).toMatchObject({ state: 'closed', ngay_mo: addDays(start, 7) }); expect(l.message).toMatch(/học xong \d+ buổi lý thuyết thì mới đăng ký sân thô, dự kiến từ ngày/);
     // Zalo chưa gắn hồ sơ: không trả dữ liệu; gọi nội bộ bằng hv_id vẫn được
     expect((await get('/api/n8n/hoc-vien/tom-tat?zalo_id=4203173465690420059').expect(403)).body.ma_loi ?? 'chua_xac_thuc_zalo').toBe('chua_xac_thuc_zalo');
     expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body).toMatchObject({ hv_id: hv(t), da_xac_thuc_zalo: false });

@@ -21,6 +21,7 @@ export class StudentFormController {
   @Post('ho-so-thu') @OfficeOnly() thuMany(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.setHoSoThu(u, b?.ids, b?.on); }
   @Post(':id/bang-ve') @OfficeOnly() bangVe(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setBangVe(u, id, b); }
   @Post(':id/du-giay-to') @OfficeOnly() docsOne(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setDocsComplete(u, id, b?.on); }
+  @Post(':id/treo-gio-bat-dau') @OfficeOnly() treoGioBatDau(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setTreoGioBatDau(u, id, b?.ngay); }
   @Post(':id/tk-treo-gio') @OfficeOnly() tkTreoGio(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setTkTreoGio(u, id, b?.on); }
   @Post(':id/online-done') @OfficeOnly() onlineDone(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.markOnlineDone(u, id, b?.on); }
   @Post(':id/online-info') @OfficeOnly() onlineInfo(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.sendOnlineInfo(u, id); }

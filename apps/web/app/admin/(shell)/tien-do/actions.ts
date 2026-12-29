@@ -14,6 +14,14 @@ export async function tkTreoGioAction(form: FormData): Promise<void> {
   redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
 }
 
+/** Ghi ngày học viên bắt đầu học treo giờ (trống = xóa). */
+export async function treoGioBatDauAction(form: FormData): Promise<void> {
+  if (!(await getMe())) redirect('/admin/dang-nhap');
+  const id = Number(form.get('id')) || 0;
+  const r = await api<{ message?: string }>(`/students/${id}/treo-gio-bat-dau`, { body: { ngay: String(form.get('ngay') ?? '') } });
+  redirect(adminUrl('tien-do', { action: 'xem', id, msg: r.status < 400 ? r.data.message : (r.data as any)?.message || FAIL_MSG, type: r.status < 400 ? 'success' : 'error' }));
+}
+
 /** Tick / bỏ tick "đã học xong 120 giờ lý thuyết online". */
 export async function onlineDoneAction(form: FormData): Promise<void> {
   if (!(await getMe())) redirect('/admin/dang-nhap');

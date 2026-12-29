@@ -1,5 +1,6 @@
 /** Thông tin chung của một khóa (lớp) dùng cho tin khai giảng: lưu trong Class.data.khoa. Hàm thuần, không đụng CSDL. */
 import { School } from './schools';
+import { taiKhoanCccd } from './tin-text';
 
 export interface KhoaInfo {
   /** Trường đào tạo của cả khóa (0 = chưa chọn: dùng trường của từng hồ sơ). */
@@ -47,12 +48,12 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 export const thangText = (m: string) => (m ? `tháng ${Number(m.slice(5, 7))}/${m.slice(0, 4)}` : '');
 
 /** Tin khai giảng gợi ý cho học viên (n8n có thể dùng nguyên văn hoặc tự soạn từ `du_lieu`). */
-export function khoaTinNhan(o: { hoTen: string; tenKhoa: string; khoa: KhoaInfo; truong: string; link: string; tenDangNhap: string; matKhau: string }): string {
+export function khoaTinNhan(o: { hoTen: string; tenKhoa: string; khoa: KhoaInfo; truong: string; link: string; cccd: string; matKhau: string }): string {
   const k = o.khoa, dong: string[] = [`Chào ${o.hoTen || 'bạn'}, trung tâm thông báo lịch khóa ${o.tenKhoa}:`];
   if (k.ltOnline) dong.push(`• Học lý thuyết online từ ngày ${dmy(k.ltOnline)}`);
   if (k.datTu) dong.push(`• Bắt đầu chạy DAT từ ngày ${dmy(k.datTu)}`);
   if (k.thiThang) dong.push(`• Dự kiến thi ${thangText(k.thiThang)}`);
   if (k.ghiChu) dong.push(`• ${k.ghiChu}`);
-  if (o.link) dong.push(`Link học online${o.truong ? ` (${o.truong})` : ''}: ${o.link}`, `Tài khoản: ${o.tenDangNhap ? o.tenDangNhap : 'số CCCD của bạn'}`, `Mật khẩu: ${o.matKhau}`);
+  if (o.link) dong.push(`Link học online${o.truong ? ` (${o.truong})` : ''}: ${o.link}`, `Tài khoản: ${taiKhoanCccd(o.cccd)}`, `Mật khẩu: ${o.matKhau}`);
   return dong.join('\n');
 }

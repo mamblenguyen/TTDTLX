@@ -216,7 +216,7 @@ export class DashboardExtrasService {
     for (const r of rows) {
       const date = dbToDate(r.date), text = `${date} ${r.startTime}–${r.endTime} · ${r.class?.name ?? ''} · ${r.type}`;
       const [eh, em] = r.endTime.split(':').map(Number); const ended = date < now.date || (date === now.date && eh * 60 + em <= now.minutes);
-      if (ended) { if (!r.attendance.length) missing.push({ id: r.id, text }); } else upcoming.push({ id: r.id, text });
+      if (ended) { if (!r.attendance.length && (r.data as any)?.theory !== true) missing.push({ id: r.id, text }); } else   // buổi lý thuyết theo lịch không cần điểm danh upcoming.push({ id: r.id, text });
     }
     return upcoming.length || missing.length ? { upcoming, missing } : null;
   }

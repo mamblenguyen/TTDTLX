@@ -14,8 +14,8 @@ describe('thông tin khóa', () => {
     expect(khoaErrors({ truongId: '9', thiThang: '2027-4' }, schools)).toHaveLength(2);
   });
   it('tin khai giảng có ngày, link, tài khoản và mật khẩu', () => {
-    const t = khoaTinNhan({ hoTen: 'An', tenKhoa: 'C1K46 BXT', khoa: normalizeKhoa({ ltOnline: '2026-12-29', datTu: '2027-01-30', thiThang: '2027-04' }), truong: 'Cần Thơ (BXT)', link: 'https://x.huelms.com', tenDangNhap: '', matKhau: '123456' });
-    expect(t).toContain('29/12/2026'); expect(t).toContain('30/01/2027'); expect(t).toContain('tháng 4/2027'); expect(t).toContain('https://x.huelms.com'); expect(t).toContain('số CCCD'); expect(t).toContain('123456');
-    expect(khoaTinNhan({ hoTen: '', tenKhoa: 'K', khoa: normalizeKhoa({}), truong: '', link: '', tenDangNhap: '', matKhau: '1' })).not.toContain('Link học');
+    const t = khoaTinNhan({ hoTen: 'An', tenKhoa: 'C1K46 BXT', khoa: normalizeKhoa({ ltOnline: '2026-12-29', datTu: '2027-01-30', thiThang: '2027-04' }), truong: 'Cần Thơ (BXT)', link: 'https://x.huelms.com', cccd: '079123456789', matKhau: '123456' });
+    expect(t).toContain('29/12/2026'); expect(t).toContain('30/01/2027'); expect(t).toContain('tháng 4/2027'); expect(t).toContain('https://x.huelms.com'); expect(t).toContain('số CCCD của bạn (…6789)'); expect(t).not.toContain('079123456789'); expect(t).toContain('123456');
+    expect(khoaTinNhan({ hoTen: '', tenKhoa: 'K', khoa: normalizeKhoa({}), truong: '', link: '', cccd: '', matKhau: '1' })).not.toContain('Link học');
   });
 });

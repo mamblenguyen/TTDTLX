@@ -180,6 +180,33 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     return rows.map((r) => { const p: any = r.payload ?? {}; return { ma_viec: r.maViec, loai: HO_SO_MOI_JOB, doi_tuong: 'hoc_vien', hv_id: p.hv_id, ho_ten: p.ho_ten, sdt: p.sdt ?? '', zalo_id: zaloBy.get(r.studentId) ?? p.zalo_id ?? '', hang: p.hang ?? '', lan: 1, du_lieu: { khoa: p.khoa ?? '', tao_luc: p.tao_luc ?? '' } }; });
   }
 
+  /**
+   * Tin chào của hồ sơ mới (loại ho_so_moi) là tin ĐẦU TIÊN: học viên chưa được n8n báo đã chào (API 2 `ok: true`) hoặc bỏ qua thì API 1 giữ lại mọi việc khác của học viên đó
+   * (học phí, tiến độ, mời lý thuyết…), trừ tin xác nhận lịch và ghép rước (trả lời thao tác của học viên).
+   * Chỉ áp cho hồ sơ tạo từ `hoSoMoiTu` (hoặc từ lúc bật loại tin), hạng có học lý thuyết theo lịch và có SĐT.
+   * Hồ sơ đủ điều kiện mà chưa có dòng gửi webhook nào (tạo trước khi bật, hoặc webhook chưa nhập) thì việc chào được đưa vào API 1.
+   */
+  async chaoPlan(students: { id: number; fullName: string; phone: string | null; licenseClass: string | null; createdAt: Date; classId: number | null }[], rules: { loaiBat: Record<string, boolean>; batTu: Record<string, string>; xacNhanLich: { hoSoMoiTu: string } }, zaloBy: Map<number, string>, hangOf: (s: any) => string, khoaOfStudent: (s: { classId: number | null }) => { ten: string; ltOnline: string }): Promise<{ jobs: any[]; held: Set<number> }> {
+    const empty = { jobs: [] as any[], held: new Set<number>() };
+    if (!rules.loaiBat[HO_SO_MOI_JOB]) return empty;
+    const cfg = await this.theory.config(); if (!cfg.enabled) return empty;
+    const since = rules.xacNhanLich.hoSoMoiTu ? Date.parse(rules.xacNhanLich.hoSoMoiTu + 'T00:00:00+07:00') : rules.batTu[HO_SO_MOI_JOB] ? Date.parse(rules.batTu[HO_SO_MOI_JOB]) : Date.now();
+    const cand = students.filter((s) => s.createdAt.getTime() >= since && !!localPhone(s.phone) && theoryLicenseOk(cfg, s.licenseClass));
+    if (!cand.length) return empty;
+    const code = (s: { id: number }) => `${HO_SO_MOI_JOB}:${hvIdOf(s.id)}:1`, codes = cand.map(code);
+    const done = new Set((await this.prisma.n8nJob.findMany({ where: { kind: HO_SO_MOI_JOB, jobCode: { in: codes }, OR: [{ ok: true }, { channel: 'bo_qua' }] }, select: { jobCode: true } })).map((j) => j.jobCode));
+    const rows = new Map((await this.prisma.xacNhanLich.findMany({ where: { maViec: { in: codes } }, select: { maViec: true, status: true } })).map((r) => [r.maViec, r.status]));
+    const held = new Set<number>(), jobs: any[] = [], now = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00';
+    for (const s of cand) {
+      const c = code(s); if (done.has(c)) continue;
+      held.add(s.id);
+      if (rows.has(c)) continue;   // đã có dòng gửi webhook (đang gửi, đã gửi chờ n8n báo, hoặc đã vào API 1 theo api1HoSoMoiJobs)
+      const k = khoaOfStudent(s);
+      jobs.push({ ma_viec: c, loai: HO_SO_MOI_JOB, doi_tuong: 'hoc_vien', hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt: localPhone(s.phone), zalo_id: zaloBy.get(s.id) ?? '', hang: hangOf(s), lan: 1, du_lieu: { khoa: k.ten, tao_luc: new Date(s.createdAt.getTime() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00', ly_thuyet_theo_khoa: !!k.ltOnline, ...(k.ltOnline ? { ngay_ly_thuyet_online: k.ltOnline } : {}), tu_api1: true, lay_luc: now } });
+    }
+    return { jobs, held };
+  }
+
   /** n8n báo kết quả (API 2): xong, không trả lại nữa. */
   async markDone(maViec: string) { await this.prisma.xacNhanLich.updateMany({ where: { maViec }, data: { status: 'xong' } }); }
 

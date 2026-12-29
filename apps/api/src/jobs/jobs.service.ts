@@ -150,8 +150,11 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     if (isoWeekday(today) !== weekday) return 0;
     let n = 0;
     for (const s of await this.prisma.student.findMany({ where: { status: { notIn: ['Bảo lưu', 'Nghỉ', 'Lưu trữ', 'Đã thi đạt', 'Đã cấp GPLX'] } } })) {
+      if (s.status === 'Mới tiếp nhận') continue;   // hồ sơ mới: chưa nhắc học phí
       const paid = await this.paid(s), total = Number(s.tuitionTotal);
       if (total <= paid) continue;
+      const dated = scheduleBalance(Array.isArray(s.feeSchedule) ? (s.feeSchedule as any) : [], paid, today).filter((r) => r.date);
+      if (dated.length && !dated.some((r) => r.remaining > 0 && r.date <= today)) continue;   // chưa tới hạn đợt nào: không nhắc tổng nợ
       const body = `Học viên: ${s.fullName}\n${s.profileCode ? 'Mã hồ sơ: ' + s.profileCode + '\n' : ''}Bạn còn nợ ${num(total - paid)} VNĐ học phí. Vui lòng liên hệ trung tâm để đóng học phí.`;
       if (await this.fresh(() => this.notify.send('hoc_vien', s.id, 'debt', 'Nhắc học phí còn thiếu', body, `debt-${s.id}-${isoWeekKey(today)}`))) n++;
     }
@@ -162,7 +165,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   async installmentReminders(today: string, marks: number[] = INSTALLMENT_MARKS) {
     let n = 0;
     for (const s of await this.prisma.student.findMany({ where: { status: { notIn: ['Nghỉ', 'Lưu trữ'] } } })) {
-      if (!studentCanBeReminded(s.status)) continue;
+      if (!studentCanBeReminded(s.status) || s.status === 'Mới tiếp nhận') continue;
       const rows = scheduleBalance(Array.isArray(s.feeSchedule) ? (s.feeSchedule as any) : [], await this.paid(s), today);
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];

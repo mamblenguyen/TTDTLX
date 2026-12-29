@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { GuiNhanhHook } from '@/components/zalo/GuiNhanhHook';
+import { BoQuaTruoc } from '@/components/zalo/BoQuaTruoc';
 import { ZaloTask, UnlinkedContacts, type Unlinked, type ZaloItem } from '@/components/zalo/ZaloTask';
 import { Alert } from '@/components/ui/Alert';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
@@ -48,6 +49,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
         </div>
       ) : <p className="mb-3 mt-0 text-sm"><strong>Hôm nay:</strong> {sum.pending} đang chờ · {sum.doneToday} đã báo · {sum.skippedToday} bỏ qua</p>}
       {me.role === 'admin' ? <GuiNhanhHook daNhap={guiNhanh} /> : null}
+      {me.role === 'admin' ? <BoQuaTruoc /> : null}
       <nav aria-label="Trạng thái" className="mb-2 flex flex-wrap gap-2">
         {STATUS.map(([k, l]) => <Link key={k} href={adminUrl('bao-zalo', { status: k, mine: mine ? 1 : undefined })} aria-current={k === status ? 'page' : undefined} className={cn(chip, on(k === status))}>{l}</Link>)}
         {me.role === 'sap_lich' ? <Link href={href('mine', '1')} className={cn(chip, mine ? 'border-brand bg-brand-soft text-brand' : 'border-slate-300 bg-white text-slate-700 hover:border-brand')}>{mine ? '✓ ' : ''}Chỉ việc của tôi</Link> : null}

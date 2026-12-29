@@ -1,6 +1,7 @@
 /** Lịch lý thuyết cố định: cấu hình chung, tính 6 buổi liên tiếp theo ngày đăng ký, cửa sổ xác nhận tham gia, nội dung báo Zalo. Hàm thuần, không đụng CSDL. */
 import { createHmac, timingSafeEqual } from 'crypto';
 import { addDays, isDate, isHM, toMinutes, weekdayOf } from './time';
+import { taiKhoanCccd } from './tin-text';
 
 export type TheoryMode = 'online' | 'offline';
 export const THEORY_MODES: TheoryMode[] = ['online', 'offline'];
@@ -41,7 +42,7 @@ function cleanLms(raw: any): LmsCfg {
 /** Các dòng thông tin học online 120 giờ đưa vào tin nhắn cho học viên (rỗng nếu chưa cấu hình link). */
 export function lmsLines(lms: LmsCfg | undefined, cccd?: string | null): string[] {
   if (!lms?.url) return [];
-  const acc = lms.account ? (cccd && /số\s*CCCD/i.test(lms.account) ? `số CCCD của bạn (${cccd})` : lms.account) : '';
+  const acc = lms.account ? (cccd && /số\s*CCCD/i.test(lms.account) ? taiKhoanCccd(cccd) : lms.account) : '';
   return ['Học online 120 giờ tại trung tâm:', `Link học: ${lms.url}`, ...(acc ? [`Tài khoản: ${acc}`] : []), ...(lms.password ? [`Mật khẩu mặc định: ${lms.password}`] : []), 'Học xong 120 giờ, bạn báo cho người sắp lịch để được ghi nhận hoàn thành.'];
 }
 /** Chuẩn hóa cấu hình đọc từ CSDL / form; giá trị sai quay về mặc định. */
@@ -126,12 +127,13 @@ const dmyOf = (d: string) => d.split('-').reverse().join('/');
 export function sessionLine(s: PlanSession): string { return `${WEEKDAY_LABEL[weekdayOf(s.date)]} ${dmyOf(s.date)} lúc ${s.start}`; }
 
 /** Nội dung thông báo / tin Zalo gửi tay kèm link học hoặc địa chỉ. */
-export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = '', lms?: LmsCfg, cccd?: string | null): { title: string; message: string } {
+/** `numbers`: số thứ tự thật của từng buổi (khi chỉ liệt kê các buổi còn lại); `conLai`: ghi "còn N buổi" thay vì "N buổi, mỗi tuần một buổi". */
+export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = '', lms?: LmsCfg, cccd?: string | null, opts: { numbers?: number[]; conLai?: boolean } = {}): { title: string; message: string } {
   const where = mode === 'online'
     ? (m.joinUrl ? `Link học: ${m.joinUrl}${m.passcode ? ` (mật khẩu: ${m.passcode})` : ''}` : 'Link học online sẽ được gửi sau.')
     : (m.place ? `Địa điểm: ${m.place}` : 'Địa điểm học sẽ được thông báo sau.');
-  const lines = sessions.map((s, i) => `Buổi ${i + 1}: ${sessionLine(s)}`);
-  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [`${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.'), ...lmsLines(lms, cccd)].join('\n') };
+  const lines = sessions.map((s, i) => `Buổi ${opts.numbers?.[i] ?? i + 1}: ${sessionLine(s)}`);
+  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [opts.conLai ? `Còn ${sessions.length} buổi lý thuyết:` : `${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.'), ...lmsLines(lms, cccd)].join('\n') };
 }
 
 /* ---------- Link xác nhận tham gia không cần đăng nhập (gửi qua Zalo / tin nhắn) ---------- */
@@ -169,6 +171,15 @@ export function practiceAccess(cfg: TheoryConfig, license: string | null | undef
   return { access: early ? 'early' : 'blocked', noTheory: false, unscheduled: false };
 }
 /** Học viên tự đăng ký (link, ứng dụng): đủ `earlyAfterDays` ngày kể từ buổi lý thuyết đầu thì được học sớm sân thô, sa hình như khi người sắp lịch bật "học sớm". */
+/**
+ * Ngày dự kiến mở đăng ký sân thô / sa hình: ngày đến sớm hơn giữa (buổi lý thuyết đầu + `earlyAfterDays`) và (ngày sau buổi lý thuyết cuối trong lịch).
+ * null = chưa có lịch lý thuyết trong hệ thống.
+ */
+export function sanThoMoTu(cfg: { earlyAfterDays: number }, th: { startDate?: string; endDate?: string } | null | undefined): string | null {
+  const byDays = cfg.earlyAfterDays > 0 && th?.startDate && isDate(th.startDate) ? addDays(th.startDate, cfg.earlyAfterDays) : '';
+  const byEnd = th?.endDate && isDate(th.endDate) ? addDays(th.endDate, 1) : '';
+  return [byDays, byEnd].filter(Boolean).sort()[0] ?? null;
+}
 export const earlyByDays = (cfg: TheoryConfig, th: { startDate?: string } | null | undefined, now: { date: string }): boolean => cfg.earlyAfterDays > 0 && !!th?.startDate && isDate(th.startDate) && daysBetween(th.startDate, now.date) >= cfg.earlyAfterDays;
 /** `earlyDat` (cài đặt): cho học viên học sớm cũng được xếp đường trường (DAT). */
 export const categoryAllowed = (access: PracticeAccess, category: string, earlyDat = false): boolean => access === 'full' || (access === 'early' && (EARLY_CATEGORIES.includes(category) || (earlyDat && category === 'duong_truong')));

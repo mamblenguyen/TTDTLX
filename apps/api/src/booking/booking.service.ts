@@ -11,7 +11,7 @@ import { addDays, dateToDb, dbToDate, isDate, nightFraction, nowVN, toClock, toM
 import { TheoryService } from '../sessions/theory.service';
 import { TestEnvService } from '../common/test-env.service';
 import { testOpensDat } from '../common/test-env';
-import { categoryAllowed, earlyByDays, practiceAccess } from '../common/theory';
+import { categoryAllowed, earlyByDays, practiceAccess, sanThoMoTu } from '../common/theory';
 import { EVENING_FROM, eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { DAT } from '../common/practice';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
@@ -97,7 +97,7 @@ export class BookingService {
     if (opts.allowCat) doiOv.add(opts.allowCat);
     if (testOpensDat(await this.testEnv.get(), studentId)) doiOv.add(DAT);   // Môi trường thử → "Mở DAT để thử": bỏ điều kiện mở DAT cho riêng hồ sơ thử này
     /* Sân thô, sa hình tự mở sau buổi lý thuyết đầu `earlyAfterDays` ngày (không cần học xong lý thuyết): báo đúng ngày mở */
-    const th0 = (st.data as any)?.theory, ngayMo = acc === 'blocked' && !pa.unscheduled && tcfg.earlyAfterDays > 0 && isDate(th0?.startDate) ? addDays(th0.startDate, tcfg.earlyAfterDays) : '';
+    const th0 = (st.data as any)?.theory, ngayMo = acc === 'blocked' && !pa.unscheduled ? sanThoMoTu(tcfg, th0) ?? '' : '';
     const moLabel: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình' };
     /* Khóa một mục: ly_do = lý do (không kèm tiến độ), tien_do = câu tiến độ; note giữ cách ghép cũ "lý do — Tiến độ: …" cho giao diện */
     const lock = (it: any, ly: string, extra: Record<string, any> = {}) => ({ ...it, ...extra, status: 'locked', ly_do: ly, tien_do: it.note || '', note: ly + (it.note ? ` — Tiến độ: ${it.note}` : '') });
@@ -112,7 +112,7 @@ export class BookingService {
       if (onl) thieu.push(`hoàn thành học lý thuyết online (treo giờ)${onl.row.don_vi === 'gio' ? ` đủ ${onl.row.so_luong} giờ` : ''}`);
       datWhy = thieu.length === 1 ? `Cần ${thieu[0]} trước khi đăng ký DAT.` : thieu.length ? `Để đăng ký DAT cần: ${thieu.join('; ')}.` : '';
     }
-    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = lock(it, cat === DAT && datWhy ? datWhy : ngayMo && moLabel[cat] ? `${moLabel[cat]} mở đăng ký từ ngày ${ngayMo.split('-').reverse().join('/')} (sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày).` : acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.', ngayMo && moLabel[cat] ? { ngay_mo: ngayMo } : {});
+    if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = lock(it, cat === DAT && datWhy ? datWhy : ngayMo && moLabel[cat] ? `Anh/chị học xong ${tcfg.sessions} buổi lý thuyết thì mới đăng ký ${moLabel[cat].toLowerCase()}, dự kiến từ ngày ${ngayMo.split('-').reverse().join('/')}.` : acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.', ngayMo && moLabel[cat] ? { ngay_mo: ngayMo } : {});
     if (items[DAT]?.status === 'open' && datWhy) items[DAT] = lock(items[DAT], datWhy);
     return { error: '', items };
   }

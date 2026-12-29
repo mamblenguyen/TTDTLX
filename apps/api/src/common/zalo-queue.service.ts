@@ -13,6 +13,7 @@ import { hvIdOf } from './n8n-api';
 import { ACTIVE_FOR_TRAINING } from './constants';
 import { TestEnvService } from './test-env.service';
 import { testAllowsHv } from './test-env';
+import { TinLamMoiService } from './tin-lam-moi.service';
 import { addDays, dateToDb, dbToDate, nowVN } from './time';
 
 const vn = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
@@ -22,7 +23,7 @@ const startOfVnDay = () => { const n = new Date(Date.now() + 7 * 3600e3); return
 @Injectable()
 export class ZaloQueueService {
   private log = new Logger('ZaloQueue');
-  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private testEnv: TestEnvService) {}
+  constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private testEnv: TestEnvService, private lamMoi: TinLamMoiService) {}
 
   /** Thêm tin vào hàng đợi (không ném lỗi: không được làm hỏng nghiệp vụ gọi vào). */
   async enqueue(studentId: number, reason: QueueReason, it: Omit<QueueItem, 'at'>): Promise<void> {
@@ -74,7 +75,12 @@ export class ZaloQueueService {
     if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
     const status = ['pending', 'done', 'skipped'].includes(String(q.status)) ? String(q.status) : 'pending';
     const where: any = { status, ...(q.mine === '1' && u.role === 'sap_lich' ? { ownerId: { in: [0, u.entityId] } } : {}) };
-    const [rows, center] = await Promise.all([this.prisma.zaloTask.findMany({ where, orderBy: status === 'pending' ? { createdAt: 'asc' } : { updatedAt: 'desc' }, take: 300 }), this.center()]);
+    let [rows, center] = await Promise.all([this.prisma.zaloTask.findMany({ where, orderBy: status === 'pending' ? { createdAt: 'asc' } : { updatedAt: 'desc' }, take: 300 }), this.center()]);
+    // Làm mới nội dung tin lúc xem (link, CCCD, số nợ, lịch); việc đang chờ mà không còn tin hiệu lực thì tự chuyển Bỏ qua
+    const fresh = new Map<number, QueueItem[]>(); const gone: number[] = [];
+    if (status === 'pending') for (const r of rows) { const cur = await this.lamMoi.lamMoi(r.studentId, (r.items as unknown as QueueItem[]) ?? []); if (!cur.length) gone.push(r.id); else fresh.set(r.id, cur); }
+    if (gone.length) { await this.prisma.zaloTask.updateMany({ where: { id: { in: gone }, status: 'pending' }, data: { status: 'skipped', doneBy: 0, doneAt: new Date(), note: 'Tin đã lỗi thời (hết nợ, chưa tới hạn hoặc buổi học đã qua), hệ thống tự bỏ qua' } }); rows = rows.filter((r) => !gone.includes(r.id)); }
+    for (const r of rows) if (fresh.has(r.id)) (r as any).items = fresh.get(r.id);
     const ids = rows.map((r) => r.studentId), studentsArr = await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, phone: true, profileCode: true, classId: true, status: true, ownerId: true, owner: { select: { fullName: true } } } }), students = new Map(studentsArr.map((s) => [s.id, s]));
     const now = new Date(), next = status === 'pending' ? await this.nextSessions(ids, studentsArr) : new Map<number, number | null>();
     const rulesNow = normalizeN8nRules(await this.settings.get('n8n_rules', null));
@@ -150,6 +156,8 @@ export class ZaloQueueService {
     if (!s) throw new NotFoundException('Không tìm thấy học viên.');
     if (items.length && items.every((x) => itemPast(x, nowVN()))) throw new BadRequestException('Tin này nói về buổi học đã diễn ra, không gửi nữa. Bấm "Bỏ qua".');
     items = items.filter((x) => !itemPast(x, nowVN()));   // tin về buổi đã diễn ra không gửi
+    items = await this.lamMoi.lamMoi(s.id, items);   // link, CCCD, số nợ, lịch lấy lại lúc gửi
+    if (!items.length) throw new BadRequestException('Tin này đã lỗi thời (hết nợ, chưa tới hạn đóng hoặc buổi học đã qua), không gửi nữa. Bấm "Bỏ qua".');
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), zk = this.zbsKey(items), gia = zk ? rules.giaZbsLoai[zk] ?? rules.giaZbs : null;
     if (kenh === 'zbs') {
       if (!zk) throw new BadRequestException('Loại tin này chưa có mẫu ZBS, chỉ gửi được qua OA hoặc gửi tay.');
