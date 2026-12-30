@@ -1,5 +1,6 @@
 'use client';
 
+import { dmyHmVN } from '@/lib/format';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -57,12 +58,20 @@ const KENH: Record<string, [string, string][]> = {
   du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']], ho_so_moi: [['ho_so_moi', '']], thong_bao_khoa: [['thong_bao_khoa', '']],
 };
 const KENH_OPT: [string, string][] = [['oa_zbs', 'OA + ZBS (tốn phí)'], ['chi_oa', 'Chỉ OA'], ['chi_oa_bo_qua', 'Chỉ OA, bỏ qua']];
+interface GoiCuoi { luc: string; hv_id: string; ho_ten: string; ok: boolean; httpStatus: number; lan: number; loi: string; con_thu: boolean }
+/** Lần gọi webhook hồ sơ mới gần nhất (giờ, mã HTTP) để văn phòng tự kiểm tra. */
+function HsmGoiCuoi({ g }: { g: GoiCuoi | null }) {
+  if (!g) return <p className="mb-0 mt-1 text-xs text-slate-500">Lần gọi gần nhất: chưa gọi lần nào.</p>;
+  const ma = g.httpStatus ? `HTTP ${g.httpStatus}` : g.lan ? 'không kết nối được' : 'chưa gọi được';
+  return <p className={`mb-0 mt-1 text-xs ${g.ok ? 'text-emerald-700' : 'text-red-700'}`}>Lần gọi gần nhất: {dmyHmVN(g.luc)}, hồ sơ {g.hv_id}{g.ho_ten ? ` (${g.ho_ten})` : ''}: {g.ok ? 'thành công' : 'lỗi'}, {ma}{g.lan ? `, lần ${g.lan}/3` : ''}{!g.ok && g.loi && !g.loi.includes('HTTP') ? `, ${g.loi}` : ''}{g.ok ? '.' : g.con_thu ? '. Hệ thống sẽ tự gọi lại sau khoảng 3 phút.' : '. Tin chào được chuyển vào danh sách việc của n8n.'}</p>;
+}
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
+  const [goiCuoi, setGoiCuoi] = useState<GoiCuoi | null>(null);
   const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [tuNgay, setTuNgay] = useState(''), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); }, []);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setGoiCuoi((j as unknown as { hoSoMoiGoiCuoi?: GoiCuoi | null }).hoSoMoiGoiCuoi ?? null); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
@@ -106,6 +115,7 @@ export function N8nRulesCard() {
           <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Gửi tin khi:</span>{([['dangKy', 'Đăng ký buổi'], ['doi', 'Đổi buổi'], ['huy', 'Hủy buổi']] as const).map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={xn[k]} onChange={(e) => setXn({ ...xn, [k]: e.target.checked })} className="size-4" />{l}</label>)}</div>
           <label className="block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin xác nhận (https)<input type="url" inputMode="url" value={xn.webhook} onChange={(e) => setXn({ ...xn, webhook: e.target.value })} placeholder="https://…/webhook/lich-hoc-xac-nhan" className={`${input} mt-1 font-normal`} /></label>
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin hồ sơ mới (https)<input type="url" inputMode="url" value={xn.webhookHoSoMoi ?? ''} onChange={(e) => setXn({ ...xn, webhookHoSoMoi: e.target.value })} placeholder="https://…/webhook/lich-hoc-ho-so-moi" className={`${input} mt-1 font-normal`} /></label>
+          <HsmGoiCuoi g={goiCuoi} />
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin khai giảng khóa (https, không bắt buộc)<input type="url" inputMode="url" value={xn.webhookKhoa ?? ''} onChange={(e) => setXn({ ...xn, webhookKhoa: e.target.value })} placeholder="https://…/webhook/lich-hoc-khai-giang" className={`${input} mt-1 font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Có địa chỉ này thì bấm "Gửi tin khai giảng" ở trang Lớp học sẽ gửi ngay; để trống thì n8n nhận ở lần lấy việc kế tiếp.</span></label>
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Tin chào học viên mới: áp dụng cho hồ sơ tạo từ ngày<input type="date" value={xn.hoSoMoiTu ?? ''} onChange={(e) => setXn({ ...xn, hoSoMoiTu: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Khi bật loại tin &quot;Chào học viên mới&quot;, học viên chưa được chào bị giữ lại mọi tin khác (học phí, tiến độ…) cho tới khi n8n báo đã chào. Chỉ áp dụng cho hồ sơ tạo từ ngày này; để trống = chỉ hồ sơ tạo sau lúc bật loại tin.</span></label>
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Giữ các tin khác chờ tin chào tối đa (ngày)<input type="number" inputMode="numeric" min={1} max={30} value={xn.chaoGiuNgay ?? 3} onChange={(e) => setXn({ ...xn, chaoGiuNgay: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Quá số ngày này mà n8n chưa báo đã gửi tin chào thì các tin khác của học viên được gửi bình thường; tin chào vẫn nằm trong danh sách việc. n8n báo bỏ qua (không có Zalo, gửi ZBS lỗi…) thì thả ngay. Mặc định 3.</span></label>

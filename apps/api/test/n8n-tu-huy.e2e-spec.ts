@@ -105,6 +105,15 @@ describe('L4 + L1: tra học viên và buổi sắp tới', () => {
     expect((await L1('').expect(400)).body.code).toBe('du_lieu_sai');
     const both = (await L1(`zalo_id=${ZB}&sdt=0955777001`).expect(200)).body; expect(both.hv_id).toBe(hv(ids.b));   // ưu tiên zalo_id
   });
+  it('30/12: tra bằng hv_id trả cùng dạng như zalo_id, chưa xác thực Zalo; hồ sơ mới tiếp nhận cũng tra được; lưu trữ, sai mã thì 404', async () => {
+    const z = (await L1(`zalo_id=${ZA}`).expect(200)).body, h = (await L1(`hv_id=${hv(ids.a)}`).expect(200)).body;
+    expect(Object.keys(h).sort()).toEqual(Object.keys(z).sort()); expect(h.buoi.map((x: any) => x.ma_buoi)).toEqual(z.buoi.map((x: any) => x.ma_buoi));
+    expect(h).toMatchObject({ hv_id: hv(ids.a), da_xac_thuc_zalo: false }); expect(h.buoi.every((x: any) => x.duoc_huy === false)).toBe(true);
+    const moi = await prisma.student.create({ data: { fullName: 'HV Mới Tiếp Nhận', status: 'Mới tiếp nhận', licenseClass: 'B', phone: '0955777991' } }), luu = await prisma.student.create({ data: { fullName: 'HV Lưu Trữ', status: 'Lưu trữ', licenseClass: 'B' } });
+    expect((await L1(`hv_id=${hv(moi.id)}`).expect(200)).body).toMatchObject({ hv_id: hv(moi.id), buoi: [] });
+    await L1(`hv_id=${hv(luu.id)}`).expect(404); await L1('hv_id=zzzzzz').expect(404); await L1('sdt=0955777991').expect(404);
+    await n8n().get(`/api/n8n/hoc-vien?hv_id=${hv(ids.a)}`).expect(401);
+  });
   it('chiHoSo giới hạn hồ sơ được tự hủy', async () => {
     await setRules({ chiHoSo: hv(ids.b) });
     expect((await L1(`zalo_id=${ZA}`).expect(200)).body.tinh_nang_bat).toBe(false);
@@ -393,7 +402,8 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
     expect(r.tien_do.ly_thuyet).toMatchObject({ hinh_thuc: 'online', ten: 'Lý thuyết học online theo lịch', da_hoc: 2, da_diem_danh: 0, can: 6, xong: false });
     expect(r.cac_buoi.filter((b: any) => b.loai === 'lt_online').map((b: any) => b.trang_thai)).toEqual(['da_hoc', 'da_hoc', 'sap_hoc']);
     expect(r.con_thieu).toContain('Lý thuyết học online theo lịch: còn 4 buổi');
-    expect(r.buoc_tiep_theo).toBe('Học sân thô từ ' + addDays(addDays(today, -3), 7).split('-').reverse().join('/') + ' (mở đăng ký sau buổi lý thuyết đầu 7 ngày)');
+    expect(r.buoc_tiep_theo).toBe('Học sân thô từ ' + addDays(addDays(today, -3), 7).split('-').reverse().join('/'));
+    expect(r.buoc_tiep_theo_ghi_chu).toBe('Mở đăng ký sau buổi lý thuyết đầu 7 ngày');
     expect(r.tien_do.dat.ly_do_chua_mo).toBe('Để đăng ký DAT cần: học xong lý thuyết; hoàn thành học lý thuyết online (treo giờ) đủ 120 giờ.');
     expect(r.tien_do.sa_hinh).toMatchObject({ don_vi: 'buổi', cho_xong_san_tho: true, ghi_chu_moi: expect.stringMatching(/sau khi học viên học xong sân thô/) });
     expect(r.tien_do.cam_ung).toMatchObject({ can: 2, don_vi: 'giờ' });

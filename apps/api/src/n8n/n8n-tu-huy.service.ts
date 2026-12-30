@@ -72,8 +72,8 @@ export class N8nTuHuyService {
     return '';
   }
 
-  /** Học viên theo Zalo ID đã gắn hoặc SĐT. `verified`: Zalo ID đã gắn ĐÚNG với hồ sơ (điều kiện để được tự hủy). */
-  private async resolve(q: { zalo_id?: unknown; sdt?: unknown; hv_id?: unknown }) {
+  /** Học viên theo Zalo ID đã gắn hoặc SĐT. `moiTrangThai`: tra cứu bằng hv_id (chỉ đọc) thì nhận cả hồ sơ mới tiếp nhận. `verified`: Zalo ID đã gắn ĐÚNG với hồ sơ (điều kiện để được tự hủy). */
+  private async resolve(q: { zalo_id?: unknown; sdt?: unknown; hv_id?: unknown }, moiTrangThai = false) {
     const zalo = String(q.zalo_id ?? '').trim(), sdt = String(q.sdt ?? '').trim(), hv = String(q.hv_id ?? '').trim();
     if (!zalo && !sdt && !hv) throw err(400, 'du_lieu_sai', 'Cần zalo_id, sdt hoặc hv_id.');
     if (zalo && !/^\d{5,30}$/.test(zalo)) throw err(400, 'du_lieu_sai', 'zalo_id phải là dãy số.');
@@ -83,15 +83,15 @@ export class N8nTuHuyService {
     else if (contact?.studentId) st = await this.prisma.student.findUnique({ where: { id: contact.studentId } });
     if (!st && sdt) st = await this.api.student(undefined, sdt);
     if (!st) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên.');
-    if (!ACTIVE_FOR_TRAINING.includes(st.status)) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên đang học.');
+    if (moiTrangThai ? st.status === 'Lưu trữ' : !ACTIVE_FOR_TRAINING.includes(st.status)) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên đang học.');
     const env = await this.testEnv.get();
     if (!testAllowsHv(env, hvIdOf(st.id))) throw err(404, 'khong_thay_hoc_vien', 'Không tìm thấy học viên.');
     return { st, verified: !!contact && contact.studentId === st.id };
   }
 
   /** L1: học viên và các buổi trong 14 ngày tới. */
-  async tra(q: { zalo_id?: unknown; sdt?: unknown }) {
-    const { st, verified } = await this.resolve(q), rules = (await this.api.rules()).tuHuyDoi, hv = hvIdOf(st.id);
+  async tra(q: { zalo_id?: unknown; sdt?: unknown; hv_id?: unknown }) {
+    const { st, verified } = await this.resolve(q, !!String(q.hv_id ?? '').trim()), rules = (await this.api.rules()).tuHuyDoi, hv = hvIdOf(st.id);
     const conLai = await this.conLai(st.id, rules), today = nowVN().date, to = addDays(today, 14);
     const sessions = await this.prisma.session.findMany({
       where: {
@@ -339,7 +339,7 @@ export class N8nTuHuyService {
 @UseGuards(N8nKeyGuard)
 export class N8nTuHuyController {
   constructor(private s: N8nTuHuyService, private api: N8nApiService) {}
-  @Get('hoc-vien') tra(@Query('zalo_id') zalo: string, @Query('sdt') sdt: string) { return this.s.tra({ zalo_id: zalo, sdt }); }
+  @Get('hoc-vien') tra(@Query('zalo_id') zalo: string, @Query('sdt') sdt: string, @Query('hv_id') hv: string) { return this.s.tra({ zalo_id: zalo, sdt, hv_id: hv }); }
   @Post('doi-buoi') async doi(@Body() b: any, @Res({ passthrough: true }) res: any) {
     const r = await this.api.once(b?.request_id, 'doi-buoi', () => this.s.doi(b), 200);
     res.status(r.status);
