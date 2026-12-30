@@ -8,6 +8,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { AdminOnly, CurrentUser } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { dbToDate, nowVN } from '../common/time';
+import { KHONG_HANG_A } from '../common/pham-vi-gui';
 import { parseHvId } from '../common/n8n-api';
 import { normName } from '../common/sheet-plan';
 import { CompareFacts, DiffField, MauO, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
@@ -116,7 +117,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const grid = await read(cfg.tab), lay = profileLayout(grid);
     if (typeof lay === 'string') throw new BadRequestException(lay);
     // chỉ tính số liệu cho học viên có dòng trên sheet (khớp mã hoặc số điện thoại + tên)
-    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, status: true, data: true } });
+    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' }, ...KHONG_HANG_A }, select: { id: true, fullName: true, phone: true, status: true, data: true } });   // hạng A, A1 không ghi lên sheet
     const keys = new Set<string>(), codes = new Set<number>();
     for (let r = lay.data; r < grid.length; r++) {
       keys.add(`${phoneKey(String(grid[r]?.[lay.phone] ?? ''))}|${normName(String(grid[r]?.[lay.name] ?? ''))}`);

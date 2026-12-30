@@ -2,7 +2,6 @@ import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } fro
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings.service';
 import { TestEnvService } from '../common/test-env.service';
-import { testAllowsHv } from '../common/test-env';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { hangLabel, hvIdOf } from '../common/n8n-api';
 import { khoaOf, khoaTinNhan } from '../common/khoa-info';
@@ -55,9 +54,9 @@ export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShut
     if (!rules.loaiBat[THONG_BAO_KHOA_JOB] || !rules.xacNhanLich.webhookKhoa) return 0;
     const zaloBy = new Map<number, string>();
     for (const z of await this.prisma.zaloContact.findMany({ where: { studentId: { gt: 0 }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } })) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
-    const env = await this.testEnv.get(); let n = 0;
-    for (const j of await this.jobs(zaloBy, classId)) {
-      if (!testAllowsHv(env, j.hv_id)) continue;
+    let n = 0; const ds = await this.jobs(zaloBy, classId), gui = await this.testEnv.duocGui(ds.map((j) => parseInt(String(j.hv_id), 36)));
+    for (const j of ds) {
+      if (!gui.has(parseInt(String(j.hv_id), 36))) continue;
       const sid = parseInt(String(j.hv_id), 36), thu = (await this.prisma.student.findUnique({ where: { id: sid }, select: { data: true } }))?.data as any;
       const payload = { request_id: `kg-${j.ma_viec}`, su_kien: KHAI_GIANG_SU_KIEN, job_id: j.ma_viec, kenh_gui: rules.kenhGui[THONG_BAO_KHOA_JOB] ?? 'oa_zbs', ho_so_thu: thu?.hoSoThu === true, ...j };
       const row = await this.prisma.xacNhanLich.upsert({ where: { maViec: j.ma_viec }, create: { maViec: j.ma_viec, studentId: sid, suKien: KHAI_GIANG_SU_KIEN, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt: new Date() }, update: {} });

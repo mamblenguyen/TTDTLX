@@ -147,7 +147,7 @@ describe('M6: chào học viên mới trước, giữ các việc khác', () => 
     const j1 = await jobs();
     expect(mine(j1, a).map((v) => v.loai)).toEqual(['ho_so_moi']);
     expect(mine(j1, a)[0]).toMatchObject({ ma_viec: `ho_so_moi:${hv(a)}:1`, du_lieu: { ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: '2027-01-05' } });
-    expect(mine(j1, a1, 'thong_bao_khoa')).toHaveLength(1); expect(mine(j1, a1, 'ho_so_moi')).toHaveLength(0);   // hạng A1 không có luồng chào nên không bị giữ việc
+    expect(mine(j1, a1)).toHaveLength(0);   // hạng A, A1 không nhận tin Zalo nào (yêu cầu 30/12)
     await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: `ho_so_moi:${hv(a)}:1`, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
     const j2 = await jobs();
     expect(mine(j2, a, 'ho_so_moi')).toHaveLength(0); expect(mine(j2, a, 'thong_bao_khoa')).toHaveLength(1);

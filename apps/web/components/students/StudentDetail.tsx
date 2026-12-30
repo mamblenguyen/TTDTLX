@@ -13,6 +13,7 @@ import { dmy, dmyHmVN, numberFormat } from '@/lib/format';
 import { EXTRA_FEE_TYPES } from '@/lib/fees';
 import { isHiddenPage } from '@/lib/menu-data.ts';
 import { adminUrl } from '@/lib/urls';
+import { type ZaloOa, zaloOaCau } from '@/lib/zalo-oa';
 import type { FormState } from '@/types/auth';
 import { TheoryOfficeCard, type TheoryData } from './TheoryOfficeCard';
 import { SanThoLinkCard } from './SanThoLinkCard';
@@ -23,7 +24,7 @@ export interface StudentDetailData {
   id: number; name: string; code: string; status: string; approver?: string; approvedAt?: string; className: string; isNew: boolean; upgrade: boolean;
   meta: Record<string, string>; checklist: Record<string, boolean>;
   /** Chỉ người quản lý (quản trị, sắp lịch); chỉ để xem. */
-  hoSoThu?: boolean; bang?: { at: string; nhanTu: string; diaDiem: string; giayTo: string[] } | null;
+  zaloOa?: ZaloOa | null; hoSoThu?: boolean; bang?: { at: string; nhanTu: string; diaDiem: string; giayTo: string[] } | null;
   examReadiness?: { ready: boolean; missing: number; policy: string; docsComplete?: { at: string; by: number } | null; checks: { group: string; label: string; ok: boolean; note?: string; warn?: boolean }[] } | null;
   items: { group: 'hoc' | 'thi'; label: string; ok: boolean; note: string; blocking: boolean }[];
   events: { at: string; actor: string; reason: string; lines: string[] }[]; documents: (DocItem & { group?: string })[]; operationToken: string;
@@ -92,7 +93,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
         {showFees ? <><Stat k="Tổng học phí" v={vnd(f.total)} /><Stat k="Đã đóng" v={vnd(f.paid)} /><Stat k="Còn phải đóng" v={vnd(debt)} sub={overdue > 0 ? <span className="text-xs font-semibold text-danger">Quá hạn {vnd(overdue)}</span> : null} /></> : null}
       </div>
       <Card className="mb-4"><div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Cell label="CCCD" v={m.cccd} /><Cell label="Ngày sinh" v={m.ngay_sinh} /><Cell label="Giới tính" v={m.gioi_tinh} /><Cell label="Điện thoại" v={m.sdt} /><Cell label="Thư điện tử" v={m.email} /><Cell label="Hạng đăng ký" v={m.hang_dang_ky} />
+        <Cell label="CCCD" v={m.cccd} /><Cell label="Ngày sinh" v={m.ngay_sinh} /><Cell label="Giới tính" v={m.gioi_tinh} /><Cell label="Điện thoại" v={m.sdt} />{d.zaloOa ? <Cell label="Zalo OA" v={zaloOaCau(d.zaloOa)} /> : null}<Cell label="Thư điện tử" v={m.email} /><Cell label="Hạng đăng ký" v={m.hang_dang_ky} />
         <Cell label="Chi nhánh" v={m.chi_nhanh} /><Cell label="Ngày nhập hồ sơ" v={dmyHmVN(m.ngay_nhap)} /><Cell label="Trường đào tạo" v={m.truong || 'Chưa chọn (gửi link chung)'} /><Cell label="Lớp hiện tại" v={d.className || 'Chưa xếp lớp'} /><Cell label="Nguồn tuyển sinh" v={m.source} />
         <Cell label="Giấy khám sức khỏe" v={[m.gks_so, m.gks_han ? `hạn ${dmy(m.gks_han)}` : ''].filter(Boolean).join(' · ')} /><Cell label="GPLX" v={[m.gplx_so, m.gplx_ngay_cap ? `cấp ${dmy(m.gplx_ngay_cap)}` : ''].filter(Boolean).join(' · ')} /><Cell label="Duyệt hồ sơ" v={[d.approver, d.approvedAt].filter(Boolean).join(' · ') || 'Chưa ghi nhận'} />
         <div className="sm:col-span-2 lg:col-span-3"><Cell label="Địa chỉ" v={m.dia_chi} /></div><Cell label="Tỉnh nơi ở" v={m.tinh_noi_o || (m.tinh_noi_o_goi_y ? `${m.tinh_noi_o_goi_y} (gợi ý, chưa xác nhận)` : 'Chưa xác nhận')} /><Cell label="Vị trí đón (học viên báo)" v={m.vi_tri_don || m.vi_tri_don_toa_do || 'Chưa báo'} /><Cell label="Nơi đăng ký" v={m.tinh ? `Văn phòng ${m.tinh}` : 'Cần Thơ'} /><Cell label="Rước" v={m.ruoc === 'khong' ? 'Không rước (tự đi)' : 'Có rước'} />{m.ghi_chu ? <div className="sm:col-span-2 lg:col-span-3"><Cell label="Ghi chú" v={m.ghi_chu} /></div> : null}

@@ -107,10 +107,10 @@ describe('hỏi tài khoản học treo giờ', () => {
     expect(dueTk(f({ ...ans, answerDate: '2026-12-10', cycle: { count: 1, lastOk: '2026-12-20' }, total: 6 }), T2, R)).toBe(0);
     expect(dueTk(f({ ...ans, answerDate: '2026-12-10', cycle: { count: 1, lastOk: '2026-12-17' }, total: 6 }), T2, R)).toBe(7);
   });
-  it('ưu tiên: mời sân thô trước, sau đó hỏi tài khoản; còn chờ cấp tài khoản thì chưa hỏi tiến độ treo giờ', () => {
+  it('ưu tiên: hỏi tài khoản treo giờ trước, mời sân thô vào lượt sau; còn chờ cấp tài khoản thì chưa hỏi tiến độ treo giờ', () => {
     const g: StudentFacts = { ...base, hasTheory: true, theoryStart: '2026-12-08', sanTho: { open: true, daHoc: 0, daXep: 0, can: 6 }, tkLan: 1 };
-    expect(pickStudentJob(g, T, {})).toEqual({ loai: 'moi_san_tho', lan: 1 });
-    expect(pickStudentJob({ ...g, sanTho: null }, T, {})).toEqual({ loai: 'hoi_tk_treo_gio', lan: 1 });
+    expect(pickStudentJob(g, T, {})).toEqual({ loai: 'hoi_tk_treo_gio', lan: 1 });
+    expect(pickStudentJob({ ...g, tkLan: 0 }, T, {})).toEqual({ loai: 'moi_san_tho', lan: 1 });
     const h: StudentFacts = { ...base, hasTheory: true, theoryStart: '2026-10-01', sanThoDone: true, sanThoDoneDate: '2026-11-30', sanTho: { open: false, daHoc: 6, daXep: 0, can: 6 } };
     expect(pickStudentJob(h, T, {})).toEqual({ loai: 'hoi_treo_gio', lan: 1 });
     expect(pickStudentJob({ ...h, tkChuaCo: true }, T, {})).toBeNull();
@@ -132,7 +132,7 @@ describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 
   const T3 = '2026-12-22';
   const F = (o: Partial<StudentFacts>): StudentFacts => ({ paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: '2026-11-01', sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, ...o });
   const all: Partial<StudentFacts> = { boSung: ['CCCD'], khamHan: '2026-12-30', sanTho: { open: true, daHoc: 0, daXep: 0, can: 4 }, saHinh: { open: true, daHoc: 0, daXep: 0, can: 4 }, tkLan: 1, treoGioDone: false, sanThoRegistered: false, camUng: { open: true, gioDaHoc: 0, gioCan: 2 }, dat: { open: true } };
-  it('một việc mỗi ngày theo đúng thứ tự: bổ sung hồ sơ > giấy khám > (lý thuyết) > sân thô > sa hình > tài khoản treo giờ > 120 giờ > cảm ứng > DAT', () => {
+  it('một việc mỗi ngày theo đúng thứ tự: bổ sung hồ sơ > giấy khám > (lý thuyết) > tài khoản treo giờ > 120 giờ > sân thô > sa hình > cảm ứng > DAT', () => {
     const order: string[] = [], bat = new Set<string>();
     const off = (k: string) => !bat.has(k);
     for (let i = 0; i < 9; i++) {
@@ -140,7 +140,7 @@ describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 
       order.push(j.loai); bat.add(j.loai);   // tắt việc vừa nhận để lộ việc kế tiếp
       if (j.loai === 'hoi_tk_treo_gio') all.tkLan = 0;
     }
-    expect(order).toEqual(['bo_sung_ho_so', 'kham_suc_khoe_het_han', 'moi_san_tho', 'moi_sa_hinh', 'hoi_tk_treo_gio', 'hoi_treo_gio', 'moi_cam_ung']);
+    expect(order).toEqual(['bo_sung_ho_so', 'kham_suc_khoe_het_han', 'hoi_tk_treo_gio', 'hoi_treo_gio', 'moi_san_tho', 'moi_sa_hinh', 'moi_cam_ung']);
     all.tkLan = 1; expect(pickStudentJob(F({ ...all, treoGioDone: true, boSung: [], khamHan: null, sanTho: null, saHinh: null, camUng: null, tkLan: 0 }), T3, {}, N8N_RULES)).toEqual({ loai: 'moi_dat', lan: 1 });
   });
   it('công tắc: loại đang tắt không che việc kế tiếp; mặc định loại mới tắt, loại cũ bật', () => {

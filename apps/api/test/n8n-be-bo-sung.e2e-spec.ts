@@ -64,7 +64,7 @@ describe('BE3: POST /api/n8n/zalo-id', () => {
     await setBat({ bo_sung_ho_so: true });
     expect(mine(await jobs(), ids.bs, 'bo_sung_ho_so')[0].zalo_id).toBe('');
     const body = { request_id: rid(), sdt: '+84 955 000 003', zalo_id: '4203173465690424111' };
-    expect((await post('/api/n8n/zalo-id', body).expect(200)).body).toEqual({ ok: true, hv_id: ids.bs.toString(36) });
+    expect((await post('/api/n8n/zalo-id', body).expect(200)).body).toEqual({ ok: true, hv_id: ids.bs.toString(36), quan_tam_oa: true });
     expect((await post('/api/n8n/zalo-id', body).expect(200)).body.ok).toBe(true);   // cùng request_id
     expect(mine(await jobs(), ids.bs, 'bo_sung_ho_so')[0].zalo_id).toBe('4203173465690424111');
     const c = await prisma.zaloContact.findUnique({ where: { userId: '4203173465690424111' } });

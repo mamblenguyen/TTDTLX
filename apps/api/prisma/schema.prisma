@@ -920,6 +920,9 @@ model ZaloContact {
   lastText       String?   @map("last_text") @db.VarChar(500)
   following      Boolean   @default(true)
   linkedBy       Int       @default(0) @map("linked_by") // 0 = tự khớp theo số điện thoại / mã hồ sơ
+  followedAt     DateTime? @map("followed_at") // lần ĐẦU n8n báo quan tâm OA
+  unfollowedAt   DateTime? @map("unfollowed_at") // lần bỏ quan tâm gần nhất
+  followUpdatedAt DateTime? @map("follow_updated_at") // lần báo trạng thái gần nhất (báo cũ hơn thì bỏ qua)
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
