@@ -1,3 +1,4 @@
+import { emitHoSoMoi } from '../common/hook-bus';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Post, Query } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -101,7 +102,7 @@ export class EnrollmentService {
   /** biz_enroll: lần ghi danh mới cho người đã có hồ sơ (công nợ, hợp đồng, tiến độ riêng). */
   async enroll(u: AuthUser, b: any) {
     this.guard(u, 'hoc-phi');
-    return withNamedLock(this.prisma, 'student-save', async (tx) => {
+    const r = await withNamedLock(this.prisma, 'student-save', async (tx) => {
       await this.consume(tx, b);
       const source = await this.visibleStudent(u, tx, idOf(b, 'student_id'));
       const person = await this.attach(tx, source);
@@ -129,6 +130,8 @@ export class EnrollmentService {
       await this.audit.log(u, 'create', 'ghi-danh', created.id, source.fullName);
       return { id: created.id, message: 'Đã lưu nghiệp vụ.' };
     });
+    emitHoSoMoi(r.id);   // lần ghi danh mới là một hồ sơ mới: báo n8n sau khi đã lưu xong
+    return r;
   }
 
   /** biz_person_update: sửa thông tin cá nhân dùng chung và đồng bộ sang mọi lần ghi danh. */

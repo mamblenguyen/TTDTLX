@@ -1,3 +1,4 @@
+import { emitHoSoMoi } from '../common/hook-bus';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -347,6 +348,7 @@ export class StudentFormService {
         else if (r.changed) theoryNote = ` Đã xếp lại ${r.sessions.length} buổi lý thuyết (${String(r.modeLabel).toLowerCase()}).`;
       } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
     }
+    if (!id) emitHoSoMoi(result.id);   // hồ sơ vừa TẠO: báo n8n gửi tin chào ngay (chạy nền, sau khi đã ghi nhận hình thức lý thuyết)
     const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo, không gửi được tin ZBS và không tra được Zalo của học viên.' : '';
     return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote };
   }

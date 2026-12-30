@@ -1,3 +1,4 @@
+import { emitHoSoMoi } from '../common/hook-bus';
 import { BadRequestException, Body, Controller, ForbiddenException, HttpCode, Injectable, Post } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -88,6 +89,7 @@ export class PublicRegisterService {
     const s = await this.prisma.student.create({ data: { fullName: name, phone, licenseClass: license || null, status: 'Mới tiếp nhận', intakeDate: dateToDb(today), note: note || null, branchId, data: { source: 'dang-ky-online', ho_so_du: false, studentRevision: 1, events: [{ at: new Date().toISOString(), actor: 0, name, reason: 'Học viên tự đăng ký trực tuyến', changes: [] }] } } });
     await this.prisma.student.update({ where: { id: s.id }, data: { profileCode: 'HV-' + String(s.id).padStart(6, '0') } });
     await this.prisma.auditLog.create({ data: { accountId: 0, actorName: 'Đăng ký trực tuyến', actionName: 'create', moduleName: REG_MODULE, entityId: s.id, entityTitle: name.slice(0, 255) } }).catch(() => undefined);
+    emitHoSoMoi(s.id);   // báo n8n gửi tin chào ngay (chạy nền)
     // báo văn phòng: quản trị chung + các Sắp lịch của chi nhánh
     const title = 'Học viên mới đăng ký trực tuyến', msg = `${name} (${phone})${license ? ' · hạng ' + license : ''} vừa tự đăng ký. Mở Học viên → Mới tiếp nhận để liên hệ và tick "Hồ sơ đã đủ".`;
     await this.notify.send('admin', 0, 'new_student', title, msg, `public-reg-${s.id}-admin`).catch(() => false);

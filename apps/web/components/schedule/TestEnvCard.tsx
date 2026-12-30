@@ -27,7 +27,7 @@ export function TestEnvCard() {
   if (!v) return null;
   return (
     <Card className={`mb-5 ${v.enabled ? 'border-amber-400 bg-amber-50' : ''}`}>
-      <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Môi trường thử {v.moDat ? <span className="ml-1 rounded bg-sky-600 px-2 py-0.5 text-xs font-bold text-white">Đang mở DAT để thử: {v.moDat}</span> : null}{v.enabled ? <span className="ml-1 rounded bg-amber-500 px-2 py-0.5 text-xs font-bold text-white">ĐANG BẬT</span> : <span className="ml-1 rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">ĐANG TẮT (gửi cho mọi học viên)</span>}</h2>
+      <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Môi trường thử {v.moDat ? <span className="ml-1 rounded bg-sky-600 px-2 py-0.5 text-xs font-bold text-white">Đang mở DAT để thử: {v.moDat}{v.enabled ? '' : ' (vẫn có tác dụng khi tắt)'}</span> : null}{v.enabled ? <span className="ml-1 rounded bg-amber-500 px-2 py-0.5 text-xs font-bold text-white">ĐANG BẬT</span> : <span className="ml-1 rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">ĐANG TẮT (gửi cho mọi học viên)</span>}</h2>
       <p className="mb-3 mt-0 text-[13px] text-slate-600">Khi <b>bật</b>: học viên ngoài danh sách bên dưới <b>không</b> nhận Zalo, email, SMS, không vào hàng đợi "Cần báo Zalo", và n8n chỉ nhận việc, buổi học của các hồ sơ thử. Thông báo trong ứng dụng vẫn được tạo. Khi <b>tắt</b>: gửi cho mọi học viên như bình thường (n8n vẫn có chế độ thử riêng bên n8n).</p>
       <label className="block text-[13px] font-bold text-slate-700">Hồ sơ thử (mã hv_id, cách nhau dấu phẩy)
         <input value={v.hoSo} onChange={(e) => setV({ ...v, hoSo: e.target.value })} placeholder="vd: 4t3h" className={`${input} mt-1 font-normal`} />
