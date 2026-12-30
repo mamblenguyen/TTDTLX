@@ -83,7 +83,7 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     const h = gotHooks[0];
     expect(h.headers['x-schedule-key']).toBe(KEY);
-    expect(h.body).toMatchObject({ su_kien: 'ho_so_moi', job_id: `ho_so_moi:${hv(id)}:1`, hv_id: hv(id), ho_ten: 'Hồ Sơ Mới Một', sdt: '0769628651', hang: 'B', zalo_id: null, ho_so_thu: true });
+    expect(h.body).toMatchObject({ su_kien: 'ho_so_moi', job_id: `ho_so_moi:${hv(id)}:1`, hv_id: hv(id), ho_ten: 'Hồ Sơ Mới Một', sdt: '0769628651', hang: 'B', zalo_id: '', ho_so_thu: true });
     expect(h.body.tao_luc).toMatch(/\+07:00$/);
     // sửa hồ sơ: không gọi lại
     await admin.patch(`/api/students/${id}`).send({ fullName: 'Hồ Sơ Mới Một (sửa)' }).expect(200);
@@ -102,6 +102,41 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     expect(gotHooks[0].body.zalo_id).toBe('9990000000000000001');
     expect((await prisma.zaloContact.findUnique({ where: { userId: '9990000000000000001' } }))!.studentId).toBe(r.body.id);
+  });
+  const goiCuoi = async () => (await admin.get('/api/n8n-rules').expect(200)).body.hoSoMoiGoiCuoi;
+  const luuForm = async (ho_ten: string, sdt: string, extra: Record<string, any> = {}) => (await admin.post('/api/students/save').send({ operation_token: (await admin.post('/api/students/operation-token').expect(201)).body.token, tinh_noi_o: 'Cần Thơ', ho_ten, sdt, hang_dang_ky: 'B', ...extra }).expect(201)).body.id as number;
+  it('30/12: form Thêm học viên và đăng ký trực tuyến cũng gọi webhook ngay; sửa hồ sơ thì không; CMS thấy giờ và mã HTTP lần gọi cuối', async () => {
+    gotHooks.length = 0; hookStatus = 200;
+    const id = await luuForm('Tạo Bằng Form', '0769628661');
+    expect(await until(() => gotHooks.length === 1)).toBe(true);
+    expect(gotHooks[0].headers['x-schedule-key']).toBe(KEY);
+    expect(gotHooks[0].body).toMatchObject({ hv_id: hv(id), job_id: `ho_so_moi:${hv(id)}:1`, ho_ten: 'Tạo Bằng Form', sdt: '0769628661', hang: 'B', zalo_id: '', ly_thuyet_theo_khoa: false, da_co_lich_ly_thuyet: false });
+    expect(await until(async () => (await goiCuoi())?.ok === true)).toBe(true);
+    expect(await goiCuoi()).toMatchObject({ hv_id: hv(id), ho_ten: 'Tạo Bằng Form', httpStatus: 200, lan: 1, con_thu: false });
+    expect(mine(await jobs(), id, 'ho_so_moi')).toHaveLength(0);
+    await admin.post(`/api/students/${id}/save`).send({ operation_token: (await admin.post('/api/students/operation-token').expect(201)).body.token, tinh_noi_o: 'Cần Thơ', ho_ten: 'Tạo Bằng Form Sửa', sdt: '0769628661', hang_dang_ky: 'B' });
+    await luuForm('Form Hạng A1', '0769628662', { hang_dang_ky: 'A1' });
+    await new Promise((r) => setTimeout(r, 300)); expect(gotHooks).toHaveLength(1);
+    await n8n().post('/api/public/register').send({ name: 'Tự Đăng Ký', phone: '0769628663', license: 'B' }).expect(200);
+    expect(await until(() => gotHooks.length === 2)).toBe(true); expect(gotHooks[1].body.ho_ten).toBe('Tự Đăng Ký');
+  });
+  it('30/12: webhook trả 404 (workflow đang tắt) vẫn gọi lại đủ 3 lần, rồi vào API 1; lần gọi cuối ghi HTTP 404', async () => {
+    gotHooks.length = 0; hookStatus = 404;
+    const id = await luuForm('Workflow Tắt', '0769628664'), ma = `ho_so_moi:${hv(id)}:1`;
+    expect(await until(async () => (await prisma.xacNhanLich.findUnique({ where: { maViec: ma } }))?.status === 'api1', 6000)).toBe(true);
+    expect(gotHooks).toHaveLength(3); expect(await goiCuoi()).toMatchObject({ hv_id: hv(id), ok: false, httpStatus: 404, lan: 3, con_thu: false }); hookStatus = 200;
+    expect(mine(await jobs(), id, 'ho_so_moi')).toHaveLength(1);
+  });
+  it('30/12: báo tin chào gửi được thì lần mời lý thuyết 1 thành đã gửi, kể cả lần đó từng lỗi; 3 ngày sau mới mời lại', async () => {
+    const id = await mkHv('Chào Rồi', '0769628665', { tuitionTotal: 1000000 }); await prisma.payment.create({ data: { receiptCode: 'PT-CHAO-1', studentId: id, amount: 1000000, paidDate: dateToDb(nowVN().date) } });
+    const inv = `moi_ly_thuyet:${hv(id)}:1`, sau = (n: number) => addDays(nowVN().date, n);
+    const j = async (ngay?: string) => mine((await get(`/api/n8n/viec-can-nhan${ngay ? `?ngay=${ngay}` : ''}`).expect(200)).body, id, 'moi_ly_thuyet');
+    expect(await j()).toHaveLength(1);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: inv, hv_id: hv(id), trang_thai: 'bo_qua', ly_do: 'zbs_loi' }).expect(200);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: `ho_so_moi:${hv(id)}:1`, hv_id: hv(id), kenh: 'zbs', ok: true }).expect(200);
+    expect(await prisma.n8nJob.findUnique({ where: { jobCode: inv } })).toMatchObject({ ok: true, channel: 'zbs' });
+    expect(await j()).toHaveLength(0); expect(await j(sau(2))).toHaveLength(0);
+    expect((await j(sau(3))).map((x: any) => x.ma_viec)).toEqual([`moi_ly_thuyet:${hv(id)}:2`]);
   });
   it('webhook lỗi 3 lần thì việc vào API 1 (loai ho_so_moi, cùng ma_viec); n8n báo xong thì hết', async () => {
     gotHooks.length = 0; hookStatus = 500;

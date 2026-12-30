@@ -168,12 +168,17 @@ export class N8nTomTatService {
     else if (dt && !dt.ok) giai_doan = 'dat';
     else if (!con_thieu.length || st.status === 'Chờ thi') giai_doan = 'cho_thi';
     const sapThi = exams.map((e) => ({ e, ngay: dbToDate(e.examDate) })).find((x) => x.ngay >= today);
-    const next = (cat: string) => { const it = bki[cat]; if (!it || it.status === 'done' || it.status === 'full') return ''; const ten = TEN_MUC[cat];
-      if (it.status === 'open') return `Đăng ký học ${ten} (đã mở đăng ký)`;
-      return it.ngay_mo ? `Học ${ten} từ ${dmy(it.ngay_mo)} (mở đăng ký sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày)` : `Chưa đăng ký được ${ten}: ${lyDo(it)}`; };
-    const buoc_tiep_theo = giai_doan === 'da_co_bang' ? null : giai_doan === 'da_thi_dat' ? 'Chờ nhận bằng' : giai_doan === 'ho_so' ? 'Hoàn thiện hồ sơ với trung tâm' : giai_doan === 'tam_dung' ? 'Liên hệ trung tâm để học tiếp' : giai_doan === 'cho_thi' ? (sapThi ? `Thi ngày ${dmy(sapThi.ngay)}` : 'Chờ trung tâm xếp lịch thi')
-      : giai_doan === 'ly_thuyet' ? (sanThoDangKy && next('san_tho')) || `Học xong lý thuyết (${ltDaHoc}/${ltCan} buổi)`
-      : next({ san_tho: 'san_tho', sa_hinh: 'sa_hinh', dat: 'duong_truong' }[giai_doan] ?? '') || (con_thieu[0] ?? null);
+    /* `chu` là câu cho HỌC VIÊN đọc: ngắn, không số ngày tính toán; `ghi_chu` là phần giải thích cho nhân viên */
+    type Buoc = { chu: string; ghi_chu: string | null; ro?: boolean };
+    const buoc = (chu: string, ghi_chu: string | null = null, ro = true): Buoc => ({ chu, ghi_chu, ro });
+    const next = (cat: string): Buoc | null => { const it = bki[cat]; if (!it || it.status === 'done' || it.status === 'full') return null; const ten = TEN_MUC[cat];
+      if (it.status === 'open') return buoc(`Đăng ký lịch học ${ten}`, 'Đã mở đăng ký');
+      return it.ngay_mo ? buoc(`Học ${ten} từ ${dmy(it.ngay_mo)}`, `Mở đăng ký sau buổi lý thuyết đầu ${tcfg.earlyAfterDays} ngày`) : buoc(`Chờ mở lịch học ${ten}`, lyDo(it) || null, false); };
+    const sanThoTiep = giai_doan === 'ly_thuyet' && sanThoDangKy ? next('san_tho') : null;
+    const tiep: Buoc | null = giai_doan === 'da_co_bang' ? null : giai_doan === 'da_thi_dat' ? buoc('Chờ nhận bằng') : giai_doan === 'ho_so' ? buoc('Hoàn thiện hồ sơ với trung tâm') : giai_doan === 'tam_dung' ? buoc('Liên hệ trung tâm để học tiếp') : giai_doan === 'cho_thi' ? buoc(sapThi ? `Thi ngày ${dmy(sapThi.ngay)}` : 'Chờ trung tâm xếp lịch thi')
+      : giai_doan === 'ly_thuyet' ? (sanThoTiep?.ro ? sanThoTiep : ltDaHoc > 0 ? buoc(`Học tiếp lý thuyết, đã học ${ltDaHoc}/${ltCan} buổi`) : buoc('Học lý thuyết', `Cần học ${ltCan} buổi`))
+      : next({ san_tho: 'san_tho', sa_hinh: 'sa_hinh', dat: 'duong_truong' }[giai_doan] ?? '') ?? (con_thieu[0] ? buoc(con_thieu[0]) : null);
+    const buoc_tiep_theo = tiep?.chu ?? null, buoc_tiep_theo_ghi_chu = tiep?.ghi_chu ?? null;
 
     // Thi
     const ready = await this.form().examReadiness(st).catch(() => null);
@@ -191,7 +196,7 @@ export class N8nTomTatService {
     return {
       ok: true, hv_id: hv, da_xac_thuc_zalo: verified, ho_ten: st.fullName, hang: st.licenseClass ?? '', khoa_hoc: course?.title ?? null, trang_thai_ho_so: st.status,
       ngay_nhap_hoc: dbToDate(st.intakeDate) || null, phu_trach: owner ? { ten: owner.fullName, sdt: owner.phone ?? null } : null,
-      hoc_phi, giai_doan, giai_doan_ten: GIAI_DOAN[giai_doan], buoc_tiep_theo, tien_do, con_thieu, thi, nhan_bang,
+      hoc_phi, giai_doan, giai_doan_ten: GIAI_DOAN[giai_doan], buoc_tiep_theo, buoc_tiep_theo_ghi_chu, tien_do, con_thieu, thi, nhan_bang,
       giay_to_thieu: await this.extra.boSung(st.id).catch(() => []), kham_suc_khoe_het_han: isDate(String(d.gks_han ?? '')) ? String(d.gks_han) : null,
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },
       ghep_ruoc: await this.ghepRuoc.summary(st.id).catch(() => []),
