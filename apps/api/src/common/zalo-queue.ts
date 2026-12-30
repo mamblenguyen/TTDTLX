@@ -184,14 +184,15 @@ export function itemPast(x: QueueItem, now: { date: string; minutes: number }): 
 }
 /** Tin nhắc qua app mà n8n không gửi (nhắc tiến độ thực hành, chuẩn bị học thực hành): không có buổi học cụ thể. */
 const isAppOnlyReminder = (x: QueueItem) => x.type === 'reminder' && /tiến độ|chuẩn bị học thực hành/i.test(x.title);
-export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
+export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; /** Lý do khác khiến n8n không gửi cho học viên này (hạng A, nhập trước ngày bắt đầu gửi). */ chan?: string; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
   const tay = (note: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note });
   if (i.items.length && i.items.every((x) => itemPast(x, i.now))) return { state: 'het_han', label: 'Tin đã qua ngày', note: 'Buổi học trong tin đã diễn ra, không cần gửi nữa. Bấm "Bỏ qua" để dọn.' };
   if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
+  if (i.chan) return tay(i.chan);
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
   const bq = i.jobs.find((j) => j.channel === 'bo_qua');
-  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo', zbs_loi: 'gửi ZBS lỗi' } as Record<string, string>)[bq.error] ?? bq.error}).`);
+  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo', zbs_loi: 'gửi ZBS lỗi', hang_A_khong_gui: 'hạng A, A1 không gửi' } as Record<string, string>)[bq.error] ?? bq.error}).`);
   const loi = i.jobs.find((j) => !j.ok);
   if (loi) return tay(`n8n gửi lỗi${loi.error ? ': ' + loi.error : ''}.`);
   const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);

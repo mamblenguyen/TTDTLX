@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../common/settings.service';
 import { TestEnvService } from '../common/test-env.service';
 import { testAllowsHv } from '../common/test-env';
+import { laHangA } from '../common/pham-vi-gui';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { BuoiLoai, buoiCode, buoiLoai, normalizeN8nRules } from '../common/n8n-jobs';
 import { hangLabel, hvIdOf } from '../common/n8n-api';
@@ -91,11 +92,11 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     const rules = await this.rules(); if (!rules.loaiBat.xac_nhan_lich) return;
     if (e.khongBao) return;   // nhân viên hủy và chọn không báo học viên
     if (e.nguon === 'zalo') return;   // hủy / đổi / đặt qua Zalo: n8n đã trả lời học viên ngay (gui_xac_nhan), không gửi webhook xác nhận lần nữa
-    const cfg = rules.xacNhanLich, env = await this.testEnv.get(), today = nowVN().date;
+    const cfg = rules.xacNhanLich, today = nowVN().date;
     for (const sid of [...new Set(e.studentIds)]) {
       const st = await this.prisma.student.findUnique({ where: { id: sid }, select: { id: true, fullName: true, phone: true, licenseClass: true, status: true, data: true } });
       if (!st || INACTIVE_STATUSES.includes(st.status)) continue;
-      const hv = hvIdOf(sid); if (!testAllowsHv(env, hv)) continue;
+      const hv = hvIdOf(sid); if (!(await this.testEnv.duocGuiMot(sid))) continue;   // hạng A, A1; ngoài hồ sơ thử / ngày nhập
       let su = e.suKien, cu = e.cu, moi = e.moi;
       // Học viên vừa đổi qua Zalo (L3) rồi chọn xong buổi mới trên link: gom thành MỘT tin "đổi" thay vì hủy rồi đăng ký
       if (su === 'dang_ky' && e.nguon === 'link' && moi) {
@@ -188,7 +189,8 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     const cfg = await this.theory.config(); if (!cfg.enabled || !theoryLicenseOk(cfg, st.licenseClass)) return;
     const sdt = localPhone(st.phone); if (!sdt) return;
     const hv = hvIdOf(st.id), env = await this.testEnv.get(), thu = (st.data as any)?.hoSoThu === true;
-    if (env.enabled && !thu && !testAllowsHv(env, hv)) return;   // môi trường thử: chỉ hồ sơ thử
+    if (laHangA(st.licenseClass)) return;
+    if (!(env.enabled && thu) && !(await this.testEnv.duocGuiMot(st.id))) return;   // môi trường thử: chỉ hồ sơ thử
     const maViec = `${HO_SO_MOI_JOB}:${hv}:1`;
     if (await this.prisma.xacNhanLich.findUnique({ where: { maViec }, select: { id: true } })) return;
     const [cls, course, zalo] = await Promise.all([st.classId ? this.prisma.class.findUnique({ where: { id: st.classId }, select: { name: true, data: true } }) : null, st.courseId ? this.prisma.course.findUnique({ where: { id: st.courseId }, select: { title: true } }) : null, this.zaloForNew(st)]);

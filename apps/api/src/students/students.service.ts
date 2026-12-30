@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { BranchService } from '../common/branch.service';
+import { ZaloContactService } from '../common/zalo-contact.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
 import { AuditService } from '../common/audit.service';
@@ -29,7 +30,7 @@ export function approvalMissing(s: { cccd?: string | null; dob?: Date | null; ph
 
 @Injectable()
 export class StudentsService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private branches: BranchService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private branches: BranchService, private zalo: ZaloContactService) {}
 
   private async where(u: AuthUser, q: any) {
     const and: any[] = [];
@@ -40,6 +41,7 @@ export class StudentsService {
     const hangs = String(q.license ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);   // chọn nhiều hạng: B,C,D
     if (hangs.length) and.push({ licenseClass: { in: hangs } });
     if (q.owner === 'me' && isOffice(u)) and.push({ ownerId: u.entityId });
+    if (q.zalo && isOffice(u)) { const w = await this.zalo.whereTheo(String(q.zalo)); if (w) and.push(w); }   // quan tâm Zalo OA: quan_tam | bo | chua
     if (q.q) { const t = String(q.q).trim(); and.push({ OR: [{ fullName: { contains: t } }, { profileCode: { contains: t } }, { phone: { contains: t } }, { cccd: { contains: t } }] }); }
     const vis = await this.scope.visibleClassIds(u);
     if (vis !== null) { const taught = await this.scope.taughtStudentIds(u); and.push({ OR: [{ classId: { in: vis.length ? vis : [0] } }, ...(taught.length ? [{ id: { in: taught } }] : [])] }); }
@@ -58,7 +60,8 @@ export class StudentsService {
     const paid = showFees && rows.length ? await this.prisma.payment.groupBy({ by: ['studentId'], where: { studentId: { in: rows.map((r) => r.id) } }, _sum: { amount: true }, _count: { _all: true } }) : [];
     const paidMap = new Map(paid.map((p) => [p.studentId, { sum: Number(p._sum.amount ?? 0), n: p._count._all }]));
     const paidOf = (s: any) => { const m = paidMap.get(s.id) ?? { sum: 0, n: 0 }; return paidAmount((s.data as any)?.openingPaid, m.sum, m.n, (s.data as any)?.paidLegacy); };
-    return { total, page: pg, limit, items: rows.map((s) => ({ branch: bnames.get(s.branchId || defBranch) ?? '', note: s.note ?? '', createdAt: s.createdAt.toISOString(), id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
+    const oa = isOffice(u) ? await this.zalo.trangThai(rows.map((r) => r.id)) : null;
+    return { total, page: pg, limit, items: rows.map((s) => ({ ...(oa ? { zaloOa: oa.get(s.id) } : {}), branch: bnames.get(s.branchId || defBranch) ?? '', note: s.note ?? '', createdAt: s.createdAt.toISOString(), id: s.id, fullName: s.fullName, profileCode: s.profileCode, licenseClass: s.licenseClass, phone: s.phone, status: s.status, class: s.class, owner: s.owner ? { id: s.owner.id, name: s.owner.fullName } : null, ...(showFees ? { tuitionTotal: Number(s.tuitionTotal), paid: paidOf(s) } : {}) })) };
   }
 
   async get(u: AuthUser, id: number) {

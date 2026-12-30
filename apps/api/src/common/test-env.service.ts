@@ -7,6 +7,7 @@ import { Access, CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { TEST_ENV_KEY, TestEnv, normalizeTestEnv, testAllowsStudent, testIds } from './test-env';
 import { parseHvIds } from './notify-schedule';
+import { duocGuiZalo } from './pham-vi-gui';
 
 @Injectable()
 export class TestEnvService {
@@ -14,6 +15,15 @@ export class TestEnvService {
   async get(): Promise<TestEnv> { return normalizeTestEnv(await this.settings.get(TEST_ENV_KEY, null)); }
   /** true = học viên này KHÔNG được nhận tin ra ngoài lúc này (môi trường thử đang bật và hồ sơ không nằm trong danh sách). */
   async blocks(studentId: number): Promise<boolean> { return !testAllowsStudent(await this.get(), studentId); }
+  /**
+   * Trong các học viên này, ai được nhận việc / tin Zalo tự động (xem pham-vi-gui.ts). `xemTruoc`: tính như khi môi trường thử đã tắt.
+   */
+  async duocGui(ids: number[], xemTruoc = false): Promise<Set<number>> {
+    const list = [...new Set(ids)].filter((x) => x > 0); if (!list.length) return new Set();
+    const e = await this.get(), env = xemTruoc ? { ...e, enabled: false } : e, tu = normalizeN8nRules(await this.settings.get('n8n_rules', null)).chiGuiTuNgay;
+    return new Set((await this.prisma.student.findMany({ where: { id: { in: list } }, select: { id: true, licenseClass: true, createdAt: true } })).filter((s) => duocGuiZalo(s, env, tu)).map((s) => s.id));
+  }
+  async duocGuiMot(id: number): Promise<boolean> { return (await this.duocGui([id])).has(id); }
   /** Kiểm tra dữ liệu gửi lên; trả cấu hình đang lưu và cấu hình sẽ lưu. */
   private async doc(body: any): Promise<{ prev: TestEnv; env: TestEnv }> {
     const raw = body?.hoSo, prev = await this.get();

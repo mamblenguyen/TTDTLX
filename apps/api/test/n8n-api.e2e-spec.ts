@@ -236,7 +236,12 @@ describe('API 1 + API 2: việc cần nhắn và báo đã gửi', () => {
     // S5: mới học 2/3 (đủ tối thiểu, chưa đủ tối đa) → chưa coi là xong sân thô, chưa hỏi treo giờ
     expect(mine(await jobs(), ids.a).filter((x: any) => x.loai === 'hoi_treo_gio')).toHaveLength(0);
     { const s3 = await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', date: new Date(addDays(base, 2) + 'T00:00:00Z'), startTime: '08:00', endTime: '10:00', studentId: ids.a } }); await prisma.sessionParticipant.create({ data: { sessionId: s3.id, studentId: ids.a, kind: 'participant' } }); }
+    // 30/12: còn buổi lý thuyết sắp tới thì chưa hỏi, kể cả đã đủ sân thô; học xong buổi cuối mới hỏi
+    expect(mine(await jobs(), ids.a).filter((x: any) => x.loai === 'hoi_treo_gio')).toHaveLength(0);
+    const lt = await prisma.session.findMany({ where: { type: 'Lý thuyết', participants: { some: { studentId: ids.a, kind: 'guest' } } }, select: { id: true, date: true } }); expect(lt.length).toBeGreaterThan(0);
+    for (const s of lt) await prisma.session.update({ where: { id: s.id }, data: { date: new Date(s.date.getTime() - 120 * 86400e3) } });
     const t1 = mine(await jobs(), ids.a);
+    for (const s of lt) await prisma.session.update({ where: { id: s.id }, data: { date: s.date } });   // trả lại lịch cho các test sau
     expect(t1).toHaveLength(1); expect(t1[0]).toMatchObject({ loai: 'hoi_treo_gio', ma_viec: `hoi_treo_gio:${hv}:1`, du_lieu: { ngay_xong_san_tho: addDays(base, 2), hoc_san_tho: true } });
     // DAT chỉ mở khi đã xong lý thuyết: đặt chuỗi lý thuyết đã kết thúc
     const cur: any = (await prisma.student.findUniqueOrThrow({ where: { id: ids.a } })).data;

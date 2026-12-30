@@ -32,6 +32,7 @@ import { TheoryService } from '../sessions/theory.service';
 import { isTheoryMode, lmsLines } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
 import { NotifyService } from '../common/notify.service';
+import { ZaloContactService } from '../common/zalo-contact.service';
 
 /** Trường hồ sơ theo quy định lưu trong `data` (legal_student_fields của bản gốc). */
 export const LEGAL_FIELDS = ['quoc_tich', 'cu_tru_loai', 'cu_tru_so', 'ho_chieu_so', 'don_ngay', 'anh_ngay_chup', 'tuoc_gplx', 'gplx_cu_so', 'gplx_cu_hang', 'gplx_cu_ngay_cap', 'gplx_cu_noi_cap', 'gplx_cu_truc_tiep', 'nam_lai_xe_an_toan', 'ban_khai_ngay', 'bang_thcs', 'xn_hoan_thanh_so', 'xn_hoan_thanh_ngay'];
@@ -43,7 +44,7 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
 
 @Injectable()
 export class StudentFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService, private notify: NotifyService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService, private notify: NotifyService, private zalo: ZaloContactService) {}
 
   /** Mã chống gửi form hai lần khi tạo mới (operation_field / check_operation). */
   async operationToken(u: AuthUser) {
@@ -588,6 +589,7 @@ export class StudentFormService {
     const defBranch = await this.branches.defaultId();
     return {
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
+      zaloOa: isOffice(u) && !own ? (await this.zalo.trangThai([id])).get(id) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
       meta: { truong: schoolOf(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d)?.name ?? '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, tinh_noi_o: m.tinh_noi_o, tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: m.vi_tri_don, vi_tri_don_toa_do: s.pickupLat != null && s.pickupLng != null ? `${s.pickupLat},${s.pickupLng}` : '', hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },

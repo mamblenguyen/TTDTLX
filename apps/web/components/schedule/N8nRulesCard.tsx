@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 
-interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; xacNhanLich?: XacNhan; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
+interface Rules { remindEveryDays: number; sanThoAfterTheoryDays: number; treoGioAfterSanThoDays: number; treoGioSauXongLyThuyetNgay: number; chiGuiTuNgay?: string; maxReminders: number; docWarnDays: number; noticeMaxAgeHours: number; nhacLichTruocNgay: number; hoiTkTreoGioDays: number; hoiLaiTkDays: number; treoGioSauLyThuyetNgay: number; boQuaNgay: number; giaZbs: number; kenhGui?: Record<string, string>; giaZbsLoai?: Record<string, number>; tuHuyDoi?: TuHuy; xacNhanLich?: XacNhan; loaiBat?: Record<string, boolean>; tkTreoGio?: Tk }
 interface XacNhan { dangKy: boolean; doi: boolean; huy: boolean; webhook: string; webhookHoSoMoi: string; webhookKhoa: string; hoSoMoiTu: string; chaoGiuNgay: number | string; guiMatKhauKhaiGiang: boolean }
 const XN0: XacNhan = { dangKy: true, doi: true, huy: true, webhook: '', webhookHoSoMoi: '', webhookKhoa: '', hoSoMoiTu: '', chaoGiuNgay: 3, guiMatKhauKhaiGiang: false };
 interface TuHuy { bat: boolean; loaiDuocHuy: string[]; huyTruocGio: number; soLanHuy: number; soLanDoi: number; doiTrongNgay: number; chiHoSo: string }
@@ -16,15 +16,16 @@ type Field = { k: keyof Rules; label: string; hint: string; min: number; max: nu
 const GROUPS: { title: string; note: string; fields: Field[] }[] = [
   { title: 'Mời học viên theo tiến độ', note: 'Việc mời lý thuyết, sân thô, treo giờ, DAT.', fields: [
     { k: 'sanThoAfterTheoryDays', label: 'Mở đăng ký và mời sân thô sau buổi lý thuyết đầu (ngày)', hint: 'Một ô duy nhất: cũng là lúc học viên tự đăng ký được sân thô, sa hình bằng link. 7 = từ tuần thứ 2. 0 = chỉ mở sau khi xong lý thuyết.', min: 0, max: 60 },
-    { k: 'treoGioAfterSanThoDays', label: 'Hỏi treo giờ sau khi đủ sân thô (ngày)', hint: '', min: 0, max: 120 },
-    { k: 'treoGioSauLyThuyetNgay', label: 'Hỏi treo giờ cho học viên KHÔNG học sân thô: sau buổi lý thuyết đầu (ngày)', hint: 'Học viên không đăng ký sân thô (nâng hạng…) được hỏi đủ 120 giờ treo giờ sau số ngày này kể từ buổi lý thuyết đầu. Mặc định 30.', min: 0, max: 180 },
+    { k: 'treoGioSauXongLyThuyetNgay', label: 'Hỏi đủ 120 giờ treo giờ: sau buổi lý thuyết cuối (ngày)', hint: '1 = ngay sáng hôm sau buổi cuối. Không cần học sân thô. Còn buổi lý thuyết sắp tới thì chưa hỏi.', min: 1, max: 60 },
+    { k: 'treoGioAfterSanThoDays', label: 'Hồ sơ KHÔNG có lịch lý thuyết trong hệ thống: hỏi treo giờ sau khi đủ sân thô (ngày)', hint: 'Chỉ dùng cho hồ sơ cũ chưa nhập lịch lý thuyết.', min: 0, max: 120 },
+    { k: 'treoGioSauLyThuyetNgay', label: 'Hồ sơ không có buổi lý thuyết trong hệ thống và không học sân thô: hỏi sau ngày bắt đầu lý thuyết (ngày)', hint: 'Chỉ dùng cho hồ sơ cũ chỉ ghi ngày bắt đầu lý thuyết. Mặc định 30.', min: 0, max: 180 },
     { k: 'remindEveryDays', label: 'Nhắc lại sau (ngày)', hint: 'Tính từ lần gửi thành công gần nhất.', min: 1, max: 60 },
     { k: 'boQuaNgay', label: 'Việc n8n báo "bỏ qua": không trả lại trong (ngày)', hint: 'Hết số ngày này, nếu học viên vẫn đúng điều kiện thì việc được tạo lại.', min: 1, max: 60 },
     { k: 'giaZbs', label: 'Đơn giá một tin ZBS (đồng) để ước tính chi phí', hint: 'Chỉ dùng để tính số tiền ở "Tình trạng tin theo ngày".', min: 0, max: 5000 },
     { k: 'maxReminders', label: 'Số lần nhắc tối đa mỗi loại tin', hint: 'Đủ số lần thì dừng nhắc loại tin đó cho học viên.', min: 1, max: 20 },
   ] },
   { title: 'Hỏi tài khoản học online treo giờ', note: 'Việc hỏi học viên đã có tài khoản trên website học TREO GIỜ do Bộ cấp chưa (khác lý thuyết online với giáo viên qua Zoom). Bật và nhập link ở khối bên dưới.', fields: [
-    { k: 'hoiTkTreoGioDays', label: 'Hỏi lần đầu sau buổi đầu của lịch lý thuyết 6 buổi (ngày)', hint: 'Mốc tính từ buổi đầu trong lịch lý thuyết 6 buổi với giáo viên; 7 = từ tuần thứ 2. Việc hỏi chỉ dành cho học viên học lý thuyết treo giờ (có mục lý thuyết online) và chưa đủ giờ. Lý thuyết 6 buổi không đổi. Sau khi mời sân thô thì hỏi tài khoản ở lượt sau.', min: 0, max: 60 },
+    { k: 'hoiTkTreoGioDays', label: 'Hỏi lần đầu sau buổi đầu của lịch lý thuyết 6 buổi (ngày)', hint: 'Mốc tính từ buổi đầu trong lịch lý thuyết 6 buổi với giáo viên; 7 = từ tuần thứ 2. Việc hỏi chỉ dành cho học viên học lý thuyết treo giờ (có mục lý thuyết online) và chưa đủ giờ. Lý thuyết 6 buổi không đổi. Cùng ngày đến hạn thì hỏi trước, mời sân thô vào ngày kế tiếp.', min: 0, max: 60 },
     { k: 'hoiLaiTkDays', label: 'Học viên trả lời "chưa có" thì hỏi lại sau (ngày)', hint: 'Tính từ lúc trả lời; không tính vào số lần nhắc tối đa và không giới hạn số lần cho tới khi có tài khoản.', min: 0, max: 30 },
   ] },
   { title: 'Nhắc buổi học', note: 'Việc nhắc trước buổi lý thuyết, sân thô, DAT (n8n tự chọn giờ gửi, ví dụ 19h).', fields: [
@@ -37,7 +38,7 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
 ];
 const FIELDS: Field[] = GROUPS.flatMap((g) => g.fields);
 const LOAI: [string, string, string][] = [
-  ['moi_ly_thuyet', 'Mời đăng ký lý thuyết', 'Học viên chưa có lịch lý thuyết.'], ['moi_san_tho', 'Mời đăng ký sân thô', 'Sau mốc ngày ở trên.'], ['moi_sa_hinh', 'Mời đăng ký sa hình', 'Mới.'], ['hoi_treo_gio', 'Hỏi đã đủ 120 giờ treo giờ chưa', 'Cả học viên không học sân thô.'], ['moi_cam_ung', 'Mời học cảm ứng sa hình', 'Mới. Dùng chung link sa hình.'], ['moi_dat', 'Mời đăng ký DAT', 'Chỉ khi đủ điều kiện mở link DAT.'],
+  ['moi_ly_thuyet', 'Mời đăng ký lý thuyết', 'Học viên chưa có lịch lý thuyết.'], ['moi_san_tho', 'Mời đăng ký sân thô', 'Sau mốc ngày ở trên.'], ['moi_sa_hinh', 'Mời đăng ký sa hình', 'Mới.'], ['hoi_treo_gio', 'Hỏi đã đủ 120 giờ treo giờ chưa', 'Khi đã học xong lý thuyết. Ưu tiên trước mời sân thô.'], ['moi_cam_ung', 'Mời học cảm ứng sa hình', 'Mới. Dùng chung link sa hình.'], ['moi_dat', 'Mời đăng ký DAT', 'Chỉ khi đủ điều kiện mở link DAT.'],
   ['bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', 'Mới.'], ['kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe sắp hết hạn', 'Mới.'], ['het_han_giay_to', 'Giấy tờ sắp hết hạn (báo nhóm)', ''], ['thong_bao', 'Tin thông báo khác (đổi lịch, học phí…)', ''],
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
@@ -60,15 +61,15 @@ const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white p
 
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
-  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); }, []);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [tuNgay, setTuNgay] = useState(''), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
     setBusy(true); setMsg(null);
-    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th, xacNhanLich: xn }) }), j = await r.json().catch(() => ({}));
+    const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th, xacNhanLich: xn, chiGuiTuNgay: tuNgay }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
   }
   if (!v) return null;
   return (
@@ -79,6 +80,7 @@ export function N8nRulesCard() {
         {([['loai', 'Loại tin và kênh gửi'], ['moc', 'Mốc nhắc việc'], ['tk', 'Tài khoản học treo giờ'], ['huy', 'Học viên tự hủy lịch']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => setSec(k)} className={`min-h-[38px] rounded-lg border px-3 text-[13px] font-bold ${sec === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>)}
       </div>
       <div role="tabpanel" hidden={sec !== 'loai'}>
+        <label className="mb-4 block rounded-lg border border-slate-200 p-3 text-[13px] font-bold text-slate-700">Chỉ gửi cho học viên nhập từ ngày<input type="date" value={tuNgay} onChange={(e) => setTuNgay(e.target.value)} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Để trống = gửi cho mọi học viên. Áp dụng cho mọi tin Zalo tự động gửi học viên (việc 8h05, nhắc buổi học, tin gửi ngay). Khi Môi trường thử đang bật thì vẫn theo danh sách hồ sơ thử; ngày này có hiệu lực khi tắt Môi trường thử. Hạng A, A1 không bao giờ gửi.</span></label>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
         <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
         <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Bật lại một loại KHÔNG gửi bù tin cũ. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>

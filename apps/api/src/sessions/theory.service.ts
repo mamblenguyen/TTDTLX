@@ -18,7 +18,8 @@ import { zaloChatLink } from '../common/zalo-queue';
 import { BranchService } from '../common/branch.service';
 import { isoWeekKey, isoWeekday } from '../common/notify-delivery';
 import { normalizeN8nRules } from '../common/n8n-jobs';
-import { TEST_ENV_KEY, normalizeTestEnv, testAllowsStudent } from '../common/test-env';
+import { TEST_ENV_KEY, normalizeTestEnv } from '../common/test-env';
+import { duocGuiZalo } from '../common/pham-vi-gui';
 import { DEFAULT_THEORY, MODE_LABEL, WEEKDAY_LABEL, THEORY_MODES, TheoryConfig, modeWithSchedule, TheoryMode, confirmState, isTheoryMode, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryLicenseOk, theoryMessage, makeConfirmToken, parseConfirmToken, verifyConfirmToken } from '../common/theory';
 import { jwtSecret } from '../auth/auth.service';
 import { SCHOOLS_KEY, normalizeSchools, treoGioLink } from '../common/schools';
@@ -31,7 +32,7 @@ const isTheorySession = (s: { type: string; classId: number | null; data: any })
 const placeOf = (m: TheoryMode, cfg: TheoryConfig) => (m === 'online' ? (cfg.online.joinUrl || 'Học online') : (cfg.offline.place || ''));
 
 /** Lịch lý thuyết hiện có của một học viên (rút gọn cho tin chào hồ sơ mới). */
-export interface LichLyThuyet { conLai: number; tiep: { ngay: string; bat_dau: string; ket_thuc: string; hinh_thuc: 'online' | 'truc_tiep'; link_hoc: string; dia_diem: string } | null }
+export interface LichLyThuyet { conLai: number; /** Ngày buổi cuối (kể cả đã qua). */ cuoi: string; tiep: { ngay: string; bat_dau: string; ket_thuc: string; hinh_thuc: 'online' | 'truc_tiep'; link_hoc: string; dia_diem: string } | null }
 
 @Injectable()
 export class TheoryService {
@@ -218,7 +219,7 @@ export class TheoryService {
     const parts = (await this.prisma.sessionParticipant.findMany({ where: { studentId: { in: studentIds }, kind: 'guest', session: { type: 'Lý thuyết', classId: null } }, select: { studentId: true, session: true } })).filter((p) => isTheorySession(p.session))
       .sort((a, b) => (dbToDate(a.session.date) + a.session.startTime).localeCompare(dbToDate(b.session.date) + b.session.startTime));
     for (const { studentId, session: s } of parts) {
-      const x = out.get(studentId) ?? { conLai: 0, tiep: null }, date = dbToDate(s.date); out.set(studentId, x);
+      const date = dbToDate(s.date), x = out.get(studentId) ?? { conLai: 0, tiep: null, cuoi: date }; out.set(studentId, x); x.cuoi = date;   // đã xếp theo ngày: dòng sau cùng là buổi cuối
       if (date < now.date || (date === now.date && toMinutes(s.endTime) <= now.minutes)) continue;
       x.conLai++;
       if (!x.tiep) { const d = dataOf(s), online = d.mode !== 'offline'; x.tiep = { ngay: date, bat_dau: s.startTime, ket_thuc: s.endTime, hinh_thuc: online ? 'online' : 'truc_tiep', link_hoc: online ? String(d.joinUrl || cfg.online.joinUrl || '') : '', dia_diem: online ? '' : (s.location || cfg.offline.place) }; }
@@ -232,7 +233,9 @@ export class TheoryService {
    */
   private async xacNhanDoiToiDuoc(studentId: number): Promise<boolean> {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
-    if (!r.loaiBat.xac_nhan_lich || !r.xacNhanLich.doi || !testAllowsStudent(normalizeTestEnv(await this.settings.get(TEST_ENV_KEY, null)), studentId)) return false;
+    if (!r.loaiBat.xac_nhan_lich || !r.xacNhanLich.doi ) return false;
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, licenseClass: true, createdAt: true } });
+    if (!st || !duocGuiZalo(st, normalizeTestEnv(await this.settings.get(TEST_ENV_KEY, null)), r.chiGuiTuNgay)) return false;
     return (r.kenhGui.xac_nhan_lich ?? 'chi_oa_bo_qua') !== 'chi_oa_bo_qua' || (await this.prisma.zaloContact.count({ where: { studentId, following: true } })) > 0;
   }
 
