@@ -13,3 +13,6 @@ export function zaloOaCau(z: ZaloOa | null | undefined): string {
   const lai = z.bo_quan_tam_luc && z.quan_tam_luc ? `, từng bỏ quan tâm ${dmyHmVN(z.bo_quan_tam_luc)}` : '';
   return `Đã quan tâm (${z.quan_tam_luc ? `từ ${dmyHmVN(z.quan_tam_luc)}` : 'chưa rõ ngày'}${lai})`;
 }
+
+/** Đăng ký xong hết (mọi buổi đều được nhận) thì trang mới tự quay về Zalo; còn buổi lỗi thì ở lại để học viên đọc lý do và chọn lại. */
+export const dangKyXongHet = (results: { ok: boolean }[] | null): boolean => !!results?.length && results.every((r) => r.ok);

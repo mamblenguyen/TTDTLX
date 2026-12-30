@@ -455,6 +455,7 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
     await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://zalo.me/3330060893425270376' });
     expect((await info(x)).zalo_oa).toBe('https://zalo.me/3330060893425270376');
     expect((await info(y)).zalo_oa).toBeNull();
+    expect([(await info(x)).zalo_oa_ve, (await info(y)).zalo_oa_ve]).toEqual(Array(2).fill('https://zalo.me/3330060893425270376'));   // đăng ký xong quay về OA: cả học viên đã quan tâm
     await admin.put('/api/practice/config').send({ tuanDat: { bat: true, soBuoi: 1, ngayMoi: [5], hienThi: 'tuan_sau', moiNgay1: true } }).expect(200);
     try {
       const i = await info(x);
@@ -462,7 +463,7 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
       expect(Object.keys(i.tuan.con)[0]).toBe(i.tuan.tu);
     } finally { await admin.put('/api/practice/config').send({ tuanDat: { bat: false } }).expect(200); }
     await admin.post('/api/notify-settings').send({ contact_zalo_oa: '' });
-    expect((await info(x)).zalo_oa).toBeNull();
+    expect((await info(x)).zalo_oa).toBeNull(); expect((await info(x)).zalo_oa_ve).toBeNull();
     await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://zalo.me/123' });
     expect((await info(x)).zalo_oa).toBe('https://zalo.me/123');
     await admin.post('/api/notify-settings').send({ contact_zalo_oa: 'https://lua-dao.example/zalo' });

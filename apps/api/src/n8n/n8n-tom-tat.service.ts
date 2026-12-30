@@ -195,7 +195,7 @@ export class N8nTomTatService {
     const r = rules.tuHuyDoi;
     return {
       ok: true, hv_id: hv, da_xac_thuc_zalo: verified, ho_ten: st.fullName, hang: st.licenseClass ?? '', khoa_hoc: course?.title ?? null, trang_thai_ho_so: st.status,
-      ngay_nhap_hoc: dbToDate(st.intakeDate) || null, phu_trach: owner ? { ten: owner.fullName, sdt: owner.phone ?? null } : null,
+      ngay_nhap_hoc: dbToDate(st.intakeDate) || null, gui_tu_ngay: rules.chiGuiTuNgay || null, phu_trach: owner ? { ten: owner.fullName, sdt: owner.phone ?? null } : null,
       hoc_phi, giai_doan, giai_doan_ten: GIAI_DOAN[giai_doan], buoc_tiep_theo, buoc_tiep_theo_ghi_chu, tien_do, con_thieu, thi, nhan_bang,
       giay_to_thieu: await this.extra.boSung(st.id).catch(() => []), kham_suc_khoe_het_han: isDate(String(d.gks_han ?? '')) ? String(d.gks_han) : null,
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },

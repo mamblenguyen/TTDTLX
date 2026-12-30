@@ -144,6 +144,16 @@ describe('3. Hạng A, A1 không vào luồng Zalo', () => {
 });
 
 describe('4. Chỉ gửi cho học viên nhập từ ngày', () => {
+  it('gui_tu_ngay trong API tóm tắt, API 1, API 6 đổi theo ô trên CMS; để trống thì null', async () => {
+    const x = (await prisma.student.create({ data: { fullName: 'HV Mốc Gửi', status: 'Đang học', licenseClass: 'B', phone: '0955888123' } })).id;
+    const ba = async () => Promise.all([`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(x)}`, '/api/n8n/viec-can-nhan', '/api/n8n/buoi-hoc'].map(async (p) => (await get(p).expect(200)).body.gui_tu_ngay));
+    try {
+      await setRules({ chiGuiTuNgay: '' }); expect(await ba()).toEqual([null, null, null]);
+      await setRules({ chiGuiTuNgay: '2026-12-01' }); expect(await ba()).toEqual(['2026-12-01', '2026-12-01', '2026-12-01']);
+      await setRules({ chiGuiTuNgay: '2026-12-15', loaiBat: { nhac_buoi_hoc: false } }); expect(await ba()).toEqual(['2026-12-15', '2026-12-15', '2026-12-15']);   // tắt nhắc buổi học vẫn có mốc
+    } finally { await setRules({ chiGuiTuNgay: '', loaiBat: { nhac_buoi_hoc: true } }); await prisma.student.delete({ where: { id: x } }); }
+  });
+
   it('API 1 bỏ hồ sơ nhập trước ngày; môi trường thử bật thì theo danh sách; ngày sai bị từ chối', async () => {
     const cu = await mkDenHan('Nhập Trước', '0955330041', { createdAt: new Date('2026-11-30T23:00:00+07:00') }), moi = await mkDenHan('Nhập Sau', '0955330042', { createdAt: new Date('2026-12-01T00:10:00+07:00') });
     expect(mine(await jobs(), cu).length).toBeGreaterThan(0);

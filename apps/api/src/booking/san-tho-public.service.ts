@@ -2,7 +2,7 @@ import { PickupRouteService } from '../sessions/pickup-route.service';
 import { publicOrigin } from '../common/tin-text';
 import { PickupKind } from '../common/pickup';
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { zaloOaFollowUrl } from '../common/zalo-oa-box';
+import { zaloOaFollowUrl, zaloOaUrl } from '../common/zalo-oa-box';
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly, Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -134,7 +134,7 @@ export class SanThoPublicService {
     if (tuan) tuan.con = tuanCon;
     // Tuần đã đủ: tiến độ khóa ghi riêng (không để "còn đăng ký thêm được N buổi" như thể chọn được ngay)
     const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('còn đăng ký thêm được', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
-    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, ...mp };
+    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, zalo_oa_ve: await zaloOaUrl(this.settings), ...mp };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */
