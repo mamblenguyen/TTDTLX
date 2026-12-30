@@ -146,6 +146,9 @@ describe('3. Hạng A, A1 không vào luồng Zalo', () => {
 describe('4. Chỉ gửi cho học viên nhập từ ngày', () => {
   it('gui_tu_ngay trong API tóm tắt, API 1, API 6 đổi theo ô trên CMS; để trống thì null', async () => {
     const x = (await prisma.student.create({ data: { fullName: 'HV Mốc Gửi', status: 'Đang học', licenseClass: 'B', phone: '0955888123' } })).id;
+    // hồ sơ tạo 01/12 lúc 00:30 giờ VN (vẫn là 30/11 giờ quốc tế); ngày nhập học ghi khác không ảnh hưởng
+    await prisma.student.update({ where: { id: x }, data: { createdAt: new Date('2026-11-30T17:30:00Z'), intakeDate: dateToDb('2026-10-05') } });
+    expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(x)}`).expect(200)).body).toMatchObject({ ngay_tao_ho_so: '2026-12-01', ngay_nhap_hoc: '2026-10-05' });
     const ba = async () => Promise.all([`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(x)}`, '/api/n8n/viec-can-nhan', '/api/n8n/buoi-hoc'].map(async (p) => (await get(p).expect(200)).body.gui_tu_ngay));
     try {
       await setRules({ chiGuiTuNgay: '' }); expect(await ba()).toEqual([null, null, null]);
