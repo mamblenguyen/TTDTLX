@@ -197,7 +197,7 @@ describe('Z1–Z3: Zalo ID của hồ sơ đã xóa / lưu trữ', () => {
     await admin.post(`/api/students/${a}/delete`).send({ confirm: '1' }).expect(201);
     expect((await prisma.zaloContact.findUniqueOrThrow({ where: { userId: z } })).studentId).toBe(0);
     const b = await mkHv('HV Tạo Lại', '0911000021');
-    expect((await zid({ hv_id: hv(b), zalo_id: z }).expect(200)).body).toEqual({ ok: true, hv_id: hv(b) });
+    expect((await zid({ hv_id: hv(b), zalo_id: z }).expect(200)).body).toEqual({ ok: true, hv_id: hv(b), quan_tam_oa: true });
   });
   it('Z3: Zalo ID còn dính hồ sơ đã xóa (dữ liệu cũ) → chuyển được, có ghi nhật ký', async () => {
     const z = '4203173465690500022'; await prisma.zaloContact.create({ data: { userId: z, studentId: 987654, following: true } });

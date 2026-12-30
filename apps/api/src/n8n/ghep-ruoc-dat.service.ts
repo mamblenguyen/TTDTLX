@@ -308,7 +308,7 @@ export class GhepRuocDatService {
     const r = await this.prisma.datRide.findUnique({ where: { id: rideId }, include: { student: { select: { id: true, fullName: true, phone: true } } } });
     if (!r) return;
     const hv = hvIdOf(r.studentId);
-    if (!testAllowsHv(await this.testEnv.get(), hv)) return;
+    if (!(await this.testEnv.duocGuiMot(r.studentId))) return;
     const o: any = await this.rideOut(rideId), zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: r.studentId, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });
     const suffix = Date.now().toString(36).slice(-5), maViec = `${GHEP_RUOC_JOB}:${hv}:${rideCode(rideId).replace('-', '')}-${hanhDong}-${suffix}`;
     const payload = { request_id: `gr-${hanhDong}-${hv}-${rideId}-${suffix}`, ma_viec: maViec, loai: GHEP_RUOC_JOB, kieu: 'ghep_ruoc_dat', hanh_dong: hanhDong, nguon, kenh_gui: rules.kenhGui[GHEP_RUOC_JOB] ?? 'chi_oa', ma_ghep: rideCode(rideId), hv_id: hv, ho_ten: r.student.fullName, zalo_id: zalo?.userId ?? '', sdt: r.student.phone ?? '',
@@ -328,7 +328,7 @@ export class GhepRuocDatService {
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null));
     if (!rules.loaiBat[GHEP_RUOC_JOB]) return;
     const sid = e.info?.studentId ?? e.hoi?.studentId ?? 0, hv = hvIdOf(sid);
-    if (!sid || !testAllowsHv(await this.testEnv.get(), hv)) return;
+    if (!sid || !(await this.testEnv.duocGuiMot(sid))) return;
     const st = await this.prisma.student.findUnique({ where: { id: sid }, select: { fullName: true, phone: true } });
     if (!st) return;
     const zalo = await this.prisma.zaloContact.findFirst({ where: { studentId: sid, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { userId: true } });

@@ -102,6 +102,10 @@ export const N8N_RULES = {
   noticeMaxAgeHours: 36,
   /** Hỏi đủ 120 giờ treo giờ khi học viên KHÔNG học sân thô: sau buổi lý thuyết đầu bấy nhiêu ngày. */
   treoGioSauLyThuyetNgay: 30,
+  /** Hỏi đủ 120 giờ treo giờ: sau buổi lý thuyết CUỐI bấy nhiêu ngày (1 = ngay sáng hôm sau). Áp cho mọi học viên có lịch lý thuyết trong hệ thống. */
+  treoGioSauXongLyThuyetNgay: 1,
+  /** Chỉ gửi việc / tin Zalo cho học viên nhập từ ngày này (YYYY-MM-DD); trống = mọi học viên. Khi môi trường thử đang bật thì theo danh sách hồ sơ thử. */
+  chiGuiTuNgay: '',
   /** Việc `bo_qua` (n8n báo không gửi): không trả lại trong bấy nhiêu ngày. */
   boQuaNgay: 7,
   /** Đơn giá một tin ZBS (đồng) để CMS ước tính chi phí. */
@@ -130,6 +134,7 @@ export const N8N_RULES = {
 
 export type N8nRules = typeof N8N_RULES;
 const clampInt = (v: unknown, def: number, min: number, max: number) => { const n = Math.trunc(Number(v)); return Number.isFinite(n) && String(v ?? '').trim() !== '' && n >= min && n <= max ? n : def; };
+export const ngayHopLe = (v: unknown): string => { const s = String(v ?? '').trim(); return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s ? s : ''; };
 /** Chuẩn hóa mốc nhắc lưu ở CMS; giá trị thiếu/sai quay về mặc định. */
 export function normalizeN8nRules(raw: unknown): N8nRules {
   const r: any = raw && typeof raw === 'object' ? raw : {}, d = N8N_RULES;
@@ -137,6 +142,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
     remindEveryDays: clampInt(r.remindEveryDays, d.remindEveryDays, 1, 60), sanThoAfterTheoryDays: clampInt(r.sanThoAfterTheoryDays, d.sanThoAfterTheoryDays, 0, 120),
     treoGioAfterSanThoDays: clampInt(r.treoGioAfterSanThoDays, d.treoGioAfterSanThoDays, 0, 120), maxReminders: clampInt(r.maxReminders, d.maxReminders, 1, 20), docWarnDays: clampInt(r.docWarnDays, d.docWarnDays, 1, 180), noticeMaxAgeHours: clampInt(r.noticeMaxAgeHours, d.noticeMaxAgeHours, 1, 168),
     hoiTkTreoGioDays: clampInt(r.hoiTkTreoGioDays, d.hoiTkTreoGioDays, 0, 60), hoiLaiTkDays: clampInt(r.hoiLaiTkDays, d.hoiLaiTkDays, 0, 30),
+    treoGioSauXongLyThuyetNgay: clampInt(r.treoGioSauXongLyThuyetNgay, d.treoGioSauXongLyThuyetNgay, 1, 60), chiGuiTuNgay: ngayHopLe(r.chiGuiTuNgay),
     treoGioSauLyThuyetNgay: clampInt(r.treoGioSauLyThuyetNgay, d.treoGioSauLyThuyetNgay, 0, 180), loaiBat: normalizeLoaiBat(r.loaiBat),
     boQuaNgay: clampInt(r.boQuaNgay, d.boQuaNgay, 1, 60), giaZbs: clampInt(r.giaZbs, d.giaZbs, 0, 5000), kenhGui: normalizeKenhGui(r.kenhGui), tuHuyDoi: normalizeTuHuyDoi(r.tuHuyDoi), xacNhanLich: normalizeXacNhanLich(r.xacNhanLich), guiThuWebhook: String(r.guiThuWebhook ?? '').trim().slice(0, 300), guiNhanhWebhook: String(r.guiNhanhWebhook ?? '').trim().slice(0, 300), giaZbsLoai: normalizeGiaZbsLoai(r.giaZbsLoai),
     batTu: Object.fromEntries(Object.entries(r.batTu && typeof r.batTu === 'object' ? r.batTu : {}).filter(([k, v]) => k in LOAI_BAT_DEFAULT && Number.isFinite(Date.parse(String(v)))).map(([k, v]) => [k, String(v)])) as Record<string, string>,
@@ -202,6 +208,8 @@ export interface StudentFacts {
   /** Đã chọn hình thức nhưng đang chờ văn phòng duyệt. */
   hasChoice: boolean;
   theoryStart: string | null;
+  /** Ngày buổi lý thuyết CUỐI trong hệ thống (kể cả sắp tới); trống = hệ thống không có lịch lý thuyết của học viên. */
+  theoryLast?: string | null;
   sanTho: { open: boolean; daHoc: number; daXep: number; can: number } | null;
   sanThoDone: boolean;
   sanThoDoneDate: string | null;
@@ -232,7 +240,7 @@ export interface StudentFacts {
   tkChuaCo?: boolean;
 }
 /** Lý do n8n được báo khi bỏ qua một việc (API 2, `trang_thai: "bo_qua"`). */
-export const BO_QUA_LY_DO: Record<string, string> = { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo', zbs_loi: 'Gửi ZBS lỗi' };
+export const BO_QUA_LY_DO: Record<string, string> = { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo', zbs_loi: 'Gửi ZBS lỗi', hang_A_khong_gui: 'Hạng A, A1 không gửi' };
 export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk: string }>>;
 
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
@@ -246,7 +254,8 @@ export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N
 
 /**
  * Việc nhắn học viên hôm nay: TỐI ĐA MỘT việc mỗi học viên mỗi ngày, theo thứ tự ưu tiên:
- * bổ sung hồ sơ > giấy khám sắp hết hạn > mời lý thuyết > mời sân thô > mời sa hình > hỏi tài khoản treo giờ > hỏi đủ 120 giờ > mời cảm ứng > mời DAT.
+ * bổ sung hồ sơ > giấy khám sắp hết hạn > mời lý thuyết > hỏi tài khoản treo giờ > hỏi đủ 120 giờ > mời sân thô > mời sa hình > mời cảm ứng > mời DAT.
+ * Treo giờ đứng trước sân thô vì là điều kiện mở DAT; mỗi loại cách nhau remindEveryDays ngày nên mời sân thô vẫn vào các ngày kế tiếp.
  * `bat`: công tắc từng loại (loại đang tắt bị bỏ qua để không che việc kế tiếp). Việc báo tin (thi, bằng) và tin thông báo không tính vào giới hạn này.
  */
 export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, rules: N8nRules = N8N_RULES, bat: (kind: string) => boolean = () => true): { loai: StudentJobKind | typeof TK_JOB; lan: number } | null {
@@ -257,18 +266,23 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
   if (bat('bo_sung_ho_so') && f.boSung?.length) { const j = ask('bo_sung_ho_so'); if (j) return j; }
   if (bat('kham_suc_khoe_het_han') && f.khamHan) { const j = ask('kham_suc_khoe_het_han'); if (j) return j; }
   if (bat('moi_ly_thuyet') && f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) { const j = ask('moi_ly_thuyet'); if (j) return j; }
+  if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };
+  if (bat('hoi_treo_gio') && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo && denLucHoiTreoGio(f, today, rules)) { const j = ask('hoi_treo_gio'); if (j) return j; }
   if (bat('moi_san_tho') && f.hasTheory && f.theoryStart && (f.sanThoTu ? today >= f.sanThoTu : daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays) && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) { const j = ask('moi_san_tho'); if (j) return j; }
   if (bat('moi_sa_hinh') && !f.sanThoChuaXong && f.saHinh && f.saHinh.open && f.saHinh.daHoc + f.saHinh.daXep < f.saHinh.can) { /* sa hình chỉ mời khi đã xong sân thô */ const j = ask('moi_sa_hinh'); if (j) return j; }
-  if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };   // sau mời sân thô và sa hình: cùng ngày thì các việc đó trước, hỏi tài khoản vào lượt sau
-  if (bat('hoi_treo_gio') && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo) {
-    const afterSanTho = f.sanThoDone && f.sanThoDoneDate && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays;
-    // Không học sân thô: tính từ buổi lý thuyết đầu (nếu không thì học viên không bao giờ được hỏi)
-    const noSanTho = f.sanThoRegistered === false && !!f.theoryStart && daysBetween(f.theoryStart, today) >= rules.treoGioSauLyThuyetNgay;
-    if (afterSanTho || noSanTho) { const j = ask('hoi_treo_gio'); if (j) return j; }
-  }
   if (bat('moi_cam_ung') && !f.sanThoChuaXong && f.camUng && f.camUng.open && f.camUng.gioDaHoc < f.camUng.gioCan) { const j = ask('moi_cam_ung'); if (j) return j; }
   if (bat('moi_dat') && f.treoGioDone === true && f.dat?.open) { const j = ask('moi_dat'); if (j) return j; }
   return null;
+}
+
+/**
+ * Đến lúc hỏi "đã đủ 120 giờ treo giờ chưa": có lịch lý thuyết trong hệ thống thì hỏi khi học XONG buổi cuối (không cần học sân thô; còn buổi sắp tới thì chưa hỏi).
+ * Không có lịch lý thuyết (hồ sơ cũ): sau khi đủ sân thô, hoặc không học sân thô thì tính từ buổi lý thuyết đầu.
+ */
+export function denLucHoiTreoGio(f: Pick<StudentFacts, 'theoryStart' | 'theoryLast' | 'sanThoDone' | 'sanThoDoneDate' | 'sanThoRegistered'>, today: string, rules: N8nRules): boolean {
+  if (f.theoryLast) return daysBetween(f.theoryLast, today) >= rules.treoGioSauXongLyThuyetNgay;
+  if (f.sanThoDone && f.sanThoDoneDate && daysBetween(f.sanThoDoneDate, today) >= rules.treoGioAfterSanThoDays) return true;
+  return f.sanThoRegistered === false && !!f.theoryStart && daysBetween(f.theoryStart, today) >= rules.treoGioSauLyThuyetNgay;
 }
 
 /** Thông tin để xét việc hỏi tài khoản treo giờ của một học viên. */
