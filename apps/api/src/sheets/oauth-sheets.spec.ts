@@ -21,6 +21,7 @@ describe('OAuth2 ghi Google Sheet', () => {
         if (String(req.url).includes(':batchUpdate')) return send(200, {});
         if (String(req.url).startsWith('/sheets/')) {
           if (sheetsStatus !== 200) return send(sheetsStatus, { error: { message: 'x' } });
+          if (String(req.url).includes('gridProperties')) return send(200, { sheets: [{ properties: { sheetId: 1, gridProperties: { columnCount: 5 } } }, { properties: { sheetId: 777, gridProperties: { columnCount: 47 } } }] });
           if (String(req.url).includes('/values/')) return send(200, { values: [['', 'Buổi', 'Thầy A', '', ''], ['', 'Sáng', 'x'], [], []] });
           return send(200, { sheets: [{ properties: { sheetId: 777, title: 'LLV T12.26' }, merges: [{ startRowIndex: 1, startColumnIndex: 2, endRowIndex: 3, endColumnIndex: 4 }] }] });
         }
@@ -33,6 +34,13 @@ describe('OAuth2 ghi Google Sheet', () => {
   });
   afterAll(async () => { process.env = saveEnv; await new Promise<void>((r) => srv.close(() => r())); });
   beforeEach(() => { seen = []; sheetsStatus = 200; tokenReply = () => ({ status: 200, body: { access_token: 'at-1', expires_in: 3600 } }); });
+
+  it('thêm cột vào cuối tab khi thiếu, đủ rồi thì thôi', async () => {
+    const c = new OAuthSheetsClient(), tab = { title: 'CÁC HẠNG', sheetId: 777, merges: [] }; c.setOAuth(APP, { refreshToken: 'rt', email: '' });
+    await c.ensureColumns('id', tab, 47); expect(seen.some((x) => x.path.includes(':batchUpdate'))).toBe(false);
+    await c.ensureColumns('id', tab, 48);
+    expect(seen.find((x) => x.path.includes(':batchUpdate'))?.json).toEqual({ requests: [{ appendDimension: { sheetId: 777, dimension: 'COLUMNS', length: 1 } }] });
+  });
 
   it('địa chỉ quay lại lấy từ WEB_ORIGIN (phần đầu), bỏ dấu / cuối; thiếu hoặc sai thì rỗng', () => {
     expect(oauthRedirectUri('https://lich.example.com')).toBe(RURI); expect(oauthRedirectUri('https://lich.example.com/, http://localhost:3000')).toBe(RURI);

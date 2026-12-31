@@ -10,8 +10,8 @@ import { AuthUser } from '../auth/access';
 import { dbToDate, nowVN } from '../common/time';
 import { KHONG_HANG_A } from '../common/pham-vi-gui';
 import { parseHvId } from '../common/n8n-api';
-import { normName } from '../common/sheet-plan';
-import { CompareFacts, DiffField, MauO, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, num, phoneKey, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
+import { INACTIVE_STATUSES } from '../common/constants';
+import { CompareFacts, DiffField, MauO, compareProfile, diffLabel, sheetDay, DEFAULT_COLUMNS, PROFILE_COLUMNS, ProfileEdit, ProfileFacts, matchRows, num, tuitionCells, planDone, planProfile, profileLayout, statusText } from '../common/profile-sheet';
 import { onProfileKick } from '../common/sheet-kick';
 import { SheetSyncService } from './sheet-sync.service';
 
@@ -22,6 +22,8 @@ const DEFAULTS: Cfg = { spreadsheetId: '', tab: 'CÁC HẠNG', doneTab: 'ĐỦ D
 const STATUS_KEY = 'profile_sheet_status';
 const SYSTEM: AuthUser = { accountId: 0, role: 'admin', entityId: 0, name: 'Hệ thống (tự ghi sheet hồ sơ)', username: 'sheet-ho-so', superAdmin: false, modulePermissions: null };
 const LAST_COL = 'BZ';
+/** Không tự thêm dòng: hồ sơ đang ngưng (bảo lưu, nghỉ, lưu trữ) hoặc đã học xong. */
+const KHONG_THEM = [...INACTIVE_STATUSES, 'Đã thi đạt', 'Đã cấp GPLX'];
 
 /** Ghi một chiều sang sheet "DANH SÁCH HỒ SƠ": bấm tay (xem trước rồi ghi), hoặc bật "tự ghi" để chạy khi lịch đổi và mỗi 2 phút. */
 @Injectable()
@@ -73,7 +75,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     return cfg;
   }
 
-  private async factsOf(ids: number[]): Promise<ProfileFacts[]> {
+  private async factsOf(ids: number[], them: Set<number>): Promise<ProfileFacts[]> {
     const students = await this.prisma.student.findMany({ where: { id: { in: ids } }, include: { course: { select: { title: true } }, class: { select: { name: true } } } as any }) as any[];
     const out: ProfileFacts[] = [];
     for (const st of students) {
@@ -99,10 +101,9 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
       const theory = (st.data as any)?.theory?.mode, mode = theory === 'online' ? 'Online' : theory === 'offline' ? 'Trực tiếp' : '';
       const pays = await this.prisma.payment.findMany({ where: { studentId: st.id }, select: { receiptCode: true, amount: true, paidDate: true, data: true }, orderBy: { id: 'asc' } });
       const hp = tuitionCells(pays.map((p) => ({ code: p.receiptCode, amount: Number(p.amount), date: dbToDate(p.paidDate), note: String((p.data as any)?.note ?? ''), original: String((p.data as any)?.original_receipt ?? '') })), (st.data as any)?.openingPaid, (st.data as any)?.paidLegacy);
-      const paidBefore = Number((st.data as any)?.openingPaid) > 0 || Number((st.data as any)?.paidLegacy) > 0;
       const khoa = st.class?.name ?? (st.licenseClass === 'B' && gear ? (gear === 'auto' ? 'Bstd' : 'Bss') : st.licenseClass ?? '');
       const ltDates = [...new Set(lt)], status = statusText({ lt: ltDates, hasMode: !!mode, done: ok }, nowVN().date);
-      out.push({ id: st.id, ltAt: String((st.data as any)?.theory?.enrolledAt ?? ''), status, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: st.status === 'Đang học' && (rows.length > 0 || pays.length > 0 || paidBefore), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
+      out.push({ id: st.id, ltAt: String((st.data as any)?.theory?.enrolledAt ?? ''), status, dob: st.dob ? dbToDate(st.dob) : '', cccd: st.cccd ?? '', khoa, addable: them.has(st.id), name: st.fullName, phone: st.phone ?? '', hp, hang, mode, lt: [...new Set(lt)], san: [...new Set(san)], dat,
         summary: dat.length ? `${num(hours)} / ${num(night?.value ?? 0)} / ${num(auto?.value ?? 0)}` : '',
         done: ok ? { course: khoa, hang, km, hours, night: night?.value ?? 0, date: dat.length ? dat[dat.length - 1].date : '' } : null });
     }
@@ -116,29 +117,18 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const read = async (tab: string) => { try { return await client.values(cfg.spreadsheetId, tab, LAST_COL); } catch (e: any) { throw new BadRequestException(`Không đọc được tab "${tab}": ${String(e?.message ?? e)}`); } };
     const grid = await read(cfg.tab), lay = profileLayout(grid);
     if (typeof lay === 'string') throw new BadRequestException(lay);
-    // chỉ tính số liệu cho học viên có dòng trên sheet (khớp mã hoặc số điện thoại + tên)
-    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' }, ...KHONG_HANG_A }, select: { id: true, fullName: true, phone: true, status: true, data: true } });   // hạng A, A1 không ghi lên sheet
-    const keys = new Set<string>(), codes = new Set<number>();
-    for (let r = lay.data; r < grid.length; r++) {
-      keys.add(`${phoneKey(String(grid[r]?.[lay.phone] ?? ''))}|${normName(String(grid[r]?.[lay.name] ?? ''))}`);
-      if (lay.code >= 0) { const id = parseHvId(String(grid[r]?.[lay.code] ?? '').trim()); if (id) codes.add(id); }
+    const all = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' }, ...KHONG_HANG_A }, select: { id: true, fullName: true, phone: true, dob: true, cccd: true, licenseClass: true, status: true, data: true } });   // hạng A, A1 không ghi lên sheet
+    const people = all.map((s) => ({ id: s.id, name: s.fullName, phone: s.phone ?? '', dob: s.dob ? dbToDate(s.dob) : '', cccd: s.cccd ?? '' }));
+    const prev = ((await this.settings.get<Record<string, Record<string, string>>>(STATE_KEY, null)) ?? {}) as Record<string, Record<string, string>>, mine = prev[cfg.spreadsheetId] ?? {};
+    // chỉ tính số liệu cho người đã có dòng trên sheet và (khi bật tự thêm dòng) mọi hồ sơ còn hoạt động mà sheet chưa có, kể cả chưa có SĐT, chưa có lịch
+    const onSheet = new Set(matchRows(grid, lay, people, mine).rows.values()), them = new Set<number>(), thieuHang: string[] = [];
+    if (cfg.columns.includes('row')) for (const s of all) {
+      if (onSheet.has(s.id) || mine[`${s.id}|row`] || KHONG_THEM.includes(s.status) || (s.data as any)?.hoSoThu === true) continue;
+      if (String(s.licenseClass ?? '').trim()) them.add(s.id); else thieuHang.push(s.fullName);   // chưa ghi hạng: có thể là A, A1
     }
-    const prev = ((await this.settings.get<Record<string, Record<string, string>>>(STATE_KEY, null)) ?? {}) as Record<string, Record<string, string>>;
-    // chỉ tính số liệu cho người đã có dòng trên sheet và (khi bật tự thêm dòng) người đang học có lịch/đã đóng tiền mà sheet chưa có
-    const onSheet = (s: { id: number; fullName: string; phone: string | null }) => codes.has(s.id) || keys.has(`${phoneKey(s.phone ?? '')}|${normName(s.fullName)}`);
-    const wanted = new Set(all.filter(onSheet).map((s) => s.id));
-    if (cfg.columns.includes('row')) {
-      const fresh = all.filter((s) => s.status === 'Đang học' && !onSheet(s) && !(prev[cfg.spreadsheetId] ?? {})[`${s.id}|row`]), ids = fresh.map((s) => s.id);
-      const active = new Set<number>([
-        ...(await this.prisma.sessionParticipant.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId),
-        ...(await this.prisma.session.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId!),
-        ...(await this.prisma.payment.findMany({ where: { studentId: { in: ids } }, select: { studentId: true }, distinct: ['studentId'] })).map((x) => x.studentId),
-      ]);
-      const before = (s: any) => Number(s.data?.openingPaid) > 0 || Number(s.data?.paidLegacy) > 0;
-      for (const x of fresh) if (active.has(x.id) || before(x)) wanted.add(x.id);
-    }
-    const facts = await this.factsOf([...wanted]);
-    const plan = planProfile(grid, lay, facts, prev[cfg.spreadsheetId] ?? {}, cfg.columns);
+    const facts = await this.factsOf([...onSheet, ...them], them);
+    const plan = planProfile(grid, lay, facts, mine, cfg.columns, people);
+    for (const n of thieuHang) plan.issues.push(`${n}: hồ sơ chưa ghi hạng nên chưa tự thêm vào sheet.`);
     const matched = new Set(plan.ids);
     const done = cfg.columns.includes('done') ? planDone(await read(cfg.doneTab), facts.filter((f) => matched.has(f.id))) : { edits: [] as ProfileEdit[], issue: '' };
     if (done.issue) plan.issues.push(done.issue);
@@ -159,8 +149,8 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const client = await this.sync.directClient();
     let grid: string[][]; try { grid = await client.values(cfg.spreadsheetId, cfg.tab, LAST_COL); } catch (e: any) { throw new BadRequestException(`Không đọc được tab "${cfg.tab}": ${String(e?.message ?? e)}`); }
     const lay = profileLayout(grid); if (typeof lay === 'string') throw new BadRequestException(lay);
-    const rows = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, province: true, data: true } });
-    const facts: CompareFacts[] = rows.map((s) => { const d: any = s.data ?? {}, m = d.theory?.mode; return { id: s.id, name: s.fullName, phone: s.phone ?? '', province: s.province ?? '', treoStart: String(d.treoGioBatDau ?? ''), mode: m === 'online' || m === 'offline' ? m : '' }; });
+    const rows = await this.prisma.student.findMany({ where: { status: { not: 'Lưu trữ' } }, select: { id: true, fullName: true, phone: true, province: true, dob: true, cccd: true, data: true } });
+    const facts: CompareFacts[] = rows.map((s) => { const d: any = s.data ?? {}, m = d.theory?.mode; return { id: s.id, name: s.fullName, phone: s.phone ?? '', dob: s.dob ? dbToDate(s.dob) : '', cccd: s.cccd ?? '', province: s.province ?? '', treoStart: String(d.treoGioBatDau ?? ''), mode: m === 'online' || m === 'offline' ? m : '' }; });
     // Hình thức lý thuyết nhân viên chỉ tô màu ô LT B1: đọc thêm màu (chỉ đọc). Lỗi thì vẫn so sánh các mục khác.
     let mau: MauO[] | undefined;
     if (lay.lt.length && client.colors) { try { mau = await client.colors(cfg.spreadsheetId, cfg.tab, lay.lt[0]); } catch (e: any) { this.log.warn(`Không đọc được màu ô LT B1: ${String(e?.message ?? e).slice(0, 200)}`); } }
@@ -186,6 +176,7 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
 
   private async apply(u: AuthUser, x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<number> {
     const put = async (tab: string, edits: ProfileEdit[]) => { if (edits.length) await x.client.write(x.cfg.spreadsheetId, tab, edits.map(({ row, col, value }) => ({ row, col, value }))); };
+    await this.moCotMa(x);
     await put(x.cfg.tab, x.plan.edits);
     const formatted = await this.formatNewRows(x);
     if (x.plan.edits.length || formatted) await this.settings.set(u, STATE_KEY, { ...x.prev, [x.cfg.spreadsheetId]: x.plan.state });
@@ -193,6 +184,20 @@ export class ProfileSheetService implements OnApplicationBootstrap, OnApplicatio
     const n = x.plan.edits.length + x.done.edits.length;
     if (n) await this.audit.log(u, 'update', 'sheet-ho-so', 0, `Ghi ${n} ô sang sheet danh sách hồ sơ`);
     return n;
+  }
+
+  /** Cột MÃ HV nằm ngoài lưới của tab thì thêm cột trước khi ghi. Không thêm được (tab bị khóa…) thì bỏ phần mã, các ô khác vẫn ghi bình thường. */
+  private async moCotMa(x: Awaited<ReturnType<ProfileSheetService['build']>>): Promise<void> {
+    const c = x.plan.newCol; if (c === undefined || !x.client.ensureColumns) return;
+    try {
+      const tab = (await x.client.tabs(x.cfg.spreadsheetId)).find((t) => t.title === x.cfg.tab);
+      if (!tab) throw new Error('không thấy tab');
+      await x.client.ensureColumns(x.cfg.spreadsheetId, tab, c + 1);
+    } catch (e: any) {
+      this.log.warn(`Chưa tạo được cột MÃ HV: ${String(e?.message ?? e).slice(0, 200)}`);
+      x.plan.edits = x.plan.edits.filter((y) => y.col !== c); for (const k of Object.keys(x.plan.state)) if (k.endsWith('|ma')) delete x.plan.state[k];
+      x.plan.issues.push('Chưa tạo được cột MÃ HV trên sheet (kiểm tra quyền sửa cột của tab).');
+    }
   }
 
   /** Dòng hệ thống tự thêm mà chưa định dạng: chép định dạng của dòng học viên đầu tiên (kể cả dòng thêm từ trước). Lỗi định dạng không làm hỏng việc ghi dữ liệu. */

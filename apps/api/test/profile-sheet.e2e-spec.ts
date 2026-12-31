@@ -78,18 +78,21 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       const hpv = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field === 'HP L1');
       expect(hpv.map((x: any) => x.value)).toEqual([`2tr6 (${Number(d(0).slice(8))}/${Number(d(0).slice(5, 7))})`]);
       grids['CÁC HẠNG'][0].pop(); grids['CÁC HẠNG'][1].pop();
-      // tự thêm dòng: học viên đang học có lịch mà sheet chưa có được thêm xuống cuối; chưa có lịch thì không
+      // tự thêm dòng: mọi hồ sơ còn hoạt động mà sheet chưa có được thêm xuống cuối, kể cả chưa có lịch, chưa có SĐT; trừ hạng A/A1, hồ sơ thử, nghỉ, chưa ghi hạng
       const moi = await prisma.student.create({ data: { fullName: 'Mới Thêm Test', phone: '0352000010', status: 'Đang học', licenseClass: 'B' } });
-      await prisma.student.create({ data: { fullName: 'Chưa Lịch Test', phone: '0352000011', status: 'Đang học', licenseClass: 'B' } });
+      await prisma.student.create({ data: { fullName: 'Mới Tiếp Nhận Test', status: 'Mới tiếp nhận', licenseClass: 'D2', dob: dateToDb('2001-03-12') } });
+      for (const [fullName, o] of [['Hạng A Test', { licenseClass: 'A' }], ['Hạng A1 Test', { licenseClass: 'A1' }], ['Hồ Sơ Thử Test', { data: { hoSoThu: true } }], ['Đã Nghỉ Test', { status: 'Nghỉ' }], ['Lưu Trữ Test', { status: 'Lưu trữ' }], ['Không Hạng Test', { licenseClass: null }]] as [string, any][])
+        await prisma.student.create({ data: { fullName, status: 'Đang học', licenseClass: 'B', ...o } });
       await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: moi.id, date: dateToDb(d(9)), startTime: '07:30', endTime: '11:00' } });
       await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, columns: ['row', 'san'] }).expect(200);
-      const add = (await admin.post('/api/profile-sheet/preview').expect(201)).body.edits.filter((x: any) => x.field.startsWith('Dòng mới'));
-      expect(new Set(add.map((x: any) => x.student))).toEqual(new Set(['Mới Thêm Test'])); expect(add.map((x: any) => x.value)).toContain('0352000010');
+      const pvw = (await admin.post('/api/profile-sheet/preview').expect(201)).body, add = pvw.edits.filter((x: any) => x.field.startsWith('Dòng mới'));
+      expect(pvw.issues.join()).toContain('Không Hạng Test: hồ sơ chưa ghi hạng');
+      expect(new Set(add.map((x: any) => x.student))).toEqual(new Set(['Mới Thêm Test', 'Mới Tiếp Nhận Test'])); expect(add.map((x: any) => x.value)).toContain('0352000010');
       // dòng tự thêm được chép định dạng của dòng học viên đầu tiên, đúng một lần
       const formatted: number[][] = []; fake.tabs = async () => [{ title: 'CÁC HẠNG', sheetId: 0, merges: [] }]; fake.formatRows = async (_i, _t, template, rows) => { formatted.push([template, ...rows]); };
       const rev = (await admin.post('/api/profile-sheet/preview').expect(201)).body.revision;
       await admin.post('/api/profile-sheet/write').send({ revision: rev }).expect(201);
-      expect(formatted).toHaveLength(1); expect(formatted[0][0]).toBe(2); expect(formatted[0].length).toBe(2);
+      expect(formatted).toHaveLength(1); expect(formatted[0][0]).toBe(2); expect(formatted[0].length).toBe(3);
       await app.get(ProfileSheetService).runAuto(); expect(formatted).toHaveLength(1);   // chạy lại không định dạng lần nữa
       // tự ghi: tắt thì không làm gì; bật thì ghi ngay không cần duyệt, vẫn không đụng ô người khác nhập
       const auto = app.get(ProfileSheetService);
@@ -102,16 +105,26 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       let again = await auto.runAuto(); for (let i = 0; i < 50 && !again; i++) { await new Promise((r) => setTimeout(r, 100)); again = await auto.runAuto(); }   // lần ghi trước có thể chưa kết thúc hẳn
       expect(again).toMatchObject({ ok: true, written: 0 });
       expect((await admin.get('/api/profile-sheet').expect(200)).body.last).toMatchObject({ ok: true });
-      // lưu hồ sơ học viên (thêm số điện thoại) cũng kích hoạt ghi ngay, không đợi lần quét 2 phút
+      // hồ sơ mới chưa có SĐT: có dòng ngay; thêm SĐT thì điền vào đúng dòng đó, không thêm dòng; không đợi lần quét 2 phút
       onProfileKick(() => auto.kick());   // môi trường test không tự đăng ký như khi chạy thật
-      const sau = await prisma.student.create({ data: { fullName: 'Thêm SĐT Sau Test', status: 'Đang học', licenseClass: 'B' } });
-      await prisma.payment.create({ data: { receiptCode: 'PT-SDT-1', studentId: sau.id, amount: 1000000, paidDate: dateToDb(d(0)) } });
-      await new Promise((r) => setTimeout(r, 1200));
-      const hasRow = () => grids['CÁC HẠNG'].some((r) => r[1] === 'Thêm SĐT Sau Test');
-      expect(hasRow()).toBe(false);   // chưa có SĐT nên chưa thêm
-      await app.get(PrismaService).student.update({ where: { id: sau.id }, data: { phone: '0352000077' } });   // qua PrismaService của ứng dụng (có bộ kích hoạt)
-      for (let i = 0; i < 60 && !hasRow(); i++) await new Promise((r) => setTimeout(r, 100));
-      expect(hasRow()).toBe(true);
+      grids['CÁC HẠNG'][0].push('HỆ THỐNG'); grids['CÁC HẠNG'][1].push('MÃ LINK');   // như sheet thật: có nhóm HỆ THỐNG, chưa có cột mã
+      const cot: number[] = []; fake.ensureColumns = async (_i, _t, n) => { cot.push(n); };
+      const app$ = app.get(PrismaService), dongCua = (ten: string) => grids['CÁC HẠNG'].filter((r) => r?.[1] === ten);
+      const doi = async (ok: () => boolean) => { for (let i = 0; i < 80 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); };
+      const sau = await app$.student.create({ data: { fullName: 'Thêm SĐT Sau Test', status: 'Mới tiếp nhận', licenseClass: 'B' } });   // qua PrismaService của ứng dụng (có bộ kích hoạt)
+      const ma = grids['CÁC HẠNG'][0].length, tim = () => dongCua('Thêm SĐT Sau Test');
+      await doi(() => tim().length > 0); expect(tim()).toHaveLength(1); expect(tim()[0][2] ?? '').toBe('');
+      expect(cot).toContain(ma + 1); expect(grids['CÁC HẠNG'][1][ma]).toBe('MÃ HV'); expect(tim()[0][ma]).toBe(sau.id.toString(36)); expect(grids['CÁC HẠNG'][2][ma]).toBe(st.id.toString(36));
+      await app$.student.update({ where: { id: sau.id }, data: { phone: '0352000077' } });
+      await doi(() => tim()[0][2] === '0352000077'); expect(tim()).toHaveLength(1); expect(tim()[0][2]).toBe('0352000077');
+      expect(grids['CÁC HẠNG'].some((r) => /Hạng A|Thử Test|Nghỉ Test|Lưu Trữ/.test(r?.[1] ?? ''))).toBe(false);
+      // tab không cho thêm cột: các ô khác vẫn ghi, có báo
+      grids['CÁC HẠNG'].forEach((r) => { if (r && r.length > ma) r.length = ma; });
+      fake.ensureColumns = async () => { throw new Error('tab bị khóa'); };
+      const ngoai = await app$.student.create({ data: { fullName: 'Cột Khóa Test', status: 'Mới tiếp nhận', licenseClass: 'B' } });
+      await doi(() => dongCua('Cột Khóa Test').length > 0); expect(dongCua('Cột Khóa Test')).toHaveLength(1); expect(grids['CÁC HẠNG'].every((r) => (r ?? []).length <= ma)).toBe(true);
+      await app$.student.update({ where: { id: ngoai.id }, data: { status: 'Nghỉ' } });
+      grids['CÁC HẠNG'][0].pop(); grids['CÁC HẠNG'][1].pop();   // trả lại mẫu cũ cho phần sau
       // đổi lịch ĐÚNG LÚC đang ghi: không được bỏ qua, phải ghi tiếp ngay (không đợi lần quét 2 phút)
       const read = fake.values; fake.values = async (i, tab) => { await new Promise((r) => setTimeout(r, 400)); return read(i, tab); };
       grids['CÁC HẠNG'][1].push('B3'); grids['CÁC HẠNG'][0].push('');
