@@ -99,7 +99,7 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       expect(await auto.runAuto()).toBeNull();
       grids['CÁC HẠNG'][2][4] = 'người gõ';
       await prisma.session.create({ data: { type: 'Thực hành', category: 'san_tho', studentId: st.id, date: dbDate(d(6)), startTime: '07:30', endTime: '11:00' } });
-      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, auto: true }).expect(200);
+      await admin.put('/api/profile-sheet').send({ spreadsheetId: ID, auto: true, taoCotMa: true }).expect(200);
       for (let i = 0; i < 50 && grids['CÁC HẠNG'][2][6] !== dmy(d(6)); i++) await new Promise((r) => setTimeout(r, 100));
       expect(grids['CÁC HẠNG'][2][6]).toBe(dmy(d(6))); expect(grids['CÁC HẠNG'][2][4]).toBe('người gõ');
       let again = await auto.runAuto(); for (let i = 0; i < 50 && !again; i++) { await new Promise((r) => setTimeout(r, 100)); again = await auto.runAuto(); }   // lần ghi trước có thể chưa kết thúc hẳn
@@ -135,5 +135,45 @@ describe('Ghi một chiều sang sheet Danh sách hồ sơ', () => {
       for (let i = 0; i < 80 && !has(); i++) await new Promise((r) => setTimeout(r, 100));
       expect(has()).toBe(true); fake.values = read;
     } finally { onProfileKick(null); svc.client = prev; }
+  });
+
+  it('chỉ thêm hồ sơ nhập từ mốc; chỉ ghi đúng ô cần ghi (KHÓA, GHI CHÚ sửa tay giữ nguyên); cột MÃ HV phải được phép theo từng sheet; đổi sang hạng A thì giữ dòng, chỉ báo', async () => {
+    const S2 = 'sheet-ho-so-thu-nghiem-222222', S3 = 'sheet-ho-so-thu-nghiem-333333', truoc = new Date('2026-11-30T16:59:59Z'), tu = new Date('2026-11-30T17:00:00Z');   // 23:59:59 ngày 30/11 và 00:00 ngày 01/12 giờ Việt Nam
+    await prisma.student.updateMany({ data: { status: 'Lưu trữ' } });
+    const mk = (fullName: string, createdAt: Date, o: any = {}) => prisma.student.create({ data: { fullName, status: 'Mới tiếp nhận', licenseClass: 'B', createdAt, ...o } });
+    const cu = await mk('Cũ Có Dòng', truoc, { phone: '0352000101', dob: dateToDb('1984-03-02') }); await mk('Cũ Chưa Có Dòng', truoc); const moi = await mk('Mới Đúng Mốc', tu);
+    await mk('Cũ Không Hạng', truoc, { licenseClass: null });
+    const goc = () => [['STT', 'HỌ TÊN', 'NĂM SINH', 'SĐT', 'KHÓA', 'GHI CHÚ', 'LT', 'SÂN THÔ', 'HỆ THỐNG'], ['', '', '', '', '', '', 'B1', 'B1', 'MÃ LINK'], ['1', 'Cũ Có Dòng', '02/03/1984', '', 'C-CEK216', 'anh Quang gõ', '05/12/2026', '', 'link']];
+    const grids: Record<string, string[][]> = { [S2]: goc(), [S3]: goc() }, ghi: { row: number; col: number; value: string }[] = [], cot: string[] = [];
+    const fake: SheetsApi = { configured: () => true, serviceEmail: () => '', tabs: async () => [{ title: 'CÁC HẠNG', sheetId: 0, merges: [] }], values: async (i) => grids[i].map((r) => [...(r ?? [])]),
+      write: async (i, _t, edits) => { for (const e of edits) { ghi.push(e); (grids[i][e.row] ??= [])[e.col] = e.value; } }, ensureColumns: async (i) => { cot.push(i); } };
+    const svc = app.get(SheetSyncService), prev = svc.client; svc.client = fake;
+    const xem = async () => (await admin.post('/api/profile-sheet/preview').expect(201)).body, ghiLuot = async () => { ghi.length = 0; await admin.post('/api/profile-sheet/write').send({ revision: (await xem()).revision }).expect(201); };
+    const rules = (await admin.get('/api/n8n-rules').expect(200)).body;
+    const ten = (v: any) => [...new Set(v.edits.filter((e: any) => e.field.startsWith('Dòng mới')).map((e: any) => e.student))];
+    try {
+      await admin.put('/api/n8n-rules').send({ ...rules, chiGuiTuNgay: '2026-12-01' }).expect(200);
+      expect((await admin.put('/api/profile-sheet').send({ spreadsheetId: S2, columns: ['row', 'lt', 'san'], auto: false, taoCotMa: true }).expect(200)).body.taoCotMa).toBe(true);
+      const v = await xem(); expect(ten(v)).toEqual(['Mới Đúng Mốc']); expect(v.issues.join()).not.toContain('Cũ Không Hạng');
+      await ghiLuot();
+      expect(ghi.filter((e) => e.row === 2).map((e) => [e.col, e.value])).toEqual([[9, cu.id.toString(36)], [3, '0352000101']]);   // dòng có sẵn (nhập trước mốc): chỉ ô MÃ HV và SĐT
+      expect(grids[S2][2]).toEqual(['1', 'Cũ Có Dòng', '02/03/1984', '0352000101', 'C-CEK216', 'anh Quang gõ', '05/12/2026', '', 'link', cu.id.toString(36)]);
+      // dòng hệ thống tự thêm: nhân viên sửa KHÓA, GHI CHÚ, rồi hồ sơ đổi tên và có SĐT → chỉ hai ô đó đổi
+      grids[S2][3][4] = 'K-TAY'; grids[S2][3][5] = 'ghi chú tay';
+      await prisma.student.update({ where: { id: moi.id }, data: { fullName: 'Mới Đổi Tên', phone: '0352000102' } });
+      await ghiLuot(); expect(ghi.map((e) => [e.row, e.col, e.value]).sort()).toEqual([[3, 1, 'Mới Đổi Tên'], [3, 3, '0352000102']]); expect(grids[S2][3].slice(4, 6)).toEqual(['K-TAY', 'ghi chú tay']);
+      // văn phòng sửa hạng thành A: dòng giữ nguyên, không ghi gì, báo ở "Cần xem lại"; sửa lại B thì cập nhật tiếp
+      await prisma.student.update({ where: { id: moi.id }, data: { licenseClass: 'A1', phone: '0352000103' } });
+      const a = await xem(); expect(a.edits).toEqual([]); expect(a.issues.join()).toContain('Dòng 4 (Mới Đổi Tên): hồ sơ này hiện là hạng A, A1');
+      await prisma.student.update({ where: { id: moi.id }, data: { licenseClass: 'B' } });
+      expect((await xem()).edits.map((e: any) => [e.field, e.value])).toEqual([['SĐT', '0352000103']]);
+      // đổi sang sheet khác: không tự tạo cột, chỉ báo thiếu; quay lại sheet cũ vẫn phải cho phép lại
+      expect((await admin.put('/api/profile-sheet').send({ spreadsheetId: S3 }).expect(200)).body.taoCotMa).toBe(false);
+      const b = await xem(); expect(b.issues.join()).toContain('Sheet thiếu cột MÃ HV'); expect(b.edits.some((e: any) => e.value === 'MÃ HV')).toBe(false);
+      cot.length = 0; await ghiLuot(); expect(cot).toEqual([]); expect(grids[S3].every((r) => r.length <= 9)).toBe(true);
+      // mốc để trống: không lọc ngày
+      await admin.put('/api/n8n-rules').send({ ...rules, chiGuiTuNgay: '' }).expect(200);
+      expect(ten(await xem())).toEqual(['Cũ Chưa Có Dòng']);
+    } finally { svc.client = prev; await admin.put('/api/n8n-rules').send(rules); }
   });
 });

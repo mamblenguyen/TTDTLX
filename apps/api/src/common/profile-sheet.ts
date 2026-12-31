@@ -164,12 +164,19 @@ export function profileLayout(grid: string[][]): ProfileLayout | string {
   return out;
 }
 
-export function planProfile(grid: string[][], lay: ProfileLayout, students: ProfileFacts[], prev: Record<string, string>, columns: string[] = DEFAULT_COLUMNS, people: Person[] = students): ProfilePlan {
+export interface PlanOptions {
+  /** false = chưa được phép tạo cột trên sheet này: thiếu cột MÃ HV thì chỉ báo. */
+  taoCotMa?: boolean;
+  /** Dòng (chỉ số 0) không cập nhật nữa vì lý do đã biết (hồ sơ nay là hạng A, A1): báo lý do này thay cho "không khớp học viên nào". */
+  lyDoDong?: Map<number, string>;
+}
+export function planProfile(grid: string[][], lay: ProfileLayout, students: ProfileFacts[], prev: Record<string, string>, columns: string[] = DEFAULT_COLUMNS, people: Person[] = students, opt: PlanOptions = {}): ProfilePlan {
   const on = new Set(columns);
   const plan: ProfilePlan = { edits: [], issues: [], state: { ...prev }, matched: 0, ids: [], rows: {} };
   const byId = new Map(students.map((s) => [s.id, s])), row = on.has('row');
   // Sheet có nhóm HỆ THỐNG mà chưa có cột mã: tạo cột MÃ HV ngay sau cột cuối cùng đang có chữ, không chen vào giữa nên không lệch cột nào
-  if (row && lay.code < 0 && (grid[lay.data - 2] ?? []).some((x) => normName(String(x ?? '')) === 'he thong')) {
+  if (row && lay.code < 0 && opt.taoCotMa === false) plan.issues.push('Sheet thiếu cột MÃ HV. Hệ thống không tự tạo cột trên sheet này khi chưa được cho phép; vẫn khớp dòng theo SĐT, CCCD, họ tên + năm sinh.');
+  else if (row && lay.code < 0 && (grid[lay.data - 2] ?? []).some((x) => normName(String(x ?? '')) === 'he thong')) {
     const c = Math.max(...grid.map((r) => (r ?? []).length));
     if (c > MAX_COL) plan.issues.push('Sheet đã hết chỗ (tới cột BZ) nên chưa tạo được cột MÃ HV.');
     else { lay = { ...lay, code: c }; plan.newCol = c; plan.edits.push({ row: lay.data - 1, col: c, value: 'MÃ HV', old: '', student: 'Tiêu đề', field: 'Cột mới' }); }
@@ -179,7 +186,7 @@ export function planProfile(grid: string[][], lay: ProfileLayout, students: Prof
   for (let r = lay.data; r < grid.length; r++) {
     const name = cell(grid, r, lay.name); if (!name) continue;
     const at = `Dòng ${r + 1} (${name})`, st = byId.get(match.rows.get(r) ?? 0);
-    if (!st) { plan.issues.push(`${at}: ${match.issues.get(r) ?? 'không khớp học viên nào, bỏ qua.'}`); continue; }
+    if (!st) { plan.issues.push(`${at}: ${opt.lyDoDong?.get(r) ?? match.issues.get(r) ?? 'không khớp học viên nào, bỏ qua.'}`); continue; }
     plan.matched++; plan.ids.push(st.id); plan.rows[st.id] = r;
     const own = (key: string, c: number) => prev[`${st!.id}|${key}`] !== undefined && cell(grid, r, c) === prev[`${st!.id}|${key}`];
     const free = (key: string, c: number) => cell(grid, r, c) === '' || own(key, c);
