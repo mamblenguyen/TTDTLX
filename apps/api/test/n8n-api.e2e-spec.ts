@@ -611,6 +611,22 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     expect((await ag.get('/api/schools').expect(200)).body.items).toHaveLength(3);
   });
 
+  it('xếp vào khóa mà chưa có lịch lý thuyết riêng: tính mốc từ ngày học lý thuyết online của khóa, gửi link trường của khóa; khóa chưa nhập ngày thì không hỏi', async () => {
+    const cls = await prisma.class.create({ data: { name: 'CEK216 Tự Nhận', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { truongId: 3 } } } });
+    const a = await mk('HV Khóa Không Lịch', '079300000094', [row('ly_thuyet_online', 120, 'gio')], 0), c = await mk('HV Khóa Có Lịch', '079300000095', [row('ly_thuyet_online', 120, 'gio')], 3), n = await mk('HV Khóa Không Treo Giờ', '079300000096', [row('duong_truong', 10, 'gio')], 0);
+    const xoa = async (id: number) => { const x = { ...((await prisma.student.findUniqueOrThrow({ where: { id } })).data as any) }; delete x.theory; await prisma.student.update({ where: { id }, data: { data: x } }); };
+    await xoa(a); await xoa(n); await prisma.student.updateMany({ where: { id: { in: [a, c, n] } }, data: { classId: cls.id } });
+    await save({}, { chiHoSo: [a, c, n].map((x) => x.toString(36)).join(',') });
+    const dat = (ngay: number) => prisma.class.update({ where: { id: cls.id }, data: { data: { khoa: { truongId: 3, ltOnline: addDays(nowVN().date, ngay) } } } });
+    expect(await jobs()).toHaveLength(0);              // khóa chưa nhập ngày
+    await dat(-6); expect(await jobs()).toHaveLength(0);   // chưa đủ 7 ngày
+    await dat(-7); const j = await jobs();              // c có lịch riêng mới 3 ngày: vẫn theo lịch riêng; n không có mục treo giờ
+    expect(j.map((v) => v.hv_id)).toEqual([a.toString(36)]);
+    expect(j[0]).toMatchObject({ lan: 1, du_lieu: { link: 'https://shlxcgdbtaydo.huelms.com', link_khac: '', truong: 'Tây Đô' } });
+    await prisma.student.updateMany({ where: { id: { in: [a, c, n] } }, data: { classId: null } }); await prisma.class.delete({ where: { id: cls.id } });
+    await save({}, { chiHoSo: s1.toString(36) });
+  });
+
   it('chưa đến mốc (7 ngày sau buổi lý thuyết đầu): chưa hỏi; chỉnh mốc ở CMS thì việc đổi theo', async () => {
     const early = await mk('HV Treo Giờ Test Sớm', '079300000004', [row('ly_thuyet_online', 120, 'gio')], 3);
     await save({}, { chiHoSo: `${s1.toString(36)},${early.toString(36)}` });

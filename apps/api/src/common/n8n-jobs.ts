@@ -298,7 +298,7 @@ export function denLucHoiTreoGio(f: Pick<StudentFacts, 'theoryStart' | 'theoryLa
 
 /** Thông tin để xét việc hỏi tài khoản treo giờ của một học viên. */
 export interface TkFacts {
-  /** Ngày buổi lý thuyết đầu tiên (null = chưa có lịch lý thuyết trong hệ thống: chưa hỏi). */
+  /** Ngày bắt đầu học lý thuyết, xem mocHoiTk (null = chưa có: chưa hỏi). */
   theoryStart: string | null;
   /** null = chương trình không có mục lý thuyết online (treo giờ); true = đã đủ giờ. Chỉ hỏi khi false. */
   treoGioDone: boolean | null;
@@ -311,6 +311,11 @@ export interface TkFacts {
   /** Tổng số lượt đã gửi thành công từ trước tới nay (để mã việc mỗi lượt một khác). */
   total: number;
 }
+/**
+ * Mốc tính ngày hỏi tài khoản treo giờ: buổi đầu trong lịch lý thuyết riêng của học viên;
+ * chưa có lịch riêng thì ngày "Học lý thuyết online từ" của khóa (`ltKhoa`, rỗng = khóa chưa nhập).
+ */
+export const mocHoiTk = (f: Pick<StudentFacts, 'theoryStart' | 'hasTheory'>, ltKhoa: string): string | null => f.theoryStart ?? (f.hasTheory ? null : ltKhoa || null);
 /** Số lượt (lan) của việc hỏi tài khoản treo giờ nếu hôm nay đến hạn; 0 nếu chưa đến hạn hoặc đã dừng. */
 export function dueTk(f: TkFacts, today: string, rules: N8nRules): number {
   if (!f.theoryStart || f.treoGioDone !== false) return 0;
