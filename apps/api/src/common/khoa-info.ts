@@ -38,6 +38,10 @@ export function normalizeKhoa(raw: unknown): KhoaInfo {
   };
 }
 export const khoaOf = (classData: unknown): KhoaInfo => normalizeKhoa((classData as any)?.khoa);
+/** Mã trường của khóa mà học viên đang học (0 = chưa xếp khóa hoặc khóa chưa chọn trường). */
+export async function truongCuaKhoa(db: { class: { findUnique(a: any): Promise<any> } }, classId: number | null | undefined): Promise<number> {
+  return classId ? khoaOf((await db.class.findUnique({ where: { id: classId }, select: { data: true } }))?.data).truongId : 0;
+}
 
 /** Lỗi khi lưu thông tin khóa (rỗng nếu hợp lệ). Giá trị gửi lên sai định dạng thì báo, không im lặng bỏ. */
 export function khoaErrors(input: { truongId?: unknown; ltOnline?: unknown; datTu?: unknown; thiThang?: unknown; thiTn?: unknown; thiSh?: unknown }, schools: School[]): string[] {

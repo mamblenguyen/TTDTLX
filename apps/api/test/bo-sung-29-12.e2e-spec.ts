@@ -194,6 +194,16 @@ describe('4. Đổi lịch lý thuyết: một tin duy nhất', () => {
     const j = await jobs(); expect(mine(j, id, 'thong_bao')).toHaveLength(0); expect(mine(j, id, 'xac_nhan_lich')[0].du_lieu).toMatchObject({ hinh_thuc_moi: 'online' }); expect(mine(j, id, 'xac_nhan_lich')[0].du_lieu.buoi_moi_ds).toHaveLength(6);
     expect(await prisma.notification.count({ where: { recipientId: id, title: { startsWith: 'Lịch học lý thuyết' } } })).toBe(2);
   });
+  it('tin lịch lý thuyết: link học online theo trường của khóa, rồi trường trong hồ sơ; đổi khóa thì tin đang chờ đổi theo', async () => {
+    const lop = await prisma.class.create({ data: { name: 'CEK216', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today()), capacity: 30, data: { khoa: { truongId: 3 } } } });
+    const id = await mkHv('Khóa Tây Đô', '0955220039', { classId: lop.id }), d = ((await prisma.student.findUniqueOrThrow({ where: { id } })).data as any) ?? {};
+    await prisma.student.update({ where: { id }, data: { data: { ...d, truong_id: 2 } } });
+    await enroll(id, { mode: 'online' });
+    const t1 = (await prisma.notification.findFirstOrThrow({ where: { recipientId: id, title: { startsWith: 'Lịch học lý thuyết' } }, orderBy: { id: 'desc' } })).message ?? '';
+    expect(t1).toContain('https://shlxcgdbtaydo.huelms.com'); expect(t1).not.toContain('ttdtvithanh'); expect(t1).toContain('https://zoom.us/j/111');   // link Zoom của 6 buổi giữ nguyên
+    await prisma.class.update({ where: { id: lop.id }, data: { data: { khoa: { truongId: 0 } } } });
+    const cho = JSON.stringify(mine(await jobs(), id, 'thong_bao')); expect(cho).toContain('https://ttdtvithanh.huelms.com'); expect(cho).not.toContain('shlxcgdbtaydo');
+  });
   it('chưa có Zalo ID (kênh chỉ OA): không tạo tin xác nhận, học viên nhận đúng một tin thong_bao với lịch mới', async () => {
     const id = await mkHv('Đổi Không Zalo', '0955220031'); await enroll(id, { mode: 'offline' }); await enroll(id, { mode: 'online' });
     await new Promise((r) => setTimeout(r, 200)); expect(await doi(id)).toHaveLength(0);

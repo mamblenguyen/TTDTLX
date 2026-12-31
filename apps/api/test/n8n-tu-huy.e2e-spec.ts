@@ -414,7 +414,11 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
     await prisma.student.update({ where: { id: t }, data: { cccd: '079300000099', data: { ...dt0, truong_id: 2, tkTreoGio: { trang_thai: 'chua_co' } } } });
     const r2 = (await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body.treo_gio;
     expect(r2).toMatchObject({ truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', co_cccd: true, trang_thai_tk: 'chua_co' }); expect(JSON.stringify(r2)).not.toContain('079300000099');
-    await prisma.student.update({ where: { id: t }, data: { cccd: null, data: dt0 } });
+    // trường của khóa ưu tiên trước trường trong hồ sơ
+    const lop = await prisma.class.create({ data: { name: 'Khóa Tây Đô', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today), capacity: 30, data: { khoa: { truongId: 3 } } } }), lop0 = (await prisma.student.findUniqueOrThrow({ where: { id: t }, select: { classId: true } })).classId;
+    await prisma.student.update({ where: { id: t }, data: { classId: lop.id } });
+    expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body.treo_gio).toMatchObject({ truong: 'Tây Đô', link_hoc: 'https://shlxcgdbtaydo.huelms.com' });
+    await prisma.student.update({ where: { id: t }, data: { cccd: null, data: dt0, classId: lop0 } });
     // link-thuc-hanh: message chỉ còn lý do, tiến độ tách sang tien_do
     const l = await link(t, 'dat');
     expect(l).toMatchObject({ state: 'closed', message: 'Để đăng ký DAT cần: học xong lý thuyết; hoàn thành học lý thuyết online (treo giờ) đủ 120 giờ.' });

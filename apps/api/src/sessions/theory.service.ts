@@ -23,6 +23,7 @@ import { duocGuiZalo } from '../common/pham-vi-gui';
 import { DEFAULT_THEORY, MODE_LABEL, WEEKDAY_LABEL, THEORY_MODES, TheoryConfig, modeWithSchedule, TheoryMode, confirmState, isTheoryMode, normalizeTheoryConfig, theoryConfigErrors, theoryDates, theoryFinished, theoryLicenseOk, theoryMessage, makeConfirmToken, parseConfirmToken, verifyConfirmToken } from '../common/theory';
 import { jwtSecret } from '../auth/auth.service';
 import { SCHOOLS_KEY, normalizeSchools, treoGioLink } from '../common/schools';
+import { truongCuaKhoa } from '../common/khoa-info';
 import { SessionsService } from './sessions.service';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -52,8 +53,8 @@ export class TheoryService {
 
   async config(): Promise<TheoryConfig> { return normalizeTheoryConfig(await this.settings.get(THEORY_KEY, DEFAULT_THEORY)); }
 
-  /** Thông tin học online 120 giờ cho một học viên: link theo trường đào tạo trong hồ sơ, chưa chọn trường thì dùng link chung ở cài đặt lý thuyết. */
-  async lmsFor(cfg: TheoryConfig, studentData: unknown) { return { ...cfg.lms, url: treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), studentData, cfg.lms.url).link }; }
+  /** Thông tin học online 120 giờ cho một học viên: link theo trường của khóa, rồi trường trong hồ sơ, rồi link chung ở cài đặt lý thuyết. */
+  async lmsFor(cfg: TheoryConfig, st: { classId: number | null; data: unknown } | null) { return { ...cfg.lms, url: treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), await truongCuaKhoa(this.prisma, st?.classId), st?.data, cfg.lms.url).link }; }
 
   /** Giáo viên lý thuyết: theo cấu hình, nếu chưa chọn thì lấy giáo viên lý thuyết đang làm việc (mặc định thầy lý thuyết duy nhất của trường). */
   async teacherFor(cfg: TheoryConfig): Promise<{ id: number; name: string } | null> {
@@ -205,11 +206,11 @@ export class TheoryService {
   async lichConLai(studentId: number): Promise<{ title: string; message: string } | null | undefined> {
     const plan = await this.planOf(studentId);
     if (!plan.mode || !plan.sessions.length) return undefined;
-    const cfg = await this.config(), st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { cccd: true, data: true } }), now = nowVN();
+    const cfg = await this.config(), st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { cccd: true, classId: true, data: true } }), now = nowVN();
     const future = plan.sessions.filter((s: any) => s.date > now.date || (s.date === now.date && toMinutes(s.end) > now.minutes));
     if (!future.length) return null;
     const th = dataOf(st).theory ?? null;
-    return theoryMessage(plan.mode, future.map((s: any) => ({ date: s.date, start: s.start, end: s.end })), cfg[plan.mode], this.confirmUrlFrom(studentId, th?.enrolledAt), await this.lmsFor(cfg, st?.data), st?.cccd, { numbers: future.map((s: any) => s.no), conLai: future.length < plan.sessions.length });
+    return theoryMessage(plan.mode, future.map((s: any) => ({ date: s.date, start: s.start, end: s.end })), cfg[plan.mode], this.confirmUrlFrom(studentId, th?.enrolledAt), await this.lmsFor(cfg, st), st?.cccd, { numbers: future.map((s: any) => s.no), conLai: future.length < plan.sessions.length });
   }
 
   /** Học viên nào đã có ít nhất một buổi lý thuyết trong hệ thống (kể cả đã qua): số buổi chưa diễn ra và buổi gần nhất. Không có trong kết quả = chưa có lịch. */
@@ -242,7 +243,7 @@ export class TheoryService {
   /** Lịch lý thuyết của một học viên (kèm link học, trạng thái xác nhận). */
   async planOf(studentId: number) {
     const cfg = await this.config(), now = nowVN();
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, data: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, fullName: true, phone: true, cccd: true, licenseClass: true, classId: true, data: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const th = dataOf(st).theory ?? null;
     const parts = await this.prisma.sessionParticipant.findMany({ where: { studentId, kind: { in: ['guest', 'confirmed'] }, session: { type: 'Lý thuyết', classId: null } }, include: { session: { include: { teacher: { select: { fullName: true } }, attendance: { where: { studentId }, select: { attendanceStatus: true } } } } } });
@@ -255,7 +256,7 @@ export class TheoryService {
     });
     const mode: TheoryMode | null = isTheoryMode(th?.mode) ? th.mode : null;
     const pend = dataOf(st).theoryChoice, pendingMode: TheoryMode | null = !mode && isTheoryMode(pend?.mode) ? pend.mode : null;
-    const msg = mode && sessions.length ? theoryMessage(mode, sessions, cfg[mode], this.confirmUrlFrom(studentId, th?.enrolledAt), await this.lmsFor(cfg, st.data), st.cccd) : null;
+    const msg = mode && sessions.length ? theoryMessage(mode, sessions, cfg[mode], this.confirmUrlFrom(studentId, th?.enrolledAt), await this.lmsFor(cfg, st), st.cccd) : null;
     const text = msg ? `Chào ${st.fullName}, trung tâm xin gửi lịch học lý thuyết của anh/chị:\n${msg.message}` : '';
     return { enabled: cfg.enabled, eligible: theoryLicenseOk(cfg, st.licenseClass), pendingMode, pendingLabel: pendingMode ? MODE_LABEL[pendingMode] : '', modes: { online: modeWithSchedule('online', cfg.online), offline: modeWithSchedule('offline', cfg.offline) }, mode, modeLabel: mode ? MODE_LABEL[mode] : '', total: cfg.sessions, finished: theoryFinished(th, now), confirmedCount: sessions.filter((s) => s.confirmed).length, sessions, zalo: { text, link: zaloChatLink(st.phone), phone: st.phone ?? '' } };
   }
@@ -537,7 +538,7 @@ export class TheoryService {
     });
     if (onlyThis) await this.refreshPlans([studentId]);   // buổi học bù có thể là buổi cuối mới: ngày mở sân thô tính theo buổi cuối
     await this.audit.log(u, 'update', 'ly-thuyet', studentId, `Thêm vào buổi lý thuyết #${sessionId}${onlyThis ? ' (chỉ buổi này)' : ` (xếp ${out.dates.length} buổi)`}`);
-    const msg = theoryMessage(out.mode, out.dates.map((d) => ({ date: d, start: out.start, end: out.end })), cfg[out.mode], await this.confirmUrl(studentId), await this.lmsFor(cfg, st?.data), st?.cccd);
+    const msg = theoryMessage(out.mode, out.dates.map((d) => ({ date: d, start: out.start, end: out.end })), cfg[out.mode], await this.confirmUrl(studentId), await this.lmsFor(cfg, st), st?.cccd);
     await this.notify.send('hoc_vien', studentId, 'schedule', out.plan ? msg.title : 'Bạn được thêm vào buổi lý thuyết', msg.message, `theory-${studentId}-${out.plan ? '' : sessionId + '-'}${Date.now()}`).catch(() => false);
     return this.roster(u, sessionId);
   }

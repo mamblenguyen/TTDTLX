@@ -7,7 +7,7 @@ export interface ClassCourse { id: number; title: string; license: string; curri
 export interface ClassCandidate { id: number; name: string; phone: string; license: string; course: number; branch: number; owner: number; cccd: string; inClass: boolean; locked: boolean; nhan: string[]; uuTien: boolean }
 export interface ClassFormData {
   id: number | null; isAdmin: boolean; canAssign: boolean; studentsOnly: boolean;
-  khoa: { truongId: number; ltOnline: string; datTu: string; thiThang: string; thiTn: string; thiSh: string; ghiChu: string; dot: number; guiLuc: string }; truongs: { id: number; name: string; coLink: boolean }[];
+  khoa: { truongId: number; ltOnline: string; datTu: string; thiThang: string; thiTn: string; thiSh: string; ghiChu: string; dot: number; guiLuc: string }; truongs: { id: number; name: string; coLink: boolean }[]; /** Loại tin khai giảng có đang bật không (tắt thì ẩn khung gửi tin). */ tinKhaiGiangBat: boolean;
   values: { name: string; start: string; end: string; license: string; capacity: number; location: string; status: string; courseId: number; parts: string[]; req: Record<string, number> };
   courses: ClassCourse[]; examParts: [string, string][];
   teachers: { id: number; fullName: string }[]; selected: { lt: number[]; th: number[] }; defaults: { lt: number; th: number };

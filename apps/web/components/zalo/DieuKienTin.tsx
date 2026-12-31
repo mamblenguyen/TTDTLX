@@ -63,7 +63,7 @@ export function DieuKienTin({ d0 }: { d0: DieuKienData }) {
     return null;
   };
   async function batTat(t: TheTin) {
-    if (await askConfirm(t.bat ? `Tắt tin "${t.ten}"?\n\nTừ lượt gửi tới, học viên không nhận tin này nữa. Bật lại lúc nào cũng được.` : `Bật tin "${t.ten}"?\n\nTừ lượt gửi tới, học viên đủ điều kiện sẽ nhận tin này. Tin cũ không gửi bù.`)) await luu({ bat: { [t.ma]: !t.bat } });
+    if (await askConfirm(t.bat ? `Tắt tin "${t.ten}"?\n\nTừ lượt gửi tới, học viên không nhận tin này nữa. Bật lại lúc nào cũng được.` : `Bật tin "${t.ten}"?\n\nTừ lượt gửi tới, học viên đủ điều kiện sẽ nhận tin này. Tin cũ không gửi bù.${t.ghi_chu ? `\n\nLưu ý: ${t.ghi_chu}` : ''}`)) await luu({ bat: { [t.ma]: !t.bat } });
   }
   const oCua = (ds: string[]) => ds.map((k) => d.o[k]).filter(Boolean);
   return (

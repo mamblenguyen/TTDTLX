@@ -352,11 +352,11 @@ export const tkActiveLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link2
 export const tkOtherLink = (c: TkConfig): string => (c.dangDung === 2 ? c.link : c.link2);
 /**
  * Phần link trong du_lieu của việc hoi_tk_treo_gio (dùng chung cho API 1 và tin gửi thử A07/A08):
- * học viên đã chọn trường đào tạo → link của trường, link_khac rỗng, truong = tên trường;
+ * khóa của học viên (`khoaTruongId`) hoặc hồ sơ đã chọn trường đào tạo → link của trường (khóa trước, hồ sơ sau), link_khac rỗng, truong = tên trường;
  * chưa chọn → link chung đang dùng / link chung còn lại, truong rỗng.
  */
-export function tkLinkData(c: TkConfig, schools: School[], studentData: unknown): { link: string; link_khac: string; truong: string } {
-  const r = treoGioLink(schools, studentData, tkActiveLink(c));
+export function tkLinkData(c: TkConfig, schools: School[], khoaTruongId: number, studentData: unknown): { link: string; link_khac: string; truong: string } {
+  const r = treoGioLink(schools, khoaTruongId, studentData, tkActiveLink(c));
   return r.school ? { link: r.link, link_khac: '', truong: r.school.name } : { link: r.link, link_khac: tkOtherLink(c), truong: '' };
 }
 
@@ -364,11 +364,11 @@ export type TkTrangThai = 'da_co' | 'chua_co' | 'da_cap' | 'chua_tra_loi';
 /**
  * Mục `treo_gio` trong API tóm tắt học viên (n8n trả lời "gửi lại tài khoản treo giờ", "em học trường nào").
  * Không trả số CCCD: chỉ ghi kiểu tên đăng nhập và hồ sơ đã có CCCD chưa. `link_hoc` (không đặt tên `link`: API tóm tắt cấm khóa link/url/token
- * để không lộ link cá nhân có mã) = link của trường; chưa chọn trường thì link chung
+ * để không lộ link cá nhân có mã) = link của trường (khóa trước, hồ sơ sau); chưa chọn trường thì link chung
  * đang dùng (Mốc nhắc việc cho n8n), không có thì link ở Cài đặt → Lịch lý thuyết. Giờ học chỉ có khi chương trình có mục treo giờ.
  */
-export function treoGioTomTat(o: { tk: TkConfig; schools: School[]; data: unknown; lms: { url: string; password: string }; coCccd: boolean; online: { can: number; da: number } | null }) {
-  const l = tkLinkData(o.tk, o.schools, o.data), tt = String((o.data as any)?.tkTreoGio?.trang_thai ?? '');
+export function treoGioTomTat(o: { tk: TkConfig; schools: School[]; khoaTruongId: number; data: unknown; lms: { url: string; password: string }; coCccd: boolean; online: { can: number; da: number } | null }) {
+  const l = tkLinkData(o.tk, o.schools, o.khoaTruongId, o.data), tt = String((o.data as any)?.tkTreoGio?.trang_thai ?? '');
   return {
     ap_dung: !!o.online, truong: l.truong, link_hoc: l.link || o.lms.url || '', ten_dang_nhap_kieu: 'so_cccd' as const, co_cccd: o.coCccd,
     mat_khau_mac_dinh: o.tk.matKhau || o.lms.password || '',
