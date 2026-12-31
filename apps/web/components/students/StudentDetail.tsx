@@ -18,6 +18,7 @@ import type { FormState } from '@/types/auth';
 import { TheoryOfficeCard, type TheoryData } from './TheoryOfficeCard';
 import { SanThoLinkCard } from './SanThoLinkCard';
 import { RuocStudentCard } from './RuocStudentCard';
+import { TinZaloCard } from './TinZaloCard';
 
 const LEGAL_RULES_SINCE = '2026-10-17';
 export interface StudentDetailData {
@@ -98,6 +99,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
         <Cell label="Giấy khám sức khỏe" v={[m.gks_so, m.gks_han ? `hạn ${dmy(m.gks_han)}` : ''].filter(Boolean).join(' · ')} /><Cell label="GPLX" v={[m.gplx_so, m.gplx_ngay_cap ? `cấp ${dmy(m.gplx_ngay_cap)}` : ''].filter(Boolean).join(' · ')} /><Cell label="Duyệt hồ sơ" v={[d.approver, d.approvedAt].filter(Boolean).join(' · ') || 'Chưa ghi nhận'} />
         <div className="sm:col-span-2 lg:col-span-3"><Cell label="Địa chỉ" v={m.dia_chi} /></div><Cell label="Tỉnh nơi ở" v={m.tinh_noi_o || (m.tinh_noi_o_goi_y ? `${m.tinh_noi_o_goi_y} (gợi ý, chưa xác nhận)` : 'Chưa xác nhận')} /><Cell label="Vị trí đón (học viên báo)" v={m.vi_tri_don || m.vi_tri_don_toa_do || 'Chưa báo'} /><Cell label="Nơi đăng ký" v={m.tinh ? `Văn phòng ${m.tinh}` : 'Cần Thơ'} /><Cell label="Rước" v={m.ruoc === 'khong' ? 'Không rước (tự đi)' : 'Có rước'} />{m.ghi_chu ? <div className="sm:col-span-2 lg:col-span-3"><Cell label="Ghi chú" v={m.ghi_chu} /></div> : null}
       </div></Card>
+      {office ? <TinZaloCard id={id} /> : null}
       {office ? <RuocStudentCard id={id} /> : null}
 
       <Fold title="Kiểm tra hồ sơ tiếp nhận" badge={<Tag tone={checkOk === checkAll ? 'ok' : 'bad'}>{checkOk}/{checkAll}</Tag>}>

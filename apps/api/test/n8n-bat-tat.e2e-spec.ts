@@ -244,16 +244,20 @@ describe('C2 + C6: kết quả thi, nhắc qua app', () => {
 
 describe('K1 + K3: kênh gửi từng loại tin', () => {
   const kenh = async (kenhGui: Record<string, any>) => (await admin.put('/api/n8n-rules').send({ kenhGui }).expect(200)).body;
-  it('mặc định đúng yêu cầu; PUT từng phần giữ khóa khác; giá trị lạ bị bỏ qua; giá ZBS theo loại', async () => {
+  it('mặc định đúng yêu cầu; PUT từng phần giữ khóa khác; giá trị lạ báo lỗi, không lưu; giá ZBS theo loại', async () => {
     const r = (await admin.get('/api/n8n-rules').expect(200)).body;
     expect(r.kenhGui).toMatchObject({ moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs', moi_sa_hinh: 'chi_oa', nhac_buoi_hoc: 'chi_oa', thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', nhan_bang: 'chi_oa' });
     expect(r.kenhGui.het_han_giay_to).toBeUndefined(); expect(r.kenhGui.canh_bao_tien_do).toBeUndefined();
     expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
     const a = await kenh({ moi_san_tho: 'chi_oa' });
     expect(a.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_ly_thuyet: 'oa_zbs' });
-    const b = await kenh({ moi_san_tho: 'tat', moi_dat: 'chi_oa_bo_qua', khong_co: 'chi_oa' });
+    const sai = (await admin.put('/api/n8n-rules').send({ kenhGui: { moi_san_tho: 'tat', moi_dat: 'chi_oa_bo_qua' } }).expect(400)).body;
+    expect(Object.keys(sai.loi)).toHaveLength(1);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_dat: 'oa_zbs' });   // một ô sai: không lưu gì
+    const b = await kenh({ moi_dat: 'chi_oa_bo_qua', khong_co: 'chi_oa' });
     expect(b.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_dat: 'chi_oa_bo_qua' }); expect(b.kenhGui.khong_co).toBeUndefined();
-    const g = (await admin.put('/api/n8n-rules').send({ giaZbsLoai: { moi_san_tho: 450, moi_dat: -5 } }).expect(200)).body;
+    await admin.put('/api/n8n-rules').send({ giaZbsLoai: { moi_san_tho: 450, moi_dat: -5 } }).expect(400);
+    const g = (await admin.put('/api/n8n-rules').send({ giaZbsLoai: { moi_san_tho: 450 } }).expect(200)).body;
     expect(g.giaZbsLoai).toMatchObject({ moi_san_tho: 450, moi_dat: 400, moi_ly_thuyet: 500 });
     expect((await admin.put('/api/n8n-rules').send({ loaiBat: {} }).expect(200)).body.kenhGui.moi_dat).toBe('chi_oa_bo_qua');   // lưu mục khác không làm mất kênh
     await kenh({ moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs' });

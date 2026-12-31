@@ -1,4 +1,5 @@
 /** Xếp thực hành sau lý thuyết: tính phần còn thiếu theo nội dung học và gợi ý giờ rảnh (thầy + xe + học viên). Hàm thuần, không đụng CSDL. */
+import { loiOSo } from './moc-nhac';
 import { WEEK_CFG_DEFAULT, WeekCfg, normalizeWeekCfg } from './week-booking';
 import { RowSession, SlotLite, StudentCtx, TeacherLite, VehicleLite, availabilityErrors, sessionConflicts, teacherIssues, vehicleErrors, offHit } from './rules';
 import type { ProgressItem } from './progress';
@@ -128,6 +129,13 @@ export function normalizePracticeConfig(raw: unknown): PracticeConfig {
   const r: any = raw && typeof raw === 'object' ? raw : {};
   const max = Math.trunc(Number(r.sanThoMax)), dat = Math.trunc(Number(r.datMax)), dur = Math.trunc(Number(r.sanThoDuration)), proposeDays = r.sanThoProposeDays === '' || r.sanThoProposeDays == null ? NaN : Math.trunc(Number(r.sanThoProposeDays));
   return { tuanSanTho: normalizeWeekCfg(r.tuanSanTho), tuanDat: normalizeWeekCfg(r.tuanDat), tuanSaHinh: normalizeWeekCfg(r.tuanSaHinh), sanThoCanDiemDanh: r.sanThoCanDiemDanh === true || r.sanThoCanDiemDanh === 'true', sanThoMax: max >= 1 && max <= 10 ? max : DEFAULT_PRACTICE_CONFIG.sanThoMax, sanThoDuration: [60, 75, 90, 120].includes(dur) ? dur : DEFAULT_PRACTICE_CONFIG.sanThoDuration, sanThoAuto: r.sanThoAuto === true || r.sanThoAuto === 'true', sanThoPropose: r.sanThoPropose === undefined ? DEFAULT_PRACTICE_CONFIG.sanThoPropose : r.sanThoPropose === true || r.sanThoPropose === 'true', sanThoProposeDays: proposeDays >= 0 && proposeDays <= 14 ? proposeDays : DEFAULT_PRACTICE_CONFIG.sanThoProposeDays, earlyDat: r.earlyDat === true || r.earlyDat === 'true', sanThoLinkAuto: r.sanThoLinkAuto === true || r.sanThoLinkAuto === 'true', datMax: dat >= 1 && dat <= 3 ? dat : DEFAULT_PRACTICE_CONFIG.datMax, chuaCoLichLyThuyet: r.chuaCoLichLyThuyet === 'mo' ? 'mo' : 'dong', datCanXongSanTho: r.datCanXongSanTho === undefined ? DEFAULT_PRACTICE_CONFIG.datCanXongSanTho : r.datCanXongSanTho === true || r.datCanXongSanTho === 'true' };
+}
+/** Ô số nhập sai (báo cho người nhập sửa, không tự đưa về mặc định). Chỉ xét ô có gửi lên. */
+export function practiceConfigErrors(b: any): string[] {
+  const out: string[] = [], so = (v: unknown, min: number, max: number, ten: string) => { if (v === undefined) return; const e = loiOSo(v, min, max); if (e) out.push(`${ten}: ${e}`); };
+  so(b?.sanThoMax, 1, 10, 'Số học viên tối đa một buổi sân thô'); so(b?.sanThoProposeDays, 0, 14, 'Đề xuất sân thô sau (ngày)'); so(b?.datMax, 1, 3, 'Số học viên tối đa một buổi DAT');
+  for (const [k, ten] of [['tuanSanTho', 'Sân thô'], ['tuanDat', 'DAT'], ['tuanSaHinh', 'Sa hình']] as const) { const w = b?.[k]; if (!w || typeof w !== 'object') continue; so(w.soBuoi, 1, 7, `${ten}, số buổi mỗi tuần`); if (w.hienThi === 'n_ngay') so(w.soNgay, 1, 30, `${ten}, số ngày hiển thị`); if (w.bat && Array.isArray(w.ngayMoi) && !w.ngayMoi.length) out.push(`${ten}: chọn ít nhất một thứ để gửi tin mời.`); }
+  return out;
 }
 export type SanThoWant = 'yes' | 'no' | '';
 export const normWant = (v: unknown): SanThoWant => (v === 'yes' || v === 'no' ? v : '');

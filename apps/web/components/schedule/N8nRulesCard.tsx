@@ -67,29 +67,36 @@ function HsmGoiCuoi({ g }: { g: GoiCuoi | null }) {
 }
 const input = 'min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm';
 
+/** Tab chứa ô (theo mã ô máy chủ trả về). */
+const tabCua = (k: string): 'loai' | 'moc' | 'tk' | 'huy' => (k.startsWith('tuHuyDoi.') ? 'huy' : FIELDS.some((f) => f.k === k) ? 'moc' : 'loai');
+const Loi = ({ t }: { t?: string }) => (t ? <span role="alert" className="mt-0.5 block text-xs font-semibold text-danger">{t}</span> : null);
+
 /** Cài đặt → Sân thô: các mốc ngày hệ thống dùng khi tạo danh sách việc nhắn cho n8n (API viec-can-nhan). Chỉ quản trị. */
 export function N8nRulesCard() {
   const [goiCuoi, setGoiCuoi] = useState<GoiCuoi | null>(null);
-  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [tuNgay, setTuNgay] = useState(''), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [v, setV] = useState<Record<string, string> | null>(null), [tk, setTk] = useState<Tk>(TK0), [lb, setLb] = useState<Record<string, boolean>>({}), [kg, setKg] = useState<Record<string, string>>({}), [th, setTh] = useState<TuHuy>(TH0), [xn, setXn] = useState<XacNhan>(XN0), [gia, setGia] = useState<Record<string, number>>({}), [sec, setSec] = useState<'loai' | 'moc' | 'tk' | 'huy'>('loai'), [tuNgay, setTuNgay] = useState(''), [loi, setLoi] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
   const load = useCallback(async () => { const r = await fetch('/api/n8n-rules', { cache: 'no-store' }); if (!r.ok) return; const j: Rules = await r.json(); setGoiCuoi((j as unknown as { hoSoMoiGoiCuoi?: GoiCuoi | null }).hoSoMoiGoiCuoi ?? null); setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); }, []);
   useEffect(() => { void load(); }, [load]);
   async function save() {
-    setBusy(true); setMsg(null);
+    setBusy(true); setMsg(null); setLoi({});
     const r = await fetch('/api/n8n-rules', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...Object.fromEntries(FIELDS.map((f) => [f.k, v?.[f.k] ?? ''])), tkTreoGio: tk, loaiBat: lb, kenhGui: kg, giaZbsLoai: gia, tuHuyDoi: th, xacNhanLich: xn, chiGuiTuNgay: tuNgay }) }), j = await r.json().catch(() => ({}));
     setBusy(false);
-    if (!r.ok) { setMsg({ t: j.message || 'Chưa lưu được.', bad: true }); return; }
-    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); setMsg({ t: 'Đã lưu. Giá trị ngoài khoảng cho phép được đưa về mặc định.' });
+    if (!r.ok) {
+      const l: Record<string, string> = j.loi ?? {}, dau = Object.keys(l)[0]; setLoi(l); if (dau) setSec(tabCua(dau));   // mở đúng tab có ô sai
+      setMsg({ t: dau ? 'Chưa lưu. Sửa các ô có chữ đỏ rồi bấm Lưu lại.' : j.message || 'Chưa lưu được.', bad: true }); return;
+    }
+    setV(Object.fromEntries(FIELDS.map((f) => [f.k, String(j[f.k])]))); setTk(j.tkTreoGio ?? TK0); setLb(j.loaiBat ?? {}); setKg(j.kenhGui ?? {}); setGia(j.giaZbsLoai ?? {}); setTh(j.tuHuyDoi ?? TH0); setXn(j.xacNhanLich ?? XN0); setTuNgay(j.chiGuiTuNgay ?? ''); setMsg({ t: 'Đã lưu.' });
   }
   if (!v) return null;
   return (
     <Card className="mt-4">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Cài đặt tin Zalo qua n8n</h2>
-      <p className="mb-3 mt-0 text-[13px] text-slate-500">Tất cả mốc ngày và giờ của việc nhắn Zalo qua n8n chỉnh ở đây, một nơi duy nhất; lưu xong có hiệu lực ngay ở lần n8n gọi sau. Chỉ quản trị sửa được. Giá trị ngoài khoảng cho phép được đưa về mặc định.</p>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Tất cả mốc ngày và giờ của việc nhắn Zalo qua n8n chỉnh ở đây, một nơi duy nhất; lưu xong có hiệu lực ngay ở lần n8n gọi sau. Chỉ quản trị sửa được. Ô nào nhập sai sẽ báo ngay dưới ô đó và không lưu. Muốn xem điều kiện gửi viết dễ hiểu: <a href="/admin/tin-zalo" className="font-semibold text-brand hover:underline">Tin Zalo tự động</a>.</p>
       <div role="tablist" aria-label="Nhóm cài đặt n8n" className="mb-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {([['loai', 'Loại tin và kênh gửi'], ['moc', 'Mốc nhắc việc'], ['tk', 'Tài khoản học treo giờ'], ['huy', 'Học viên tự hủy lịch']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={sec === k} onClick={() => setSec(k)} className={`min-h-[38px] rounded-lg border px-3 text-[13px] font-bold ${sec === k ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{l}</button>)}
       </div>
       <div role="tabpanel" hidden={sec !== 'loai'}>
-        <label className="mb-4 block rounded-lg border border-slate-200 p-3 text-[13px] font-bold text-slate-700">Chỉ gửi cho học viên nhập từ ngày<input type="date" value={tuNgay} onChange={(e) => setTuNgay(e.target.value)} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Để trống = gửi cho mọi học viên. Áp dụng cho mọi tin Zalo tự động gửi học viên (việc 8h05, nhắc buổi học, tin gửi ngay). Khi Môi trường thử đang bật thì vẫn theo danh sách hồ sơ thử; ngày này có hiệu lực khi tắt Môi trường thử. Hạng A, A1 không bao giờ gửi.</span></label>
+        <label className="mb-4 block rounded-lg border border-slate-200 p-3 text-[13px] font-bold text-slate-700">Chỉ gửi cho học viên nhập từ ngày<input type="date" value={tuNgay} onChange={(e) => setTuNgay(e.target.value)} className={`${input} mt-1 max-w-[220px] font-normal`} /><Loi t={loi.chiGuiTuNgay} /><span className="mt-1 block text-xs font-normal text-slate-500">Để trống = gửi cho mọi học viên. Áp dụng cho mọi tin Zalo tự động gửi học viên (việc 8h05, nhắc buổi học, tin gửi ngay). Khi Môi trường thử đang bật thì vẫn theo danh sách hồ sơ thử; ngày này có hiệu lực khi tắt Môi trường thử. Hạng A, A1 không bao giờ gửi.</span></label>
       <fieldset className="mb-4 min-w-0 rounded-lg border border-slate-200 p-3">
         <legend className="px-1 text-[14px] font-bold text-slate-800">Loại việc n8n được nhận</legend>
         <p className="mb-2 mt-0 text-xs text-slate-500">Bật loại nào thì n8n mới nhận việc loại đó. Các loại mới (ghi "Mới") mặc định TẮT; bật dần từng loại sau khi n8n sẵn sàng. Bật lại một loại KHÔNG gửi bù tin cũ. Mỗi học viên mỗi ngày chỉ có một việc mời/nhắc (theo thứ tự ưu tiên).</p>
@@ -102,7 +109,8 @@ export function N8nRulesCard() {
                 <div key={kk} className="ml-6 mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                   <span>Kênh gửi{nhan ? ' (' + nhan + ')' : ''}:</span>
                   <select value={kg[kk] ?? 'chi_oa'} onChange={(e) => setKg({ ...kg, [kk]: e.target.value })} aria-label={'Kênh gửi ' + label + (nhan ? ' ' + nhan : '')} className="min-h-[32px] rounded-lg border border-slate-300 bg-white px-2 text-xs">{KENH_OPT.map(([o, l]) => <option key={o} value={o}>{l}</option>)}</select>
-                  {kk in gia ? <label className="flex items-center gap-1">giá ZBS ~<input type="number" min={0} max={5000} value={gia[kk]} onChange={(e) => setGia({ ...gia, [kk]: Number(e.target.value) })} className="min-h-[32px] w-20 rounded-lg border border-slate-300 px-2 text-xs" />đ/tin</label> : null}
+                  {kk in gia ? <label className="flex items-center gap-1">giá ZBS ~<input type="number" min={0} max={5000} value={gia[kk]} onChange={(e) => setGia({ ...gia, [kk]: e.target.value as unknown as number })} className="min-h-[32px] w-20 rounded-lg border border-slate-300 px-2 text-xs" />đ/tin</label> : null}
+                  <Loi t={loi[`giaZbsLoai.${kk}`]} />
                 </div>
               ))}
             </div>
@@ -117,8 +125,8 @@ export function N8nRulesCard() {
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin hồ sơ mới (https)<input type="url" inputMode="url" value={xn.webhookHoSoMoi ?? ''} onChange={(e) => setXn({ ...xn, webhookHoSoMoi: e.target.value })} placeholder="https://…/webhook/lich-hoc-ho-so-moi" className={`${input} mt-1 font-normal`} /></label>
           <HsmGoiCuoi g={goiCuoi} />
           <label className="mt-3 block text-[13px] font-bold text-slate-700">Địa chỉ webhook n8n nhận tin khai giảng khóa (https, không bắt buộc)<input type="url" inputMode="url" value={xn.webhookKhoa ?? ''} onChange={(e) => setXn({ ...xn, webhookKhoa: e.target.value })} placeholder="https://…/webhook/lich-hoc-khai-giang" className={`${input} mt-1 font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Có địa chỉ này thì bấm "Gửi tin khai giảng" ở trang Lớp học sẽ gửi ngay; để trống thì n8n nhận ở lần lấy việc kế tiếp.</span></label>
-          <label className="mt-3 block text-[13px] font-bold text-slate-700">Tin chào học viên mới: áp dụng cho hồ sơ tạo từ ngày<input type="date" value={xn.hoSoMoiTu ?? ''} onChange={(e) => setXn({ ...xn, hoSoMoiTu: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Khi bật loại tin &quot;Chào học viên mới&quot;, học viên chưa được chào bị giữ lại mọi tin khác (học phí, tiến độ…) cho tới khi n8n báo đã chào. Chỉ áp dụng cho hồ sơ tạo từ ngày này; để trống = chỉ hồ sơ tạo sau lúc bật loại tin.</span></label>
-          <label className="mt-3 block text-[13px] font-bold text-slate-700">Giữ các tin khác chờ tin chào tối đa (ngày)<input type="number" inputMode="numeric" min={1} max={30} value={xn.chaoGiuNgay ?? 3} onChange={(e) => setXn({ ...xn, chaoGiuNgay: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><span className="mt-1 block text-xs font-normal text-slate-500">Quá số ngày này mà n8n chưa báo đã gửi tin chào thì các tin khác của học viên được gửi bình thường; tin chào vẫn nằm trong danh sách việc. n8n báo bỏ qua (không có Zalo, gửi ZBS lỗi…) thì thả ngay. Mặc định 3.</span></label>
+          <label className="mt-3 block text-[13px] font-bold text-slate-700">Tin chào học viên mới: áp dụng cho hồ sơ tạo từ ngày<input type="date" value={xn.hoSoMoiTu ?? ''} onChange={(e) => setXn({ ...xn, hoSoMoiTu: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><Loi t={loi['xacNhanLich.hoSoMoiTu']} /><span className="mt-1 block text-xs font-normal text-slate-500">Khi bật loại tin &quot;Chào học viên mới&quot;, học viên chưa được chào bị giữ lại mọi tin khác (học phí, tiến độ…) cho tới khi n8n báo đã chào. Chỉ áp dụng cho hồ sơ tạo từ ngày này; để trống = chỉ hồ sơ tạo sau lúc bật loại tin.</span></label>
+          <label className="mt-3 block text-[13px] font-bold text-slate-700">Giữ các tin khác chờ tin chào tối đa (ngày)<input type="number" inputMode="numeric" min={1} max={30} value={xn.chaoGiuNgay ?? 3} onChange={(e) => setXn({ ...xn, chaoGiuNgay: e.target.value })} className={`${input} mt-1 max-w-[220px] font-normal`} /><Loi t={loi['xacNhanLich.chaoGiuNgay']} /><span className="mt-1 block text-xs font-normal text-slate-500">Quá số ngày này mà n8n chưa báo đã gửi tin chào thì các tin khác của học viên được gửi bình thường; tin chào vẫn nằm trong danh sách việc. n8n báo bỏ qua (không có Zalo, gửi ZBS lỗi…) thì thả ngay. Mặc định 3.</span></label>
           <label className="mt-3 flex items-start gap-2 text-[13px] text-slate-700"><input type="checkbox" checked={xn.guiMatKhauKhaiGiang === true} onChange={(e) => setXn({ ...xn, guiMatKhauKhaiGiang: e.target.checked })} className="mt-0.5 size-4" /><span><b>Gửi kèm mật khẩu mặc định trong tin khai giảng</b><span className="block text-xs text-slate-500">Tắt (mặc định): tin ghi &quot;Mật khẩu: trung tâm gửi riêng khi anh/chị đăng nhập lần đầu&quot; và không kèm mật khẩu trong dữ liệu gửi n8n.</span></span></label>
         </fieldset>
       </div>
@@ -130,7 +138,8 @@ export function N8nRulesCard() {
           <div className="grid gap-3 sm:grid-cols-2">
             {g.fields.map((f) => (
               <label key={f.k} className="block text-[13px] font-bold text-slate-700">{f.label}
-                <input type="number" inputMode="numeric" min={f.min} max={f.max} value={v[f.k]} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} className={`${input} mt-1 font-normal`} />
+                <input type="number" inputMode="numeric" min={f.min} max={f.max} value={v[f.k]} onChange={(e) => setV({ ...v, [f.k]: e.target.value })} aria-invalid={!!loi[f.k]} className={`${input} mt-1 font-normal${loi[f.k] ? ' !border-red-500' : ''}`} />
+                <Loi t={loi[f.k]} />
                 {f.hint ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{f.hint}</span> : null}
               </label>
             ))}
@@ -145,7 +154,7 @@ export function N8nRulesCard() {
           <label className="mb-3 flex items-start gap-2 text-[13px] font-bold text-slate-700"><input type="checkbox" checked={th.bat} onChange={(e) => setTh({ ...th, bat: e.target.checked })} className="mt-0.5 size-4" /><span>Bật học viên tự hủy lịch<span className="block text-xs font-normal text-slate-500">Muốn thử trước thì giữ ô "Chỉ áp cho hồ sơ" bên dưới (mặc định 4t3h).</span></span></label>
           <div className="mb-3 flex flex-wrap gap-4 text-[13px] font-bold text-slate-700"><span>Loại buổi được tự hủy:</span>{TH_LOAI.map(([k, l]) => <label key={k} className="flex items-center gap-1.5 font-normal"><input type="checkbox" checked={th.loaiDuocHuy.includes(k)} onChange={(e) => setTh({ ...th, loaiDuocHuy: e.target.checked ? [...th.loaiDuocHuy, k] : th.loaiDuocHuy.filter((x) => x !== k) })} className="size-4" />{l}</label>)}</div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {([['huyTruocGio', 'Phải hủy trước giờ bắt đầu ít nhất (giờ)', 0, 168], ['soLanHuy', 'Số lần tự hủy tối đa mỗi khóa', 0, 50], ['soLanDoi', 'Số lần tự đổi tối đa mỗi khóa', 0, 50], ['doiTrongNgay', 'Link chọn lịch mới dùng được trong (ngày)', 1, 30]] as const).map(([k, l, mn, mx]) => <label key={k} className="block text-[13px] font-bold text-slate-700">{l}<input type="number" min={mn} max={mx} value={th[k]} onChange={(e) => setTh({ ...th, [k]: Number(e.target.value) })} className={`${input} mt-1 font-normal`} /></label>)}
+            {([['huyTruocGio', 'Phải hủy trước giờ bắt đầu ít nhất (giờ)', 0, 168], ['soLanHuy', 'Số lần tự hủy tối đa mỗi khóa', 0, 50], ['soLanDoi', 'Số lần tự đổi tối đa mỗi khóa', 0, 50], ['doiTrongNgay', 'Link chọn lịch mới dùng được trong (ngày)', 1, 30]] as const).map(([k, l, mn, mx]) => <label key={k} className="block text-[13px] font-bold text-slate-700">{l}<input type="number" min={mn} max={mx} value={th[k]} onChange={(e) => setTh({ ...th, [k]: e.target.value as unknown as number })} aria-invalid={!!loi[`tuHuyDoi.${k}`]} className={`${input} mt-1 font-normal${loi[`tuHuyDoi.${k}`] ? ' !border-red-500' : ''}`} /><Loi t={loi[`tuHuyDoi.${k}`]} /></label>)}
             <label className="block text-[13px] font-bold text-slate-700">Chỉ áp cho hồ sơ (mã hv_id, cách nhau dấu phẩy)<input type="text" value={th.chiHoSo} onChange={(e) => setTh({ ...th, chiHoSo: e.target.value })} placeholder="để trống = mọi học viên" className={`${input} mt-1 font-normal`} /><span className="mt-0.5 block text-xs font-normal text-slate-500">Để trống thì áp cho mọi học viên khi đã bật.</span></label>
           </div>
         </fieldset>

@@ -43,6 +43,9 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
 const genPassword = () => { const set = 'abcdefghjkmnpqrstuvwxyz23456789'; const buf = randomBytes(8); return Array.from(buf, (x) => set[x % set.length]).join(''); };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...(s.data as any) } : {});
 
+/** Hồ sơ đã nhận nhưng chưa vào học. */
+const CHUA_VAO_HOC = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'];
+
 @Injectable()
 export class StudentFormService {
   constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private progress: ProgressService, private students: StudentsService, private settings: SettingsService, private docs: StudentDocsService, private pfiles: PrivateFilesService, private branches: BranchService, private theory: TheoryService, private notify: NotifyService, private zalo: ZaloContactService) {}
@@ -437,6 +440,40 @@ export class StudentFormService {
       changed++;
     }
     return { changed, skipped, message: `Đã ${on ? 'đánh dấu' : 'bỏ đánh dấu'} hồ sơ thử cho ${changed} học viên${skipped ? `, bỏ qua ${skipped} hồ sơ ngoài phạm vi` : ''}.` };
+  }
+
+  /**
+   * Hồ sơ chưa vào học (Mới tiếp nhận, Chờ bổ sung, Đã duyệt) nhưng ĐÃ có lịch học trong hệ thống: cần chuyển "Đang học" để nhận đủ tin nhắc và được mời học tiếp.
+   */
+  async canVaoHoc(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const today = nowVN().date, rows = await this.prisma.student.findMany({ where: { status: { in: CHUA_VAO_HOC }, OR: [{ participants: { some: {} } }, { sessions: { some: {} } }] }, orderBy: { id: 'desc' }, select: { id: true, fullName: true, profileCode: true, phone: true, licenseClass: true, classId: true, status: true, participants: { select: { session: { select: { date: true, type: true } } } }, sessions: { select: { date: true, type: true } } } }), out: any[] = [];
+    for (const s of rows) {
+      if (!(await this.scope.canSeeStudent(u, s))) continue;
+      const ngay = [...s.participants.map((p) => p.session), ...s.sessions].map((x) => dbToDate(x.date)).sort(), dau = ngay[0], thieu = [...(!s.phone ? ['số điện thoại'] : []), ...(!s.licenseClass ? ['hạng đăng ký'] : [])];
+      out.push({ id: s.id, ten: s.fullName, ma: s.profileCode ?? '', sdt: s.phone ?? '', hang: s.licenseClass ?? '', trang_thai: s.status, buoi_dau: dau, da_bat_dau: dau <= today, so_buoi: ngay.length, thieu });
+    }
+    return { items: out.sort((a, b) => a.buoi_dau.localeCompare(b.buoi_dau) || a.id - b.id) };
+  }
+
+  /** Nút "Chuyển sang Đang học": chỉ đổi trạng thái (cùng điều kiện với biểu mẫu sửa hồ sơ), không động tới các ô khác của hồ sơ. */
+  async vaoHoc(u: AuthUser, id: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được cho vào học.');
+    const ten = await withNamedLock(this.prisma, 'student-save', async (tx) => {
+      const s = await tx.student.findUnique({ where: { id } });
+      if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên.');
+      if (s.status === 'Đang học') return s.fullName;
+      if (!CHUA_VAO_HOC.includes(s.status)) fail(`Hồ sơ đang ở trạng thái "${s.status}" nên không chuyển được ở đây. Mở hồ sơ để xử lý.`);
+      if (!s.phone) fail('Hồ sơ chưa có số điện thoại. Mở hồ sơ, nhập số điện thoại rồi chuyển lại.');
+      if (!s.licenseClass) fail('Hồ sơ chưa chọn hạng đăng ký. Mở hồ sơ, chọn hạng rồi chuyển lại.');
+      const d = dataOf(s), at = new Date().toISOString(), row: any = { status: 'Đang học' };
+      row.data = { ...d, ho_so_du: true, duyet_boi: u.entityId, duyet_luc: at, studentRevision: (Number(d.studentRevision) || 0) + 1, events: [...(Array.isArray(d.events) ? d.events : []), { at, actor: u.entityId, name: s.fullName, reason: 'Đã có lịch học, chuyển sang Đang học', changes: studentChanges({ classId: s.classId, licenseClass: s.licenseClass, status: s.status }, { classId: s.classId, licenseClass: s.licenseClass, status: 'Đang học' }) }] };
+      if (!s.curriculumSnapshot) { const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId: s.courseId, currentLicense: s.currentLicense, classId: s.classId, licenseClass: s.licenseClass } as any); if (rows.length) row.curriculumSnapshot = { rows, takenAt: at, courseId: s.courseId, by: u.entityId }; }
+      await tx.student.update({ where: { id }, data: row });
+      return s.fullName;
+    });
+    await this.audit.log(u, 'update', 'hoc-vien', id, `${ten}: chuyển sang Đang học`).catch(() => undefined);
+    return { ok: true, message: `${ten} đã chuyển sang "Đang học".` };
   }
 
   /** Bằng đã về (R13): nhân viên báo bằng GPLX đã về để n8n báo học viên đến nhận. Bỏ đánh dấu thì n8n ngừng báo. */

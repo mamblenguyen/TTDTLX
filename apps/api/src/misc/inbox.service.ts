@@ -90,6 +90,11 @@ export class InboxService {
     sections.push({ key: 'exam-ready', title: 'Học viên đủ nội dung học, chuyển Chờ thi', tone: 'info', count: exam.length, hint: 'Mở Tiến độ của học viên rồi bấm "Chuyển Chờ thi". Hồ sơ giấy tờ được kiểm tra lại khi lập đợt sát hạch.',
       items: exam.slice(0, TOP).map((x) => ({ title: x.name, meta: `Hạng ${x.license || '—'}`, open: { page: 'tien-do', args: { action: 'xem', id: x.id } } })), cta: { label: 'Mở tiến độ học', link: { page: 'tien-do' } } });
 
+    // 7d) Đã có lịch học mà hồ sơ chưa chuyển "Đang học": học viên không nhận tin mời học tiếp, nhắc học phí…
+    const cvh = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'] }, OR: [{ participants: { some: {} } }, { sessions: { some: {} } }] }, orderBy: { id: 'desc' }, take: 100, select: { fullName: true, status: true } });
+    sections.push({ key: 'vao-hoc', title: 'Học viên đã có lịch học, chưa chuyển "Đang học"', tone: 'warn', count: cvh.length, hint: 'Chưa chuyển thì học viên không nhận tin mời học tiếp và nhắc học phí. Mở danh sách, bấm một nút là xong.',
+      items: cvh.slice(0, TOP).map((s) => ({ title: s.fullName, meta: s.status })), cta: { label: 'Chuyển sang Đang học', link: { page: 'tin-zalo', args: { tab: 'vao-hoc' } } } });
+
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
     const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
     sections.push({ key: 'intake', title: 'Hồ sơ mới cần tiếp nhận', tone: 'info', count: files.length, hint: 'Tick "Hồ sơ đã đủ" và chuyển sang Đang học. Học viên tự đăng ký qua biểu mẫu được đánh dấu.',
