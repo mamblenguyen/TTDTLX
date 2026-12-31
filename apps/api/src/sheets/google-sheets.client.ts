@@ -22,6 +22,8 @@ export interface SheetsApi {
   writeNotes?(spreadsheetId: string, tab: TabInfo, edits: { row: number; col: number; note: string }[]): Promise<void>;
   /** Chép định dạng của dòng mẫu sang các dòng (chỉ số 0), không chép màu nền đánh dấu. */
   formatRows?(spreadsheetId: string, tab: TabInfo, template: number, rows: number[], width: number): Promise<void>;
+  /** Bảo đảm tab có ít nhất `count` cột (thiếu thì thêm vào cuối). Google từ chối ghi ra ngoài lưới. */
+  ensureColumns?(spreadsheetId: string, tab: TabInfo, count: number): Promise<void>;
   /** Kiểm tra bên kia có hiểu lệnh gộp/tách ô không (Apps Script bản cũ thì không). Không có thì coi là có. */
   probeLayout?(spreadsheetId: string, tab: TabInfo): Promise<boolean>;
 }
@@ -119,6 +121,14 @@ export class GoogleSheetsClient implements SheetsApi {
       { autoResizeDimensions: { dimensions: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: a, endIndex: b } } },
     ]);
     await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) });
+  }
+
+  async ensureColumns(id: string, tab: TabInfo, count: number): Promise<void> {
+    if (tab.sheetId === undefined) throw new Error('Không biết mã tab (sheetId) nên chưa thêm cột được.');
+    const j = await this.call(`${encodeURIComponent(id)}?fields=sheets(properties(sheetId,gridProperties(columnCount)))`);
+    const have = Number((j.sheets ?? []).find((s: any) => s.properties?.sheetId === tab.sheetId)?.properties?.gridProperties?.columnCount) || 0;
+    if (!have) throw new Error('Không đọc được số cột của tab.');
+    if (have < count) await this.call(`${encodeURIComponent(id)}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: [{ appendDimension: { sheetId: tab.sheetId, dimension: 'COLUMNS', length: count - have } }] }) });
   }
 
   async write(id: string, tab: string, edits: { row: number; col: number; value: string }[]): Promise<void> {

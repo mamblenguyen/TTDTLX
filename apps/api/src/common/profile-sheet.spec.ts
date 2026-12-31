@@ -1,5 +1,5 @@
 import { paidAmount } from './student-rules';
-import { CompareFacts, ProfileFacts, ProfileLayout, compareProfile, hinhThucTheoMau, sheetDay, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
+import { CompareFacts, ProfileFacts, ProfileLayout, compareProfile, matchRows, hinhThucTheoMau, sheetDay, money, planDone, planProfile, profileLayout, statusText, tuitionCells } from './profile-sheet';
 
 const head = ['STT', 'HỌ TÊN', 'SĐT', 'LT', '', '', 'SÂN THÔ', '', 'DAT', '', '', '', '', 'HỆ THỐNG', ''];
 const sub = ['', '', '', 'B1', 'B2', 'B3', 'B1', 'B2', 'TỔNG', 'Km', 'ngày', 'Km', 'ngày', 'MÃ LINK', 'GIỜ DAT (tổng / đêm / STĐ)'];
@@ -113,16 +113,16 @@ describe('ghi sheet danh sách hồ sơ', () => {
     const list = [facts({ addable: true, khoa: 'Bss', dob: '2000-01-02' }), facts({ id: 8, name: 'Chưa Lịch', phone: '0900000008' }), facts({ id: 9, name: 'Người Sẵn Có', phone: '0900000999', addable: true })];
     expect(planProfile(g, lay(), list, {}).edits.filter((e) => e.row > 2)).toEqual([]);   // mặc định tắt
     const p = planProfile(g, lay(), list, {}, ['row', 'san']);
-    expect(p.edits.filter((e) => e.row === 3).map((e) => e.value)).toEqual(['2', 'Võ Văn Test', '0352000001', '20/12/2026']);
+    expect(p.edits.filter((e) => e.row === 3).map((e) => e.value)).toEqual(['2', 'Võ Văn Test', '0352000001', '7', '20/12/2026']);
     expect(p.issues.join()).toContain('trùng tên'); expect(p.edits.some((e) => e.row > 3)).toBe(false);
     const g2 = apply(g, p.edits);
-    expect(planProfile(g2, lay(), list, p.state, ['row', 'san']).edits).toEqual([]);                    // chạy lại không thêm nữa
+    expect(planProfile(g2, profileLayout(g2) as ProfileLayout, list, p.state, ['row', 'san']).edits).toEqual([]);                    // chạy lại không thêm nữa
     expect(planProfile(g, lay(), list, p.state, ['row', 'san']).edits.filter((e) => e.row > 2)).toEqual([]);   // người dùng xoá dòng: không thêm lại
   });
 
   it('hai hồ sơ trùng tên và số điện thoại: không thêm dòng trơ, báo để gộp hồ sơ', () => {
     const p = planProfile([head, sub], lay(), [facts({ addable: true }), facts({ id: 8, addable: true })], {}, ['row', 'san']);
-    expect(p.edits).toEqual([]); expect(p.issues).toHaveLength(1); expect(p.issues[0]).toContain('nhiều hồ sơ');
+    expect(p.edits.map((e) => e.value)).toEqual(['MÃ HV']); expect(p.issues).toHaveLength(1); expect(p.issues[0]).toContain('nhiều hồ sơ');
   });
 
   it('trạng thái học và hình thức LT tự cập nhật ô do hệ thống ghi, giữ ô người gõ', () => {
@@ -141,6 +141,68 @@ describe('ghi sheet danh sách hồ sơ', () => {
     expect(p2.edits.map((e) => e.value)).toEqual(['Đang học LT (3/6)', 'Trực tiếp']);
     g2[2][16] = 'gõ tay';
     expect(planProfile(g2, l, [facts({ status: 'Đủ LT' })], p1.state, ['status']).edits).toEqual([]);
+  });
+});
+
+describe('học viên chưa có SĐT trên sheet hồ sơ', () => {
+  const h = ['STT', 'HỌ TÊN', 'NĂM SINH', 'CCCD', 'SĐT', 'LT', 'SÂN THÔ', 'HỆ THỐNG', ''], sb = ['', '', '', '', '', 'B1', 'B1', 'TRẠNG THÁI', 'MÃ LINK'];
+  const L = () => profileLayout([h, sb]) as ProfileLayout, cols = ['row', 'status'];
+  const hv = (id: number, name: string, o: Partial<ProfileFacts> = {}): ProfileFacts => ({ id, name, phone: '', lt: [], san: [], dat: [], summary: '', done: null, status: 'Chưa đăng ký LT', addable: true, ...o });
+  const run = (g: string[][], list: ProfileFacts[], state = {}) => { const p = planProfile(g, profileLayout(g) as ProfileLayout, list, state, cols); return { p, g: apply(g, p.edits) }; };
+  const dong = (name: string, dob = '', cccd = '', sdt = '') => ['1', name, dob, cccd, sdt];
+
+  it('chưa có SĐT vẫn được thêm; cột MÃ HV tạo sau cột cuối, không đụng MÃ LINK; bổ sung SĐT thì điền đúng dòng, không thêm dòng', () => {
+    const a = hv(224384, 'Thích Thanh Thiện', { dob: '2001-03-12' }), { p, g } = run([h, sb], [a]);
+    expect(p.newCol).toBe(9); expect(g[1][9]).toBe('MÃ HV'); expect(g[2]).toEqual(['1', 'Thích Thanh Thiện', '12/03/2001', undefined, undefined, undefined, undefined, 'Chưa đăng ký LT', undefined, (224384).toString(36)]);
+    expect(run(g, [a], p.state).p.edits).toEqual([]);
+    const b = { ...a, phone: '0352000099' }, q = run(g, [b], p.state);
+    expect(q.p.edits.map((e) => [e.row, e.col, e.value])).toEqual([[2, 4, '0352000099']]); expect(q.g).toHaveLength(3);
+    // xoá SĐT trên hệ thống không xoá trên sheet; đổi SĐT thì sửa ô do hệ thống ghi, ô người gõ thì giữ
+    expect(run(q.g, [a], q.p.state).p.edits).toEqual([]);
+    expect(run(q.g, [{ ...a, phone: '0352000088' }], q.p.state).p.edits.map((e) => e.value)).toEqual(['0352000088']);
+    const tay = q.g.map((r) => [...r]); tay[2][4] = '0911'; expect(run(tay, [{ ...a, phone: '0352000088' }], q.p.state).p.edits).toEqual([]);
+    // sửa tên hồ sơ: dòng hệ thống thêm được sửa theo, không kẹt
+    expect(run(g, [{ ...a, name: 'Thích Thanh Thiên Ân' }], p.state).p.edits.map((e) => [e.col, e.value])).toEqual([[1, 'Thích Thanh Thiên Ân']]);
+    // nhân viên xoá dòng: không thêm lại
+    expect(run([h, g[1]], [a], p.state).p.edits).toEqual([]);
+  });
+  it('khớp dòng có sẵn không SĐT theo họ tên + năm sinh (ghi đủ ngày hoặc chỉ năm) và theo CCCD; ghi mã, không thêm dòng', () => {
+    const list = [hv(1, 'Nguyễn Phan Huyền Trang', { dob: '1984-03-02' }), hv(2, 'Nguyễn Minh Mẫn', { dob: '1997-04-07', phone: '0352000002' }), hv(3, 'Trần Có Thẻ', { cccd: '086097003199' })];
+    const { p, g } = run([h, sb, dong('Nguyễn Phan Huyền Trang', '02/03/1984'), dong('nguyễn minh mẫn', '1997'), dong('Trần Có The', '', '86097003199')], list);
+    expect(p.issues).toEqual([]); expect(g).toHaveLength(5); expect(g.slice(2).map((r) => r[9])).toEqual(['1', '2', '3']); expect(g[3][4]).toBe('0352000002');
+    expect(run(g, list, p.state).p.edits).toEqual([]);
+  });
+  it('mã HV đi trước: dòng chỉ có tên ở trên không giành mất học viên của dòng có mã ở dưới', () => {
+    const hh = [...h, ''], ss = [...sb, 'MÃ HV'], g = [hh, ss, dong('Lê Trùng', '1990'), [...dong('Lê Trùng', '1990'), '', '', '', '', '5']];
+    const m = matchRows(g, profileLayout(g) as ProfileLayout, [{ id: 5, name: 'Lê Trùng', phone: '', dob: '1990-02-02' }]);
+    expect([...m.rows]).toEqual([[3, 5]]); expect(m.issues.get(2)).toContain('dòng trùng');
+  });
+  it('không đoán: hai người cùng tên cùng năm thì báo; khác năm sinh hoặc khác CCCD là người khác nên được thêm dòng riêng', () => {
+    const g0 = [h, sb, dong('Trần Văn An', '1990')];
+    const hai = run(g0, [hv(1, 'Trần Văn An', { dob: '1990-02-02' }), hv(2, 'Trần Văn An', { dob: '1990-05-05', phone: '0352000005' })]);
+    expect(hai.g).toHaveLength(3); expect(hai.p.issues.join()).toContain('nhiều hồ sơ cùng tên và năm sinh');
+    const khac = run(g0, [hv(3, 'Trần Văn An', { dob: '2000-02-02' })]);
+    expect(khac.g).toHaveLength(4); expect(khac.g[3][1]).toBe('Trần Văn An'); expect(khac.p.matched).toBe(1);
+    // chỉ trùng tên, dòng không có gì để phân biệt: không thêm, báo văn phòng
+    const mo = run([h, sb, dong('Trần Văn An')], [hv(3, 'Trần Văn An', { dob: '2000-02-02' })]);
+    expect(mo.g).toHaveLength(3); expect(mo.p.issues.join()).toContain('trùng tên');
+    // cùng năm, SĐT hai bên khác nhau, ngày sinh không trùng đủ: không khớp
+    expect(matchRows([h, sb, dong('Trần Văn An', '1990', '', '0352000009')], L(), [{ id: 1, name: 'Trần Văn An', phone: '0352000005', dob: '1990-02-02' }]).rows.size).toBe(0);
+  });
+  it('hai hồ sơ mới cùng tên, đều chưa có SĐT: khác năm sinh thì thêm cả hai, không phân biệt được thì báo; anh em chung SĐT vẫn thêm được', () => {
+    expect(run([h, sb], [hv(1, 'Lý Song', { dob: '1990-01-05' }), hv(2, 'Lý Song', { dob: '1995-01-05' })]).g).toHaveLength(4);
+    const x = run([h, sb], [hv(1, 'Lý Song'), hv(2, 'Lý Song')]); expect(x.g).toHaveLength(2); expect(x.p.issues[0]).toContain('nhiều hồ sơ');
+    expect(run([h, sb], [hv(1, 'Lý Anh', { phone: '0352000001' }), hv(2, 'Lý Em', { phone: '0352000001' })]).g).toHaveLength(4);
+  });
+  it('chưa được phép tạo cột: chỉ báo thiếu cột MÃ HV, vẫn thêm dòng; dòng của hồ sơ nay là hạng A: giữ nguyên, báo đúng lý do', () => {
+    const g = [h, sb, dong('Lý Đổi Hạng', '02/03/1984')], p = planProfile(g, profileLayout(g) as ProfileLayout, [hv(1, 'Lý Mới')], {}, cols, undefined, { taoCotMa: false, lyDoDong: new Map([[2, 'hồ sơ này hiện là hạng A']]) });
+    expect(p.newCol).toBeUndefined(); expect(p.edits.some((e) => e.value === 'MÃ HV' || e.field.includes('Mã HV'))).toBe(false);
+    expect(p.issues.join()).toContain('thiếu cột MÃ HV'); expect(p.edits.some((e) => e.value === 'Lý Mới')).toBe(true);
+    expect(p.issues.join()).toContain('Lý Đổi Hạng): hồ sơ này hiện là hạng A'); expect(p.edits.some((e) => e.row === 2)).toBe(false);
+  });
+  it('tab ĐỦ DAT: đã thêm lúc chưa có SĐT thì có SĐT sau cũng không thêm lần hai', () => {
+    const done = { course: 'B', hang: 'B', km: 1, hours: 1, night: 0, date: '' };
+    expect(planDone([['STT', 'HỌ TÊN', 'SĐT'], ['1', 'Lý Song', '']], [hv(1, 'Lý Song', { phone: '0352000001', done })]).edits).toEqual([]);
   });
 });
 

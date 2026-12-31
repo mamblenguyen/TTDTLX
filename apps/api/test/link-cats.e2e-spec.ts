@@ -98,6 +98,11 @@ describe('Link GHÉP RƯỚC XE cho học viên ở tỉnh', () => {
     const t = await tokenOf(ids.tinh, 'ghep_ruoc');
     const info = (await anon().get(`/api/ghep-ruoc-public/${t}`).expect(200)).body;
     expect(info.state).toBe('open'); expect(info.requests).toHaveLength(1);
+    expect(info.zalo_oa_ve).toMatch(/^https:\/\/zalo\.me\//);   // ghép xong tự quay về OA; hồ sơ thử thì không
+    const cu = (await prisma.student.findUniqueOrThrow({ where: { id: ids.tinh } })).data as any;
+    await prisma.student.update({ where: { id: ids.tinh }, data: { data: { ...(cu ?? {}), hoSoThu: true } } });
+    expect((await anon().get(`/api/ghep-ruoc-public/${t}`).expect(200)).body).toMatchObject({ state: 'open', zalo_oa_ve: null });
+    await prisma.student.update({ where: { id: ids.tinh }, data: { data: cu ?? {} } });
     const req = info.requests[0]; expect(req).toMatchObject({ kind: 'san_tho', date: day, dat: null });
     // đợt 2: buổi DAT chưa chốt tuyến (điểm đến trống) không hiện cho học viên tự chọn (đặt tuyến là việc của nhân viên)
     expect((await anon().get(`/api/ghep-ruoc-public/${t}/${req.id}/candidates`).expect(200)).body.items.find((x: any) => x.sessionId === dat)).toBeUndefined();
