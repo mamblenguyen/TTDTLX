@@ -6,10 +6,11 @@ import { decodeAccountNote } from '@/lib/account-message';
 import type { Metadata } from 'next';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StudentDetail, type StudentDetailData } from '@/components/students/StudentDetail';
+import { DaTaoXong } from '@/components/students/DaTaoXong';
 import { StudentTable } from '@/components/students/StudentTable';
 import type { TheoryData } from '@/components/students/TheoryOfficeCard';
 import { StudentForm, type StudentFormData } from '@/components/students/StudentForm';
-import { archiveStudentAction, deleteStudentAction, saveStudentAction, studentDocsAction } from './actions';
+import { archiveStudentAction, deleteStudentAction, kiemTrungAction, saveStudentAction, studentDocsAction } from './actions';
 import { ArchiveStudent, DeleteStudent, type DeletePreview } from '@/components/students/ArchiveViews';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -51,7 +52,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     const sd: StudentFormData = { action: act, id: sid, revision: act === 'sua' ? d.revision : '', token: tok?.data?.token ?? '', paid: act === 'sua' ? d.paid : 0, values: act === 'sua' ? d.values : {}, docForm,
       classes: Array.isArray(classes.data) ? classes.data : [], courses: Array.isArray(courses.data) ? courses.data : [], owners: owners && Array.isArray(owners.data) ? owners.data : [], isAdmin: isAdmin(me), theory: cfg ? { online: cfg.online, offline: cfg.offline } : undefined,
       siteName: SITE, tinhNoiO: [...(Array.isArray(gr.data?.tinhDiemDen) ? gr.data.tinhDiemDen : []), 'Tỉnh khác (ngoài vùng)'], vanPhong: Array.isArray(gr.data?.vanPhong) ? gr.data.vanPhong : [], schools: sc.status === 200 && Array.isArray(sc.data?.items) ? sc.data.items : [], branches: bd.branches ?? [], currentBranch: bd.current ?? 0, today: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10) };
-    return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} /></>);
+    return (<><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} /><StudentForm key={`${act}-${sid}`} data={sd} action={saveStudentAction.bind(null, act === 'sua' ? sid : 0)} kiemTrung={kiemTrungAction} /></>);
   }
   if ((searchParams.action === 'xoa' || searchParams.action === 'xoa-han') && isAdmin(me)) {
     const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0), hard = searchParams.action === 'xoa-han';
@@ -72,8 +73,17 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     const theory = th && th.status === 200 && th.data.enabled && th.data.eligible ? th.data : null;
     return (
       <><PageHeader me={me} slug="hoc-vien" title="Học viên" pending={shell.pending} />
-        <StudentDetail d={dr.data} office={isOffice(me)} scheduler={isScheduler(me)} theory={theory} docsAction={studentDocsAction.bind(null, id)} links={{ progress: !needsModule('tien-do') || canAccessModule(me, 'tien-do'), fees: !needsModule('hoc-phi') || canAccessModule(me, 'hoc-phi'), audit: !needsModule('nhat-ky') || canAccessModule(me, 'nhat-ky') }} /></>
+        <StudentDetail d={dr.data} office={isOffice(me)} scheduler={isScheduler(me)} theory={theory} docsAction={studentDocsAction.bind(null, id)} links={{ progress: !needsModule('tien-do') || canAccessModule(me, 'tien-do'), fees: !needsModule('hoc-phi') || canAccessModule(me, 'hoc-phi'), audit: !needsModule('nhat-ky') || canAccessModule(me, 'nhat-ky'), exams: !needsModule('sat-hach') || canAccessModule(me, 'sat-hach') }} /></>
     );
+  }
+  if (searchParams.action === 'da-tao' && isOffice(me)) {   // ngay sau khi thêm học viên: tài khoản (hiện một lần) và việc cần làm tiếp
+    const id = Math.max(0, parseInt(searchParams.id ?? '0', 10) || 0);
+    const [dr, shell, note] = await Promise.all([api<StudentDetailData>(`/students/${id}/detail`), getShellData(me), api<{ text?: string }>('/drafts/note-take', { body: {} }).catch(() => null)]);
+    if (dr.status !== 200) redirect(adminUrl('hoc-vien'));
+    const acct = note?.data?.text ? decodeAccountNote(note.data.text) : null, h = headers(), origin = `${h.get('x-forwarded-proto') ?? 'http'}://${h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost'}`;
+    return (<><PageHeader me={me} slug="hoc-vien" title="Đã thêm học viên" pending={shell.pending} />
+      <DaTaoXong id={id} ten={dr.data.name} ma={dr.data.code} sdt={dr.data.meta.sdt ?? ''} trangThai={dr.data.status} buoc={dr.data.buoc ?? null} phieu={Math.max(0, parseInt(searchParams.pt ?? '0', 10) || 0)} fees={!needsModule('hoc-phi') || canAccessModule(me, 'hoc-phi')} exams={false}
+        taiKhoan={acct ? <AccountNote site={SITE} origin={origin} info={acct} /> : null} /></>);
   }
 
   const s = (searchParams.s ?? '').trim(), license = parseHang(searchParams.license).join(',');
@@ -116,7 +126,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
             </select>
             {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
             {isOffice(me) ? <select name="dk" defaultValue={dk} aria-label="Điều kiện dự thi" className={control}><option value="">Mọi điều kiện dự thi</option><option value="du">Đủ điều kiện dự thi</option><option value="chua">Chưa đủ điều kiện dự thi</option></select> : null}
-            {isOffice(me) ? <select name="zalo" defaultValue={zalo} aria-label="Zalo OA" className={control}><option value="">Zalo OA: tất cả</option>{ZALO_LOC.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : null}
+            {isOffice(me) ? <select name="zalo" defaultValue={zalo} aria-label="Zalo trung tâm" className={control}><option value="">Zalo trung tâm: tất cả</option>{ZALO_LOC.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : null}
           </div>
         </details>
         <Button type="submit" variant="secondary">Lọc</Button>

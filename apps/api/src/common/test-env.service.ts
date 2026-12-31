@@ -21,7 +21,7 @@ export class TestEnvService {
   async duocGui(ids: number[], xemTruoc = false): Promise<Set<number>> {
     const list = [...new Set(ids)].filter((x) => x > 0); if (!list.length) return new Set();
     const e = await this.get(), env = xemTruoc ? { ...e, enabled: false } : e, tu = normalizeN8nRules(await this.settings.get('n8n_rules', null)).chiGuiTuNgay;
-    return new Set((await this.prisma.student.findMany({ where: { id: { in: list } }, select: { id: true, licenseClass: true, createdAt: true } })).filter((s) => duocGuiZalo(s, env, tu)).map((s) => s.id));
+    return new Set((await this.prisma.student.findMany({ where: { id: { in: list } }, select: { id: true, licenseClass: true, createdAt: true, data: true } })).filter((s) => duocGuiZalo(s, env, tu)).map((s) => s.id));
   }
   async duocGuiMot(id: number): Promise<boolean> { return (await this.duocGui([id])).has(id); }
   /** Kiểm tra dữ liệu gửi lên; trả cấu hình đang lưu và cấu hình sẽ lưu. */

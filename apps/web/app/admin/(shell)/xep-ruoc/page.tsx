@@ -167,7 +167,7 @@ export default async function PickupPage({ searchParams }: { searchParams: Recor
         {d.xinDoi ? <Alert><strong>{d.xinDoi}</strong> học viên xin đổi giờ hoặc điểm đón. Liên hệ học viên, sửa rồi bấm "Đã xử lý".</Alert> : null}
         {d.invalidOwn ? <Alert><strong>{d.invalidOwn}</strong> chuyến ghép sai (học viên được rước chạy DAT chính buổi đó). Hãy gỡ rồi ghép lại.</Alert> : null}
         {d.noDat ? <Alert><strong>{d.noDat}</strong> chặng đi chưa có xe rước. Mở từng dòng để xếp DAT mới kèm rước.</Alert> : null}
-        <DataTable empty="Chưa có học viên nào cần rước. Chọn Tỉnh ở hồ sơ học viên ở xa để hệ thống tự tạo yêu cầu."
+        <DataTable empty="Chưa có học viên nào cần rước. Học viên ở xa: chọn 'Nơi đăng ký' là văn phòng tỉnh trong hồ sơ, hệ thống sẽ tự tạo yêu cầu."
           head={['Học viên', 'Chặng', 'Hạng mục', 'Ngày', 'Trạng thái', 'Đề xuất', '']}
           rows={items.map((i) => [
             <span key="n"><strong>{i.name}</strong>{i.phone ? <><br /><span className="text-xs text-slate-500">{i.phone}</span></> : null}<br /><span className="text-xs text-slate-500">{i.province} · {i.code}</span></span>,

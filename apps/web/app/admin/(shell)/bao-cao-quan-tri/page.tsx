@@ -37,7 +37,7 @@ export default async function ManagementReportPage({ searchParams }: { searchPar
         const options: Options = source === 'tuition' ? opts(d.students) : [['', '— Chọn đơn thuê —'], ...d.orders.map((o): [string, string] => [String(o.id), o.label])];
         return (
           <BizForm key={source} title={`Ghi nhận / giảm doanh thu: ${source === 'tuition' ? 'Học phí theo lần ghi danh' : 'Đơn thuê đã trả xe'}`} action={ledgerAction} token={d.token} businessAction="revenue" hidden={{ _page: 'bao-cao-quan-tri', kind: source }}
-            fields={{ entity_id: { label: source === 'tuition' ? 'Học viên / lần ghi danh' : 'Đơn thuê', type: 'select', required: true, options }, recognition_date: { label: 'Ngày ghi nhận', type: 'date', required: true, value: d.today }, amount: { label: 'Số tiền ghi nhận / giảm', type: 'number', required: true }, adjustment: { label: 'Thao tác', type: 'select', required: true, options: [['increase', 'Ghi nhận thêm'], ['reduce', 'Giảm khoản đã ghi nhận']] }, reason: { label: 'Căn cứ dịch vụ đã thực hiện / lý do', type: 'textarea', required: true } }} />
+            fields={{ entity_id: { label: source === 'tuition' ? 'Học viên / lần ghi danh' : 'Đơn thuê', type: 'select', required: true, options }, recognition_date: { label: 'Ngày ghi nhận', type: 'date', required: true, value: d.today }, amount: { label: 'Số tiền ghi nhận / giảm', type: 'money', required: true }, adjustment: { label: 'Thao tác', type: 'select', required: true, options: [['increase', 'Ghi nhận thêm'], ['reduce', 'Giảm khoản đã ghi nhận']] }, reason: { label: 'Căn cứ dịch vụ đã thực hiện / lý do', type: 'textarea', required: true } }} />
         );
       })}
       <h2 className="mb-2 text-base font-bold">Nguồn tuyển sinh</h2>

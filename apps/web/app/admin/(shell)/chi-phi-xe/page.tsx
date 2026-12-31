@@ -27,7 +27,7 @@ export default async function VehicleCostPage() {
     vehicle_id: { label: 'Xe', type: 'select', required: true, options: opts(d.vehicles) },
     cost_type: { label: 'Loại chi', type: 'select', required: true, options: ['Nhiên liệu', 'Bảo dưỡng', 'Sửa chữa', 'Kiểm định', 'Bảo hiểm', 'Khác'].map((x): [string, string] => [x, x]) },
     odometer: { label: 'Km đồng hồ', type: 'number' }, quantity: { label: 'Số lít / số lượng', type: 'number' },
-    amount: { label: 'Số tiền VNĐ', type: 'number', required: true }, entry_date: { label: 'Ngày', type: 'date', required: true, value: d.today },
+    amount: { label: 'Số tiền VNĐ', type: 'money', required: true }, entry_date: { label: 'Ngày', type: 'date', required: true, value: d.today },
     class_id: { label: 'Phân bổ cho lớp (để trống nếu chi chung)', type: 'select', options: opts(d.classes) },
     counterparty: { label: 'Người nộp / nhận', type: 'text', required: true }, method: { label: 'Phương thức', type: 'select', required: true, options: METHODS },
     voucher_no: { label: 'Số chứng từ / mã đối soát', type: 'text', required: true }, attachment: { label: 'Hóa đơn / chứng từ', type: 'file' }, note: { label: 'Nội dung', type: 'textarea' },

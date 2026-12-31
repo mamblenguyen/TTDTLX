@@ -2,7 +2,7 @@ import { dmyHmVN } from './format.ts';
 
 /** Trạng thái quan tâm Zalo OA của một học viên (API trả kèm hồ sơ và danh sách học viên). */
 export interface ZaloOa { trang_thai: 'quan_tam' | 'bo' | 'chua'; zalo_id: string; quan_tam_luc: string | null; bo_quan_tam_luc: string | null; quan_tam_cap_nhat: string | null }
-export const ZALO_LOC: [string, string][] = [['quan_tam', 'Đã quan tâm Zalo OA'], ['bo', 'Đã bỏ quan tâm Zalo OA'], ['chua', 'Chưa quan tâm / chưa gắn Zalo']];
+export const ZALO_LOC: [string, string][] = [['quan_tam', 'Đã quan tâm Zalo trung tâm'], ['bo', 'Đã bỏ quan tâm Zalo trung tâm'], ['chua', 'Chưa quan tâm / chưa gắn Zalo']];
 export const ZALO_NHAN = { quan_tam: 'Đã quan tâm', bo: 'Bỏ quan tâm', chua: 'Chưa' } as const;
 export const ZALO_MAU = { quan_tam: 'ok', bo: 'warn', chua: 'neutral' } as const;
 

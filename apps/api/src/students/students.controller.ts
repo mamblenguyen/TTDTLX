@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseIntPipe, Patch, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, NotFoundException, Param, ParseIntPipe, Patch, Post, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { StudentsService } from './students.service';
@@ -14,11 +14,14 @@ export class StudentFormController {
   constructor(private f: StudentFormService, private d: StudentDocsService) {}
   @Post('operation-token') @OfficeOnly() token(@CurrentUser() u: AuthUser) { return this.f.operationToken(u); }
   @Get('doc-form') @OfficeOnly() docForm() { return this.d.newForm(); }
+  @Post('kiem-trung') @HttpCode(200) @OfficeOnly() kiemTrung(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.kiemTrung(u, b ?? {}); }
   @Get(':id/form') @OfficeOnly() form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.formValues(u, id); }
   @Get(':id/detail') @StaffOnly() detail(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.detail(u, id); }
   @Post(':id/cho-thi') @OfficeOnly() choThi(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.markReadyForExam(u, id); }
   @Post('du-giay-to') @OfficeOnly() docsMany(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.setDocsCompleteMany(u, b?.ids, b?.on); }
   @Post('ho-so-thu') @OfficeOnly() thuMany(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.setHoSoThu(u, b?.ids, b?.on); }
+  @Get('can-vao-hoc') @OfficeOnly() canVaoHoc(@CurrentUser() u: AuthUser) { return this.f.canVaoHoc(u); }
+  @Post(':id/vao-hoc') @HttpCode(200) @OfficeOnly() vaoHoc(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.vaoHoc(u, id); }
   @Post(':id/bang-ve') @OfficeOnly() bangVe(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setBangVe(u, id, b); }
   @Post(':id/du-giay-to') @OfficeOnly() docsOne(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setDocsComplete(u, id, b?.on); }
   @Post(':id/treo-gio-bat-dau') @OfficeOnly() treoGioBatDau(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.f.setTreoGioBatDau(u, id, b?.ngay); }

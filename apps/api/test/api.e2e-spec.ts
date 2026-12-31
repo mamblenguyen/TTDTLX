@@ -1723,6 +1723,7 @@ describe('Điểm danh (lich-hoc + lich-nghiep-vu?session_id)', () => {
   it('bảng buổi học có lọc, phân trang, ẩn buổi đã qua', async () => {
     const t = (await admin.get('/api/attendance/table').expect(200)).body; expect(t.rows.some((r: any) => r.id === sid)).toBe(true);
     expect((await admin.get('/api/attendance/table?an_da_qua=1').expect(200)).body.rows.some((r: any) => r.id === sid)).toBe(false);
+    { const ng = t.rows.find((r: any) => r.id === sid).date, m = (await admin.get(`/api/attendance/table?ngay=${ng}`).expect(200)).body; expect(m.rows.some((r: any) => r.id === sid)).toBe(true); expect(m.rows.every((r: any) => r.date === ng)).toBe(true); expect((await admin.get('/api/attendance/table?ngay=2001-01-01').expect(200)).body.total).toBe(0); expect((await admin.get('/api/attendance/table?ngay=sai').expect(200)).body.total).toBe(t.total); }   // lọc theo ngày
     expect((await admin.get('/api/attendance/table?lop=999999').expect(200)).body.total).toBe(0);
     expect((await student.get('/api/attendance/table')).status).toBe(403);
   });

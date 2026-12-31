@@ -20,7 +20,7 @@ import { isDate, toMinutes } from '../common/time';
 import { teacherTitle } from '../common/pickup';
 import { sanThoLinkUrl, expDate } from '../common/san-tho-link';
 import { jwtSecret } from '../auth/auth.service';
-import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, groupMax, isGroupCategory, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
+import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, groupMax, isGroupCategory, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceConfigErrors, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
 import { TheoryService } from './theory.service';
 import { needsPickup } from '../common/pickup';
@@ -197,6 +197,7 @@ export class PracticeService {
 
   async saveConfig(u: AuthUser, b: any) {
     if (!isAdmin(u)) throw new ForbiddenException('Chỉ quản trị viên được đổi cấu hình.');
+    const loi = practiceConfigErrors(b); if (loi.length) throw new BadRequestException('Chưa lưu. ' + loi.join(' '));
     const before = await this.config(), cfg = normalizePracticeConfig({ ...before, ...(b ?? {}) });
     await this.settings.set(u, PRACTICE_CONFIG_KEY, cfg);
     await this.audit.log(u, 'config', 'xep-thuc-hanh', 0, 'Cấu hình sân thô');

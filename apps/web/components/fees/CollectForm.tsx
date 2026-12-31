@@ -6,6 +6,8 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Field } from '@/components/ui/Field';
+import { MoneyInput } from '@/components/ui/MoneyInput';
+import { StudentPicker, type PickStudent } from '@/components/ui/StudentPicker';
 import type { FormState } from '@/types/auth';
 
 export interface PayOption { label: string; remaining: number; limit?: number; revision: string; kind: string; schedule?: { remaining: number }[] }
@@ -49,25 +51,27 @@ export function PaymentChoice({ options, studentId, amountName, defaultAmount }:
       </div>
       <input type="hidden" name="payment_revision" value={o?.revision ?? ''} />
       <div className="mb-2 max-w-sm"><label htmlFor="pay-amount" className={lab}>Số tiền *</label>
-        <input id="pay-amount" type="number" name={amountName} min={1} step={1} max={limit || undefined} required readOnly={mode !== 'custom'} value={amount} onChange={(e) => setCustom(e.target.value)}
-          className={select} aria-invalid={!valid} /></div>
+        <MoneyInput id="pay-amount" name={amountName} min={1} max={limit || undefined} required readOnly={mode !== 'custom'} value={amount} onValue={setCustom} className={`${select} tabular-nums read-only:bg-slate-100`} /></div>
       <p role="status" aria-live="polite" className="m-0 text-[13px] text-slate-600">{preview}</p>
     </div>
   );
 }
 
 /** Lập phiếu thu: chọn học viên, khoản đóng, ngày, số tiền, hình thức, ghi chú. */
-export function CollectForm({ token, students, options, selected, today, action }: { token: string; students: { id: number; name: string }[]; options: PayOptions; selected: number; today: string; action: (p: FormState, f: FormData) => Promise<FormState> }) {
+export function CollectForm({ token, students, options, selected, today, action }: { token: string; students: PickStudent[]; options: PayOptions; selected: number; today: string; action: (p: FormState, f: FormData) => Promise<FormState> }) {
   const [state, run] = useFormState<FormState, FormData>(action, {});
-  const [sid, setSid] = useState(selected ? String(selected) : '');
+  const [sid, setSid] = useState(selected ? String(selected) : ''), [thieu, setThieu] = useState(false);
   return (
     <Card>
       <h2 className="mb-3 mt-0 text-[17px] font-bold text-slate-800">Lập phiếu thu</h2>
       {state?.error ? <Alert>{state.error}</Alert> : null}
-      <form action={run} className="max-w-[900px]">
+      <form action={run} onSubmit={(e) => { if (!sid) { e.preventDefault(); setThieu(true); } }} className="max-w-[900px]">
         <input type="hidden" name="operation_token" value={token} />
-        <div className="mb-4"><label htmlFor="pay-student" className={lab}>Học viên *</label>
-          <select id="pay-student" name="hoc_vien_id" required value={sid} onChange={(e) => setSid(e.target.value)} className={select}><option value="">— Chọn học viên —</option>{students.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+        <div className="mb-4"><span className={lab}>Học viên *</span>
+          <StudentPicker students={students} value={sid ? Number(sid) : null} onChange={(id) => { setSid(id ? String(id) : ''); setThieu(false); }} placeholder="Gõ tên, số điện thoại hoặc mã hồ sơ" />
+          <input type="hidden" name="hoc_vien_id" value={sid} />
+          {thieu ? <p role="alert" className="mb-0 mt-1 text-[13px] font-semibold text-red-700">Chọn học viên trước khi thu tiền.</p> : null}
+          {sid && !(options[sid] ?? []).length ? <p className="mb-0 mt-1 text-[13px] text-emerald-700">Học viên này không còn khoản nào phải đóng.</p> : null}</div>
         <PaymentChoice options={options} studentId={sid} amountName="so_tien" />
         <div className="grid gap-x-5 sm:grid-cols-2">
           <Field label="Ngày thu *" type="date" name="ngay_thu" required defaultValue={today} />

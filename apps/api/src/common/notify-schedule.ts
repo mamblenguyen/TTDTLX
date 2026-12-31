@@ -1,4 +1,5 @@
 /** Lịch gửi thông báo tự động: giờ gửi và thời gian báo của từng loại, chỉnh ở Cài đặt. Hàm thuần, không đụng CSDL. */
+import { loiOSo } from './moc-nhac';
 import { isHM, toMinutes } from './time';
 
 export type JobKey = 'classReminder' | 'theoryApproval' | 'practiceReady' | 'debt' | 'installment' | 'expiry' | 'progressAlert';
@@ -106,6 +107,11 @@ export function scheduleErrors(raw: any): string[] {
   if (db !== undefined && db !== '' && !(Number.isInteger(Number(db)) && Number(db) >= 0 && Number(db) <= 14)) out.push('Nhắc lịch học: số ngày báo trước phải từ 0 đến 14.');
   const wi = raw?.expiry?.withinDays;
   if (wi !== undefined && wi !== '' && !(Number.isInteger(Number(wi)) && Number(wi) >= 1 && Number(wi) <= 365)) out.push('Giấy tờ hết hạn: số ngày cảnh báo trước phải từ 1 đến 365.');
+  const so = (v: unknown, min: number, max: number, ten: string) => { if (v === undefined || (typeof v === 'number' && v >= min && v <= max && Number.isInteger(v))) return; const e = loiOSo(v, min, max); if (e) out.push(`${ten}: ${e}`); };
+  so(raw?.theoryApproval?.weekday, 1, 7, 'Duyệt lý thuyết, thứ trong tuần'); so(raw?.debt?.weekday, 1, 7, 'Nhắc nợ, thứ trong tuần');
+  const pa = raw?.progressAlert;
+  so(pa?.vangLienTiep, 1, 6, 'Cảnh báo tiến độ, số buổi vắng liên tiếp'); so(pa?.choThucHanhDays, 1, 90, 'Cảnh báo tiến độ, chờ thực hành (ngày)'); so(pa?.lauKhongHocDays, 3, 180, 'Cảnh báo tiến độ, lâu không học (ngày)');
+  so(pa?.treoGioDays, 1, 365, 'Cảnh báo tiến độ, treo giờ (ngày)'); so(pa?.hetKhoaDays, 1, 90, 'Cảnh báo tiến độ, sắp hết khóa (ngày)'); so(pa?.lapLaiDays, 1, 60, 'Cảnh báo tiến độ, lặp lại sau (ngày)');
   return out;
 }
 

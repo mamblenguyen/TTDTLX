@@ -1,6 +1,8 @@
 'use client';
 
 import { useFormState, useFormStatus } from 'react-dom';
+import { Loi } from './LoiO';
+import { MoneyInput } from '@/components/ui/MoneyInput';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -22,9 +24,11 @@ export function BizField({ name, f }: { name: string; f: FieldSpec }) {
       {type === 'select' ? <select id={id} name={name} required={f.required} defaultValue={String(v)} className={control}>{(f.options ?? []).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         : type === 'textarea' ? <textarea id={id} name={name} rows={3} required={f.required} defaultValue={String(v)} className={control} />
         : type === 'checkbox' ? <input id={id} type="checkbox" name={name} value="1" defaultChecked={!!v} className="size-4 accent-brand" />
+        : type === 'money' ? <MoneyInput id={id} name={name} required={f.required} defaultValue={v} />
         : type === 'csv' ? <input id={id} type="file" name={name} accept=".csv,text/csv" required className="block w-full text-sm" />
         : type === 'file' ? <input id={id} type="file" name={name} accept=".pdf,image/jpeg,image/png,image/webp" required={f.required} className="block w-full text-sm" />
         : <input id={id} type={type} name={name} required={f.required} defaultValue={String(v)} {...(type === 'number' ? { min: 0, step: /(?:_id$|_months$|^minutes$|\[lan_thi\]$)/.test(name) ? 1 : 0.01 } : {})} className={control} />}
+      <Loi ten={name} />
     </div>
   );
 }

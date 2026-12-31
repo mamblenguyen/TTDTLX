@@ -1,6 +1,6 @@
 import type { FormState } from '@/types/auth';
 
-export type FieldType = 'text' | 'number' | 'date' | 'time' | 'select' | 'textarea' | 'checkbox' | 'csv' | 'file';
+export type FieldType = 'text' | 'number' | 'money' | 'date' | 'time' | 'select' | 'textarea' | 'checkbox' | 'csv' | 'file';
 /** Cặp [giá trị, nhãn] để giữ đúng thứ tự hiển thị. */
 export type Options = [string, string][];
 export interface FieldSpec { label: string; type?: FieldType; required?: boolean; options?: Options; value?: unknown }

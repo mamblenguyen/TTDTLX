@@ -234,7 +234,7 @@ export class TheoryService {
   private async xacNhanDoiToiDuoc(studentId: number): Promise<boolean> {
     const r = normalizeN8nRules(await this.settings.get('n8n_rules', null));
     if (!r.loaiBat.xac_nhan_lich || !r.xacNhanLich.doi ) return false;
-    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, licenseClass: true, createdAt: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { id: true, licenseClass: true, createdAt: true, data: true } });
     if (!st || !duocGuiZalo(st, normalizeTestEnv(await this.settings.get(TEST_ENV_KEY, null)), r.chiGuiTuNgay)) return false;
     return (r.kenhGui.xac_nhan_lich ?? 'chi_oa_bo_qua') !== 'chi_oa_bo_qua' || (await this.prisma.zaloContact.count({ where: { studentId, following: true } })) > 0;
   }

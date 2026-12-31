@@ -50,15 +50,16 @@ export class InboxService {
       items: soon.slice(0, TOP).map((s) => ({ title: `${dmy(dbToDate(s.date))} ${s.startTime} · ${s.class?.name ?? s.student?.fullName ?? 'Thực hành'}`, meta: [!s.teacherId ? 'Chưa có giáo viên' : '', !s.vehicleId ? 'Chưa có xe' : ''].filter(Boolean).join(' · '), open: { page: 'lich-tong', args: { ngay: dbToDate(s.date) } } })), cta: { label: 'Mở lịch tổng', link: { page: 'lich-tong' } } });
 
     // 5) Học viên cần báo tay qua Zalo (không dùng app / tin tự động không tới)
-    const zl = (await this.zalo.list(u, { status: 'pending' })).items as any[];
-    sections.push({ key: 'zalo', title: 'Học viên cần báo tay qua Zalo', tone: 'warn', count: zl.length, hint: 'Bấm "Mở Zalo", dán nội dung đã soạn sẵn rồi bấm "Đã báo". Học viên dùng app và học viên đã nhắn OA thì hệ thống tự báo, không có mặt ở đây.',
-      items: zl.slice(0, TOP).map((t) => ({ title: `${t.name}${t.code ? ' · ' + t.code : ''}`, meta: `${t.reasonLabel}${t.overdue ? ' · quá hạn báo' : ''}`, zalo: { taskId: t.id, text: t.text, link: t.link || '' } })), more: { page: 'bao-zalo' } });
+    // Tin hệ thống sắp tự gửi thì không đưa vào đây: nhân viên gửi thêm là học viên nhận hai lần. Tin đã qua ngày cũng không cần gửi.
+    const zAll = (await this.zalo.list(u, { status: 'pending' })).items as any[], zl = zAll.filter((t) => t.tuDong?.state === 'can_gui_tay'), zTu = zAll.filter((t) => t.tuDong?.state === 'cho_n8n').length;
+    sections.push({ key: 'zalo', title: 'Học viên cần báo tay qua Zalo', tone: 'warn', count: zl.length, hint: 'Bấm "Mở Zalo", dán nội dung đã soạn sẵn rồi bấm "Đã báo".' + (zTu ? ` Còn ${zTu} người hệ thống sẽ tự gửi, bạn không cần làm gì.` : ''),
+      items: zl.slice(0, TOP).map((t) => ({ title: `${t.name}${t.code ? ' · ' + t.code : ''}`, meta: `${t.reasonLabel}${t.overdue ? ' · quá hạn báo' : ''}`, zalo: { taskId: t.id, text: t.text, link: t.link || '' } })), more: { page: 'bao-zalo', args: { tu_dong: 'can_gui_tay' } } });
 
     // 6) Chọn hình thức + duyệt lịch lý thuyết
     const th = await this.theory.pending().catch(() => ({ enabled: false, items: [] as any[] }));
     const thItems = th.enabled ? (th.items as any[]) : [];
     sections.push({ key: 'theory', title: 'Học viên chờ duyệt lịch lý thuyết', tone: 'warn', count: thItems.length, hint: 'Duyệt cả lô một lần, ngày nào cũng được: hệ thống xếp lịch và báo học viên một lượt.',
-      items: thItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.license ? 'Hạng ' + x.license + ' · ' : ''}${x.choice === 'online' ? 'Chọn học online' : x.choice === 'offline' ? 'Chọn học trực tiếp' : 'Chưa chọn hình thức'}` })), cta: { label: 'Duyệt lịch lý thuyết', link: { page: 'duyet-ly-thuyet' } } });
+      items: thItems.slice(0, TOP).map((x) => ({ title: x.name, meta: `${x.license ? 'Hạng ' + x.license + ' · ' : ''}${x.choice === 'online' ? 'Chọn học online' : x.choice === 'offline' ? 'Chọn học trực tiếp' : 'Chưa chọn hình thức'}`, open: { page: 'hoc-vien', args: { action: 'xem', id: x.id } } })), cta: { label: 'Duyệt lịch lý thuyết', link: { page: 'duyet-ly-thuyet' } } });
 
     // 7) Học viên xong lý thuyết, chờ xếp thực hành: xếp tự động cả lô, xem lại rồi duyệt một lần
     const q = await this.practice.queue(u, {}).catch(() => ({ items: [] as any[] }));
@@ -90,8 +91,14 @@ export class InboxService {
     sections.push({ key: 'exam-ready', title: 'Học viên đủ nội dung học, chuyển Chờ thi', tone: 'info', count: exam.length, hint: 'Mở Tiến độ của học viên rồi bấm "Chuyển Chờ thi". Hồ sơ giấy tờ được kiểm tra lại khi lập đợt sát hạch.',
       items: exam.slice(0, TOP).map((x) => ({ title: x.name, meta: `Hạng ${x.license || '—'}`, open: { page: 'tien-do', args: { action: 'xem', id: x.id } } })), cta: { label: 'Mở tiến độ học', link: { page: 'tien-do' } } });
 
+    // 7d) Đã có lịch học mà hồ sơ chưa chuyển "Đang học": học viên không nhận tin mời học tiếp, nhắc học phí…
+    const cvh = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'] }, OR: [{ participants: { some: {} } }, { sessions: { some: {} } }] }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, status: true } });
+    sections.push({ key: 'vao-hoc', title: 'Học viên đã có lịch học, chưa chuyển "Đang học"', tone: 'warn', count: cvh.length, hint: 'Chưa chuyển thì học viên không nhận tin mời học tiếp và nhắc học phí. Mở danh sách, bấm một nút là xong.',
+      items: cvh.slice(0, TOP).map((s) => ({ title: s.fullName, meta: s.status, open: { page: 'hoc-vien', args: { action: 'xem', id: s.id } } })), cta: { label: 'Chuyển sang Đang học', link: { page: 'tin-zalo', args: { tab: 'vao-hoc' } } } });
+
+    // Người đã có lịch học nằm ở mục trên, không nhắc hai lần.
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
-    const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
+    const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] }, participants: { none: {} }, sessions: { none: {} } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
     sections.push({ key: 'intake', title: 'Hồ sơ mới cần tiếp nhận', tone: 'info', count: files.length, hint: 'Tick "Hồ sơ đã đủ" và chuyển sang Đang học. Học viên tự đăng ký qua biểu mẫu được đánh dấu.',
       items: files.slice(0, TOP).map((s) => ({ title: s.fullName, meta: `${s.status}${s.phone ? ' · ' + s.phone : ''}${(s.data as any)?.source === 'dang-ky-online' ? ' · tự đăng ký online' : ''}`, open: { page: 'hoc-vien', args: { action: 'sua', id: s.id } } })), cta: { label: 'Mở danh sách học viên', link: { page: 'hoc-vien', args: { status: 'Mới tiếp nhận' } } } });
 

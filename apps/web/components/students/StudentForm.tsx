@@ -4,6 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
 import { DocIntake, type DocItem, type DocStatus } from '@/components/documents/DocIntake';
 import { BizField } from '@/components/forms/BizForm';
+import { BangLoi, Loi, LoiCtx, loiTrongForm, useLoiO } from '@/components/forms/LoiO';
+import { askConfirm } from '@/components/ui/dialog';
+import { MoneyInput } from '@/components/ui/MoneyInput';
+import { HocPhiMoi } from './HocPhiMoi';
+import type { HoSoTrung } from '@/app/admin/(shell)/hoc-vien/actions';
 import { Alert } from '@/components/ui/Alert';
 import { AccountMessage } from './AccountMessage';
 import { DocScanner } from './DocScanner';
@@ -15,6 +20,18 @@ import { EXTRA_FEE_TYPES } from '@/lib/fees';
 import { adminUrl } from '@/lib/urls';
 import type { FormState } from '@/types/auth';
 import { FeeSchedule, type FeeRow } from './FeeSchedule';
+
+const NHAN: Record<string, string> = { ho_ten: 'Họ tên', sdt: 'Số điện thoại', cccd: 'Số CCCD', ngay_sinh: 'Ngày sinh', tinh_noi_o: 'Tỉnh nơi ở', hocphi_tong: 'Tổng học phí', da_dong_ui: 'Học viên đã đóng bao nhiêu', fee_deposit: 'Số tiền đã đóng', fee_deposit_date: 'Ngày đóng', han_con_lai: 'Hẹn đóng phần còn lại', fee_installments: 'Số đợt đóng', 'fee_amounts[]': 'Số tiền từng đợt', email: 'Thư điện tử', gks_ngay_cap: 'Ngày cấp giấy khám', gks_han: 'Hạn giấy khám', cccd_ngay_cap: 'Ngày cấp CCCD', don_ngay: 'Ngày nộp đơn', anh_ngay_chup: 'Ngày chụp ảnh', gplx_cu_ngay_cap: 'Ngày cấp bằng đang có', ban_khai_ngay: 'Ngày ký bản khai', xn_hoan_thanh_ngay: 'Ngày cấp xác nhận', nam_lai_xe_an_toan: 'Số năm lái xe an toàn', password: 'Mật khẩu' };
+/** Báo hồ sơ đã có ngay dưới ô vừa nhập. */
+function BaoTrung({ ds, chan, loai }: { ds: HoSoTrung[]; chan: boolean; loai: string }) {
+  if (!ds.length) return null;
+  return (
+    <div role="status" className={`mt-1.5 rounded-lg p-2.5 text-[13px] ${chan ? 'bg-red-50 text-red-900' : 'bg-amber-50 text-amber-900'}`}>
+      <strong>{loai} này đã có trong {ds.length} hồ sơ.</strong> {chan ? 'Mở hồ sơ cũ, không tạo thêm.' : 'Nếu là người nhà dùng chung số thì cứ lưu tiếp.'}
+      <ul className="m-0 mt-1 list-none p-0">{ds.map((x, i) => <li key={i}>{x.id ? <a href={adminUrl('hoc-vien', { action: 'xem', id: x.id })} target="_blank" rel="noopener" className="font-semibold underline">Mở hồ sơ {x.ten}</a> : x.ten}{[x.ma, x.hang ? `hạng ${x.hang}` : '', x.trang_thai].filter(Boolean).map((t) => ` · ${t}`).join('')}</li>)}</ul>
+    </div>
+  );
+}
 
 export interface FormDocRow { type: string; def: { label: string; group: string; scope: string; show: string; note: string }; required: string[]; status: DocStatus | null }
 export interface StudentFormData {
@@ -44,7 +61,7 @@ function Sel({ name, label, options, value, blank, onChange, id }: { name: strin
 }
 
 /** Biểu mẫu thêm / sửa học viên: thông tin chính, học phí (lịch đóng, đóng trước, phí khác), giấy tờ theo hạng, nguồn, thông tin bổ sung, tài khoản. */
-export function StudentForm({ data, action }: { data: StudentFormData; action: (p: FormState, f: FormData) => Promise<FormState> }) {
+export function StudentForm({ data, action, kiemTrung }: { data: StudentFormData; action: (p: FormState, f: FormData) => Promise<FormState>; kiemTrung?: (b: { sdt?: string; cccd?: string; bo?: number }) => Promise<{ sdt: HoSoTrung[]; cccd: HoSoTrung[] }> }) {
   const [state, run] = useFormState<FormState, FormData>(action, {});
   const v = data.values, m = (k: string): any => v[k] ?? '', isNew = data.action === 'them', formRef = useRef<HTMLFormElement>(null), getForm = useCallback(() => formRef.current, []);
   const courseList = data.courses.filter((k) => k.licenseClass && k.status === 'publish');
@@ -64,7 +81,28 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
   const gen = () => { const chars = 'abcdefghjkmnpqrstuvwxyz23456789', rnd = new Uint32Array(8); crypto.getRandomValues(rnd); setPass(Array.from(rnd, (n) => chars[n % chars.length]).join('')); setShowPass(true); if (!user && phone) setUser(phone.replace(/\D+/g, '')); };
   const [tab, setTab] = useState<'main' | 'docs'>('main');   // Giấy tờ và nguồn tuyển sinh ở tab riêng (mọi ô vẫn nằm trong cùng một biểu mẫu nên không mất dữ liệu khi chuyển tab)
   useEffect(() => { if (window.location.hash === '#giay-to') setTab('docs'); }, []);
-  const openInvalid = (e: React.FormEvent) => { if ((e.target as HTMLElement).closest('[data-tab="docs"]')) setTab('docs'); else setTab('main'); let d = (e.target as HTMLElement).closest('details'); while (d) { d.open = true; d = d.parentElement?.closest('details') ?? null; } };
+  const moThe = useCallback((el: HTMLElement) => setTab(el.closest('[data-tab="docs"]') ? 'docs' : 'main'), []);
+  const L = useLoiO(getForm, state?.loi, moThe);
+  const [cccd, setCccd] = useState(String(m('cccd'))), [trung, setTrung] = useState<{ sdt: HoSoTrung[]; cccd: HoSoTrung[] }>({ sdt: [], cccd: [] });
+  useEffect(() => {   // báo trùng ngay khi nhập đủ số
+    const s = phone.replace(/\D+/g, '').length >= 9 ? phone : '', c = /^\d{12}$/.test(cccd.trim()) ? cccd.trim() : '';
+    if (!kiemTrung || (!s && !c)) { setTrung({ sdt: [], cccd: [] }); return; }
+    let con = true; const t = setTimeout(() => { void kiemTrung({ sdt: s, cccd: c, bo: data.id }).then((r) => { if (con) setTrung(r); }).catch(() => undefined); }, 500);
+    return () => { con = false; clearTimeout(t); };
+  }, [phone, cccd, kiemTrung, data.id]);
+  const hoiThieuSdt = useRef(false);
+  const kiemTra = (e: React.FormEvent<HTMLFormElement>) => {   // báo hết lỗi một lần, bằng tiếng Việt, dưới từng ô
+    const form = e.currentTarget, l = loiTrongForm(form), so = phone.replace(/[\s().-]+/g, ''), cc = cccd.replace(/\s+/g, '');
+    if (so && !/^\+?[0-9]{9,15}$/.test(so)) l.sdt = 'Số điện thoại chưa đúng. Nhập từ 9 đến 15 chữ số.';
+    if (cc && !/^[0-9]{12}$/.test(cc)) l.cccd = `CCCD phải đủ 12 chữ số (đang có ${cc.length} ký tự).`; else if (isNew && trung.cccd.length) l.cccd = 'CCCD này đã có hồ sơ. Mở hồ sơ cũ, không tạo thêm.';
+    if (Object.keys(l).length) { e.preventDefault(); L.dat(l); return; }
+    if (isNew && !so && !hoiThieuSdt.current) {
+      e.preventDefault();
+      void askConfirm('Chưa có số điện thoại.\n\nHồ sơ sẽ nằm ở "Mới tiếp nhận", học viên chưa có tài khoản và chưa nhận được tin Zalo cho tới khi nhập số.\n\nVẫn lưu?').then((ok) => { if (ok) { hoiThieuSdt.current = true; form.requestSubmit(); } else L.dat({ sdt: 'Nhập số điện thoại của học viên.' }); });
+      return;
+    }
+    hoiThieuSdt.current = false;
+  };
 
   const docItems = (rows: FormDocRow[]) => rows.map((r, i) => {
     const show = r.def.show === '*' ? '*' : [...new Set([...r.def.show.split(','), ...r.required])].join(',');
@@ -76,9 +114,11 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
   return (
     <Card>
       <h2 className="mb-1 mt-0 text-lg font-bold text-slate-800">{isNew ? 'Thêm học viên' : 'Sửa thông tin học viên'}</h2>
-      <p className="mb-4 mt-0 text-[13px] text-slate-500">Điền thông tin chính ở đây; các mục ít dùng nằm trong phần thu gọn bên dưới (bấm để mở, không mất trường nào). Khi biểu mẫu báo lỗi, các trường đã nhập được giữ lại; file và mật khẩu cần chọn lại.</p>
-      {state?.error ? <Alert>{state.error}</Alert> : null}
-      <form ref={formRef} action={run} encType="multipart/form-data" onInvalidCapture={openInvalid} className="max-w-[1100px]">
+      <p className="mb-4 mt-0 text-[13px] text-slate-500">Điền các ô có dấu <strong className="text-red-600">*</strong> là lưu được. Giấy tờ và thông tin khác bổ sung sau. Nếu có ô chưa đúng, hệ thống chỉ rõ từng ô và giữ nguyên phần đã nhập.</p>
+      {state?.error && !state.loi ? <Alert>{state.error}</Alert> : null}
+      <BangLoi loi={L.loi} nhan={NHAN} toi={L.toi} />
+      <LoiCtx.Provider value={L.loi}>
+      <form ref={formRef} action={run} encType="multipart/form-data" noValidate onSubmit={kiemTra} onInput={L.sua} onChange={L.sua} className="max-w-[1100px] [&_[aria-invalid=true]]:border-red-500 [&_[aria-invalid=true]]:bg-red-50">
         {isNew ? <input type="hidden" name="operation_token" value={data.token} /> : null}{isNew ? <input type="hidden" name="quick" value="1" /> : null}<input type="hidden" name="revision" value={data.revision} />
         <input type="hidden" name="hang_dang_ky" value={hang} /><input type="hidden" name="course_id" value={picked ? picked.id : ''} />
         <div role="tablist" aria-label="Nhóm thông tin học viên" className="mb-4 flex gap-1 border-b border-slate-200">
@@ -108,18 +148,17 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
         <h3 className="mb-3 mt-1 text-[15px] font-bold text-slate-800">Thông tin học viên</h3>
         <Grid>
           <BizField name="ho_ten" f={{ label: 'Họ tên', required: true, value: m('ho_ten') }} />
-          <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /></div>
+          <div className="mb-4"><label htmlFor="sdt" className={lab}>Số điện thoại</label><input id="sdt" name="sdt" inputMode="tel" value={phone} onChange={(e) => { setPhone(e.target.value); if (isNew && !userTouched) setUser(e.target.value.replace(/\D+/g, '')); }} className={select} /><Loi ten="sdt" /><BaoTrung ds={trung.sdt} chan={false} loai="Số điện thoại" />{isNew && !phone ? <p className="m-0 mt-1 text-xs text-amber-800">Thiếu số điện thoại thì chưa cho vào học và chưa nhắn tin được.</p> : null}</div>
           <BizField name="ngay_sinh" f={{ label: 'Ngày sinh', type: 'date', value: m('ngay_sinh') }} />
-          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD{isNew && !foreign ? <span className="text-red-600"> *</span> : null}</label><input id="cccd" name="cccd" required={isNew && !foreign} maxLength={12} inputMode="numeric" defaultValue={m('cccd')} className={select} /></div>
+          <div className="mb-4"><label htmlFor="cccd" className={lab}>Số CCCD{isNew && !foreign ? <span className="text-red-600"> *</span> : null}</label><input id="cccd" name="cccd" required={isNew && !foreign} maxLength={12} inputMode="numeric" value={cccd} onChange={(e) => setCccd(e.target.value)} className={select} /><Loi ten="cccd" /><BaoTrung ds={trung.cccd} chan={isNew} loai="CCCD" /></div>
           <div>
             <BizField name="dia_chi" f={{ label: 'Địa chỉ', value: m('dia_chi') }} />
             <div className="mb-4"><label htmlFor="tinh_noi_o" className={lab}>Tỉnh nơi ở{isNew ? <span className="text-red-600"> *</span> : null}</label>
-              <select id="tinh_noi_o" name="tinh_noi_o" required={isNew} defaultValue={String(m('tinh_noi_o'))} className={select}
-                onInvalid={(e) => e.currentTarget.setCustomValidity('Chọn tỉnh nơi ở của học viên')} onChange={(e) => e.currentTarget.setCustomValidity('')}>
+              <select id="tinh_noi_o" name="tinh_noi_o" required={isNew} defaultValue={String(m('tinh_noi_o'))} className={select}>
                 <option value="">{isNew ? '— Chọn tỉnh —' : `— Chưa xác nhận${m('tinh_noi_o_goi_y') ? ` (tạm dùng gợi ý: ${m('tinh_noi_o_goi_y')})` : ''} —`}</option>
                 {[...(data.tinhNoiO ?? []), ...(m('tinh_noi_o') && !(data.tinhNoiO ?? []).includes(String(m('tinh_noi_o'))) ? [String(m('tinh_noi_o'))] : [])].map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
-              <p className="m-0 mt-1 text-xs text-slate-500">Buổi DAT của học viên có rước chạy về tỉnh này.</p></div>
+              <p className="m-0 mt-1 text-xs text-slate-500">Buổi DAT của học viên có rước chạy về tỉnh này.</p><Loi ten="tinh_noi_o" /></div>
           </div>
           <div className="mb-4"><label htmlFor="tinh" className={lab}>Nơi đăng ký</label>
             <select id="tinh" name="tinh" value={noiDk} onChange={(e) => setNoiDk(e.target.value)} className={select}>
@@ -148,25 +187,26 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           {!isNew ? <Sel name="kenh_nhan_tin" label="Kênh nhận thông báo" value={String(m('kenh_nhan_tin') || 'auto')} options={[['auto', 'Tự động (app nếu đã cài, không thì Zalo)'], ['zalo', 'Luôn báo qua Zalo'], ['app', 'Chỉ báo qua app']]} /> : null}
           {!isNew ? <Sel name="lop_id" label="Lớp học" value={String(Number(m('lop_id')) || '')} blank="— Chưa xếp lớp —" options={data.classes.map((k) => [String(k.id), k.name])} /> : null}
           {!isNew ? <Sel name="trang_thai" label="Trạng thái" value={String(m('trang_thai') || 'Mới tiếp nhận')} options={STUDENT_STATUS.map((t) => [t, t])} /> : null}
-          {!isNew ? <div className="mb-4"><span className={lab}>Hồ sơ</span><input type="hidden" name="ho_so_du_f" value="1" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ho_so_du" value="1" defaultChecked={m('ho_so_du') === '1' || m('ho_so_du') === 1} className="size-4 accent-brand" />Hồ sơ đã đủ</label><p className="mb-0 mt-1 text-xs text-slate-500">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng, lớp và tick Hồ sơ đã đủ). Chi tiết giấy tờ điền sau, không bắt buộc.</p></div> : null}
+          {!isNew ? <div className="mb-4"><span className={lab}>Hồ sơ</span><input type="hidden" name="ho_so_du_f" value="1" /><label className="flex items-center gap-2 text-sm"><input type="checkbox" name="ho_so_du" value="1" defaultChecked={m('ho_so_du') === '1' || m('ho_so_du') === 1} className="size-4 accent-brand" />Hồ sơ đã đủ</label><p className="mb-0 mt-1 text-xs text-slate-500">Có thể chuyển thẳng sang Đang học (cần số điện thoại, hạng và tick Hồ sơ đã đủ). Lớp và giấy tờ bổ sung sau, không bắt buộc.</p></div> : null}
         </div>
 
         <Sec title="Học phí và khoản phí khác">
           <div className="grid items-start gap-x-5 sm:grid-cols-2 xl:grid-cols-3">
-            <div className="mb-4"><label htmlFor="hocphi" className={lab}>Tổng học phí (VNĐ)</label><input id="hocphi" type="number" step={1} name="hocphi_tong" value={total} onChange={(e) => setTotal(e.target.value)} className={select} /><p className="mb-0 mt-1 text-xs text-slate-500">Tự điền theo hạng đã chọn, có thể sửa.</p></div>
+            <div className="mb-4"><label htmlFor="hocphi" className={lab}>Tổng học phí (VNĐ)</label><MoneyInput id="hocphi" name="hocphi_tong" value={total} onValue={setTotal} /><Loi ten="hocphi_tong" /><p className="mb-0 mt-1 text-xs text-slate-500">Tự điền theo hạng đã chọn, có thể sửa.</p></div>
             {!isNew ? <div className="mb-4"><label className={lab}>Đã đóng (VNĐ)</label><input readOnly disabled value={data.paid.toLocaleString('vi-VN')} className={select} /><p className="mb-0 mt-1 text-xs text-slate-500">Tính tự động từ các phiếu thu đã lập ở mục <a className="font-semibold text-brand hover:underline" href={adminUrl('hoc-phi')}>Học phí / Công nợ</a>, không sửa tay ở đây được.</p></div> : null}
           </div>
-          <details className="mb-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!isNew && (extra.length > 0 || Number(m('fee_deposit')) > 0 || (Array.isArray(m('fee_schedule')) && (m('fee_schedule') as unknown[]).length > 0))}><summary className="cursor-pointer py-3 font-bold text-brand">Lịch đóng học phí và khoản phí khác (kế toán, không bắt buộc)</summary>
-          <FeeSchedule total={total} existing={(Array.isArray(m('fee_schedule')) ? m('fee_schedule') : []) as FeeRow[]} initialDeposit={String(m('fee_deposit'))} initialDepositDate={String(m('fee_deposit_date'))} />
+          {isNew ? <HocPhiMoi total={total} today={data.today} /> : null}
+          <details className="mb-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!isNew && (extra.length > 0 || Number(m('fee_deposit')) > 0 || (Array.isArray(m('fee_schedule')) && (m('fee_schedule') as unknown[]).length > 0))}><summary className="cursor-pointer py-3 font-bold text-brand">{isNew ? 'Khoản phí khác ngoài học phí (không bắt buộc)' : 'Lịch đóng học phí và khoản phí khác (kế toán, không bắt buộc)'}</summary>
+          {isNew ? null : <FeeSchedule total={total} existing={(Array.isArray(m('fee_schedule')) ? m('fee_schedule') : []) as FeeRow[]} initialDeposit={String(m('fee_deposit'))} initialDepositDate={String(m('fee_deposit_date'))} />}
           <div className="rounded-lg border border-slate-200 p-4">
             <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Khoản phí khác (nếu có)</h3>
-            <p className="mb-3 mt-0 text-[13px] text-slate-500">Chỉ thêm khoản chưa nằm trong tổng học phí, theo thỏa thuận thực tế. Thu tiền tại Tài sản / công nợ; không lập phiếu thu học phí cho các khoản này. Khoản đã thu tiền cần đối soát trước khi sửa hoặc bỏ.</p>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Chỉ thêm khoản chưa nằm trong tổng học phí, theo thỏa thuận thực tế. Thu tiền ở mục Học phí / Công nợ → Thu tiền, chọn đúng khoản phí khác. Khoản đã thu tiền cần đối soát trước khi sửa hoặc bỏ.</p>
             {extra.map((f, i) => (
               <div key={i} className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
                 <input type="hidden" name={`extra_fees[${i}][id]`} value={Math.max(0, parseInt(String(f.id ?? 0), 10) || 0)} />
                 <div className="grid gap-x-4 sm:grid-cols-3">
                   <div className="mb-2"><label className={lab}>Khoản phí<select required name={`extra_fees[${i}][type]`} defaultValue={f.type ?? ''} className={`${select} mt-1 font-normal`}><option value="">— Chọn khoản phí —</option>{Object.entries(EXTRA_FEE_TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label></div>
-                  <div className="mb-2"><label className={lab}>Số tiền (VNĐ)<input required type="number" min={1} max={999999999999} step={1} name={`extra_fees[${i}][amount]`} defaultValue={f.amount ?? ''} className={`${select} mt-1 font-normal`} /></label></div>
+                  <div className="mb-2"><label className={lab}>Số tiền (VNĐ)<MoneyInput required min={1} max={999999999999} name={`extra_fees[${i}][amount]`} defaultValue={f.amount ?? ''} className={`${select} mt-1 font-normal`} /></label></div>
                   <div className="mb-2"><label className={lab}>Hạn đóng<input required type="date" name={`extra_fees[${i}][due_date]`} defaultValue={f.due_date ?? ''} className={`${select} mt-1 font-normal`} /></label></div>
                 </div>
                 <label className={lab}>Ghi chú / thỏa thuận<input name={`extra_fees[${i}][note]`} defaultValue={f.note ?? ''} className={`${select} mt-1 font-normal`} /></label>
@@ -218,8 +258,8 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
           <div className="mb-4 rounded-lg border border-slate-200 bg-white p-4"><h3 className="mb-1 mt-0 text-[15px] font-bold">Giấy khám sức khỏe</h3><p className="mb-3 mt-0 text-xs text-slate-500">Bắt buộc khi dự sát hạch (không bắt buộc lúc nhận hồ sơ học). Hạn tự điền 12 tháng từ ngày cấp, có thể sửa.</p>
             <Grid><BizField name="gks_so" f={{ label: 'Số giấy', value: m('gks_so') }} /><BizField name="gks_co_so" f={{ label: 'Cơ sở y tế cấp', value: m('gks_co_so') }} /></Grid>
             <Grid>
-              <div className="mb-4"><label htmlFor="gks-cap" className={lab}>Ngày cấp</label><input id="gks-cap" type="date" name="gks_ngay_cap" value={cap} onChange={(e) => onCap(e.target.value)} className={select} /></div>
-              <div className="mb-4"><label htmlFor="gks-han" className={lab}>Hạn sử dụng</label><input id="gks-han" type="date" name="gks_han" value={han} onChange={(e) => { setHan(e.target.value); setHanAuto(false); }} className={select} /></div>
+              <div className="mb-4"><label htmlFor="gks-cap" className={lab}>Ngày cấp</label><input id="gks-cap" type="date" name="gks_ngay_cap" value={cap} onChange={(e) => onCap(e.target.value)} className={select} /><Loi ten="gks_ngay_cap" /></div>
+              <div className="mb-4"><label htmlFor="gks-han" className={lab}>Hạn sử dụng</label><input id="gks-han" type="date" name="gks_han" value={han} onChange={(e) => { setHan(e.target.value); setHanAuto(false); }} className={select} /><Loi ten="gks_han" /></div>
             </Grid>
             <DocIntake docs={[{ type: 'Giấy khám sức khỏe', label: 'Giấy khám sức khỏe', note: 'Hồ sơ dự sát hạch.', required: !!hang && data.docForm.gksk.required.includes(hang), status: data.docForm.gksk.status }]} start={50} />
           </div>
@@ -230,6 +270,7 @@ export function StudentForm({ data, action }: { data: StudentFormData; action: (
 
         <div className="flex flex-wrap gap-2"><Submit>Lưu</Submit><LinkButton href={adminUrl('hoc-vien')}>Hủy</LinkButton></div>
       </form>
+      </LoiCtx.Provider>
     </Card>
   );
 }
