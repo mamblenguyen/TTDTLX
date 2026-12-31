@@ -34,6 +34,9 @@ export const chiQuanTriO = (ma: string): boolean => !!O[ma]?.quanTri;
 export const nhanO = (ma: string): string => O[ma]?.nhan ?? ma;
 export const donViO = (ma: string): string => O[ma]?.don_vi ?? '';
 
+/** Trung tâm chốt 31/12/2026: không gửi tin khai giảng riêng; link học online đi theo các tin sẵn có. Bên gửi tin chưa có luồng cho loại này. */
+export const KHAI_GIANG_KHONG_DUNG = 'Trung tâm không dùng tin này, hãy để tắt. Bên gửi tin Zalo chưa có luồng cho tin này: nếu bật, tin không gửi được và có thể làm các tin khác của học viên trong lớp bị chờ.';
+
 export interface NguCanh { rules: N8nRules; /** Mốc mời sân thô đang lưu ở Lịch lý thuyết. */ sanThoSau: number; soBuoiLt: number; hangLt: string[]; nhacTruoc: number; tuan: { san_tho: WeekCfg; dat: WeekCfg; sa_hinh: WeekCfg }; datCanXongSanTho: boolean; lich: ScheduleConfig; hoiTk: boolean }
 export interface TheTin { ma: string; ten: string; bat: boolean; khi_nao: string; dieu_kien: string[]; o: string[]; kenh: string; ghi_chu?: string }
 export interface NhomTin { ten: string; tin: TheTin[] }
@@ -77,7 +80,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
       t('ho_so_moi', 'Tin chào học viên mới', 'Ngay khi tạo hồ sơ', [`Hồ sơ mới, hạng ${hang}, có số điện thoại.`, 'Mỗi hồ sơ gửi một lần.']),
       t('moi_ly_thuyet', 'Mời đăng ký lý thuyết', MOI_SANG, ['Đã nhập học phí và đã đóng đủ đợt 1.', 'Chưa có lịch lý thuyết và chưa chọn hình thức học.', 'Hồ sơ chưa chuyển "Đang học" vẫn được gửi tin này.', nhacLai(r)], ['remindEveryDays', 'maxReminders']),
       t('bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', MOI_SANG, ['Hồ sơ còn thiếu giấy tờ bắt buộc.', nhacLai(r)], ['remindEveryDays', 'maxReminders']),
-      t('thong_bao_khoa', 'Tin khai giảng khóa', 'Khi nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học', ['Học viên thuộc lớp đó, mỗi người nhận một lần.', 'Người xếp vào lớp sau khi đã gửi sẽ tự nhận vào sáng hôm sau.']),
+      t('thong_bao_khoa', 'Tin khai giảng khóa', 'Khi nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học', ['Học viên thuộc lớp đó, mỗi người nhận một lần.', 'Người xếp vào lớp sau khi đã gửi sẽ tự nhận vào sáng hôm sau.'], [], { ghi_chu: KHAI_GIANG_KHONG_DUNG }),
     ] },
     { ten: 'Mời học và hỏi tiến độ', tin: [
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),

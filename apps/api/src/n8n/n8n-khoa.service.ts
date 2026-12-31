@@ -29,8 +29,7 @@ export class N8nKhoaService implements OnApplicationBootstrap, OnApplicationShut
   }
   /** Nội dung tin của một học viên. Trường của khóa (nếu chọn và có link) được ưu tiên; không thì trường đã chọn trên hồ sơ; không thì link chung đang dùng. */
   soan(s: { fullName: string; cccd: string | null; data: unknown }, c: { name: string; k: KhoaInfo }, n: { schools: School[]; link: string; matKhau: string }) {
-    const cs = c.k.truongId ? n.schools.find((x) => x.id === c.k.truongId) ?? null : null, own = treoGioLink(n.schools, s.data, n.link);
-    const truong = (cs?.link ? cs : own.school ?? schoolOf(n.schools, s.data))?.name ?? '', link = cs?.link ? cs.link : own.link;
+    const l = treoGioLink(n.schools, c.k.truongId, s.data, n.link), link = l.link, truong = (l.school ?? schoolOf(n.schools, s.data))?.name ?? '';
     return { truong, link, tin: khoaTinNhan({ hoTen: s.fullName, tenKhoa: c.name, khoa: c.k, truong, link, cccd: s.cccd ?? '', matKhau: n.matKhau }) };
   }
 

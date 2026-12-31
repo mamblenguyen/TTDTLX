@@ -88,7 +88,7 @@ export class ClassFormService {
     const more = extra.length ? await this.prisma.staff.findMany({ where: { id: { in: extra } }, select: { id: true, fullName: true } }) : [];
     return {
       classNames, id, isAdmin: isAdmin(u), canAssign: isOffice(u),   // quản trị và Sắp lịch xếp / gỡ học viên được cả khi tạo lớp lẫn lớp có sẵn
-      khoa: khoaOf(d), truongs: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)).map((s) => ({ id: s.id, name: s.name, coLink: !!s.link })),
+      khoa: khoaOf(d), truongs: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)).map((s) => ({ id: s.id, name: s.name, coLink: !!s.link })), tinKhaiGiangBat: normalizeN8nRules(await this.settings.get('n8n_rules', null)).loaiBat.thong_bao_khoa === true,
       studentsOnly: !!id && isScheduler(u),   // Sắp lịch mở lớp có sẵn: xếp / gỡ học viên và sửa thông tin khóa, không sửa phần còn lại
       values: c ? { name: c.name, courseId: c.courseId ?? 0, license: c.licenseClass ?? '', location: c.location ?? '', start: dbToDate(c.startDate), end: dbToDate(c.endDate), capacity: c.capacity || 30, status: c.status || 'Đang mở', parts: Array.isArray(d.exam_parts) ? d.exam_parts : EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, Number(d[k]) || 0])) } : { name: '', courseId: defCourse, license: '', location: '', start: defStart, end: '', capacity: 30, status: 'Đang mở', parts: EXAM_PARTS.map(([k]) => k), req: Object.fromEntries(REQ_KEYS.map((k) => [k, 0])) },
       branch: c ? c.branchId || (await this.branches.defaultId()) : (await this.branches.options(u)).current, branchOptions: (await this.branches.options(u)).branches,

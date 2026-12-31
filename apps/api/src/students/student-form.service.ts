@@ -35,6 +35,7 @@ import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
 import { isTheoryMode, lmsLines, theoryFinished, theoryLicenseOk } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
+import { truongCuaKhoa } from '../common/khoa-info';
 import { NotifyService } from '../common/notify.service';
 import { ZaloContactService } from '../common/zalo-contact.service';
 
@@ -68,12 +69,13 @@ export class StudentFormService {
     const d = dataOf(s);
     const acc = await this.prisma.account.findFirst({ where: { entityId: id, role: 'hoc_vien' } });
     const pay = await this.prisma.payment.aggregate({ where: { studentId: id }, _sum: { amount: true }, _count: { _all: true } });
+    const theoKhoa = treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), await truongCuaKhoa(this.prisma, s.classId), null, '');
     const v: Record<string, any> = {
       ho_ten: s.fullName, sdt: s.phone ?? '', ngay_sinh: dbToDate(s.dob), gioi_tinh: s.gender ?? '', cccd: s.cccd ?? '', cccd_ngay_cap: dbToDate(s.cccdIssuedAt), cccd_noi_cap: s.cccdIssuedPlace ?? '', dia_chi: s.address ?? '', tinh: s.province ?? '', email: s.email ?? '',
       tinh_noi_o: s.homeProvince ?? '', tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: s.pickupSpot ?? '',
       hang_dang_ky: s.licenseClass ?? '', course_id: s.courseId ?? 0, lop_id: s.classId ?? 0, trang_thai: s.status, nguoi_phu_trach: s.ownerId ?? 0, hocphi_tong: Number(s.tuitionTotal), chi_nhanh: s.branchId || (await this.branches.defaultId()), ghi_chu: s.note ?? '', ma_ho_so: s.profileCode ?? '',
       emergency_name: s.emergencyName ?? '', emergency_phone: s.emergencyPhone ?? '', username: acc?.username ?? '', gplx_cu_hang: s.currentLicense ?? '', kenh_nhan_tin: s.contactChannel || 'auto', ho_so_du: d.ho_so_du ? '1' : '', ly_thuyet_mode: d.theory?.mode ?? d.theoryChoice?.mode ?? '',
-      ruoc: d.ruoc === 'khong' ? 'khong' : 'co', truong_id: schoolIdOf(d) ? String(schoolIdOf(d)) : '',
+      ruoc: d.ruoc === 'khong' ? 'khong' : 'co', truong_id: schoolIdOf(d) ? String(schoolIdOf(d)) : '', truong_khoa: theoKhoa.school?.name ?? '',
       source: d.source ?? '', gks_so: d.gks_so ?? '', gks_co_so: d.gks_co_so ?? '', gks_ngay_cap: d.gks_ngay_cap ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '',
       extra_fees: Array.isArray(d.extra_fees) ? d.extra_fees : [], fee_schedule: Array.isArray(s.feeSchedule) ? s.feeSchedule : [], fee_deposit: d.fee_deposit ?? '', fee_deposit_date: d.fee_deposit_date ?? '',
     };
@@ -595,7 +597,7 @@ export class StudentFormService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const s = await this.prisma.student.findUnique({ where: { id } });
     if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
-    const lms = (await this.theory.config()).lms, sl = treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), s.data, lms.url);
+    const lms = (await this.theory.config()).lms, sl = treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), await truongCuaKhoa(this.prisma, s.classId), s.data, lms.url);
     const lines = lmsLines({ ...lms, url: sl.link }, s.cccd);
     if (!lines.length) fail('Chưa cấu hình link học online (Cài đặt → Lịch lý thuyết).');
     const sent = await this.notify.send('hoc_vien', id, 'schedule', 'Học lý thuyết online 120 giờ', lines.join('\n'), `lms-${id}-${nowVN().date}`);
@@ -670,13 +672,14 @@ export class StudentFormService {
     const prog = course ? await this.progress.forStudent(id) : null;
     const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
     const defBranch = await this.branches.defaultId();
+    const truongs = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), truong = treoGioLink(truongs, await truongCuaKhoa(this.prisma, s.classId), d, '');
     return {
       buoc: isOffice(u) && !own ? await this.buocCua(s, prog, paidTotal) : null,
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       zaloOa: isOffice(u) && !own ? (await this.zalo.trangThai([id])).get(id) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,
       fees, curriculum: { ...curriculum, token: (await this.operationToken(u)).token }, id, name: s.fullName, code: s.profileCode ?? '', status: s.status, className: s.class?.name ?? '', approver: names.get(Number(d.duyet_boi)) ?? '', approvedAt: vn(d.duyet_luc),
-      meta: { truong: schoolOf(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), d)?.name ?? '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, tinh_noi_o: m.tinh_noi_o, tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: m.vi_tri_don, vi_tri_don_toa_do: s.pickupLat != null && s.pickupLng != null ? `${s.pickupLat},${s.pickupLng}` : '', hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
+      meta: { truong: (truong.school ?? schoolOf(truongs, d))?.name ?? '', truong_theo_khoa: truong.theoKhoa ? '1' : '', ngay_nhap: s.createdAt.toISOString(), cccd: m.cccd, ngay_sinh: m.ngay_sinh, gioi_tinh: s.gender ?? '', sdt: m.sdt, email: s.email ?? '', dia_chi: m.dia_chi, tinh_noi_o: m.tinh_noi_o, tinh_noi_o_goi_y: noiOCua(s, await ruocCfg(this.prisma)).goiY, vi_tri_don: m.vi_tri_don, vi_tri_don_toa_do: s.pickupLat != null && s.pickupLng != null ? `${s.pickupLat},${s.pickupLng}` : '', hang_dang_ky: m.hang_dang_ky, gks_so: d.gks_so ?? '', gks_han: d.gks_han ?? '', gplx_so: d.gplx_so ?? '', gplx_ngay_cap: d.gplx_ngay_cap ?? '', source: d.source ?? '', ghi_chu: s.note ?? '', chi_nhanh: (await this.branches.all()).find((b) => b.id === (s.branchId || defBranch))?.name ?? '' },
       checklist, items, isNew: isNewMeta(m, created), upgrade: upgradeNeed(m) !== null, documents: await this.docs.list(this.prisma, id, m), operationToken: (await this.operationToken(u)).token,
       events: [...events].reverse().map((e: any) => ({ at: vn(e.at), actor: names.get(Number(e.actor)) ?? '', reason: e.reason ?? '', lines: Object.entries(e.changes ?? {}).map(([label, c]: [string, any]) => { let from = c.from, to = c.to; if (label === 'Lớp') { from = from ? cls.get(Number(from)) ?? '' : 'Chưa xếp lớp'; to = to ? cls.get(Number(to)) ?? '' : 'Chưa xếp lớp'; } return `${label}: ${from} → ${to}`; }) })),
     };

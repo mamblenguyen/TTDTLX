@@ -57,7 +57,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
   return (
     <>
     <Card>
-      <h2 className="mb-4 mt-0 text-lg font-bold text-slate-800">{id ? 'Sửa lớp học' : 'Thêm lớp học'}{id && data.canAssign ? <a href="#tin-khai-giang" className="ml-3 text-sm font-semibold text-brand underline">Tới phần gửi tin khai giảng</a> : null}</h2>
+      <h2 className="mb-4 mt-0 text-lg font-bold text-slate-800">{id ? 'Sửa lớp học' : 'Thêm lớp học'}{id && data.canAssign && data.tinKhaiGiangBat ? <a href="#tin-khai-giang" className="ml-3 text-sm font-semibold text-brand underline">Tới phần gửi tin khai giảng</a> : null}</h2>
       {state?.error ? <Alert>{state?.error}</Alert> : null}
       {only ? <p className="mb-3 mt-0 text-[13px] text-slate-500">Bạn sửa được thông tin khóa (trường, ngày học, ngày thi) và xếp hoặc gỡ học viên. Tên lớp, khóa học, giáo viên do quản trị viên sửa.</p> : null}
       <form action={action} onChange={(e) => { const t = e.target as unknown as HTMLInputElement; if (t.name || t.type === 'checkbox') setSua(true); }}>
@@ -79,7 +79,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
           </fieldset>
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open>
               <summary className="cursor-pointer py-3.5 font-bold text-brand">Ngày học, ngày thi và trường của khóa</summary>
-              <p className="mb-3 mt-0 text-xs text-slate-500">Các ngày này được ghi vào tin khai giảng gửi học viên. Chọn trường thì cả lớp nhận link học online của trường đó.</p>
+              <p className="mb-3 mt-0 text-xs text-slate-500">Chọn trường thì mọi tin có link học online gửi cho học viên trong lớp đều dùng link của trường này, kể cả khi hồ sơ đang chọn trường khác.{data.tinKhaiGiangBat ? ' Các ngày bên dưới được ghi vào tin khai giảng.' : ''}</p>
               <div className="mb-4"><label htmlFor="khoa_truong_id" className={label}>Trường đào tạo của khóa</label>
                 <select id="khoa_truong_id" name="khoa_truong_id" defaultValue={String(data.khoa.truongId || '')} className={select}>
                   <option value="">— Theo trường của từng hồ sơ —</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
@@ -87,11 +87,12 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               <div className="grid gap-x-4 sm:grid-cols-2">
                 <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
                 <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
+                <p className="mb-4 mt-0 text-xs text-slate-500 sm:col-span-2">Nhập ngày học lý thuyết online thì học viên trong lớp không nhận tin mời đăng ký lý thuyết nữa. Nhập ngày chạy DAT thì chưa tới ngày đó hệ thống chưa mời đăng ký DAT. Không chắc thì để trống.</p>
                 <Field label="Dự kiến thi tốt nghiệp" type="date" name="khoa_thi_tn" defaultValue={data.khoa.thiTn} />
                 <Field label="Dự kiến thi sát hạch" type="date" name="khoa_thi_sh" defaultValue={data.khoa.thiSh} />
               </div>
               <Field label="Chưa có ngày thi thì chọn tháng" type="month" name="khoa_thi_thang" defaultValue={data.khoa.thiThang} />
-              <Field label="Ghi chú gửi kèm tin (không bắt buộc)" name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Mang theo CCCD khi đi thi" />
+              <Field label={data.tinKhaiGiangBat ? 'Ghi chú gửi kèm tin (không bắt buộc)' : 'Ghi chú của khóa (không bắt buộc)'} name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Mang theo CCCD khi đi thi" />
             </details>
           <fieldset disabled={only} className="m-0 min-w-0 border-0 p-0">
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!id}>
@@ -118,7 +119,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
         <div className="mt-5 flex flex-wrap gap-2.5"><Submit /><LinkButton href={adminUrl('lop-hoc')}>Hủy</LinkButton></div>
       </form>
     </Card>
-    {id && data.canAssign ? <TinKhaiGiang classId={id} chuaLuu={sua} /> : null}
+    {id && data.canAssign && data.tinKhaiGiangBat ? <TinKhaiGiang classId={id} chuaLuu={sua} /> : null}
     </>
   );
 }

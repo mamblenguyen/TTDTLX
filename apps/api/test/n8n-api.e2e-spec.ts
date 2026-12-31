@@ -589,7 +589,23 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     expect((await jobs())[0].du_lieu).toMatchObject({ link: 'https://truongthu.huelms.com', link_khac: '', truong: 'Trường Thử' });
     expect((await ag.get('/api/schools').expect(200)).body.items.find((x: any) => x.id === sid).students).toBe(1);
     const del = await ag.post('/api/schools/delete').send({ id: sid }); expect(del.status).toBe(400); expect(String(del.body.message)).toContain('còn 1 học viên');
+    // khóa đã chọn trường: việc hỏi tài khoản, tin gửi tay và hồ sơ đều theo trường của khóa, dù hồ sơ chọn trường khác
+    const cls = await prisma.class.create({ data: { name: 'CEK216 Thử', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { truongId: 3 } } } });
+    await prisma.student.update({ where: { id: s1 }, data: { classId: cls.id } });
+    expect((await jobs())[0].du_lieu).toMatchObject({ link: 'https://shlxcgdbtaydo.huelms.com', link_khac: '', truong: 'Tây Đô' });
+    expect((await ag.get(`/api/students/${s1}/detail`).expect(200)).body.meta).toMatchObject({ truong: 'Tây Đô', truong_theo_khoa: '1' });
+    expect((await ag.get(`/api/students/${s1}/form`).expect(200)).body.values).toMatchObject({ truong_id: String(sid), truong_khoa: 'Tây Đô' });
+    await ag.post(`/api/students/${s1}/online-info`).expect(201);
+    expect((await prisma.notification.findFirstOrThrow({ where: { recipientId: s1, title: 'Học lý thuyết online 120 giờ' }, orderBy: { id: 'desc' } })).message).toContain('https://shlxcgdbtaydo.huelms.com');
+    expect((await ag.get('/api/schools').expect(200)).body.items.find((x: any) => x.id === 3).khoa).toEqual(['CEK216 Thử']);
+    const delK = await ag.post('/api/schools/delete').send({ id: 3 }); expect(delK.status).toBe(400); expect(String(delK.body.message)).toContain('CEK216 Thử');
+    // khóa chưa chọn trường: theo hồ sơ; hồ sơ cũng chưa chọn: link chung
+    await prisma.class.update({ where: { id: cls.id }, data: { data: { khoa: { truongId: 0 } } } });
+    expect((await jobs())[0].du_lieu).toMatchObject({ link: 'https://truongthu.huelms.com', truong: 'Trường Thử' });
+    expect((await ag.get(`/api/students/${s1}/detail`).expect(200)).body.meta).toMatchObject({ truong: 'Trường Thử', truong_theo_khoa: '' });
     await prisma.student.update({ where: { id: s1 }, data: { data: cur.data as any } });
+    expect((await jobs())[0].du_lieu).toMatchObject({ link: LINK, truong: '' });
+    await prisma.student.update({ where: { id: s1 }, data: { classId: null } }); await prisma.class.delete({ where: { id: cls.id } });
     expect((await jobs())[0].du_lieu).toMatchObject({ link: LINK, truong: '' });   // chưa chọn trường → link chung
     await ag.post('/api/schools/delete').send({ id: sid }).expect(201);
     expect((await ag.get('/api/schools').expect(200)).body.items).toHaveLength(3);
