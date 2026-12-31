@@ -112,8 +112,8 @@ describe('1. Tin chào: học viên đã có lịch lý thuyết', () => {
   it('webhook: lịch lấy đúng lúc gửi', async () => {
     gotHooks.length = 0; hookStatus = 200;
     const a = await mkHv('Webhook Có Lịch', '0955220004'); await xepLt(a, [2, 9], 'offline');
+    await setRules({ xacNhanLich: { webhookHoSoMoi: `http://127.0.0.1:${hookPort}/hook` } });   // nhập địa chỉ trước: vòng gửi lại (50 ms) gặp dòng chờ mà chưa có địa chỉ thì thôi gửi
     const row = await prisma.xacNhanLich.create({ data: { maViec: chao(a), studentId: a, suKien: 'ho_so_moi', nguon: 'nhan_vien', payload: { hv_id: hv(a), job_id: chao(a) } as any, status: 'cho', nextAt: new Date(Date.now() - 1000) } });
-    await setRules({ xacNhanLich: { webhookHoSoMoi: `http://127.0.0.1:${hookPort}/hook` } });
     expect(await until(() => gotHooks.some((h) => h.body.hv_id === hv(a)))).toBe(true);
     expect(gotHooks.find((h) => h.body.hv_id === hv(a)).body).toMatchObject({ da_co_lich_ly_thuyet: true, so_buoi_con_lai: 2, buoi_ly_thuyet_tiep_theo: { ngay: addDays(today(), 2), hinh_thuc: 'truc_tiep', link_hoc: '' } });
     await prisma.xacNhanLich.delete({ where: { id: row.id } }); await setRules({ xacNhanLich: { webhookHoSoMoi: '' } });
