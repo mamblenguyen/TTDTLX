@@ -72,8 +72,8 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
       </Card>
       {office && d.buoc ? <BuocTiepTheo b={d.buoc} duoc={(q) => (q === 'hoc-phi' ? links.fees : q === 'sat-hach' ? !!links.exams : true)} /> : null}
       {er ? (
-        <Card className="mb-4">
-          <div className="mb-2 flex flex-wrap items-center gap-2"><h3 className="m-0 text-[15px] font-bold text-slate-800">Điều kiện dự thi sát hạch</h3><Tag tone={er.ready ? 'ok' : 'neutral'}>{er.ready ? 'Đủ điều kiện' : `Chưa đủ (${er.missing} mục)`}</Tag><span className="text-xs text-slate-500">Chỉ người quản lý xem; không gửi thông báo cho học viên.</span></div>
+        <Fold title="Điều kiện dự thi sát hạch" open={er.ready || !d.buoc || d.buoc.so >= 5} badge={<Tag tone={er.ready ? 'ok' : 'neutral'}>{er.ready ? 'Đủ điều kiện' : `Chưa đủ (${er.missing} mục)`}</Tag>}>
+          <p className="mb-2 mt-0 text-xs text-slate-500">Chỉ cần đủ trước khi đi thi. Chỉ người quản lý xem; không gửi thông báo cho học viên.</p>
           <div className="grid gap-3 sm:grid-cols-2">{erGroups.map((g) => (
             <div key={g}><div className="mb-1 text-[13px] font-bold text-slate-600">{g}</div>
               <ul className="m-0 list-none space-y-1 p-0 text-sm">{er.checks.filter((c) => c.group === g).map((c) => (
@@ -91,7 +91,7 @@ export function StudentDetail({ d, office, scheduler, docsAction, links, theory 
               : <form action={bangVeAction} className="flex flex-wrap items-end gap-2"><input type="hidden" name="id" value={id} /><input type="hidden" name="on" value="1" /><label className="grid gap-0.5 font-bold text-slate-600">Nhận bằng từ ngày<input type="date" name="nhanTu" className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><label className="grid gap-0.5 font-bold text-slate-600">Địa điểm nhận<input type="text" name="diaDiem" maxLength={200} className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><label className="grid gap-0.5 font-bold text-slate-600">Giấy tờ mang theo<input type="text" name="giayTo" placeholder="cách nhau dấu phẩy" className="min-h-[36px] rounded-lg border border-slate-300 px-2 font-normal" /></label><Button type="submit" size="sm">Bằng đã về</Button></form>}
           </div>
           {d.status === 'Đang học' && er.ready ? <p className="mb-0 mt-3 text-[13px] text-slate-600">Học viên đã đủ điều kiện. Chuyển sang <strong>Chờ thi</strong> hoặc lập đợt sát hạch ở trang Sát hạch.</p> : null}
-        </Card>
+        </Fold>
       ) : null}
       <div className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-3">
         <Stat k="Hồ sơ tiếp nhận" v={`${checkOk}/${checkAll} đạt`} /><Stat k="Theo quy định" v={lacking.length ? `${lacking.length} mục cần bổ sung` : 'Đủ'} />

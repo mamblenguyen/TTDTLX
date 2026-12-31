@@ -65,13 +65,14 @@ export class AttendanceService {
   }
 
   /** Bảng "Điểm danh" (lich-hoc?bang=1): danh sách buổi, lọc lớp, ẩn buổi đã qua, phân trang. */
-  async table(u: AuthUser, q: { lop?: string; an_da_qua?: string; paged?: string }) {
+  async table(u: AuthUser, q: { lop?: string; an_da_qua?: string; paged?: string; /** Chỉ các buổi của một ngày (YYYY-MM-DD). */ ngay?: string }) {
     const vis = await this.scope.visibleClassIds(u), lop = Number(q.lop) || 0, hide = q.an_da_qua === '1', page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const today = nowVN().date, hm = nowHM().time;
     const and: any[] = [];
     if (vis !== null) and.push({ OR: [{ classId: { in: vis.length ? vis : [0] } }, ...(isOffice(u) ? [] : [{ classId: null }])] });   // giáo viên vẫn thấy buổi thực hành không thuộc lớp do mình dạy (đã lọc theo giáo viên bên dưới)
     if (!isOffice(u)) and.push({ teacherId: u.entityId });   // giáo viên chỉ thấy buổi do chính mình dạy
     if (lop) and.push({ classId: lop });
+    if (isDate(String(q.ngay ?? ''))) and.push({ date: dateToDb(String(q.ngay)) });
     if (hide) and.push({ OR: [{ date: { gt: dateToDb(today) } }, { date: dateToDb(today), endTime: { gt: hm } }] });
     const where = and.length ? { AND: and } : {};
     const [total, rows, classes] = await Promise.all([

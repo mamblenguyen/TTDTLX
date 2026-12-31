@@ -11,6 +11,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { LinkButton } from '@/components/ui/Panel';
 import { dmy, numberFormat } from '@/lib/format';
 import { requirePage } from '@/lib/guard';
+import { isOffice } from '@/lib/permissions';
 import { api } from '@/lib/server-api';
 import { adminUrl } from '@/lib/urls';
 import { saveLessonAction, sendZaloOaAction } from './actions';
@@ -71,26 +72,35 @@ export default async function LessonsPage({ searchParams }: { searchParams: Reco
   }
 
   const q = new URLSearchParams(); for (const k of ['lop', 'an_da_qua', 'paged']) if (searchParams[k]) q.set(k, searchParams[k]!);
+  // Văn phòng mở trang là thấy ngay buổi của hôm nay; "Mọi ngày" xem cả danh sách.
+  const homNay = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10), mai = new Date(Date.now() + 31 * 3600e3).toISOString().slice(0, 10), homQua = new Date(Date.now() - 17 * 3600e3).toISOString().slice(0, 10);
+  const ngay = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.ngay ?? '') ? searchParams.ngay! : searchParams.ngay === 'tat-ca' || !isOffice(me) ? 'tat-ca' : homNay, mot = ngay !== 'tat-ca';
+  if (mot) { q.set('ngay', ngay); q.delete('an_da_qua'); }
   const r = await api<Table>(`/attendance/table${q.size ? `?${q}` : ''}`);
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
   const d = r.data, pages = Math.ceil(d.total / d.limit);
   return (
     <>
-      <PageHeader me={me} slug="lich-hoc" title="Lịch học / Lịch thi" pending={shell.pending} actions={<LinkButton primary href={adminUrl('lich-hoc', { action: 'them' })}>+ Thêm buổi học</LinkButton>} />
+      <PageHeader me={me} slug="lich-hoc" title="Điểm danh" pending={shell.pending} actions={<LinkButton primary href={adminUrl('lich-hoc', { action: 'them' })}>+ Thêm buổi học</LinkButton>} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {([['Hôm qua', homQua], ['Hôm nay', homNay], ['Ngày mai', mai], ['Mọi ngày', 'tat-ca']] as const).map(([l, v]) => <LinkButton key={v} primary={ngay === v} href={adminUrl('lich-hoc', { bang: 1, lop: d.lop || undefined, ngay: v })}>{l}</LinkButton>)}
+        <form method="get" className="flex items-center gap-2"><input type="hidden" name="bang" value="1" />{d.lop ? <input type="hidden" name="lop" value={d.lop} /> : null}
+          <input type="date" name="ngay" defaultValue={mot ? ngay : ''} aria-label="Chọn ngày khác" className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm" /><button type="submit" className="min-h-[40px] rounded-lg border border-slate-400 bg-white px-3 text-sm font-semibold hover:border-brand hover:text-brand">Xem ngày này</button></form>
+      </div>
       <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <form method="get" className="flex items-center gap-2"><input type="hidden" name="bang" value="1" />{d.hide ? <input type="hidden" name="an_da_qua" value="1" /> : null}
+        <form method="get" className="flex items-center gap-2"><input type="hidden" name="bang" value="1" /><input type="hidden" name="ngay" value={ngay} />{d.hide ? <input type="hidden" name="an_da_qua" value="1" /> : null}
           <select name="lop" defaultValue={String(d.lop)} aria-label="Lớp" className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 text-sm"><option value="0">Tất cả lớp</option>{d.classes.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}</select>
           <button type="submit" className="min-h-[40px] rounded-lg border border-slate-400 bg-white px-3 text-sm font-semibold hover:border-brand hover:text-brand">Lọc</button></form>
-        <LinkButton href={adminUrl('lich-hoc', { bang: 1, lop: d.lop, an_da_qua: d.hide ? 0 : 1 })}>{d.hide ? 'Hiện khung giờ đã qua' : 'Ẩn khung giờ đã qua'}</LinkButton>
+        {mot ? null : <LinkButton href={adminUrl('lich-hoc', { bang: 1, lop: d.lop, ngay, an_da_qua: d.hide ? 0 : 1 })}>{d.hide ? 'Hiện khung giờ đã qua' : 'Ẩn khung giờ đã qua'}</LinkButton>}
         <span className="text-sm text-slate-500 sm:ml-auto">{numberFormat(d.total)} buổi học</span>
       </div>
-      <DataTable empty="Chưa có buổi học nào." head={['Ngày', 'Giờ', 'Lớp', 'Loại', 'Nội dung', '']}
+      <DataTable empty={mot ? `Ngày ${dmy(ngay)} không có buổi học nào.` : 'Chưa có buổi học nào.'} head={['Ngày', 'Giờ', 'Lớp', 'Loại', 'Nội dung', '']}
         rows={d.rows.map((s) => [s.date ? dmy(s.date) : '—', `${s.start}–${s.end}`, s.className || '—', <Tag key="t" tone={s.type === 'Thi' ? 'bad' : s.type === 'Thực hành' ? 'ok' : 'info'}>{s.type}</Tag>, s.content,
           <div key="a" className="flex flex-wrap gap-1.5">
-            {d.canSendZalo && s.noPush ? <ConfirmForm action={sendZaloOaAction} fields={{ id: s.id }} label={`Gửi Zalo (${s.noPush})`} variant="secondary" confirm={`Gửi lịch buổi này qua Zalo trung tâm cho ${s.noPush} người chưa bật thông báo đẩy?`} /> : null}
+            {d.canSendZalo && s.noPush ? <ConfirmForm action={sendZaloOaAction} fields={{ id: s.id }} label={`Gửi Zalo (${s.noPush})`} variant="secondary" confirm={`Gửi lịch buổi này qua Zalo trung tâm cho ${s.noPush} người chưa bật thông báo đẩy?\n\nHệ thống thường đã tự báo lịch. Chỉ gửi khi cần báo thêm.`} /> : null}
             <LinkButton href={adminUrl('lich-nghiep-vu', { session_id: s.id })}>Điểm danh</LinkButton><LinkButton href={adminUrl('lich-hoc', { action: 'sua', id: s.id })}>Sửa</LinkButton><LinkButton href={adminUrl('lich-ca-nhan', { event: s.id })}>Xem trên lịch</LinkButton>
           </div>])} />
-      {pages > 1 ? <nav aria-label="Phân trang" className="mt-4 flex flex-wrap justify-center gap-1.5">{Array.from({ length: pages }, (_, i) => i + 1).map((n) => <Link key={n} href={adminUrl('lich-hoc', { bang: 1, lop: d.lop, an_da_qua: d.hide ? 1 : 0, paged: n })} className="grid min-h-[34px] min-w-[34px] place-items-center rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-800 hover:border-brand">{n}</Link>)}</nav> : null}
+      {pages > 1 ? <nav aria-label="Phân trang" className="mt-4 flex flex-wrap justify-center gap-1.5">{Array.from({ length: pages }, (_, i) => i + 1).map((n) => <Link key={n} href={adminUrl('lich-hoc', { bang: 1, lop: d.lop, an_da_qua: d.hide ? 1 : 0, ngay, paged: n })} className="grid min-h-[34px] min-w-[34px] place-items-center rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-800 hover:border-brand">{n}</Link>)}</nav> : null}
     </>
   );
 }

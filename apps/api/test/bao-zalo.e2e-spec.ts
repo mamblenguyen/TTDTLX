@@ -79,6 +79,10 @@ describe('Danh sách: mục đích tin, tình trạng gửi, số đếm, bộ l
     expect((await admin.get('/api/zalo-tasks/count').expect(200)).body).toEqual({ pending: 5, can_gui_tay: 2 });
   });
 
+  it('Việc hôm nay chỉ nhắc báo tay người hệ thống không tự gửi (không để nhân viên gửi trùng)', async () => {
+    const z = (await admin.get('/api/inbox').expect(200)).body.sections.find((x: any) => x.key === 'zalo');
+    expect(z.count).toBe(2); expect(z.hint).toContain('Còn 3 người hệ thống sẽ tự gửi'); expect(z.more.args).toEqual({ tu_dong: 'can_gui_tay' });
+  });
   it('lọc theo loại tin, tình trạng gửi, người phụ trách, tìm tên/SĐT/mã; số đếm giữ trên toàn bộ', async () => {
     expect((await list('?loai=hoc_phi')).items.map((x: any) => x.id)).toEqual([ids.tc]);
     expect((await list('?tu_dong=can_gui_tay')).items.map((x: any) => x.id).sort()).toEqual([ids.tb, ids.td].sort());

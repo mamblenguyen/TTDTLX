@@ -104,7 +104,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
   const CAND = ['Đang học', 'Chờ thi', 'Đã duyệt hồ sơ'], dk = searchParams.dk === 'du' ? 'du' : searchParams.dk === 'chua' ? 'chua' : searchParams.dk === 'tk' ? 'tk' : '';
   const all = r.data.rows, du = all.filter((s) => s.ready && CAND.includes(s.status ?? '')), chua = all.filter((s) => !s.ready && CAND.includes(s.status ?? ''));
-  const canCap = all.filter((s) => s.tk === 'chua_co' && CAND.includes(s.status ?? '')), rowsShown = dk === 'du' ? du : dk === 'chua' ? chua : dk === 'tk' ? canCap : all;
+  const canCap = all.filter((s) => s.tk === 'chua_co' && CAND.includes(s.status ?? '')), loc = dk === 'du' ? du : dk === 'chua' ? chua : dk === 'tk' ? canCap : all;
+  const tim = (searchParams.tim ?? '').trim().slice(0, 60), gon = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'), rowsShown = tim ? loc.filter((s) => gon(`${s.name} ${s.code ?? ''}`).includes(gon(tim))) : loc;
   return (
     <>
       {head('Theo dõi tiến độ học')}
@@ -113,9 +114,13 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
         <LinkButton href={adminUrl('tien-do')}>{`Tất cả (${all.length})`}</LinkButton><LinkButton primary={dk === 'du'} href={adminUrl('tien-do', { dk: 'du' })}>{`Đủ điều kiện thi (${du.length})`}</LinkButton><LinkButton primary={dk === 'chua'} href={adminUrl('tien-do', { dk: 'chua' })}>{`Chưa đủ (${chua.length})`}</LinkButton>
         <LinkButton primary={dk === 'tk'} href={adminUrl('tien-do', { dk: 'tk' })}>{`Cần cấp tài khoản treo giờ (${canCap.length})`}</LinkButton>
         {du.length ? <LinkButton href={adminUrl('sat-hach', { action: 'them-dot' })}>+ Tạo đợt sát hạch</LinkButton> : null}</p>
+      <form method="get" className="mb-3 flex flex-wrap items-center gap-2">{dk ? <input type="hidden" name="dk" value={dk} /> : null}
+        <input type="search" name="tim" defaultValue={tim} placeholder="Tìm theo tên hoặc mã hồ sơ" aria-label="Tìm học viên" className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm sm:w-[300px]" />
+        <button type="submit" className="min-h-[42px] rounded-lg border border-slate-400 bg-white px-3.5 text-sm font-semibold hover:border-brand hover:text-brand">Tìm</button>
+        {tim ? <LinkButton href={adminUrl('tien-do', { dk: dk || undefined })}>Xóa tìm</LinkButton> : null}</form>
       <HangFilter scope="#hang-tien-do" className="mb-3" />
       <div id="hang-tien-do">
-      <DataTable hang={rowsShown.map((s) => s.license)} empty="Chưa có học viên." head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
+      <DataTable hang={rowsShown.map((s) => s.license)} empty={tim ? 'Không tìm thấy học viên phù hợp.' : 'Chưa có học viên.'} head={['Học viên', 'Hạng · Lớp', 'Tiến độ tổng', 'Lý thuyết tại lớp', 'Đường trường (DAT)', 'Hồ sơ', 'Kết luận', '']}
         rows={rowsShown.map((s) => [
           <span key="n"><a className="font-semibold text-brand hover:underline" href={adminUrl('tien-do', { action: 'xem', id: s.id })}>{s.name}</a><small className="block text-slate-500">{s.code}</small>{s.tk === 'chua_co' ? <Tag tone="bad">Cần cấp tài khoản treo giờ</Tag> : null}</span>,
           <span key="l">{s.license}<small className="block text-slate-500">{s.className}</small></span>,
