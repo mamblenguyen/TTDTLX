@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
 import { askConfirm } from '@/components/ui/dialog';
 import { useRouter } from 'next/navigation';
+import { deHieu } from '@/lib/chu-de';
 
 export interface TinItem { nhom: string; nhan: string; muc_dich: string; tieu_de: string; noi_dung: string; luc: string; da_qua?: boolean; ly_do?: string }
 export interface ZaloItem { id: number; name: string; code?: string; overdue: boolean; soon?: boolean; reasonLabel: string; phone?: string; owner?: string; studentStatus?: string; count: number; at: string; nextIn: number | null; text: string; status: string; link?: string; doneAt?: string; note?: string; tin?: TinItem[]; tuDong?: { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: string; note: string; nhan?: string } | null; giaZbs?: number | null; lanGuiCuoi?: string; soTinGui?: number }
@@ -31,7 +32,7 @@ export function ZaloTask({ t, guiNhanh }: { t: ZaloItem; guiNhanh?: boolean }) {
     let res = await post('oa');
     if (!res.ok && t.giaZbs && t.phone) {
       setSending('');
-      if (await askConfirm(`OA chưa gửi được cho ${t.name}: ${res.loi || 'không rõ lý do'}.\nGửi qua ZBS theo số ${t.phone}? Tin ZBS TỐN PHÍ khoảng ${t.giaZbs} đồng.`)) { setSending('zbs'); res = await post('zbs'); }
+      if (await askConfirm(`Zalo trung tâm chưa gửi được cho ${t.name}: ${deHieu(res.loi) || 'không rõ lý do'}.\nGửi tin trả phí theo số ${t.phone}? Mỗi tin TỐN PHÍ khoảng ${t.giaZbs} đồng.`)) { setSending('zbs'); res = await post('zbs'); }
     }
     setSending(''); setKq({ ok: res.ok, text: res.text });
     if (res.ok) setTimeout(() => router.refresh(), 1200); else router.refresh();
@@ -39,15 +40,15 @@ export function ZaloTask({ t, guiNhanh }: { t: ZaloItem; guiNhanh?: boolean }) {
   const tay = t.tuDong?.state === 'can_gui_tay', hetHan = t.tuDong?.state === 'het_han';
   return (
     <section id={`zalo-${t.id}`} className={`mb-4 rounded-xl border bg-white p-4 text-sm ${t.status === 'pending' && tay ? 'border-amber-300' : 'border-slate-200'}`}>
-      <h3 className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-800">{t.name}{t.code ? <small className="font-normal text-slate-500">{t.code}</small> : null}{t.overdue ? <Tag tone="bad">Quá hạn báo</Tag> : null}{t.soon ? <Tag tone="warn">Sắp đến giờ học</Tag> : null}{t.status === 'pending' && t.tuDong?.nhan ? <Tag tone="warn">{t.tuDong.nhan}</Tag> : null}</h3>
+      <h3 className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-800">{t.name}{t.code ? <small className="font-normal text-slate-500">{t.code}</small> : null}{t.overdue ? <Tag tone="bad">Quá hạn báo</Tag> : null}{t.soon ? <Tag tone="warn">Sắp đến giờ học</Tag> : null}{t.status === 'pending' && t.tuDong?.nhan ? <Tag tone="warn">{deHieu(t.tuDong.nhan)}</Tag> : null}</h3>
       <p className="my-2 text-slate-600"><Tag tone="info">{t.reasonLabel}</Tag> · {t.phone || 'chưa có số điện thoại'}{t.owner ? ` · phụ trách: ${t.owner}` : ''} · {t.count} tin · từ {t.at}{t.nextIn !== null && t.nextIn <= 180 ? <strong> · học {t.nextIn <= 0 ? 'đang diễn ra' : `sau ${t.nextIn} phút`}</strong> : null}</p>
       {t.status === 'pending' && t.tuDong ? (
-        <div role="status" className={`mb-2 rounded-lg border px-3 py-2 ${tay ? 'border-amber-300 bg-amber-50 text-amber-900' : hetHan ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-sky-200 bg-sky-50 text-sky-900'}`}><strong>Tình trạng gửi: {t.tuDong.label}.</strong> {t.tuDong.note}</div>
+        <div role="status" className={`mb-2 rounded-lg border px-3 py-2 ${tay ? 'border-amber-300 bg-amber-50 text-amber-900' : hetHan ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-sky-200 bg-sky-50 text-sky-900'}`}><strong>Tình trạng gửi: {deHieu(t.tuDong.label)}.</strong> {deHieu(t.tuDong.note)}</div>
       ) : null}
       {t.tin?.length ? (
         <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="mb-1 text-[13px] font-bold text-slate-700">Tin này gửi để làm gì</div>
-          <ul className="m-0 list-none space-y-1 p-0">{t.tin.map((x, i) => <li key={i} className="text-[13px] text-slate-700"><Tag tone="neutral">{x.nhan}</Tag> <strong className={x.da_qua ? 'text-slate-400 line-through' : ''}>{x.tieu_de}</strong>{x.da_qua ? <Tag tone="bad" className="ml-1">đã qua</Tag> : null}{x.luc ? <span className="text-slate-500"> · {x.luc}</span> : null}{x.ly_do ? <span className="block text-xs font-semibold text-amber-800">n8n không gửi được: {x.ly_do}</span> : null}<span className="block text-xs text-slate-500">{x.muc_dich}</span></li>)}</ul>
+          <ul className="m-0 list-none space-y-1 p-0">{t.tin.map((x, i) => <li key={i} className="text-[13px] text-slate-700"><Tag tone="neutral">{x.nhan}</Tag> <strong className={x.da_qua ? 'text-slate-400 line-through' : ''}>{x.tieu_de}</strong>{x.da_qua ? <Tag tone="bad" className="ml-1">đã qua</Tag> : null}{x.luc ? <span className="text-slate-500"> · {x.luc}</span> : null}{x.ly_do ? <span className="block text-xs font-semibold text-amber-800">Hệ thống không gửi được: {deHieu(x.ly_do)}</span> : null}<span className="block text-xs text-slate-500">{x.muc_dich}</span></li>)}</ul>
         </div>
       ) : null}
       {t.status === 'pending' && t.soTinGui !== undefined && t.soTinGui > 0 && t.soTinGui < t.count ? <p className="mb-1 mt-0 text-xs text-slate-600">Nội dung gửi đã bỏ {t.count - t.soTinGui} tin về buổi đã diễn ra; chỉ gửi {t.soTinGui} tin còn giá trị.</p> : null}
@@ -57,10 +58,10 @@ export function ZaloTask({ t, guiNhanh }: { t: ZaloItem; guiNhanh?: boolean }) {
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {t.tuDong?.nhan === 'Thiếu SĐT' && !hetHan ? <span className="text-xs text-slate-500">Chưa có số điện thoại nên không gửi Zalo được. Liên hệ xong thì bấm "Đã báo".</span>
               : hetHan ? <span className="text-xs text-slate-500">Tin đã qua ngày: không gửi nữa, bấm "Bỏ qua" bên dưới.</span>
-              : guiNhanh ? <><Button size="sm" onClick={send} disabled={!!sending}>{sending === 'zbs' ? 'Đang gửi ZBS…' : sending ? 'Đang gửi…' : 'Gửi ngay'}</Button><span className="text-xs text-slate-500">OA miễn phí trước{t.giaZbs && t.phone ? `; OA không được thì hỏi gửi ZBS (~${t.giaZbs.toLocaleString('vi-VN')}đ)` : '; OA không được thì gửi tay bên dưới'}</span></>
-              : <span className="text-xs text-slate-500">Nút Gửi ngay chưa dùng được: quản trị cần nhập webhook n8n ở đầu trang này.</span>}
+              : guiNhanh ? <><Button size="sm" onClick={send} disabled={!!sending}>{sending === 'zbs' ? 'Đang gửi tin trả phí…' : sending ? 'Đang gửi…' : 'Gửi ngay'}</Button><span className="text-xs text-slate-500">Gửi miễn phí qua Zalo trung tâm trước{t.giaZbs && t.phone ? `; không được thì hỏi gửi tin trả phí (~${t.giaZbs.toLocaleString('vi-VN')}đ)` : '; không được thì gửi tay bên dưới'}</span></>
+              : <span className="text-xs text-slate-500">Nút Gửi ngay chưa dùng được: quản trị cần bật gửi nhanh ở đầu trang này.</span>}
           </div>
-          {kq ? <p role="status" className={`mb-0 mt-2 font-semibold ${kq.ok ? 'text-emerald-700' : 'text-danger'}`}>{kq.ok ? '✓ ' : '✗ '}{kq.text}</p> : t.lanGuiCuoi ? <p className={`mb-0 mt-2 ${/lỗi/i.test(t.lanGuiCuoi) ? 'text-danger' : 'text-slate-600'}`}>Lần gửi gần nhất: {t.lanGuiCuoi}</p> : null}
+          {kq ? <p role="status" className={`mb-0 mt-2 font-semibold ${kq.ok ? 'text-emerald-700' : 'text-danger'}`}>{kq.ok ? '✓ ' : '✗ '}{deHieu(kq.text)}</p> : t.lanGuiCuoi ? <p className={`mb-0 mt-2 ${/lỗi/i.test(t.lanGuiCuoi) ? 'text-danger' : 'text-slate-600'}`}>Lần gửi gần nhất: {deHieu(t.lanGuiCuoi)}</p> : null}
           <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
             <span className="text-xs text-slate-500">Hoặc gửi tay:</span>
             <Button size="sm" variant="secondary" onClick={copy}>{copied ? 'Đã sao chép' : 'Sao chép nội dung'}</Button>
@@ -79,8 +80,8 @@ export interface Unlinked { id: number; userId: string; lastAt: string; inWindow
 export function UnlinkedContacts({ list, windowHours }: { list: Unlinked[]; windowHours: number | string }) {
   return (
     <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
-      <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Người đã nhắn OA, chưa gắn hồ sơ ({list.length})</h3>
-      <p className="mb-3 mt-0 text-[13px] text-slate-500">Nhập mã hồ sơ (HV-…) hoặc số điện thoại học viên để gắn. Gắn xong, tin gửi cho học viên đó sẽ đi thẳng qua OA khi còn trong khung {windowHours} giờ.</p>
+      <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Người đã nhắn Zalo trung tâm, chưa gắn hồ sơ ({list.length})</h3>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Nhập mã hồ sơ (HV-…) hoặc số điện thoại học viên để gắn. Gắn xong, tin gửi cho học viên đó sẽ đi thẳng qua Zalo trung tâm khi còn trong khung {windowHours} giờ.</p>
       {list.map((u) => (
         <form key={u.id} action={linkContactAction} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 py-2 text-sm">
           <input type="hidden" name="contact" value={u.id} />

@@ -48,7 +48,7 @@ export class N8nExtraService {
   /** Sa hình: trang đăng ký đang mở và còn thiếu bao nhiêu (cùng điều kiện với link sa hình). */
   async saHinh(studentId: number) {
     const l = await this.sanTho.linkForN8n(studentId, 'sa_hinh');
-    return { open: l.state === 'open', daHoc: l.da_hoc, daXep: l.da_xep, can: l.can, url: l.url, han: l.han };
+    return { open: l.state === 'open', daHoc: l.da_hoc, daXep: l.da_xep, can: l.can, url: l.url, han: l.han, cau: l.message };
   }
 
   /**

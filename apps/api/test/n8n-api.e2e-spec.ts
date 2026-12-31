@@ -283,7 +283,9 @@ describe('Mốc nhắc việc chỉnh ở CMS và tự mở sân thô sớm', ()
     await prisma.session.deleteMany({ where: { category: 'san_tho', studentId: ids.a } });   // chưa đi buổi sân thô nào
     const mine = async (ngay: string) => ((await get(`/api/n8n/viec-can-nhan?ngay=${ngay}`).expect(200)).body.viec as any[]).filter((v) => v.hv_id === ids.a.toString(36) && v.loai === 'moi_san_tho');
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(1);
-    const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50, remindEveryDays: 'abc', maxReminders: 0 }).expect(200)).body;
+    const r = (await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 50 }).expect(200)).body;
+    const sai = await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 20, remindEveryDays: 'abc', maxReminders: 0 }).expect(400);   // ô sai: báo đúng ô, không lưu gì
+    expect(Object.keys(sai.body.loi).sort()).toEqual(['maxReminders', 'remindEveryDays']);
     expect(r).toMatchObject({ remindEveryDays: 3, sanThoAfterTheoryDays: 50, treoGioAfterSanThoDays: 15, maxReminders: 5, docWarnDays: 30, noticeMaxAgeHours: 36, nhacLichTruocNgay: 1, hoiTkTreoGioDays: 7, hoiLaiTkDays: 3, tkTreoGio: { enabled: false, link: '', link2: '', dangDung: 1, matKhau: '', coMatKhau: true, chiHoSo: '' } });
     expect(await mine(addDays(nowVN().date, 3))).toHaveLength(0);   // chưa đến mốc 50 ngày
     await admin.put('/api/n8n-rules').send({ sanThoAfterTheoryDays: 35 }).expect(200);
@@ -479,8 +481,9 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
     expect((await get('/api/n8n/buoi-hoc?ngay=2030-01-01').expect(200)).body.ngay).toBe('2030-01-01');   // n8n vẫn tự chọn ngày được
     await admin.put('/api/notify-schedule').send({ ...(await admin.get('/api/notify-schedule')).body.config, classReminder: { enabled: true, time: '18:00', daysBefore: 3 } }).expect(200);
     expect((await admin.get('/api/n8n-rules').expect(200)).body.nhacLichTruocNgay).toBe(3);   // chỉnh ở Lịch gửi thông báo cũng đồng bộ
-    await admin.put('/api/n8n-rules').send({ nhacLichTruocNgay: 'abc' }).expect(200);
-    expect((await admin.get('/api/n8n-rules').expect(200)).body.nhacLichTruocNgay).toBe(1);   // sai → mặc định
+    await admin.put('/api/n8n-rules').send({ nhacLichTruocNgay: 'abc' }).expect(400);
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.nhacLichTruocNgay).toBe(3);   // sai: không lưu, giữ giá trị cũ
+    await admin.put('/api/n8n-rules').send({ nhacLichTruocNgay: 1 }).expect(200);
   });
 
   it('chỉ lấy tin thông báo trong N giờ: đổi ở CMS thì việc thong_bao đổi theo', async () => {
@@ -492,8 +495,9 @@ describe('Mốc nhắc việc: cấu hình một chỗ ở CMS, đồng bộ v�
     expect(await mine()).toHaveLength(0);                       // 48 giờ > 36 giờ mặc định
     await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 72 }).expect(200);
     expect(await mine()).toHaveLength(1);
-    await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 9999 }).expect(200);   // ngoài khoảng → 36
-    expect((await admin.get('/api/n8n-rules').expect(200)).body.noticeMaxAgeHours).toBe(36);
+    await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 9999 }).expect(400);   // ngoài khoảng: không lưu
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.noticeMaxAgeHours).toBe(72);
+    await admin.put('/api/n8n-rules').send({ noticeMaxAgeHours: 36 }).expect(200);
   });
 });
 

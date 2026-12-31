@@ -7,7 +7,9 @@ import { tabGroupOf, tabsOf } from '@/lib/nav';
 import { adminUrl } from '@/lib/urls';
 import type { Me } from '@/types/auth';
 import type { Pending } from '@/types/shell';
+import { HUONG_DAN } from '@/lib/huong-dan';
 import { Flash } from './Flash';
+import { HuongDan } from './HuongDan';
 
 /** Tiêu đề trang, thanh tab của nhóm trang (nếu có), thanh tab con và thông báo sau thao tác. */
 export function PageHeader({ me, slug, title, pending, actions }: { me: Me; slug: string; title: string; pending: Pending; actions?: React.ReactNode }) {
@@ -40,6 +42,7 @@ export function PageHeader({ me, slug, title, pending, actions }: { me: Me; slug
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 print:hidden">
         <h1 className="m-0 text-[22px] font-semibold text-brand max-sm:text-xl">{title}</h1>
+        {HUONG_DAN[slug] && (me.role === 'admin' || me.role === 'sap_lich') ? <HuongDan h={HUONG_DAN[slug]} title={title} /> : null}
         {actions ? <div className="ml-auto flex flex-wrap gap-2.5">{actions}</div> : null}
       </div>
       <Suspense fallback={null}><Flash /></Suspense>

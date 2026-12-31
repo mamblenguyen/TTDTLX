@@ -4,6 +4,7 @@ import { zaloPhone } from './notify-delivery';
 import { addDays } from './time';
 import { boQuaMa, boQuaText, soKhongZalo } from './n8n-jobs';
 import { laTinTraLai } from './tin-tra-lai';
+import { TAM_DUNG_NHAN } from './tam-dung-tin';
 
 /** Loại thông báo vào hàng đợi: lịch học (đặt/đổi/hủy), nhắc trước buổi học, nhắc học phí, nhắc hạn đóng đợt. */
 export const ZALO_QUEUE_TYPES = ['schedule', 'reminder', 'debt', 'installment'];
@@ -206,7 +207,7 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
   if (i.thieuSdt) return tay('Hồ sơ chưa có số điện thoại nên không gửi Zalo được. Hãy liên hệ học viên bằng cách khác và bổ sung số vào hồ sơ.', 'Thiếu SĐT');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
-  if (i.chan) return tay(i.chan, /^Ngoài nhóm gửi tự động/.test(i.chan) ? 'Ngoài nhóm gửi tự động' : undefined);
+  if (i.chan) return tay(i.chan, /^Ngoài nhóm gửi tự động/.test(i.chan) ? 'Ngoài nhóm gửi tự động' : i.chan.startsWith(TAM_DUNG_NHAN) ? TAM_DUNG_NHAN : undefined);
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
   const kq = i.jobs.find((j) => j.channel === 'bo_qua') ?? i.jobs.find(chuaToi);
   if (kq) return ketQua(kq);

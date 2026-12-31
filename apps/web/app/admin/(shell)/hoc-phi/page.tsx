@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
+import { MoneyInput } from '@/components/ui/MoneyInput';
+import type { PickStudent } from '@/components/ui/StudentPicker';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Tag } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -39,7 +41,7 @@ export default async function FeesPage({ searchParams }: { searchParams: Record<
   const back = (msg: string): never => redirect(adminUrl('hoc-phi', { msg, type: 'error' }));
 
   if (action === 'thu-tien') {
-    const f = await api<{ token: string; students: { id: number; name: string }[]; options: PayOptions; selected: number; today: string }>(`/hoc-phi/form${searchParams.hoc_vien_id ? `?hoc_vien_id=${encodeURIComponent(searchParams.hoc_vien_id)}` : ''}`);
+    const f = await api<{ token: string; students: PickStudent[]; options: PayOptions; selected: number; today: string }>(`/hoc-phi/form${searchParams.hoc_vien_id ? `?hoc_vien_id=${encodeURIComponent(searchParams.hoc_vien_id)}` : ''}`);
     if (f.status >= 400) redirect(adminUrl('dashboard', { msg: (f.data as any)?.message || 'Bạn không có quyền.', type: 'error' }));
     return <>{head()}<CollectForm token={f.data.token} students={f.data.students} options={f.data.options} selected={f.data.selected} today={f.data.today} action={collectAction} /></>;
   }
@@ -78,7 +80,7 @@ export default async function FeesPage({ searchParams }: { searchParams: Record<
           {v('hang') ? <input type="hidden" name="hang" value={parseHang(v('hang')).join(',')} /> : null}
           <select name="lop" defaultValue={v('lop')} aria-label="Lớp" className={ctl}>{opt('', 'Tất cả lớp', '')}{d.classes.map((x) => opt(String(x.id), x.name, ''))}</select>
           <select name="han" defaultValue={v('han')} aria-label="Tình trạng hạn" className={ctl}>{opt('', 'Mọi tình trạng hạn', '')}{Object.entries(HAN).map(([k, l]) => opt(k, k === 'soon' ? 'Sắp đến hạn (≤ 7 ngày)' : l, ''))}</select>
-          <input type="number" min={0} step={1} name="tu" defaultValue={v('tu')} placeholder="Nợ từ (VNĐ)" aria-label="Nợ từ" className={`${ctl} w-36`} />
+          <MoneyInput name="tu" defaultValue={v('tu')} placeholder="Nợ từ (VNĐ)" hint={false} className={`${ctl} w-36`} />
           <select name="sx" defaultValue={v('sx') || 'debt'} aria-label="Sắp xếp" className={ctl}>{[['debt', 'Nợ nhiều nhất'], ['late', 'Quá hạn lâu nhất'], ['name', 'Tên A–Z'], ['newest', 'Hồ sơ mới nhất']].map(([k, l]) => opt(k, l, ''))}</select>
           <Button type="submit" variant="secondary">Lọc</Button><LinkButton href={adminUrl('hoc-phi')}>Xóa lọc</LinkButton><span className="text-sm text-slate-500 sm:ml-auto">{numberFormat(d.debtTotal)} hồ sơ</span>
         </form>

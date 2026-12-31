@@ -5,4 +5,4 @@ export interface Me {
 }
 export interface AuthStatus { hasStaff: boolean }
 /** Trạng thái trả về của một hành động biểu mẫu (server action). */
-export interface FormState { error?: string; ok?: string }
+export interface FormState { error?: string; ok?: string; /** Lỗi từng ô: tên ô → câu báo. */ loi?: Record<string, string> }

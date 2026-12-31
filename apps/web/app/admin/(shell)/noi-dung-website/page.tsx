@@ -53,7 +53,7 @@ export default async function CoursesPage({ searchParams }: { searchParams: Reco
           <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">{cid ? 'Cập nhật' : 'Tạo'} khóa học</h2><p className="mb-4 mt-0 text-[13px] text-slate-500">Phần này quản lý giá, lịch và hạng của khóa học.</p>
           <ActionForm action={saveCourseAction.bind(null, cid)} submit="Lưu khóa học" className="max-w-[900px]">
             <div className="grid gap-x-5 sm:grid-cols-2"><BizField name="title" f={{ label: 'Tên khóa học', required: true, value: v.title }} /><BizField name="license" f={{ label: 'Hạng đào tạo (A1, A, B, C1...)', value: v.license }} /></div>
-            <BizField name="price" f={{ label: 'Học phí niêm yết', type: 'number', value: v.price }} />
+            <BizField name="price" f={{ label: 'Học phí niêm yết', type: 'money', value: v.price }} />
             <fieldset className="mb-4 rounded-lg border border-slate-200 px-4 pb-2"><legend className="px-1 text-[13px] font-bold text-slate-700">Chương trình đào tạo (dùng để tự điền hạng đăng ký và hợp đồng cho học viên)</legend>
               <div className="grid gap-x-5 sm:grid-cols-2"><BizField name="gio_lt" f={{ label: 'Số giờ học lý thuyết', type: 'number', value: v.gio_lt }} /><BizField name="gio_th" f={{ label: 'Số giờ học thực hành', type: 'number', value: v.gio_th }} /><BizField name="gio_mp" f={{ label: 'Số giờ học mô phỏng', type: 'number', value: v.gio_mp }} /><BizField name="km_th" f={{ label: 'Quãng đường thực hành (km)', type: 'number', value: v.km_th }} /></div>
             </fieldset>

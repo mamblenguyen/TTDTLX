@@ -1,4 +1,7 @@
 import { emitHoSoMoi } from '../common/hook-bus';
+import { loiHoSo } from '../common/ho-so-loi';
+import { buocHocVien } from '../common/buoc-hoc-vien';
+import { firstInstallmentPaid } from '../common/n8n-api';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -30,7 +33,7 @@ import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
-import { isTheoryMode, lmsLines } from '../common/theory';
+import { isTheoryMode, lmsLines, theoryFinished, theoryLicenseOk } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
 import { NotifyService } from '../common/notify.service';
 import { ZaloContactService } from '../common/zalo-contact.service';
@@ -42,6 +45,9 @@ const num = (v: unknown) => Number(v ?? 0) || 0;
 /** Mật khẩu 8 ký tự: chữ thường + số, bỏ ký tự dễ nhầm (0 o 1 l i). */
 const genPassword = () => { const set = 'abcdefghjkmnpqrstuvwxyz23456789'; const buf = randomBytes(8); return Array.from(buf, (x) => set[x % set.length]).join(''); };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' && !Array.isArray(s.data) ? { ...(s.data as any) } : {});
+
+/** Hồ sơ đã nhận nhưng chưa vào học. */
+const CHUA_VAO_HOC = ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'];
 
 @Injectable()
 export class StudentFormService {
@@ -84,6 +90,11 @@ export class StudentFormService {
     const today = nowVN().date;
     const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const name = sanitizeText(b.ho_ten);
+    if (String(b.loi_tung_o ?? '') === '1') {   // biểu mẫu trên web: báo lỗi của mọi ô một lần, ngay dưới từng ô
+      const loi = loiHoSo(b, today, !id);
+      if (!loi.cccd && b.cccd) { const t = await this.kiemTrung(u, { cccd: b.cccd, bo: id }); if (t.cccd.length && !id) loi.cccd = 'CCCD này đã có hồ sơ. Mở hồ sơ cũ, không tạo thêm.'; }
+      if (Object.keys(loi).length) throw new BadRequestException({ message: `Chưa lưu. Có ${Object.keys(loi).length} ô cần sửa.`, loi });
+    }
     if (!name) fail('Vui lòng nhập Họ tên.');
     let docWarn = '', doiNoiO = false;   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
     const result = await withNamedLock(this.prisma, 'student-save', async (tx) => {
@@ -353,6 +364,42 @@ export class StudentFormService {
     return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote };
   }
 
+  /**
+   * Hồ sơ đã có cùng số điện thoại (so 9 số cuối) hoặc CCCD, để báo ngay lúc nhập. Số điện thoại trùng chỉ cảnh báo vì người nhà có thể dùng chung.
+   * Hồ sơ ngoài phạm vi của người xem chỉ báo là có, không lộ tên.
+   */
+  async kiemTrung(u: AuthUser, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const bo = Number(b?.bo) || 0, cccd = String(b?.cccd ?? '').replace(/\s+/g, ''), so = String(b?.sdt ?? '').replace(/\D+/g, ''), select = { id: true, fullName: true, profileCode: true, status: true, licenseClass: true, classId: true };
+    const tim = async (where: Prisma.StudentWhereInput) => {
+      const out: { id: number; ten: string; ma: string; trang_thai: string; hang: string }[] = [];
+      for (const s of await this.prisma.student.findMany({ where: { ...where, id: { not: bo } }, select, orderBy: { id: 'desc' }, take: 5 })) {
+        const thay = await this.scope.canSeeStudent(u, s);
+        out.push(thay ? { id: s.id, ten: s.fullName, ma: s.profileCode ?? '', trang_thai: s.status, hang: s.licenseClass ?? '' } : { id: 0, ten: 'Hồ sơ ngoài phạm vi của bạn', ma: '', trang_thai: '', hang: '' });
+      }
+      return out;
+    };
+    return { cccd: /^[0-9]{12}$/.test(cccd) ? await tim({ cccd }) : [], sdt: so.length >= 9 ? await tim({ phone: { endsWith: so.slice(-9) } }) : [] };
+  }
+
+  /** Bước hiện tại và việc cần làm tiếp của hồ sơ (chỉ để hiển thị). */
+  private async buocCua(s: any, prog: any, paid: number) {
+    const d = dataOf(s), now = nowVN(), cfg = await this.theory.config(), today = dateToDb(now.date);
+    const cua = { OR: [{ studentId: s.id }, { participants: { some: { studentId: s.id } } }] };
+    const [so, toi] = await Promise.all([this.prisma.session.count({ where: cua }), this.prisma.session.findMany({ where: { ...cua, date: { gte: today } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 3, select: { date: true, startTime: true, endTime: true, type: true, category: true } })]);
+    const hm = `${String(Math.floor(now.minutes / 60)).padStart(2, '0')}:${String(now.minutes % 60).padStart(2, '0')}`, next = toi.find((x) => dbToDate(x.date) > now.date || (x.endTime ?? '') > hm);
+    const LOAI: Record<string, string> = { san_tho: 'sân thô', sa_hinh: 'sa hình', duong_truong: 'DAT', thi_thu: 'thi thử' };
+    const thieu = ((prog?.items ?? []) as any[]).filter((p) => p.row.bat_buoc && !p.ok), nhom = (p: any) => (p.row.loai === 'ly_thuyet_online' ? 'online' : p.row.loai === 'ly_thuyet' ? 'lt' : p.tracked ? 'th' : 'khac');
+    const xongLT = theoryFinished(d.theory, now) || (!!prog?.rows?.length && !thieu.some((p) => nhom(p) === 'lt') && ((prog.items ?? []) as any[]).some((p) => p.row.loai === 'ly_thuyet'));
+    const total = Number(s.tuitionTotal);
+    return buocHocVien(s.id, {
+      status: s.status, phone: s.phone ?? '', license: s.licenseClass ?? '', daDongDot1: firstInstallmentPaid(total, paid, Array.isArray(s.feeSchedule) ? s.feeSchedule : []), conNo: total - paid > 0.5,
+      coLyThuyet: cfg.enabled && theoryLicenseOk(cfg, s.licenseClass), daXepLyThuyet: !!d.theory, xongLyThuyet: xongLT, hinhThuc: String(d.theoryChoice?.mode ?? ''), coLich: so > 0,
+      buoiToi: next ? { ngay: dbToDate(next.date), gio: next.startTime ?? '', loai: next.type === 'Thực hành' ? LOAI[next.category ?? ''] ?? 'thực hành' : next.type.toLowerCase() } : null,
+      thieuOnline: thieu.some((p) => nhom(p) === 'online'), thieuThucHanh: thieu.filter((p) => nhom(p) === 'th').map((p) => p.row.ten), thieuKhac: thieu.filter((p) => nhom(p) === 'khac').map((p) => p.row.ten), coKhoa: !!prog?.rows?.length, bangVe: d.bang?.ve === true,
+    });
+  }
+
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
   metaOf(s: any): Meta {
     const d = dataOf(s);
@@ -437,6 +484,40 @@ export class StudentFormService {
       changed++;
     }
     return { changed, skipped, message: `Đã ${on ? 'đánh dấu' : 'bỏ đánh dấu'} hồ sơ thử cho ${changed} học viên${skipped ? `, bỏ qua ${skipped} hồ sơ ngoài phạm vi` : ''}.` };
+  }
+
+  /**
+   * Hồ sơ chưa vào học (Mới tiếp nhận, Chờ bổ sung, Đã duyệt) nhưng ĐÃ có lịch học trong hệ thống: cần chuyển "Đang học" để nhận đủ tin nhắc và được mời học tiếp.
+   */
+  async canVaoHoc(u: AuthUser) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
+    const today = nowVN().date, rows = await this.prisma.student.findMany({ where: { status: { in: CHUA_VAO_HOC }, OR: [{ participants: { some: {} } }, { sessions: { some: {} } }] }, orderBy: { id: 'desc' }, select: { id: true, fullName: true, profileCode: true, phone: true, licenseClass: true, classId: true, status: true, participants: { select: { session: { select: { date: true, type: true } } } }, sessions: { select: { date: true, type: true } } } }), out: any[] = [];
+    for (const s of rows) {
+      if (!(await this.scope.canSeeStudent(u, s))) continue;
+      const ngay = [...s.participants.map((p) => p.session), ...s.sessions].map((x) => dbToDate(x.date)).sort(), dau = ngay[0], thieu = [...(!s.phone ? ['số điện thoại'] : []), ...(!s.licenseClass ? ['hạng đăng ký'] : [])];
+      out.push({ id: s.id, ten: s.fullName, ma: s.profileCode ?? '', sdt: s.phone ?? '', hang: s.licenseClass ?? '', trang_thai: s.status, buoi_dau: dau, da_bat_dau: dau <= today, so_buoi: ngay.length, thieu });
+    }
+    return { items: out.sort((a, b) => a.buoi_dau.localeCompare(b.buoi_dau) || a.id - b.id) };
+  }
+
+  /** Nút "Chuyển sang Đang học": chỉ đổi trạng thái (cùng điều kiện với biểu mẫu sửa hồ sơ), không động tới các ô khác của hồ sơ. */
+  async vaoHoc(u: AuthUser, id: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch được cho vào học.');
+    const ten = await withNamedLock(this.prisma, 'student-save', async (tx) => {
+      const s = await tx.student.findUnique({ where: { id } });
+      if (!s || !(await this.scope.canSeeClass(u, s.classId))) throw new NotFoundException('Không tìm thấy học viên.');
+      if (s.status === 'Đang học') return s.fullName;
+      if (!CHUA_VAO_HOC.includes(s.status)) fail(`Hồ sơ đang ở trạng thái "${s.status}" nên không chuyển được ở đây. Mở hồ sơ để xử lý.`);
+      if (!s.phone) fail('Hồ sơ chưa có số điện thoại. Mở hồ sơ, nhập số điện thoại rồi chuyển lại.');
+      if (!s.licenseClass) fail('Hồ sơ chưa chọn hạng đăng ký. Mở hồ sơ, chọn hạng rồi chuyển lại.');
+      const d = dataOf(s), at = new Date().toISOString(), row: any = { status: 'Đang học' };
+      row.data = { ...d, ho_so_du: true, duyet_boi: u.entityId, duyet_luc: at, studentRevision: (Number(d.studentRevision) || 0) + 1, events: [...(Array.isArray(d.events) ? d.events : []), { at, actor: u.entityId, name: s.fullName, reason: 'Đã có lịch học, chuyển sang Đang học', changes: studentChanges({ classId: s.classId, licenseClass: s.licenseClass, status: s.status }, { classId: s.classId, licenseClass: s.licenseClass, status: 'Đang học' }) }] };
+      if (!s.curriculumSnapshot) { const rows = await this.progress.curriculumFor({ curriculumSnapshot: null, courseId: s.courseId, currentLicense: s.currentLicense, classId: s.classId, licenseClass: s.licenseClass } as any); if (rows.length) row.curriculumSnapshot = { rows, takenAt: at, courseId: s.courseId, by: u.entityId }; }
+      await tx.student.update({ where: { id }, data: row });
+      return s.fullName;
+    });
+    await this.audit.log(u, 'update', 'hoc-vien', id, `${ten}: chuyển sang Đang học`).catch(() => undefined);
+    return { ok: true, message: `${ten} đã chuyển sang "Đang học".` };
   }
 
   /** Bằng đã về (R13): nhân viên báo bằng GPLX đã về để n8n báo học viên đến nhận. Bỏ đánh dấu thì n8n ngừng báo. */
@@ -590,6 +671,7 @@ export class StudentFormService {
     const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
     const defBranch = await this.branches.defaultId();
     return {
+      buoc: isOffice(u) && !own ? await this.buocCua(s, prog, paidTotal) : null,
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       zaloOa: isOffice(u) && !own ? (await this.zalo.trangThai([id])).get(id) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,

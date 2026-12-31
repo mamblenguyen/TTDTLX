@@ -149,7 +149,7 @@ function Config({ say }: { say: Say }) {
   const N = (k: string, label: string) => <label className="text-xs font-semibold">{label}<input className={input} inputMode="decimal" value={String(c[k] ?? '')} onChange={(e) => setC({ ...c, [k]: e.target.value })} /></label>;
   return (
     <Card>
-      <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4" checked={!!c.bat} onChange={(e) => setC({ ...c, bat: e.target.checked })} /><span><b>Bật ghép rước DAT qua Zalo</b><small className="block text-slate-500">Tắt thì n8n báo học viên "chưa mở đăng ký rước". Tin báo học viên (W1) và việc báo nhóm còn cần bật loại tin "ghép rước" trong Loại tin.</small></span></label>
+      <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4" checked={!!c.bat} onChange={(e) => setC({ ...c, bat: e.target.checked })} /><span><b>Bật ghép rước DAT qua Zalo</b><small className="block text-slate-500">Tắt thì hệ thống báo học viên "chưa mở đăng ký rước". Tin báo học viên (W1) và việc báo nhóm còn cần bật loại tin "ghép rước" trong Loại tin.</small></span></label>
       <div className="grid gap-2 sm:grid-cols-3">
         {N('banKinhKm', 'Bán kính tối đa tới điểm đón (km)')}{N('phutDuPhong', 'Phút dự phòng')}{N('gioCanhBao', 'Chờ quá bao nhiêu giờ thì báo nhóm')}
         {N('tocDo', 'Tốc độ trung bình (km/h)')}{N('tocDoXa', 'Tốc độ liên tỉnh (km/h)')}{N('nguongXaKm', 'Quãng dài hơn (km) thì tính liên tỉnh')}

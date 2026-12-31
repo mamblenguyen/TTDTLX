@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
+import { deHieu } from '@/lib/chu-de';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { ConfirmForm } from '@/components/ui/ConfirmForm';
@@ -33,12 +34,12 @@ export default async function TodayPage() {
     <>
       {head}
       <div className="mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1"><h2 className="m-0 text-xl font-bold text-slate-800">Xin chào, {me.name}</h2><span className="text-sm text-slate-500">{weekdayOf(d.today)}, {dmy(d.today)} · Việc hôm nay</span></div>
-      {!sections.length ? <Panel title="Không còn việc nào đang chờ" full><Empty>Mọi việc đã được xử lý. Học viên dùng app và Zalo OA nhận thông báo tự động.</Empty></Panel> : (
+      {!sections.length ? <Panel title="Không còn việc nào đang chờ" full><Empty>Mọi việc đã được xử lý. Học viên dùng app hoặc Zalo trung tâm nhận thông báo tự động.</Empty></Panel> : (
         <>
           <p className="mb-3 mt-0 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm"><span><strong>{d.total}</strong> việc đang chờ. Việc gấp nằm trên cùng; mỗi việc có nút bấm ngay tại chỗ.</span><LinkButton primary href={adminUrl('chay-tu-dong')}>Chạy tự động toàn bộ</LinkButton></p>
           <div className="grid items-start gap-4 md:grid-cols-2">
             {sections.map((s) => (
-              <Panel key={s.key} title={s.title} count={s.count} tone={s.tone === 'bad' || s.tone === 'warn' ? s.tone : undefined} sub={s.hint} full={s.key === 'zalo'}>
+              <Panel key={s.key} title={s.title} count={s.count} tone={s.tone === 'bad' || s.tone === 'warn' ? s.tone : undefined} sub={deHieu(s.hint)} full={s.key === 'zalo'}>
                 {s.items.length ? <List>{s.items.map((it, i) => (
                   <Row key={i} title={it.title} meta={[it.meta]} extra={it.zalo ? <CopyArea id={`inbox-zalo-${it.zalo.taskId}`} text={it.zalo.text} label="Sao chép">{it.zalo.link ? <a className="inline-flex min-h-[34px] items-center rounded-lg border border-brand bg-brand px-3 text-xs font-semibold text-white" href={it.zalo.link} target="_blank" rel="noopener noreferrer">Mở Zalo</a> : null}<ConfirmForm action={zaloDoneAction} fields={{ id: it.zalo.taskId }} label="Đã báo" variant="primary" /></CopyArea> : undefined}
                     actions={<>{it.remindSessionId ? <ConfirmForm action={remindTeacherAction} fields={{ id: it.remindSessionId }} label="Nhắc giáo viên" variant="secondary" /> : null}{it.open ? <LinkButton href={href(it.open)}>Mở</LinkButton> : null}</>} />

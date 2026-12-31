@@ -8,6 +8,8 @@ import { ZaloQueueService } from './zalo-queue.service';
 import { ZaloContactService } from './zalo-contact.service';
 import { TestEnvService } from './test-env.service';
 import { laHangA } from './pham-vi-gui';
+import { tamDungCua } from './tam-dung-tin';
+import { nowVN } from './time';
 import { CsRequest, csRequest, csText } from './zalo-cs';
 import { REASON_LABEL, normChannel, queueReason } from './zalo-queue';
 import { NotifySettings, ZALO_DEFAULT_TYPES, ZaloRequest, canEmail, maskTarget, smsRequest, studentCanBeReminded, teacherCanBeReminded, typeAllowed, zaloReady, zaloRequest, zaloTokenExpired } from './notify-delivery';
@@ -67,9 +69,10 @@ export class NotifyService {
     let channel = 'auto';
     // Môi trường thử đang bật: học viên ngoài danh sách hồ sơ thử KHÔNG nhận Zalo, email, SMS và không vào hàng đợi báo Zalo (thông báo trong ứng dụng vẫn tạo; thông báo đẩy chỉ bị chặn nếu bật "chặn cả thông báo đẩy").
     const tenv = role === 'hoc_vien' && id ? await this.testEnv.get() : null, blocked = !!tenv && tenv.enabled && (await this.testEnv.blocks(id)), noPush = blocked && !!tenv?.chanPush;
-    let khongZalo = false;
+    let khongZalo = false, tamDung = false;
     if (role === 'hoc_vien' && id) {
-      const st = await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true, licenseClass: true } });
+      const st = await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true, licenseClass: true, data: true } });
+      tamDung = !!tamDungCua(st?.data, nowVN().date);   // nhân viên đang tạm dừng tin: không gửi Zalo tự động, việc vẫn vào "Cần báo Zalo" để nhân viên biết
       khongZalo = laHangA(st?.licenseClass); channel = normChannel(st?.contactChannel);
       if (khongZalo && channel === 'zalo') channel = 'app';   // hạng A, A1 không gửi Zalo: báo qua ứng dụng
     }
@@ -79,7 +82,7 @@ export class NotifyService {
     if (channel !== 'zalo' && id && !noPush) await this.track(notificationId, role, id, type, 'push', pushed > 0 ? 'sent' : hadPush ? 'failed' : 'no_subscription', title, message, sourceKey, pushed, pushed > 0 ? '' : hadPush ? 'Thiết bị từ chối hoặc subscription hết hạn.' : 'Chưa đăng ký thông báo đẩy.');
     if (blocked) { await this.track(notificationId, role, id, type, 'moi_truong_thu', 'skipped', title, message, sourceKey, 0, 'Môi trường thử đang bật: không gửi Zalo, email, SMS cho học viên ngoài danh sách hồ sơ thử.'); return; }
     if (chiApp) return;   // nội dung này đã có tin riêng qua Zalo (tin xác nhận lịch): chỉ báo trong ứng dụng, không gửi thêm Zalo, email, SMS
-    const wantZalo = !khongZalo && (channel === 'zalo' || (channel === 'auto' && pushed === 0));
+    const wantZalo = !khongZalo && !tamDung && (channel === 'zalo' || (channel === 'auto' && pushed === 0));
     // Học viên đã nhắn OA và còn trong khung: gửi tin tư vấn tự soạn (một tin gộp), không cần mẫu ZNS và không phải báo tay.
     const cs = role === 'hoc_vien' && id > 0 && wantZalo ? await this.sendCs(s, id, type, title, message, sourceKey, notificationId) : false;
     const zns = cs ? { tried: true, sent: true } : await this.deliverExternal(s, role, id, title, message, type, sourceKey, wantZalo, notificationId);
