@@ -242,6 +242,58 @@ describe('nhập danh sách khóa, nhãn và gửi tin khai giảng ngay', () =>
     expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(1);
     hookStatus = 200;
   });
+  it('khung Tin khai giảng: xem trước, chỉ gửi người chưa nhận, gửi lại người lỗi, báo tay, gửi lại cả lớp; Sắp lịch sửa được ngày của khóa', async () => {
+    gotHooks.length = 0; hookStatus = 200;
+    await setRules({ loaiBat: { thong_bao_khoa: false }, xacNhanLich: { webhookKhoa: '' } });
+    const cls = await prisma.class.create({ data: { name: 'CEK216', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30 } });
+    const a = await mkHv('Tin A', '0955440001', { classId: cls.id, cccd: '079444444444' }), b = await mkHv('Tin B', '0955440002', { classId: cls.id }), c = await mkHv('Tin C', '0955440003', { classId: cls.id });
+    const u = `/api/class-form/${cls.id}/tin-khoa`, xem = async () => (await admin.get(u).expect(200)).body, tt = async (id: number) => (await xem()).hoc_vien.find((h: any) => h.id === id).tt;
+    await n8n().get(u).expect(401);
+    // tài khoản Sắp lịch: sửa ngày của khóa được, tên lớp giữ nguyên
+    const st = await prisma.staff.create({ data: { fullName: 'NV Khai Giảng', role: 'sap_lich', phone: '0955449999' } });
+    await prisma.account.create({ data: { username: 'nvkhaigiang', passwordHash: await hashPassword(PW), role: 'sap_lich', entityId: st.id } });
+    const sched = request.agent(app.getHttpServer()); await sched.post('/api/auth/login').send({ username: 'nvkhaigiang', password: PW }).expect(200);
+    await sched.post(`/api/class-form/${cls.id}/save`).send({ ten_lop: 'Tên khác', khoa_truong_id: '1', khoa_lt_online: '2026-12-30', khoa_dat_tu: '2027-01-05', khoa_thi_tn: '2027-01-20', khoa_thi_sh: '2027-01-10' }).expect(400);
+    await sched.post(`/api/class-form/${cls.id}/save`).send({ ten_lop: 'Tên khác', khoa_truong_id: '1', khoa_lt_online: '2026-12-30', khoa_dat_tu: '2027-01-05', khoa_thi_tn: '2027-01-20', khoa_thi_sh: '2027-01-31' }).expect(201);
+    const row = (await prisma.class.findUnique({ where: { id: cls.id } }))!; expect(row.name).toBe('CEK216'); expect((row.data as any).khoa).toMatchObject({ truongId: 1, thiTn: '2027-01-20', thiSh: '2027-01-31', dot: 0 });
+    // xem trước khi chưa gửi; loại tin tắt thì không gửi, không tăng đợt
+    let x = await xem(); expect(x).toMatchObject({ dot: 0, loai_tin_bat: false, chua_nhan: 3, tong: 3, da_doi: false });
+    expect(x.hoc_vien[0].tin).toContain('thi sát hạch ngày 31/01/2027'); expect(JSON.stringify(x)).not.toContain('079444444444'); expect(x.hoc_vien[1].thieu[0]).toContain('CCCD');
+    await sched.post(u).send({ cho: 'chua_nhan' }).expect(400); expect((await xem()).dot).toBe(0);
+    await setRules({ loaiBat: { thong_bao_khoa: true } });
+    expect((await sched.post(u).send({ cho: 'chua_nhan' }).expect(200)).body).toMatchObject({ so_hoc_vien: 3, gui_ngay: false });
+    const v = mine(await jobs(), a, 'thong_bao_khoa')[0]; expect(v.ma_viec).toBe(`thong_bao_khoa:${hv(a)}:${cls.id}-1`); expect(v.du_lieu).toMatchObject({ thang_thi: '2027-01', ngay_thi_tot_nghiep: '2027-01-20', ngay_thi_sat_hach: '2027-01-31' });
+    expect(v.du_lieu.tin_nhan).toBe(x.hoc_vien[0].tin);   // xem trước đúng bằng tin gửi đi
+    // A nhận; B chưa quan tâm Zalo
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: v.ma_viec, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: `thong_bao_khoa:${hv(b)}:${cls.id}-1`, hv_id: hv(b), trang_thai: 'bo_qua', ly_do: 'khong_quan_tam_oa' }).expect(200);
+    expect([await tt(a), await tt(b), await tt(c)]).toEqual(['da_nhan', 'loi', 'cho_gui']); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(0);
+    // gửi người chưa nhận: không tăng đợt, A không nhận lại, B được gửi lại
+    expect((await admin.post(u).send({ cho: 'chua_nhan' }).expect(200)).body.so_hoc_vien).toBe(2);
+    expect((await xem()).dot).toBe(1); expect(mine(await jobs(), a, 'thong_bao_khoa')).toHaveLength(0); expect(mine(await jobs(), b, 'thong_bao_khoa')).toHaveLength(1);
+    // B thiếu SĐT: vào Cần báo Zalo kèm nguyên nội dung tin, không gửi lại nữa
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: `thong_bao_khoa:${hv(b)}:${cls.id}-1`, hv_id: hv(b), trang_thai: 'bo_qua', ly_do: 'khong_co_sdt' }).expect(200);
+    expect(await tt(b)).toBe('can_bao_tay'); expect(JSON.stringify((await prisma.zaloTask.findFirst({ where: { studentId: b } }))!.items)).toContain('CEK216');
+    await admin.post(`${u}/da-bao`).send({ hoc_vien: b }).expect(400);
+    // C: nhân viên báo tay
+    await sched.post(`${u}/da-bao`).send({ hoc_vien: c }).expect(200); expect(await tt(c)).toBe('da_bao_tay'); expect(mine(await jobs(), c, 'thong_bao_khoa')).toHaveLength(0);
+    await admin.post(u).send({ cho: 'chua_nhan' }).expect(400);
+    // người xếp vào sau tự nhận, không cần gửi lại
+    const d = await mkHv('Tin D', '0955440004', { classId: cls.id }); expect(mine(await jobs(), d, 'thong_bao_khoa')).toHaveLength(1);
+    // sửa ngày: nhắc gửi lại; gửi lại cả lớp mở đợt 2
+    await sched.post(`/api/class-form/${cls.id}/save`).send({ khoa_dat_tu: '2027-01-06' }).expect(201);
+    x = await xem(); expect(x).toMatchObject({ da_doi: true, dot: 1 }); expect((await prisma.class.findUnique({ where: { id: cls.id } }))!.data).toMatchObject({ khoa: { ltOnline: '2026-12-30', datTu: '2027-01-06', truongId: 1 } });
+    expect((await admin.post(u).send({ cho: 'ca_lop' }).expect(200)).body.so_hoc_vien).toBe(4);
+    expect(await xem()).toMatchObject({ dot: 2, da_doi: false, da_nhan: 0 }); expect(mine(await jobs(), a, 'thong_bao_khoa')[0].ma_viec).toBe(`thong_bao_khoa:${hv(a)}:${cls.id}-2`);
+    // gửi ngay lỗi rồi gửi lại được
+    hookStatus = 400; await setRules({ xacNhanLich: { webhookKhoa: `http://127.0.0.1:${hookPort}/hook` } });
+    await admin.post(u).send({ cho: 'chua_nhan' }).expect(200);
+    const ma = `thong_bao_khoa:${hv(a)}:${cls.id}-2`, dong = async () => (await prisma.xacNhanLich.findUnique({ where: { maViec: ma } }))?.status;
+    expect(await until(async () => (await dong()) === 'api1', 6000)).toBe(true); expect(await tt(a)).toBe('cho_gui');
+    hookStatus = 200; expect((await admin.post(u).send({ cho: 'chua_nhan', hoc_vien: a }).expect(200)).body.so_hoc_vien).toBe(1);
+    expect(await until(async () => (await dong()) === 'da_gui', 6000)).toBe(true); expect(await tt(a)).toBe('dang_gui');
+    await setRules({ xacNhanLich: { webhookKhoa: '' } });
+  });
   it('hồ sơ mới tạo trong lớp có lịch lý thuyết theo khóa: webhook ho_so_moi báo ly_thuyet_theo_khoa', async () => {
     gotHooks.length = 0; hookStatus = 200;
     await setRules({ loaiBat: { ho_so_moi: true }, xacNhanLich: { webhookHoSoMoi: `http://127.0.0.1:${hookPort}/hook` } });

@@ -38,7 +38,7 @@ test('menu gọn: ít mục ở ngoài cùng, nhóm một mục không thành me
 });
 
 test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Học viên, duyệt đơn vào hub Lịch', () => {
-  const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp']);
+  const hv = tabsOf(sched, 'hoc-vien'); assert.deepEqual(hv.map((t) => t.label), ['Học viên', 'Chờ xếp', 'Lớp học']);
   assert.deepEqual(hv[1].pages.map((p) => p.slug), ['chay-tu-dong', 'duyet-ly-thuyet', 'hoc-som', 'xep-san-tho', 'xep-thuc-hanh', 'xep-ruoc', 'ghep-ruoc-dat', 'bao-zalo', 'tin-zalo']);   // nút chạy tự động đứng đầu, rồi đúng thứ tự công việc: duyệt lý thuyết → xếp thực hành → rước → báo
   assert.equal(buildNav(superAdmin).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-ca-nhan');   // quản trị mở thẳng Lịch tuần
   assert.equal(buildNav(sched).flatMap((g) => g.items).find((i) => i.hub === 'lich')?.href, '/admin/lich-tong');
@@ -47,7 +47,7 @@ test('tab: các trang chờ xếp / báo Zalo / tiến độ gộp vào hub Họ
   for (const slug of ['xin-nghi', 'gio-day', 'lich-ca-nhan']) assert.equal(tabGroupOf(slug), 'lich', slug);
 });
 
-test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), Lớp học chỉ cho quản trị, Lịch gộp một mục', () => {
+test('Sắp lịch: bỏ Tổng quan (vào thẳng Việc hôm nay), có mục Lớp học để gửi tin khai giảng, Lịch gộp một mục', () => {
   const slugs = (m: Parameters<typeof buildNav>[0]) => buildNav(m).flatMap((g) => g.items).flatMap((i) => i.slugs);
   assert.ok(!slugs(sched).includes('dashboard')); assert.ok(slugs(sched).includes('viec-hom-nay')); assert.ok(slugs(superAdmin).includes('dashboard')); assert.ok(slugs(teacher).includes('dashboard'));
   assert.deepEqual(tabsOf(sched, 'hoc-vien')[0].pages.map((p) => p.slug), ['hoc-vien', 'tien-do', 'tinh-noi-o']); assert.deepEqual(tabsOf(superAdmin, 'hoc-vien').find((t) => t.label === 'Lớp học')!.pages.map((p) => p.slug), ['lop-hoc']);

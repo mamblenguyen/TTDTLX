@@ -30,7 +30,7 @@ export default async function ClassesPage({ searchParams }: { searchParams: Reco
     if (action === 'them' && !isOffice(me)) redirect(adminUrl('dashboard', { msg: 'Chỉ quản trị viên hoặc Sắp lịch được thêm lớp.', type: 'error' }));
     const r = await api<ClassFormData>(action === 'sua' ? `/class-form/${id}` : '/class-form/new');
     if (r.status >= 400) redirect(adminUrl('lop-hoc', { msg: (r.data as any)?.message || 'Không mở được lớp học này.', type: 'error' }));
-    return (<><PageHeader me={me} slug="lop-hoc" title="Lớp học" pending={shell.pending} /><ClassForm key={`${action}-${id}`} data={r.data} /></>);
+    return (<><PageHeader me={me} slug="lop-hoc" title="Lớp học" pending={shell.pending} /><ClassForm key={`${action}-${id}-${searchParams.luu ?? ''}`} data={r.data} /></>);
   }
 
   const s = (searchParams.s ?? '').trim(), paged = Math.max(1, parseInt(searchParams.paged ?? '1', 10) || 1);
