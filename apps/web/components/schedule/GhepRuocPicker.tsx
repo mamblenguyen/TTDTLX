@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { cn } from '@/components/ui/cn';
 import { dmy } from '@/lib/format';
+import { VeZaloOa } from '@/components/ui/VeZaloOa';
 
 interface Req { id: number; kind: string; kindLabel: string; label: string; date: string; address: string; extra: number; dat: { sessionId: number; date: string; start: string; end: string; teacher: string; plate: string } | null }
-export interface GhepRuocInfo { name: string; address: string; province?: string; requests: Req[] }
+export interface GhepRuocInfo { /** Link Zalo OA để tự quay về khi mọi buổi đã có xe; null = không chuyển. */ zalo_oa_ve?: string | null; name: string; address: string; province?: string; requests: Req[] }
 interface Cand { sessionId: number; date: string; sameDay: boolean; start: string; end: string; newEnd: string; teacher: string; plate: string; pickupAt: string; arriveAt: string; learnAt: string; students: number; ok: boolean; reasons: string[] }
 const btn = 'rounded-lg border px-3 py-1.5 text-sm', off = 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50', on = 'border-brand bg-brand text-white';
 
@@ -13,7 +14,7 @@ const btn = 'rounded-lg border px-3 py-1.5 text-sm', off = 'border-slate-300 bg-
 export function GhepRuocPicker({ token, info }: { token: string; info: GhepRuocInfo }) {
   const api = `/api/ghep-ruoc-public/${encodeURIComponent(token)}`;
   const [reqs, setReqs] = useState(info.requests), [open, setOpen] = useState(0), [cands, setCands] = useState<Cand[]>([]), [loading, setLoading] = useState(false);
-  const [addr, setAddr] = useState(info.address), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null), [busy, setBusy] = useState(0);
+  const [addr, setAddr] = useState(info.address), [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null), [busy, setBusy] = useState(0), [xong, setXong] = useState(false);
 
   async function reload() { const r = await fetch(api, { cache: 'no-store' }), j = await r.json().catch(() => null); if (r.ok && j?.requests) setReqs(j.requests); }
   async function show(id: number) {
@@ -30,7 +31,8 @@ export function GhepRuocPicker({ token, info }: { token: string; info: GhepRuocI
     const r = await fetch(`${api}/chon`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: req.id, datSessionId: c.sessionId, address: addr.trim() }) }), j = await r.json().catch(() => ({}));
     setBusy(0);
     if (!r.ok) { setMsg({ t: j.message || 'Chưa ghép được. Bạn chọn buổi khác nhé.', bad: true }); return; }
-    setMsg({ t: j.message }); setOpen(0); await reload();
+    setMsg({ t: j.message }); setOpen(0); setXong(reqs.every((x) => x.id === req.id || x.dat));   // còn buổi chưa ghép thì ở lại để chọn tiếp
+    await reload();
   }
 
   return (
@@ -39,7 +41,7 @@ export function GhepRuocPicker({ token, info }: { token: string; info: GhepRuocI
       <label className="mb-3 block text-[13px] font-bold text-slate-700">Điểm đón (địa chỉ để thầy đón)
         <input value={addr} onChange={(e) => setAddr(e.target.value)} placeholder="Số nhà, đường, phường/xã, huyện" className="mt-1 min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" />
       </label>
-      {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}</div> : null}
+      {msg ? <div className={cn('mb-3 rounded-lg border p-2.5', msg.bad ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-900')}>{msg.t}{xong && !msg.bad && info.zalo_oa_ve ? <VeZaloOa url={info.zalo_oa_ve} /> : null}</div> : null}
       <ul className="m-0 list-none space-y-3 p-0">
         {reqs.map((r) => (
           <li key={r.id} className="rounded-xl border border-slate-200 p-3">

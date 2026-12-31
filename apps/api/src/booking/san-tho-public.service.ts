@@ -88,14 +88,14 @@ export class SanThoPublicService {
     if (this.hits.size > 2000) for (const k of [...this.hits.keys()].slice(0, 500)) this.hits.delete(k);
   }
 
-  private async userOf(token: string): Promise<AuthUser & { classId: number | null; linkExp?: string }> {
+  private async userOf(token: string): Promise<AuthUser & { classId: number | null; linkExp?: string; hoSoThu: boolean }> {
     const bad = () => new NotFoundException('Liên kết không hợp lệ hoặc đã hết hạn. Bạn nhắn Zalo cho trung tâm để nhận liên kết mới.');
     const r = checkSanThoToken(token, jwtSecret());
     if (!r.ok) throw bad();
     this.throttle(String(token));
-    const st = await this.prisma.student.findUnique({ where: { id: r.studentId }, select: { id: true, fullName: true, status: true, classId: true } });
+    const st = await this.prisma.student.findUnique({ where: { id: r.studentId }, select: { id: true, fullName: true, status: true, classId: true, data: true } });
     if (!st || INACTIVE_STATUSES.includes(st.status)) throw bad();
-    return { accountId: 0, role: 'hoc_vien', entityId: st.id, name: st.fullName, username: 'san-tho-link', superAdmin: false, modulePermissions: null, classId: st.classId, linkExp: expDate(r.exp) };
+    return { hoSoThu: (st.data as any)?.hoSoThu === true, accountId: 0, role: 'hoc_vien', entityId: st.id, name: st.fullName, username: 'san-tho-link', superAdmin: false, modulePermissions: null, classId: st.classId, linkExp: expDate(r.exp) };
   }
 
   /** Hạng mục của lần gọi (mặc định sân thô); hạng mục chưa có trang đăng ký bằng link thì từ chối. */
@@ -120,7 +120,7 @@ export class SanThoPublicService {
     if (token === DEMO_TOKEN) return demoInfo(CAT);
     const u = await this.userOf(token), last = u.name.trim().replace(/\s+/g, ' ');   // họ tên đầy đủ (link riêng gửi đúng người)
     const today = nowVN().date, win = await this.windowOf(CAT, today, { exp: u.linkExp }), until = win.until, from = win.from;
-    const zalo_oa = await zaloOaFollowUrl(this.prisma, this.settings, u.entityId);   // khung mời quan tâm OA (học viên chưa gắn Zalo)
+    const zalo_oa = u.hoSoThu ? null : await zaloOaFollowUrl(this.prisma, this.settings, u.entityId);   // khung mời quan tâm OA (học viên chưa gắn Zalo)
     const closed = (message: string) => ({ name: last, state: 'closed' as const, message, note: '', today, until, duration: 0, pending: [] as any[], zalo_oa });
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
@@ -134,7 +134,7 @@ export class SanThoPublicService {
     if (tuan) tuan.con = tuanCon;
     // Tuần đã đủ: tiến độ khóa ghi riêng (không để "còn đăng ký thêm được N buổi" như thể chọn được ngay)
     const note = win.week && mp.maxReason === ('tuan' as any) ? `Tiến độ khóa học: ${String(it.note ?? '').replace('còn đăng ký thêm được', 'còn lại (chọn ở các tuần sau)')}` : String(it.note ?? '');
-    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, zalo_oa_ve: await zaloOaUrl(this.settings), ...mp };
+    return { name: last, state: 'open' as const, message: '', note, today, from, until, tuan, duration: CAT === 'san_tho' ? await this.duration() : 0, pending: await this.pendingList(u, CAT), auto: await this.autoOf(CAT), zalo_oa, zalo_oa_ve: u.hoSoThu ? null : await zaloOaUrl(this.settings) /* hồ sơ thử: link có thể gắn trong mẫu ZBS gửi Zalo duyệt, Zalo từ chối trang tự chuyển */, ...mp };
   }
 
   /** Số buổi chọn thêm được một lượt = min(số buổi còn đăng ký được, chỗ trống trong tối đa MAX_BATCH đề nghị chờ duyệt cùng lúc). Link công khai nới giới hạn 3 của học viên đăng nhập; luồng đăng nhập giữ nguyên. */

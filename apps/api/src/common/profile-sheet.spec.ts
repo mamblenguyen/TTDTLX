@@ -194,6 +194,12 @@ describe('học viên chưa có SĐT trên sheet hồ sơ', () => {
     const x = run([h, sb], [hv(1, 'Lý Song'), hv(2, 'Lý Song')]); expect(x.g).toHaveLength(2); expect(x.p.issues[0]).toContain('nhiều hồ sơ');
     expect(run([h, sb], [hv(1, 'Lý Anh', { phone: '0352000001' }), hv(2, 'Lý Em', { phone: '0352000001' })]).g).toHaveLength(4);
   });
+  it('chưa được phép tạo cột: chỉ báo thiếu cột MÃ HV, vẫn thêm dòng; dòng của hồ sơ nay là hạng A: giữ nguyên, báo đúng lý do', () => {
+    const g = [h, sb, dong('Lý Đổi Hạng', '02/03/1984')], p = planProfile(g, profileLayout(g) as ProfileLayout, [hv(1, 'Lý Mới')], {}, cols, undefined, { taoCotMa: false, lyDoDong: new Map([[2, 'hồ sơ này hiện là hạng A']]) });
+    expect(p.newCol).toBeUndefined(); expect(p.edits.some((e) => e.value === 'MÃ HV' || e.field.includes('Mã HV'))).toBe(false);
+    expect(p.issues.join()).toContain('thiếu cột MÃ HV'); expect(p.edits.some((e) => e.value === 'Lý Mới')).toBe(true);
+    expect(p.issues.join()).toContain('Lý Đổi Hạng): hồ sơ này hiện là hạng A'); expect(p.edits.some((e) => e.row === 2)).toBe(false);
+  });
   it('tab ĐỦ DAT: đã thêm lúc chưa có SĐT thì có SĐT sau cũng không thêm lần hai', () => {
     const done = { course: 'B', hang: 'B', km: 1, hours: 1, night: 0, date: '' };
     expect(planDone([['STT', 'HỌ TÊN', 'SĐT'], ['1', 'Lý Song', '']], [hv(1, 'Lý Song', { phone: '0352000001', done })]).edits).toEqual([]);

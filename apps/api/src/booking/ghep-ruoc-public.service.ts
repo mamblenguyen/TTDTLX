@@ -6,6 +6,8 @@
 import { metaOf } from '../sessions/pickup.service';
 import { publicReasons } from '../common/pickup';
 import { BadRequestException, Body, Controller, Get, HttpException, HttpStatus, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { zaloOaUrl } from '../common/zalo-oa-box';
+import { SettingsService } from '../common/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
@@ -23,7 +25,7 @@ const dmy = (d: string) => d.split('-').reverse().join('/');
 export class GhepRuocPublicService {
   private hits = new Map<string, number[]>();
   private lastSync = 0;
-  constructor(private prisma: PrismaService, private pickup: PickupService) {}
+  constructor(private prisma: PrismaService, private pickup: PickupService, private settings: SettingsService) {}
 
   private throttle(token: string) {
     const now = Date.now(), list = (this.hits.get(token) ?? []).filter((t) => now - t < 600_000);
@@ -60,7 +62,7 @@ export class GhepRuocPublicService {
     if (!needsPickup(st.province)) return closed('Trang này chỉ dành cho học viên ở tỉnh cần trung tâm rước. Nếu bạn cần được rước, vui lòng liên hệ trung tâm.');
     const requests = await this.requestsOf(st.id);
     if (!requests.length) return closed('Hiện bạn chưa có buổi sân thô, cảm ứng hoặc thi nào cần rước. Khi có lịch, bạn quay lại trang này để chọn buổi DAT đi cùng.');
-    return { name, state: 'open' as const, message: '', address: st.address ?? '', province: st.province ?? '', requests };
+    return { name, state: 'open' as const, message: '', address: st.address ?? '', province: st.province ?? '', requests, zalo_oa_ve: (st.data as any)?.hoSoThu === true ? null : await zaloOaUrl(this.settings) };
   }
 
   /** Các buổi DAT có thể đi cùng cho một yêu cầu (chỉ trả buổi ghép được; kèm lý do cho buổi không ghép được để học viên hiểu). */
