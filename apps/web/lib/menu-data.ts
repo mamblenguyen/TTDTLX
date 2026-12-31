@@ -40,7 +40,7 @@ export const TAB_GROUPS: Record<string, Tab[]> = {
   'hoc-vien': [
     { label: 'Học viên', pages: [{ slug: 'hoc-vien', label: 'Danh sách' }, { slug: 'tien-do', label: 'Tiến độ học' }, { slug: 'nhap-hoc-vien', label: 'Nhập nhiều học viên', office: true, adminOnly: true }, { slug: 'tinh-noi-o', label: 'Chưa xác nhận tỉnh nơi ở', office: true }, { slug: 'ghi-danh', label: 'Ghi danh / chuyển lớp', module: true }] },
     { label: 'Chờ xếp', pages: [{ slug: 'chay-tu-dong', label: 'Xếp lịch', office: true }, { slug: 'duyet-ly-thuyet', label: 'Duyệt lý thuyết', office: true, hidden: true }, { slug: 'hoc-som', label: 'Cho học sớm', office: true, hidden: true }, { slug: 'xep-san-tho', label: 'Chờ xếp sân thô', office: true, hidden: true }, { slug: 'xep-thuc-hanh', label: 'Chờ xếp thực hành', office: true, hidden: true }, { slug: 'xep-ruoc', label: 'Chờ xếp rước', office: true, hidden: true }, { slug: 'ghep-ruoc-dat', label: 'Ghép rước DAT', office: true, hidden: true }, { slug: 'bao-zalo', label: 'Cần báo Zalo', office: true }, { slug: 'tin-zalo', label: 'Tin Zalo tự động', office: true }] },
-    { label: 'Lớp học', pages: [{ slug: 'lop-hoc', label: 'Lớp học', adminOnly: true }] },
+    { label: 'Lớp học', pages: [{ slug: 'lop-hoc', label: 'Lớp học', office: true }] },
     { label: 'Học phí', pages: [{ slug: 'hoc-phi', label: 'Học phí / Công nợ', module: true }] },
   ],
   lich: [
