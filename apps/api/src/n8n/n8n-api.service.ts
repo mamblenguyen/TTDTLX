@@ -28,7 +28,7 @@ import { TinLamMoiService } from '../common/tin-lam-moi.service';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
 import { inviteStreak } from '../common/week-streak';
-import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
+import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, mocHoiTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -402,7 +402,7 @@ export class N8nApiService {
       if (het || (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh'))) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; if (facts.saHinh.open) { tuanSh = await this.weekGate(st.id, 'sa_hinh', ngay, rules.maxReminders); if (!tuanSh.ok) facts.saHinh = { ...facts.saHinh, open: false }; if (tuanSh.tuan) facts.moiTuan = { ...facts.moiTuan, moi_sa_hinh: true }; } } catch { /* chưa cấu hình website */ } }
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
-      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: facts.theoryStart, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
+      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: mocHoiTk(facts, classKhoa.get(st.classId ?? 0)?.ltOnline ?? ''), treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
       const tkLink = tkLinkData(tk, schools, classKhoa.get(st.classId ?? 0)?.truongId ?? 0, d);
       const tkIn = tkOn && !!tkLink.link && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
