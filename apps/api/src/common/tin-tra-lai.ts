@@ -28,7 +28,7 @@ export function tinTraLai(kind: string, du: Record<string, any> = {}): TinTraLai
     case 'ket_qua_thi': { if (!du.ket_qua) return { title: 'Kết quả thi', message: 'Trung tâm đã có kết quả thi của bạn. Bạn nhắn lại để trung tâm báo chi tiết nhé.' };
       const rot = Array.isArray(du.noi_dung_rot) ? du.noi_dung_rot.join(', ') : ''; return du.ket_qua === 'dat' ? { title: 'Kết quả thi: Đạt', message: 'Chúc mừng bạn đã thi đạt.' } : { title: 'Kết quả thi: Chưa đạt', message: cham([`Bạn chưa đạt${rot ? ' phần: ' + rot : ''}.`, du.huong_dan_thi_lai]) }; }
     case 'nhan_bang': return { title: 'Mời nhận bằng', message: [cham(['Bằng lái của bạn đã về.', dmy(du.ngay_nhan_tu) && `Bạn nhận từ ngày ${dmy(du.ngay_nhan_tu)}`, du.dia_diem && `${dmy(du.ngay_nhan_tu) ? 'tại' : 'Nơi nhận:'} ${du.dia_diem}`]), Array.isArray(du.giay_to_mang_theo) && du.giay_to_mang_theo.length && `Giấy tờ mang theo: ${du.giay_to_mang_theo.join(', ')}.`].filter(Boolean).join('\n') };
-    case 'thong_bao_khoa': return { title: 'Tin khai giảng khóa', message: 'Khóa học của bạn sắp bắt đầu. Bạn nhắn lại để trung tâm báo lịch học của khóa nhé.' };
+    case 'thong_bao_khoa': { const t = String(du.tin_nhan ?? du.du_lieu?.tin_nhan ?? '').trim(); if (t) return { title: 'Tin khai giảng khóa', message: t }; return { title: 'Tin khai giảng khóa', message: 'Khóa học của bạn sắp bắt đầu. Bạn nhắn lại để trung tâm báo lịch học của khóa nhé.' }; }
     case 'ghep_ruoc': return tinGhepRuoc(du);
     default: return null;
   }

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFormState, useFormStatus } from 'react-dom';
-import { saveClassAction, sendKhoaNoticeAction } from '@/app/admin/(shell)/lop-hoc/actions';
+import { TinKhaiGiang } from './TinKhaiGiang';
+import { saveClassAction } from '@/app/admin/(shell)/lop-hoc/actions';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -52,13 +53,16 @@ export function ClassForm({ data }: { data: ClassFormData }) {
 
   useEffect(() => suggest(start), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [sua, setSua] = useState(false);   // có thay đổi chưa lưu: nhắc lưu trước khi gửi tin
   return (
+    <>
     <Card>
-      <h2 className="mb-4 mt-0 text-lg font-bold text-slate-800">{id ? 'Sửa lớp học' : 'Thêm lớp học'}</h2>
+      <h2 className="mb-4 mt-0 text-lg font-bold text-slate-800">{id ? 'Sửa lớp học' : 'Thêm lớp học'}{id && data.canAssign ? <a href="#tin-khai-giang" className="ml-3 text-sm font-semibold text-brand underline">Tới phần gửi tin khai giảng</a> : null}</h2>
       {state?.error ? <Alert>{state?.error}</Alert> : null}
-      {only ? <p className="mb-3 mt-0 text-[13px] text-slate-500">Bạn chỉ xếp hoặc gỡ học viên của lớp này. Thông tin lớp (khóa học, giáo viên, ngày…) do quản trị viên sửa.</p> : null}
-      <form action={action}>
+      {only ? <p className="mb-3 mt-0 text-[13px] text-slate-500">Bạn sửa được thông tin khóa (trường, ngày học, ngày thi) và xếp hoặc gỡ học viên. Tên lớp, khóa học, giáo viên do quản trị viên sửa.</p> : null}
+      <form action={action} onChange={(e) => { const t = e.target as unknown as HTMLInputElement; if (t.name || t.type === 'checkbox') setSua(true); }}>
         <div className={data.canAssign ? 'grid items-start gap-7 min-[1000px]:grid-cols-2' : 'max-w-[760px]'}>
+          <div className="min-w-0">
           <fieldset disabled={only} className="m-0 min-w-0 border-0 p-0">
             <div className="mb-4">
               <label htmlFor="course_id" className={label}>Khóa học *</label>
@@ -72,20 +76,24 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               <Field label="Ngày khai giảng *" type="date" name="ngay_khai_giang" value={start} required onChange={(e) => { setStart(e.target.value); suggest(e.target.value); }} />
             </div>
             <TeacherPicker data={data} license={license} start={start} />
+          </fieldset>
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open>
-              <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin khóa (dùng cho tin khai giảng)</summary>
-              <p className="mb-3 mt-0 text-xs text-slate-500">Cả lớp dùng chung các mốc này. Học viên trong lớp nhận link học treo giờ của trường được chọn, không cần chọn trường từng hồ sơ.</p>
+              <summary className="cursor-pointer py-3.5 font-bold text-brand">Ngày học, ngày thi và trường của khóa</summary>
+              <p className="mb-3 mt-0 text-xs text-slate-500">Các ngày này được ghi vào tin khai giảng gửi học viên. Chọn trường thì cả lớp nhận link học online của trường đó.</p>
               <div className="mb-4"><label htmlFor="khoa_truong_id" className={label}>Trường đào tạo của khóa</label>
                 <select id="khoa_truong_id" name="khoa_truong_id" defaultValue={String(data.khoa.truongId || '')} className={select}>
                   <option value="">— Theo trường của từng hồ sơ —</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
                 </select></div>
-              <div className="grid gap-x-4 sm:grid-cols-3">
+              <div className="grid gap-x-4 sm:grid-cols-2">
                 <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
                 <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
-                <Field label="Dự kiến thi tháng" type="month" name="khoa_thi_thang" defaultValue={data.khoa.thiThang} />
+                <Field label="Dự kiến thi tốt nghiệp" type="date" name="khoa_thi_tn" defaultValue={data.khoa.thiTn} />
+                <Field label="Dự kiến thi sát hạch" type="date" name="khoa_thi_sh" defaultValue={data.khoa.thiSh} />
               </div>
-              <Field label="Ghi chú gửi kèm tin (không bắt buộc)" name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Đăng ký thi tháng 4, thi tốt nghiệp" />
+              <Field label="Chưa có ngày thi thì chọn tháng" type="month" name="khoa_thi_thang" defaultValue={data.khoa.thiThang} />
+              <Field label="Ghi chú gửi kèm tin (không bắt buộc)" name="khoa_ghi_chu" defaultValue={data.khoa.ghiChu} maxLength={300} placeholder="Ví dụ: Mang theo CCCD khi đi thi" />
             </details>
+          <fieldset disabled={only} className="m-0 min-w-0 border-0 p-0">
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open={!id}>
               <summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin thêm của lớp</summary>
               <div className="grid gap-x-4 sm:grid-cols-2">
@@ -104,21 +112,14 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               </div>
             </details>
           </fieldset>
+          </div>
           {data.canAssign ? <div className="min-w-0"><StudentAssigner data={data} license={license} courseId={Number(courseId) || 0} classId={id} />{id ? <ImportList classId={id} /> : null}</div> : null}
         </div>
-        {id && data.canAssign ? (
-          <div className="mt-5 rounded-[10px] border border-slate-200 bg-white p-4">
-            <h3 className="mb-1 mt-0 text-sm font-bold text-slate-800">Tin khai giảng cho học viên của lớp</h3>
-            <p className="mb-3 mt-0 text-xs text-slate-500">
-              {data.khoa.dot ? `Đã gửi đợt ${data.khoa.dot}${data.khoa.guiLuc ? ` lúc ${new Date(data.khoa.guiLuc).toLocaleString('vi-VN')}` : ''}. ` : 'Chưa gửi lần nào. '}
-              Bấm Lưu lớp trước nếu vừa sửa thông tin khóa. Mỗi lần bấm tạo một đợt mới: mọi học viên đang học trong lớp nhận lại tin (ngày lý thuyết online, ngày chạy DAT, tháng thi, link và tài khoản học treo giờ). Cần bật loại tin "Tin khai giảng khóa" ở Mốc nhắc việc cho n8n; có nhập địa chỉ webhook khai giảng thì tin gửi ngay, không thì n8n nhận ở lần lấy việc kế tiếp.
-            </p>
-            <Button type="submit" variant="secondary" formAction={sendKhoaNoticeAction.bind(null, id)} onClick={(e) => { if (!window.confirm('Gửi tin khai giảng cho tất cả học viên đang học trong lớp này?')) e.preventDefault(); }}>Gửi tin khai giảng</Button>
-          </div>
-        ) : null}
         <div className="mt-5 flex flex-wrap gap-2.5"><Submit /><LinkButton href={adminUrl('lop-hoc')}>Hủy</LinkButton></div>
       </form>
     </Card>
+    {id && data.canAssign ? <TinKhaiGiang classId={id} chuaLuu={sua} /> : null}
+    </>
   );
 }
 

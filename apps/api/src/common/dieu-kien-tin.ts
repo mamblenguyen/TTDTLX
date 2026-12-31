@@ -77,7 +77,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
       t('ho_so_moi', 'Tin chào học viên mới', 'Ngay khi tạo hồ sơ', [`Hồ sơ mới, hạng ${hang}, có số điện thoại.`, 'Mỗi hồ sơ gửi một lần.']),
       t('moi_ly_thuyet', 'Mời đăng ký lý thuyết', MOI_SANG, ['Đã nhập học phí và đã đóng đủ đợt 1.', 'Chưa có lịch lý thuyết và chưa chọn hình thức học.', 'Hồ sơ chưa chuyển "Đang học" vẫn được gửi tin này.', nhacLai(r)], ['remindEveryDays', 'maxReminders']),
       t('bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', MOI_SANG, ['Hồ sơ còn thiếu giấy tờ bắt buộc.', nhacLai(r)], ['remindEveryDays', 'maxReminders']),
-      t('thong_bao_khoa', 'Tin khai giảng khóa', 'Khi nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học', ['Học viên thuộc lớp đó.']),
+      t('thong_bao_khoa', 'Tin khai giảng khóa', 'Khi nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học', ['Học viên thuộc lớp đó, mỗi người nhận một lần.', 'Người xếp vào lớp sau khi đã gửi sẽ tự nhận vào sáng hôm sau.']),
     ] },
     { ten: 'Mời học và hỏi tiến độ', tin: [
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),

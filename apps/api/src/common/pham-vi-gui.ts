@@ -17,4 +17,12 @@ export const KHONG_HANG_A = { OR: [{ licenseClass: null }, { licenseClass: { not
 export const dauNgayVN = (ngay: string): Date => new Date(ngay + 'T00:00:00+07:00');
 export const nhapTuNgay = (tuNgay: string, createdAt: Date): boolean => !tuNgay || createdAt.getTime() >= dauNgayVN(tuNgay).getTime();
 export interface HocVienGui { id: number; licenseClass: string | null; createdAt: Date; /** Để biết có đang tạm dừng tin không. */ data: unknown }
+/** Vì sao hệ thống không tự gửi tin cho học viên này (chữ cho nhân viên đọc); '' = gửi được. Cùng điều kiện với duocGuiZalo. */
+export function lyDoKhongGui(st: HocVienGui, env: TestEnv, tuNgay: string): string {
+  const vn = (d: string) => d.split('-').reverse().join('/'), dung = tamDungCua(st.data, nowVN().date);
+  if (laHangA(st.licenseClass)) return 'Hạng A, A1: hệ thống không gửi tin Zalo';
+  if (dung) return `Đang tạm dừng tin${dung.den ? ' đến hết ' + vn(dung.den) : ''}`;
+  if (env.enabled) return testAllowsStudent(env, st.id) ? '' : 'Hệ thống đang chạy thử, chỉ gửi cho hồ sơ thử';
+  return nhapTuNgay(tuNgay, st.createdAt) ? '' : `Hồ sơ tạo trước ngày ${vn(tuNgay)}`;
+}
 export const duocGuiZalo = (st: HocVienGui, env: TestEnv, tuNgay: string): boolean => !laHangA(st.licenseClass) && !tamDungCua(st.data, nowVN().date) && (env.enabled ? testAllowsStudent(env, st.id) : nhapTuNgay(tuNgay, st.createdAt));
