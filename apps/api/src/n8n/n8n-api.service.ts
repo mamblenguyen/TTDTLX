@@ -475,7 +475,7 @@ export class N8nApiService {
     const env = await this.testEnv.get(), skipped = await this.boQuaCodes([...viec, ...giu].map((v) => v.ma_viec), rules.boQuaNgay);
     giu = giu.filter((v) => !skipped.has(v.ma_viec));
     for (let i = viec.length - 1; i >= 0; i--) if (skipped.has(viec[i].ma_viec)) viec.splice(i, 1);   // n8n đã báo bỏ qua: không trả lại trong boQuaNgay ngày
-    return { ngay, che_do_thu: env.enabled, loai_tat: Object.keys(rules.loaiBat).filter((k) => rules.loaiBat[k] === false), viec: env.enabled && !preview ? viec.filter((v) => (v.hv_id ? testAllowsHv(env, v.hv_id) : testAllowsGroupText(env, JSON.stringify(v.du_lieu ?? {})))) : viec, ...(preview ? { giu, giu_ngay: rules.xacNhanLich.chaoGiuNgay } : {}) };
+    return { ngay, che_do_thu: env.enabled, gui_tu_ngay: rules.chiGuiTuNgay || null, loai_tat: Object.keys(rules.loaiBat).filter((k) => rules.loaiBat[k] === false), viec: env.enabled && !preview ? viec.filter((v) => (v.hv_id ? testAllowsHv(env, v.hv_id) : testAllowsGroupText(env, JSON.stringify(v.du_lieu ?? {})))) : viec, ...(preview ? { giu, giu_ngay: rules.xacNhanLich.chaoGiuNgay } : {}) };
   }
 
   /** API 6: các buổi học của một ngày (mặc định ngày mai) để n8n nhắc học viên: lý thuyết online / trực tiếp, sân thô, DAT. Buổi đã báo gửi thành công thì không trả lại. */
@@ -483,7 +483,7 @@ export class N8nApiService {
     const today = nowVN().date, ngay = ngayIn === undefined || ngayIn === '' ? addDays(today, (await this.jobs.scheduleConfig()).classReminder.daysBefore) : String(ngayIn);
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const rl = await this.rules(), loaiBat = rl.loaiBat, thu = await this.extra.thuIds();
-    if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: [] as any[] };
+    if (loaiBat.nhac_buoi_hoc === false) return { ngay, che_do_thu: (await this.testEnv.get()).enabled, gui_tu_ngay: rl.chiGuiTuNgay || null, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: [] as any[] };
     const sessions = await this.prisma.session.findMany({ where: { date: dateToDb(ngay), type: { in: ['Lý thuyết', 'Thực hành', 'Mô phỏng', 'Thi'] } }, include: { class: { select: { name: true, location: true } }, teacher: { select: { fullName: true, phone: true } }, vehicle: { select: { plateNumber: true } }, pickups: { select: { studentId: true, address: true } } }, orderBy: [{ startTime: 'asc' }, { id: 'asc' }] });
     const tinhAll = await pickupRideInfos(this.prisma, { sourceId: { in: sessions.map((s) => s.id) }, kind: { in: ['san_tho', 'cam_ung'] } });
     const tinhBy = new Map(tinhAll.filter((x) => x.chieu === 'di').map((x) => [`${x.sourceId}:${x.studentId}`, x])), veBy = new Map(tinhAll.filter((x) => x.chieu === 've').map((x) => [`${x.sourceId}:${x.studentId}`, x]));
@@ -527,7 +527,7 @@ export class N8nApiService {
     const skippedB = await this.boQuaCodes(rows.map((r) => r.ma_buoi), rl.boQuaNgay);
     const sent = rows.length ? new Set([...(await this.prisma.n8nJob.findMany({ where: { ok: true, jobCode: { in: rows.map((r) => r.ma_buoi) } }, select: { jobCode: true } })).map((j) => j.jobCode), ...skippedB]) : new Set<string>();
     const env = await this.testEnv.get(), gui = await this.testEnv.duocGui(rows.map((r) => parseHvId(r.hv_id)), preview);   // bỏ hạng A, A1 và người ngoài phạm vi gửi
-    return { ngay, che_do_thu: env.enabled, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && gui.has(parseHvId(r.hv_id))) };
+    return { ngay, che_do_thu: env.enabled, gui_tu_ngay: rl.chiGuiTuNgay || null, kenh_gui: rl.kenhGui.nhac_buoi_hoc, buoi: rows.filter((r) => !sent.has(r.ma_buoi) && gui.has(parseHvId(r.hv_id))) };
   }
 
   /**

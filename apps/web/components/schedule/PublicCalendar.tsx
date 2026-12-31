@@ -4,13 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/components/ui/cn';
 import { addDays, addMonths, kindOf, monthRange, parseDate, weekStart } from '@/lib/calendar';
 import { dmy, weekdayOf } from '@/lib/format';
+import { dangKyXongHet } from '@/lib/zalo-oa';
+import { VeZaloOa } from '@/components/ui/VeZaloOa';
 
 interface Ev { id: number; date: string; start: string; end: string; type: string; category: string; theory: boolean; content: string; teacher_name: string; vehicle_name: string; class_name: string; location: string; pending: boolean }
 interface Opt { slot: string; teacher: string; group: boolean; /** buổi DAT: tỉnh xe chạy về */ diem_den?: string; lech_diem_den?: boolean }
 interface Slot { start: string; end: string; night: boolean; options: Opt[]; /** học viên tỉnh: khung có xe đưa đón cả 2 chiều */ co_xe_dua_don?: boolean }
 interface FreeDay { date: string; items: Slot[] }
 interface Res { key: string; ok: boolean; message: string; members?: number; official?: boolean; start?: string; end?: string; teacher?: string; vehicle?: string }
-export interface PublicInfo { name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string; mot_ngay?: boolean; ngay_moi?: string; /** Số buổi còn chọn được của từng tuần (khóa = Thứ 2). */ con?: Record<string, number> } | null }
+export interface PublicInfo { /** Link Zalo OA để tự quay về sau khi đăng ký xong; null = không chuyển. */ zalo_oa_ve?: string | null; name: string; note: string; today: string; until: string; duration: number; maxPick?: number; maxReason?: string; auto?: boolean; /** Ngày đầu được chọn (chọn theo tuần: Thứ 2 tuần sau); không có = hôm nay. */ from?: string; /** Chọn theo tuần: mỗi tuần tối đa so_buoi buổi, trong khoảng tu → den. */ tuan?: { so_buoi: number; tu: string; den: string; mot_ngay?: boolean; ngay_moi?: string; /** Số buổi còn chọn được của từng tuần (khóa = Thứ 2). */ con?: Record<string, number> } | null }
 
 const PARTS = [
   { key: 'sang', label: 'Buổi sáng', time: '7h30–11h', from: '07:30', to: '11:00', test: (t: string) => t < '12:00' },
@@ -126,6 +128,7 @@ export function PublicCalendar({ token, info, initialDate, cat = 'san_tho' }: { 
         <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
           <p className="m-0 mb-1 font-semibold">Kết quả gửi đăng ký</p>
           <ul className="m-0 list-none space-y-1 p-0">{results.map((r, i) => <li key={i} className={r.ok ? 'text-emerald-800' : 'text-red-700'}>{r.ok ? '✓' : '✗'} <strong>{label(r.key)}</strong>{r.ok ? (r.official ? ` — đã xếp: ${r.start}–${r.end} · ${r.teacher}${r.vehicle ? ` · Xe ${r.vehicle}` : ''}${(r.members ?? 0) > 1 ? ` · học cùng ${(r.members ?? 1) - 1} bạn` : ''}` : ` (${r.start}–${r.end}) — đã gửi, chờ duyệt`) : ` — ${r.message}`}</li>)}</ul>
+          {info.zalo_oa_ve && dangKyXongHet(results) ? <VeZaloOa url={info.zalo_oa_ve} /> : null}
           <button type="button" className={cn(btn, off, 'mt-2')} onClick={() => setResults(null)}>Đóng</button>
         </div>
       ) : null}
