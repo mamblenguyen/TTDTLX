@@ -84,7 +84,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
     ] },
     { ten: 'Mời học và hỏi tiến độ', tin: [
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),
-      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết đầu ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
+      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết đầu ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chưa có lịch lý thuyết riêng thì tính từ ngày "Học lý thuyết online từ" của khóa.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
       t('moi_san_tho', 'Mời đăng ký sân thô', MOI_SANG, [daDang, saBuoiLt ? 'Đã học xong lý thuyết.' : `Sau buổi lý thuyết đầu ${c.sanThoSau} ngày.`, 'Còn thiếu buổi sân thô.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], ['sanThoAfterTheoryDays']),
       t('moi_sa_hinh', 'Mời đăng ký sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu buổi sa hình.', ...moiCau(c.tuan.sa_hinh, r, 'sa hình')]),
       t('moi_cam_ung', 'Mời học cảm ứng sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu giờ cảm ứng.', nhacLai(r)]),

@@ -87,7 +87,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
               <div className="grid gap-x-4 sm:grid-cols-2">
                 <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
                 <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
-                <p className="mb-4 mt-0 text-xs text-slate-500 sm:col-span-2">Nhập ngày học lý thuyết online thì học viên trong lớp không nhận tin mời đăng ký lý thuyết nữa. Nhập ngày chạy DAT thì chưa tới ngày đó hệ thống chưa mời đăng ký DAT. Không chắc thì để trống.</p>
+                <p className="mb-4 mt-0 text-xs text-slate-500 sm:col-span-2">Nhập ngày học lý thuyết online thì học viên trong lớp không nhận tin mời đăng ký lý thuyết nữa; ít ngày sau ngày đó, hệ thống tự hỏi tài khoản và gửi link học online cho người chưa học đủ giờ. Nhập ngày chạy DAT thì chưa tới ngày đó hệ thống chưa mời đăng ký DAT. Không chắc thì để trống.</p>
                 <Field label="Dự kiến thi tốt nghiệp" type="date" name="khoa_thi_tn" defaultValue={data.khoa.thiTn} />
                 <Field label="Dự kiến thi sát hạch" type="date" name="khoa_thi_sh" defaultValue={data.khoa.thiSh} />
               </div>

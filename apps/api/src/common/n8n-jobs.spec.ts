@@ -229,3 +229,11 @@ describe('tin hồ sơ mới (ho_so_moi)', () => {
     expect(r.loaiBat.ho_so_moi).toBe(true);
   });
 });
+
+import { mocHoiTk } from './n8n-jobs';
+it('mốc hỏi tài khoản treo giờ: lịch riêng trước, rồi ngày của khóa', () => {
+  expect(mocHoiTk({ theoryStart: '2026-12-10', hasTheory: true }, '2026-12-01')).toBe('2026-12-10');
+  expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '2026-12-01')).toBe('2026-12-01');
+  expect(mocHoiTk({ theoryStart: null, hasTheory: true }, '2026-12-01')).toBeNull();
+  expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '')).toBeNull();
+});
