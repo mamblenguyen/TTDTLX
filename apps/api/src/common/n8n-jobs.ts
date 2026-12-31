@@ -171,7 +171,7 @@ export const THONG_BAO_KHOA_JOB = 'thong_bao_khoa' as const;
 export const KHAI_GIANG_SU_KIEN = 'khai_giang' as const;
 export const JOB_KINDS = [...STUDENT_JOB_KINDS, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
-export const NOTICE_SKIP_TYPES = ['reminder'];
+export const NOTICE_SKIP_TYPES = ['reminder', 'n8n_tra_lai'];   // n8n_tra_lai: tin n8n không gửi được, chỉ nhân viên xử lý (tin-tra-lai.ts)
 
 /** API buoi-hoc: loại buổi n8n nhận (lý thuyết online / trực tiếp, sân thô, DAT). Buổi loại khác (sa hình, cảm ứng, thi…) chưa trả. */
 export type BuoiLoai = 'lt_online' | 'lt_truc_tiep' | 'san_tho' | 'dat' | 'sa_hinh' | 'cam_ung' | 'thi';
@@ -240,7 +240,18 @@ export interface StudentFacts {
   tkChuaCo?: boolean;
 }
 /** Lý do n8n được báo khi bỏ qua một việc (API 2, `trang_thai: "bo_qua"`). */
-export const BO_QUA_LY_DO: Record<string, string> = { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo', zbs_loi: 'Gửi ZBS lỗi', hang_A_khong_gui: 'Hạng A, A1 không gửi' };
+export const BO_QUA_LY_DO: Record<string, string> = { tat_trong_n8n: 'Tắt trong n8n', khong_quan_tam_oa: 'Không quan tâm OA', khong_co_zalo: 'Không có Zalo', khong_co_sdt: 'Thiếu số điện thoại', zbs_loi: 'Gửi ZBS lỗi', hang_A_khong_gui: 'Hạng A, A1 không gửi' };
+/** Lý do lưu ở cột error của việc bị bỏ qua: mã, hoặc "mã: nội dung lỗi" khi n8n gửi kèm `loi`. */
+export const boQuaMa = (error: string): string => String(error ?? '').split(':')[0].trim();
+/** ZBS báo số không đăng ký Zalo (mã -118). */
+export const soKhongZalo = (error: string): boolean => /-118\b|account not exist/i.test(String(error ?? ''));
+export function boQuaText(error: string): string {
+  if (soKhongZalo(error)) return 'Số không dùng Zalo';
+  const ma = boQuaMa(error), loi = String(error ?? '').slice(ma.length + 1).trim(), ten = BO_QUA_LY_DO[ma] ?? ma;
+  return loi ? `${ten}: ${loi}` : ten;
+}
+/** Bỏ qua vì KHÔNG TỚI được học viên (không phải do cài đặt): nhân viên phải liên hệ. */
+export const BO_QUA_CAN_NGUOI = ['khong_co_sdt', 'zbs_loi'];
 export type JobHistory = Partial<Record<StudentJobKind, { count: number; lastOk: string }>>;
 
 export const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);

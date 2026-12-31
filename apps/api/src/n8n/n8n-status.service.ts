@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Injectable, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { OfficeOnly } from '../auth/decorators';
-import { BO_QUA_LY_DO, LOAI_BAT_LABEL } from '../common/n8n-jobs';
+import { HO_SO_MOI_JOB, LOAI_BAT_LABEL, boQuaText } from '../common/n8n-jobs';
 import { maskCccdInText } from '../common/tin-text';
 import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { nowVN, dateToDb, isDate } from '../common/time';
@@ -13,7 +13,7 @@ const CAP = 200;
 
 /**
  * Tình trạng tin n8n theo ngày (CMS): mỗi loại tin có số việc theo trạng thái và danh sách học viên.
- * da_oa / da_zbs (ZBS tốn phí) / gui_tay (nhóm hoặc nhân viên gửi tay) / bo_qua (n8n bỏ qua) / cho_gui (đang chờ n8n, kể cả chưa nhận được tin).
+ * da_oa / da_zbs (ZBS tốn phí) / gui_tay (nhóm hoặc nhân viên gửi tay) / bo_qua (n8n bỏ qua) / loi (n8n báo ok: false, kèm lý do) / cho_gui (đang chờ n8n, kể cả chưa nhận được tin).
  * Chỉ đọc; không đổi dữ liệu.
  */
 @Injectable()
@@ -34,11 +34,14 @@ export class N8nStatusService {
     const row = (id: number, name: string, note = ''): Row => { const s = st.get(id); return { ten: s?.fullName ?? name, ma_ho_so: s?.profileCode ?? '', sdt: s?.phone ?? '', ghi_chu: note }; };
 
     const by = new Map<string, { dem: Record<string, number>; ds: Record<string, Row[]> }>();
-    const slot = (loai: string) => { let x = by.get(loai); if (!x) { x = { dem: { da_oa: 0, da_zbs: 0, gui_tay: 0, bo_qua: 0, cho_gui: 0 }, ds: { da_oa: [], da_zbs: [], gui_tay: [], bo_qua: [], cho_gui: [] } }; by.set(loai, x); } return x; };
+    const slot = (loai: string) => { let x = by.get(loai); if (!x) { x = { dem: { da_oa: 0, da_zbs: 0, gui_tay: 0, bo_qua: 0, loi: 0, cho_gui: 0 }, ds: { da_oa: [], da_zbs: [], gui_tay: [], bo_qua: [], loi: [], cho_gui: [] } }; by.set(loai, x); } return x; };
     const put = (loai: string, tt: string, r: Row) => { const x = slot(loai); x.dem[tt]++; if (x.ds[tt].length < CAP) x.ds[tt].push(r); };
+    // Tin chào đã mời lý thuyết: hệ thống tự ghi thêm "moi_ly_thuyet lần 1" cùng giờ gửi. Đó là MỘT tin nên không đếm hai lần (số tin, tiền ZBS).
+    const chao = new Set(logs.filter((l) => l.kind === HO_SO_MOI_JOB && l.ok).map((l) => `${l.studentId}|${l.sentAt.getTime()}`));
     for (const l of logs) {
-      if (l.channel === 'bo_qua') put(l.kind, 'bo_qua', row(l.studentId, '', BO_QUA_LY_DO[l.error] ?? l.error));
-      else if (!l.ok) continue;
+      if (l.kind === 'moi_ly_thuyet' && l.ok && /:1$/.test(l.jobCode) && chao.has(`${l.studentId}|${l.sentAt.getTime()}`)) continue;
+      if (l.channel === 'bo_qua') put(l.kind, 'bo_qua', row(l.studentId, '', boQuaText(l.error)));
+      else if (!l.ok) put(l.kind, 'loi', row(l.studentId, '', l.error || 'n8n không ghi lý do'));
       else if (l.channel === 'oa') put(l.kind, 'da_oa', row(l.studentId, ''));
       else if (l.channel === 'zbs') put(l.kind, 'da_zbs', row(l.studentId, ''));
       else put(l.kind, 'gui_tay', row(l.studentId, l.channel === 'nhom' ? 'Gửi nhóm nhân viên' : ''));

@@ -2,6 +2,8 @@
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
 import { zaloPhone } from './notify-delivery';
 import { addDays } from './time';
+import { boQuaMa, boQuaText, soKhongZalo } from './n8n-jobs';
+import { laTinTraLai } from './tin-tra-lai';
 
 /** Loại thông báo vào hàng đợi: lịch học (đặt/đổi/hủy), nhắc trước buổi học, nhắc học phí, nhắc hạn đóng đợt. */
 export const ZALO_QUEUE_TYPES = ['schedule', 'reminder', 'debt', 'installment'];
@@ -35,7 +37,10 @@ export function queueReason(i: QueueInput): QueueReason | null {
   return idle && ZALO_IMPORTANT_TYPES.includes(i.type) ? 'stale_push' : null;
 }
 
-export interface QueueItem { type: string; title: string; message: string; at: string; key: string }
+export interface QueueItem { type: string; title: string; message: string; at: string; key: string; /** Tin n8n không gửi được: vì sao. */ ly_do?: string }
+
+/** Tin nhân viên đổi / hủy buổi mà n8n không gửi được cho học viên (khóa `n8n-xn-…`). */
+export const laDoiHuyTraLai = (x: QueueItem) => laTinTraLai(x) && x.key.startsWith('n8n-xn-');
 
 /** Tin lịch lý thuyết (xếp lịch, xếp lại): nội dung luôn là toàn bộ lịch lý thuyết của học viên. */
 export const isTheoryTin = (x: QueueItem) => x.type === 'schedule' && (/^Lịch học lý thuyết/.test(x.title) || /^theory-\d/.test(x.key) || /buổi lý thuyết, mỗi tuần một buổi/.test(x.message));
@@ -48,7 +53,7 @@ export function mergeItems(old: QueueItem[], add: QueueItem): QueueItem[] {
 /** Giữ xuống dòng gốc của tin: bỏ khoảng trắng thừa ở đầu, cuối và trong mỗi dòng; bỏ dòng trống ở hai đầu và gộp nhiều dòng trống liền nhau thành một. */
 const keepLines = (s: string) => s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 /** Tin có cần học viên trả lời để xác nhận đã nhận không: chỉ tin thay đổi lịch học (loại schedule); tin tiến độ, học phí, nhắc hạn thì không. */
-export const needsReply = (x: QueueItem) => x.type === 'schedule' && x.title !== PROGRESS_ALERT_TITLE;
+export const needsReply = (x: QueueItem) => (x.type === 'schedule' && x.title !== PROGRESS_ALERT_TITLE) || laDoiHuyTraLai(x);
 
 /**
  * Nội dung gửi cho khách: MỘT tin duy nhất gộp mọi thay đổi đang chờ.
@@ -164,7 +169,8 @@ const MUC_DICH: Record<TinNhom, string> = {
 export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: string } {
   const t = `${x.title} ${x.message}`, title = x.title.trim();
   let nhom: TinNhom = 'khac';
-  if (x.type === 'reminder') nhom = /tiến độ|chuẩn bị học thực hành/i.test(title) ? 'tien_do' : 'nhac_buoi';   // "Nhắc tiến độ thực hành", "Hoàn thành lý thuyết — chuẩn bị học thực hành" là tin tiến độ
+  if (laDoiHuyTraLai(x)) nhom = /^Hủy/.test(title) ? 'huy_lich' : 'doi_lich';
+  else if (x.type === 'reminder') nhom = /tiến độ|chuẩn bị học thực hành/i.test(title) ? 'tien_do' : 'nhac_buoi';   // "Nhắc tiến độ thực hành", "Hoàn thành lý thuyết — chuẩn bị học thực hành" là tin tiến độ
   else if (x.type === 'debt' || x.type === 'installment') nhom = 'hoc_phi';
   else if (title === PROGRESS_ALERT_TITLE) nhom = 'tien_do';
   else if (x.type === 'schedule' && (isCancelItem(x) || /hủy/i.test(title))) nhom = 'huy_lich';
@@ -174,27 +180,40 @@ export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: 
 }
 
 /** Tình trạng gửi tự động của một việc "Cần báo Zalo" so với luồng n8n đang chạy. */
-export type AutoState = { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: string; note: string };
+/** `nhan`: nhãn ngắn cho biết vì sao phải làm tay (Thiếu SĐT, Số không dùng Zalo…). */
+export type AutoState = { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: string; note: string; nhan?: string };
+type JobKq = { ok: boolean; channel: string; error: string };
+/** n8n đã báo kết quả nhưng tin KHÔNG tới học viên. */
+const chuaToi = (j: JobKq) => !j.ok || j.channel === 'gui_tay' || j.channel === 'nhom';
 /** Tin nói về một buổi học đã bắt đầu (hoặc đã qua ngày nếu tin không nêu giờ): không còn giá trị để gửi. */
 export function itemPast(x: QueueItem, now: { date: string; minutes: number }): boolean {
-  if ((x.type !== 'schedule' && x.type !== 'reminder') || x.title.trim() === PROGRESS_ALERT_TITLE) return false;
+  if ((x.type !== 'schedule' && x.type !== 'reminder' && !laDoiHuyTraLai(x)) || x.title.trim() === PROGRESS_ALERT_TITLE) return false;
   const e = eventOfAny(`${x.title} ${x.message}`); if (!e) return false;
   const mm = /^(\d{2}):(\d{2})$/.exec(e.start);
   return e.date < now.date || (e.date === now.date && !!mm && +mm[1] * 60 + +mm[2] <= now.minutes);
 }
 /** Tin nhắc qua app mà n8n không gửi (nhắc tiến độ thực hành, chuẩn bị học thực hành): không có buổi học cụ thể. */
 const isAppOnlyReminder = (x: QueueItem) => x.type === 'reminder' && /tiến độ|chuẩn bị học thực hành/i.test(x.title);
-export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; /** Lý do khác khiến n8n không gửi cho học viên này (hạng A, nhập trước ngày bắt đầu gửi). */ chan?: string; activeForN8n: boolean; jobs: { ok: boolean; channel: string; error: string }[] }): AutoState {
-  const tay = (note: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note });
+export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { date: string; minutes: number }; nowMs: number; thongBaoOn: boolean; nhacOn: boolean; maxAgeHours: number; testBlocked: boolean; /** Lý do khác khiến n8n không gửi cho học viên này (hạng A, nhập trước ngày bắt đầu gửi). */ chan?: string; activeForN8n: boolean; jobs: JobKq[]; /** Kết quả n8n báo cho lần nhắc buổi học của các tin nhắc trong việc này. */ nhacJobs?: JobKq[]; /** Hồ sơ không có SĐT và chưa quan tâm OA: không kênh Zalo nào gửi được. */ thieuSdt?: boolean }): AutoState {
+  const tay = (note: string, nhan?: string): AutoState => ({ state: 'can_gui_tay', label: 'Cần gửi tay', note, ...(nhan ? { nhan } : {}) });
+  const ketQua = (j: JobKq): AutoState => {
+    if (j.ok) return tay('n8n không gửi được và chuyển cho nhân viên gửi tay.', 'n8n chuyển gửi tay');
+    if (soKhongZalo(j.error)) return tay('Số điện thoại trong hồ sơ không đăng ký Zalo. Hãy gọi học viên và hỏi số có dùng Zalo để sửa hồ sơ.', 'Số không dùng Zalo');
+    if (j.channel === 'bo_qua') { const ma = boQuaMa(j.error); return tay(`n8n đã bỏ qua tin này (${boQuaText(j.error).replace(/^./, (c) => c.toLowerCase())}).`, ma === 'khong_co_sdt' ? 'Thiếu SĐT' : ma === 'zbs_loi' ? 'Gửi ZBS lỗi' : ma === 'khong_quan_tam_oa' ? 'Chưa quan tâm OA' : undefined); }
+    return tay(`n8n gửi lỗi${j.error ? ': ' + j.error : ''}.`, 'n8n gửi lỗi');
+  };
   if (i.items.length && i.items.every((x) => itemPast(x, i.now))) return { state: 'het_han', label: 'Tin đã qua ngày', note: 'Buổi học trong tin đã diễn ra, không cần gửi nữa. Bấm "Bỏ qua" để dọn.' };
   if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
+  if (i.thieuSdt) return tay('Hồ sơ chưa có số điện thoại nên không gửi Zalo được. Hãy liên hệ học viên bằng cách khác và bổ sung số vào hồ sơ.', 'Thiếu SĐT');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
-  if (i.chan) return tay(i.chan);
+  if (i.chan) return tay(i.chan, /^Ngoài nhóm gửi tự động/.test(i.chan) ? 'Ngoài nhóm gửi tự động' : undefined);
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
-  const bq = i.jobs.find((j) => j.channel === 'bo_qua');
-  if (bq) return tay(`n8n đã bỏ qua tin này (${({ tat_trong_n8n: 'tắt trong n8n', khong_quan_tam_oa: 'học viên không quan tâm OA', khong_co_zalo: 'học viên không có Zalo', zbs_loi: 'gửi ZBS lỗi', hang_A_khong_gui: 'hạng A, A1 không gửi' } as Record<string, string>)[bq.error] ?? bq.error}).`);
-  const loi = i.jobs.find((j) => !j.ok);
-  if (loi) return tay(`n8n gửi lỗi${loi.error ? ': ' + loi.error : ''}.`);
+  const kq = i.jobs.find((j) => j.channel === 'bo_qua') ?? i.jobs.find(chuaToi);
+  if (kq) return ketQua(kq);
+  const traLai = i.items.find((x) => laTinTraLai(x) && !itemPast(x, i.now));
+  if (traLai) return tay('n8n không gửi được tin này cho học viên (xem lý do ở từng tin). Hãy gọi hoặc nhắn tay rồi bấm "Đã báo".', traLai.ly_do || 'n8n không gửi được');
+  const nhac = (i.nhacJobs ?? []).find(chuaToi);
+  if (nhac) return ketQua(nhac);
   const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);
   if (notice.length) return i.thongBaoOn ? { state: 'cho_n8n', label: 'n8n sẽ gửi lúc 8h05', note: 'n8n gửi tự động ở lần chạy 8h05 tới. Không cần gửi tay, trừ khi gấp (gửi tay rồi thì bấm "Đã báo" để n8n không gửi lặp).' } : tay('Loại "Tin thông báo khác" đang tắt cho n8n.');
   if (i.items.some(isAppOnlyReminder) && i.items.every((x) => x.type === 'reminder')) return tay('Tin nhắc tiến độ gửi qua app; n8n không gửi loại tin này. Lưu ý n8n có thể đã mời đăng ký sân thô/DAT, tránh nhắn trùng.');

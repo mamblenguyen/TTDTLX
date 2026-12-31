@@ -101,7 +101,7 @@ export class NotifyService {
 
   private async queueManualZalo(id: number, type: string, title: string, message: string, sourceKey: string, pushSent: number, zns: { tried: boolean; sent: boolean }, notificationId = 0) {
     const st = await this.prisma.student.findUnique({ where: { id }, select: { contactChannel: true, status: true, phone: true } });
-    if (!st || !studentCanBeReminded(st.status) || !st.phone) return;
+    if (!st || !studentCanBeReminded(st.status)) return;   // thiếu SĐT vẫn vào hàng đợi (nhãn "Thiếu SĐT") để nhân viên biết mà liên hệ
     const acc = await this.prisma.account.findFirst({ where: { entityId: id, role: 'hoc_vien' }, select: { lastLogin: true } });
     const reason = queueReason({ type, channel: normChannel(st.contactChannel), pushSent, lastLogin: acc?.lastLogin ?? null, now: new Date(), znsSent: zns.sent, znsTried: zns.tried });
     if (!reason) return;

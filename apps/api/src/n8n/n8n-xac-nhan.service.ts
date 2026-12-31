@@ -7,7 +7,8 @@ import { testAllowsHv } from '../common/test-env';
 import { laHangA } from '../common/pham-vi-gui';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { BuoiLoai, buoiCode, buoiLoai, normalizeN8nRules } from '../common/n8n-jobs';
-import { hangLabel, hvIdOf } from '../common/n8n-api';
+import { firstInstallmentPaid, hangLabel, hvIdOf } from '../common/n8n-api';
+import { paidAmount } from '../common/student-rules';
 import { LichEvent, SessSnap, onLich, snapKey } from '../common/lich-bus';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { QueueItem, isTheoryTin, liveItems } from '../common/zalo-queue';
@@ -140,7 +141,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     const hsm = row.suKien === HO_SO_MOI_JOB, ghiCuoi = (x: Pick<HsmGoiCuoi, 'ok' | 'httpStatus' | 'lan' | 'loi' | 'con_thu'>) => hsm ? this.settings.set(null, HSM_LAST_KEY, { luc: new Date().toISOString(), hv_id: hvIdOf(row.studentId), ho_ten: String((row.payload as any)?.ho_ten ?? ''), ...x } satisfies HsmGoiCuoi).catch(() => undefined) : undefined;
     if (!url || !key) { await ghiCuoi({ ok: false, httpStatus: 0, lan: 0, loi: !url ? 'chưa nhập địa chỉ webhook' : 'chưa nhập khóa', con_thu: false }); await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'api1', lastError: !url ? 'chưa nhập địa chỉ webhook' : 'chưa nhập khóa' } }); return; }
     // Tin chào: lịch lý thuyết lấy lại ĐÚNG LÚC GỬI (hồ sơ có thể vừa được xếp lịch)
-    const body = hsm ? { ...(row.payload as any), ...lyThuyetChao((await this.theory.lichTom([row.studentId])).get(row.studentId)) } : row.payload;
+    const body = hsm ? { ...(row.payload as any), ...lyThuyetChao((await this.theory.lichTom([row.studentId])).get(row.studentId)), da_dong_dot_1: await this.daDongDot1(row.studentId) } : row.payload;
     let ok = false, final = false, error = '', http = 0;
     try {
       const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-schedule-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs()), redirect: 'error' });
@@ -151,6 +152,14 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     if (ok) await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'da_gui', attempts, nextAt: null, lastError: '' } });
     else if (final || attempts >= MAX_TRY) await this.prisma.xacNhanLich.update({ where: { id }, data: { status: 'api1', attempts, nextAt: null, lastError: error } });
     else await this.prisma.xacNhanLich.update({ where: { id }, data: { attempts, nextAt: new Date(Date.now() + (hsm ? HSM_RETRY_MS() : RETRY_MS())), lastError: error } });
+  }
+
+  /** Đã đóng học phí đợt 1 chưa, cùng cách tính với API 3 (đăng ký lý thuyết): true thì học viên chọn được hình thức học ngay. */
+  async daDongDot1(studentId: number): Promise<boolean> {
+    const [st, a] = await Promise.all([this.prisma.student.findUnique({ where: { id: studentId }, select: { tuitionTotal: true, feeSchedule: true, data: true } }), this.prisma.payment.aggregate({ where: { studentId }, _sum: { amount: true }, _count: { _all: true } })]);
+    if (!st) return false;
+    const d = (st.data ?? {}) as any;
+    return firstInstallmentPaid(Number(st.tuitionTotal), paidAmount(d.openingPaid, Number(a._sum.amount ?? 0), a._count._all, d.paidLegacy), Array.isArray(st.feeSchedule) ? (st.feeSchedule as any) : []);
   }
 
   /** Lần gọi webhook hồ sơ mới gần nhất (chưa gọi lần nào: null). */
@@ -205,7 +214,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
     const maViec = `${HO_SO_MOI_JOB}:${hv}:1`;
     if (await this.prisma.xacNhanLich.findUnique({ where: { maViec }, select: { id: true } })) return;
     const [cls, course, zalo] = await Promise.all([st.classId ? this.prisma.class.findUnique({ where: { id: st.classId }, select: { name: true, data: true } }) : null, st.courseId ? this.prisma.course.findUnique({ where: { id: st.courseId }, select: { title: true } }) : null, this.zaloForNew(st)]);
-    const payload = { request_id: `hsm-${hv}`, su_kien: 'ho_so_moi', job_id: maViec, ma_viec: maViec, loai: HO_SO_MOI_JOB, kenh_gui: rules.kenhGui[HO_SO_MOI_JOB] ?? 'oa_zbs', hv_id: hv, ho_ten: st.fullName, sdt, hang: hangLabel(st.licenseClass, undefined), khoa: cls?.name ?? course?.title ?? '', ...(khoaOf(cls?.data).ltOnline ? { ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: khoaOf(cls?.data).ltOnline } : { ly_thuyet_theo_khoa: false }), zalo_id: zalo ?? '', ho_so_thu: thu, tao_luc: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00' };
+    const payload = { request_id: `hsm-${hv}`, su_kien: 'ho_so_moi', job_id: maViec, ma_viec: maViec, loai: HO_SO_MOI_JOB, kenh_gui: rules.kenhGui[HO_SO_MOI_JOB] ?? 'oa_zbs', hv_id: hv, ho_ten: st.fullName, sdt, hang: hangLabel(st.licenseClass, undefined), khoa: cls?.name ?? course?.title ?? '', ...(khoaOf(cls?.data).ltOnline ? { ly_thuyet_theo_khoa: true, ngay_ly_thuyet_online: khoaOf(cls?.data).ltOnline } : { ly_thuyet_theo_khoa: false }), zalo_id: zalo ?? '', da_dong_dot_1: await this.daDongDot1(st.id), ho_so_thu: thu, tao_luc: new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 19) + '+07:00' };
     const row = await this.prisma.xacNhanLich.create({ data: { maViec, studentId: st.id, suKien: HO_SO_MOI_JOB, nguon: 'nhan_vien', payload: payload as any, status: 'cho', nextAt: new Date() } });
     await this.send(row.id);
   }
@@ -236,7 +245,7 @@ export class N8nXacNhanService implements OnApplicationBootstrap, OnApplicationS
       if (cand.has(s.id) && nowMs - (r ? r.createdAt.getTime() : Date.now()) < rules.xacNhanLich.chaoGiuNgay * 86400e3) held.add(s.id);
       if (r && r.status !== 'api1') continue;   // đang gửi webhook, hoặc webhook đã nhận và chờ n8n báo
       const k = khoaOfStudent(s), p: any = r?.payload ?? {}, tuApi1 = !r || p.tu_api1 === true, sdt = localPhone(s.phone) || (p.sdt ?? '');
-      const du = { khoa: k.ten || (p.khoa ?? ''), tao_luc: vn(s.createdAt), ly_thuyet_theo_khoa: !!k.ltOnline, ...(k.ltOnline ? { ngay_ly_thuyet_online: k.ltOnline } : {}), ...lyThuyetChao(opts.lt.get(s.id)), ...(tuApi1 ? { tu_api1: true } : {}) };
+      const du = { khoa: k.ten || (p.khoa ?? ''), tao_luc: vn(s.createdAt), ly_thuyet_theo_khoa: !!k.ltOnline, ...(k.ltOnline ? { ngay_ly_thuyet_online: k.ltOnline } : {}), ...lyThuyetChao(opts.lt.get(s.id)), da_dong_dot_1: await this.daDongDot1(s.id), ...(tuApi1 ? { tu_api1: true } : {}) };
       jobs.push({ ma_viec: c, loai: HO_SO_MOI_JOB, doi_tuong: 'hoc_vien', hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt, zalo_id: zaloBy.get(s.id) ?? p.zalo_id ?? '', hang: hangOf(s), lan: 1, du_lieu: { ...du, lay_luc: vn(new Date()) } });
       if (!r && env && opts.ngay === today && testAllowsHv(env, hvIdOf(s.id))) moi.push({ id: s.id, maViec: c, payload: { hv_id: hvIdOf(s.id), ho_ten: s.fullName, sdt, tu_api1: true } });
     }
