@@ -39,7 +39,7 @@ export default async function ZaloPage({ searchParams }: { searchParams: Record<
   return (
     <>
       <PageHeader me={me} slug="bao-zalo" title="Báo khách qua Zalo" pending={shell.pending} />
-      <Alert tone="success">Tin cần báo cho học viên qua Zalo (khách chọn nhận qua Zalo, chưa cài/lâu không mở app, hoặc tin tự động gửi lỗi). Mỗi thẻ ghi rõ <strong>tình trạng gửi</strong>: <em>n8n sẽ tự gửi</em> thì không cần làm gì (tránh gửi trùng); <em>cần gửi tay</em> thì bấm <strong>Gửi ngay</strong> (thử OA miễn phí trước, OA không được mới hỏi gửi ZBS có phí); <em>tin đã qua ngày</em> thì bấm Bỏ qua, hoặc Sao chép → Mở Zalo → <em>Đã báo</em>.</Alert>
+      <Alert tone="success">Tin cần báo cho học viên qua Zalo (khách chọn nhận qua Zalo, chưa cài/lâu không mở app, chưa có số điện thoại, hoặc n8n không gửi được). Mỗi thẻ ghi rõ <strong>tình trạng gửi</strong>: <em>n8n sẽ tự gửi</em> thì không cần làm gì (tránh gửi trùng); <em>cần gửi tay</em> thì bấm <strong>Gửi ngay</strong> (thử OA miễn phí trước, OA không được mới hỏi gửi ZBS có phí); <em>tin đã qua ngày</em> thì bấm Bỏ qua, hoặc Sao chép → Mở Zalo → <em>Đã báo</em>.</Alert>
       {pend ? (
         <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Link href={href('tu_dong', 'can_gui_tay')} className={cn('rounded-xl border-2 p-3', f.tu_dong === 'can_gui_tay' ? 'border-amber-500 bg-amber-100' : 'border-amber-300 bg-amber-50')}><div className="text-2xl font-bold text-amber-900">{c.can_gui_tay}</div><div className="text-[13px] font-semibold text-amber-900">Cần gửi tay</div><div className="text-xs text-amber-800">nhân viên phải xử lý</div></Link>
