@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card';
 
 type Row = { ten: string; ma_ho_so: string; sdt: string; ghi_chu: string };
 type Loai = { ma: string; ten: string; tat: boolean; dem: Record<string, number>; ds: Record<string, Row[]> };
-const COLS: [string, string][] = [['da_oa', 'Đã gửi OA'], ['da_zbs', 'Đã gửi ZBS (tính phí)'], ['gui_tay', 'Gửi tay / nhóm'], ['bo_qua', 'Bỏ qua'], ['cho_gui', 'Đang chờ n8n']];
+const COLS: [string, string][] = [['da_oa', 'Đã gửi OA'], ['da_zbs', 'Đã gửi ZBS (tính phí)'], ['gui_tay', 'Gửi tay / nhóm'], ['bo_qua', 'Bỏ qua'], ['loi', 'Lỗi'], ['cho_gui', 'Đang chờ n8n']];
 const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 
 /** Cài đặt → n8n: tình trạng tin theo ngày. Bấm một con số để xem học viên (nhân viên gửi tay khi cần). */
@@ -23,7 +23,7 @@ export function N8nStatusCard() {
   return (
     <Card className="mt-4">
       <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Tình trạng tin theo ngày</h2>
-      <p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi loại tin: số việc theo trạng thái. Bấm vào con số để xem học viên. "Đang chờ n8n" là việc hệ thống đã tạo mà n8n chưa báo kết quả (kể cả học viên chưa nhận được tin). Loại đang tắt hiện nhãn "Đang tắt".</p>
+      <p className="mb-3 mt-0 text-[13px] text-slate-500">Mỗi loại tin: số việc theo trạng thái. Bấm vào con số để xem học viên. "Đang chờ n8n" là việc hệ thống đã tạo mà n8n chưa báo kết quả (kể cả học viên chưa nhận được tin). "Lỗi" là lần n8n báo gửi không được, bấm vào để xem lý do; n8n sẽ thử lại ở lượt sau. Loại đang tắt hiện nhãn "Đang tắt".</p>
       <label className="mb-3 flex w-fit items-center gap-2 text-[13px] font-bold text-slate-700">Ngày
         <input type="date" value={ngay} onChange={(e) => e.target.value && setNgay(e.target.value)} className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" /></label>
       {err ? <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">{err}</div> : null}

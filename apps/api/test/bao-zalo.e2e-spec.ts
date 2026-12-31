@@ -141,12 +141,13 @@ describe('Nút Gửi ngay', () => {
     expect((await prisma.zaloTask.findUniqueOrThrow({ where: { id: ids.te } })).note).toMatch(/ZBS bằng nút Gửi ngay/);
   });
 
-  it('ghi chú khi n8n đóng việc qua API 2: chuyển nhóm gửi tay khác với đã báo khách', async () => {
+  it('n8n báo chuyển nhóm gửi tay: việc vẫn chờ nhân viên (tin chưa tới học viên), không trả lại n8n', async () => {
     const sid = await mkHv('HV Đóng Qua n8n', '0911000009'), tid = await task(sid, [it_('schedule', 'Lịch học mới', 'Buổi 28/12', 'z1')]);
     const v = (await n8n().get('/api/n8n/viec-can-nhan').set('x-schedule-key', KEY).expect(200)).body.viec.find((x: any) => x.loai === 'thong_bao' && x.hv_id === hv(sid));
     await n8n().post('/api/n8n/da-gui').set('x-schedule-key', KEY).send({ request_id: rid(), ma_viec: v.ma_viec, hv_id: hv(sid), kenh: 'nhom', ok: true, loi: '', luc: new Date().toISOString() }).expect(200);
     const t = await prisma.zaloTask.findUniqueOrThrow({ where: { id: tid } });
-    expect(t.status).toBe('done'); expect(t.note).toMatch(/nhóm nhân viên gửi tay/);
+    expect(t.status).toBe('pending'); expect(byId(await list(), tid).tuDong).toMatchObject({ state: 'can_gui_tay', nhan: 'n8n chuyển gửi tay' });
+    expect((await n8n().get('/api/n8n/viec-can-nhan').set('x-schedule-key', KEY).expect(200)).body.viec.filter((x: any) => x.loai === 'thong_bao' && x.hv_id === hv(sid))).toHaveLength(0);
   });
 });
 

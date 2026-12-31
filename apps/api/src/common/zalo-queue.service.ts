@@ -5,16 +5,17 @@ import { AuditService } from './audit.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, isOffice } from '../auth/access';
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
-import { AutoState, itemPast, QueueItem, QueueReason, REASON_LABEL, SOON_MINUTES, TIN_NHOM_LABEL, TinNhom, autoState, composeZaloText, isOverdue, mergeItems, minutesToNext, normChannel, tinKind, zaloChatLink } from './zalo-queue';
+import { AutoState, itemPast, QueueItem, QueueReason, REASON_LABEL, SOON_MINUTES, TIN_NHOM_LABEL, TinNhom, autoState, composeZaloText, eventOfAny, isOverdue, mergeItems, minutesToNext, normChannel, tinKind, zaloChatLink } from './zalo-queue';
 import { createHash } from 'crypto';
 import { openSecret } from './secret-box';
-import { NOTICE_SKIP_TYPES, normalizeN8nRules } from './n8n-jobs';
+import { BUOI_CODE_RE, NOTICE_SKIP_TYPES, normalizeN8nRules } from './n8n-jobs';
 import { hvIdOf } from './n8n-api';
 import { ACTIVE_FOR_TRAINING } from './constants';
 import { TestEnvService } from './test-env.service';
 import { testAllowsHv } from './test-env';
 import { HANG_KHONG_ZALO, laHangA } from './pham-vi-gui';
 import { TinLamMoiService } from './tin-lam-moi.service';
+import { TRA_LAI_TYPE } from './tin-tra-lai';
 import { addDays, dateToDb, dbToDate, nowVN } from './time';
 
 const vn = (d: Date) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
@@ -40,6 +41,19 @@ export class ZaloQueueService {
     } catch (e: any) { this.log.warn('Không thêm được vào hàng đợi báo Zalo: ' + (e?.message ?? e)); }
   }
 
+  /**
+   * Tin n8n không gửi được cho học viên: đưa vào hàng đợi cho nhân viên. `thayBuoi` (yyyy-mm-dd HH:MM): gỡ tin lịch đang chờ của đúng các buổi này vì tin mới đã nói đủ.
+   */
+  async traLai(studentId: number, it: { title: string; message: string; key: string; ly_do: string }, thayBuoi: string[] = []): Promise<void> {
+    if (thayBuoi.length) for (const t of await this.prisma.zaloTask.findMany({ where: { studentId, status: 'pending' } })) {
+      const prev = Array.isArray(t.items) ? (t.items as unknown as QueueItem[]) : [], left = prev.filter((x) => { const e = x.type === 'schedule' && x.title.trim() !== PROGRESS_ALERT_TITLE ? eventOfAny(`${x.title} ${x.message}`) : null; return !(e && e.start && thayBuoi.includes(`${e.date} ${e.start}`)); });
+      if (left.length === prev.length) continue;
+      if (left.length) await this.prisma.zaloTask.update({ where: { id: t.id }, data: { items: left as any } });
+      else await this.prisma.zaloTask.updateMany({ where: { id: t.id, status: 'pending' }, data: { status: 'skipped', doneBy: 0, doneAt: new Date(), note: 'Đã gộp vào tin n8n không gửi được của cùng buổi học' } });
+    }
+    await this.enqueue(studentId, 'zns_failed', { type: TRA_LAI_TYPE, ...it, ly_do: it.ly_do.slice(0, 120) });
+  }
+
   private async center() { return String(((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings')) ?? {}).contact_center_name ?? '').trim(); }
 
   /** Số việc đang chờ (cho huy hiệu trên menu). */
@@ -55,9 +69,14 @@ export class ZaloQueueService {
     };
     const codes = new Map(rows.map((r) => [r.id, codeOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()] } }, select: { jobCode: true, ok: true, channel: true, error: true } });
     const gui = await this.testEnv.duocGui(rows.map((r) => r.studentId)), hangA = new Set((await this.prisma.student.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.studentId))] }, licenseClass: { in: HANG_KHONG_ZALO } }, select: { id: true } })).map((s) => s.id));
+    // Kết quả n8n báo cho các tin nhắc buổi học: ghép theo học viên + ngày giờ buổi (mã buổi kết thúc bằng -yyyymmdd-hhmm)
+    const sids = [...new Set(rows.map((r) => r.studentId))], buoi = (await this.prisma.n8nJob.findMany({ where: { kind: 'nhac_buoi_hoc', studentId: { in: sids }, sentAt: { gte: new Date(nowMs - 8 * 86400e3) } }, select: { jobCode: true, studentId: true, ok: true, channel: true, error: true } })).map((j) => ({ ...j, m: BUOI_CODE_RE.exec(j.jobCode) }));
+    const nhacOf = (r: { studentId: number; items: unknown }) => { const ev = new Set(((r.items as unknown as QueueItem[]) ?? []).filter((x) => x.type === 'reminder' && !itemPast(x, n)).map((x) => eventOfAny(`${x.title} ${x.message}`)).filter((e) => !!e?.start).map((e) => `${e!.date.replace(/-/g, '')}-${e!.start.replace(':', '')}`)); return ev.size ? buoi.filter((j) => j.studentId === r.studentId && j.m && ev.has(`${j.m[3]}-${j.m[4]}`)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error })) : []; };
+    // Không có SĐT và cũng chưa quan tâm OA: không kênh Zalo nào gửi được
+    const coOa = new Set((await this.prisma.zaloContact.findMany({ where: { studentId: { in: sids }, following: true }, select: { studentId: true } })).map((c) => c.studentId)), thieu = new Set((await this.prisma.student.findMany({ where: { id: { in: sids }, OR: [{ phone: null }, { phone: '' }] }, select: { id: true } })).map((s) => s.id).filter((id) => !coOa.has(id)));
     for (const r of rows) {
       const js = jobs.filter((j) => j.jobCode === codes.get(r.id)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error }));
-      out.set(r.id, autoState({ deleted: !status.has(r.studentId), items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), chan: hangA.has(r.studentId) ? 'Hạng A, A1: hệ thống không gửi tin Zalo. Bấm "Bỏ qua" để dọn.' : status.has(r.studentId) && !gui.has(r.studentId) ? 'Học viên nhập trước ngày bắt đầu gửi (Cài đặt → n8n): n8n không gửi.' : '', activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js }));
+      out.set(r.id, autoState({ deleted: !status.has(r.studentId), items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), chan: hangA.has(r.studentId) ? 'Hạng A, A1: hệ thống không gửi tin Zalo. Bấm "Bỏ qua" để dọn.' : status.has(r.studentId) && !gui.has(r.studentId) ? 'Ngoài nhóm gửi tự động: hồ sơ nhập trước ngày bắt đầu gửi (Cài đặt → n8n), n8n không gửi.' : '', activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js, nhacJobs: nhacOf(r), thieuSdt: thieu.has(r.studentId) }));
     }
     return out;
   }
@@ -89,8 +108,8 @@ export class ZaloQueueService {
     const auto = status === 'pending' ? await this.autoStates(rows, new Map(studentsArr.map((s) => [s.id, s.status]))) : new Map<number, AutoState>();
     const all = rows.map((r) => {
       const s = students.get(r.studentId), list = (r.items as unknown as QueueItem[]) ?? [], nextIn = next.get(r.studentId) ?? null;
-      const nowV = nowVN(), live = list.filter((x) => !itemPast(x, nowV)), textItems = live.length ? live : list, tin = list.map((x) => ({ ...tinKind(x), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
-      return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, soTinGui: live.length, text: composeZaloText(s?.fullName ?? '', textItems, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
+      const nowV = nowVN(), live = list.filter((x) => !itemPast(x, nowV)), textItems = live.length ? live : list, tin = list.map((x) => ({ ...tinKind(x), ...(x.ly_do ? { ly_do: x.ly_do } : {}), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
+      return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: !s?.phone && s ? 'Thiếu số điện thoại' : REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, soTinGui: live.length, text: composeZaloText(s?.fullName ?? '', textItems, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
         at: vn(r.createdAt), doneAt: r.doneAt ? vn(r.doneAt) : '', note: r.note ?? '', nextIn, soon: nextIn !== null && nextIn <= SOON_MINUTES, overdue: r.status === 'pending' && (isOverdue(r.createdAt, now) || (nextIn ?? Infinity) <= SOON_MINUTES), tuDong: auto.get(r.id) ?? null, giaZbs: (() => { const k = this.zbsKey(list); return k ? rulesNow.giaZbsLoai[k] ?? rulesNow.giaZbs : null; })(), lanGuiCuoi: r.status === 'pending' ? r.note ?? '' : '' };
     });
     // Số đếm cho từng bộ lọc (trên toàn bộ việc cùng trạng thái)
