@@ -45,7 +45,7 @@ const LOAI: [string, string, string][] = [
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
   ['xac_nhan_lich', 'Xác nhận đăng ký / đổi / hủy buổi học (gửi ngay)', 'Mới. Gửi ngay qua webhook khi học viên chọn, đổi hoặc hủy buổi; cấu hình ở khối bên dưới.'],
   ['ho_so_moi', 'Chào học viên mới + mời quan tâm OA + mời lý thuyết (gửi ngay khi tạo hồ sơ)', 'Mới. Chỉ hạng có học lý thuyết theo lịch; cấu hình webhook riêng ở khối bên dưới.'],
-  ['thong_bao_khoa', 'Tin khai giảng khóa (ngày lý thuyết online, chạy DAT, tháng thi, link + tài khoản treo giờ)', 'Mới. Nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học; n8n lấy việc ở API 1.'],
+  ['thong_bao_khoa', 'Tin khai giảng khóa (ngày lý thuyết online, chạy DAT, tháng thi, link + tài khoản treo giờ)', 'Mới. KHÔNG DÙNG, hãy để tắt: trung tâm không gửi tin khai giảng riêng và n8n chưa có luồng cho loại này. Nếu bật, việc này có thể làm các tin khác của học viên bị chờ.'],
   ['ghep_ruoc', 'Báo học viên khi xếp / sửa / hủy rước (gửi ngay)', 'Mới. Cả trang Ghép rước DAT và Chờ xếp rước; cùng webhook với tin xác nhận lịch. Bật thêm dòng nhắc ngày đón trong API buổi học.'],
   ['san_tho_chua_diem_danh', 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh', 'Chỉ khi bật "Sân thô cần điểm danh" (Cài đặt sân thô).'],
   ['cho_ghep_ruoc_qua_han', 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn', 'Mới. Số giờ chờ cài ở Ghép rước DAT → Cài đặt.'],

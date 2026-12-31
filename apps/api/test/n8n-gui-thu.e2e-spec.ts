@@ -105,7 +105,10 @@ describe('Trang "Thử tin Zalo"', () => {
     const d0 = (await prisma.student.findUniqueOrThrow({ where: { id: ids.thu }, select: { data: true } })).data as any;
     await prisma.student.update({ where: { id: ids.thu }, data: { data: { ...d0, truong_id: 2 } } });
     expect((await send('A07')).viec.du_lieu).toMatchObject({ link: 'https://ttdtvithanh.huelms.com', link_khac: '', truong: 'Vị Thanh' });
-    await prisma.student.update({ where: { id: ids.thu }, data: { data: d0 } });
+    const lop = await prisma.class.create({ data: { name: 'Khóa Tây Đô', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(nowVN().date), capacity: 30, data: { khoa: { truongId: 3 } } } }), lop0 = (await prisma.student.findUniqueOrThrow({ where: { id: ids.thu }, select: { classId: true } })).classId;
+    await prisma.student.update({ where: { id: ids.thu }, data: { classId: lop.id } });
+    expect((await send('A08')).viec.du_lieu).toMatchObject({ link: 'https://shlxcgdbtaydo.huelms.com', link_khac: '', truong: 'Tây Đô' });   // trường của khóa ưu tiên
+    await prisma.student.update({ where: { id: ids.thu }, data: { data: d0, classId: lop0 } });
     expect((await send('A10')).viec.du_lieu.hoc_san_tho).toBe(false);
     const a11 = (await send('A11')).viec; expect(a11.loai).toBe('thong_bao'); expect(a11.du_lieu.cac_tin[0].tieu_de).toBe('Nhắc tiến độ học'); expect(a11.kenh_gui).toBe('chi_oa');
     expect((await send('A13')).viec.du_lieu.cac_tin[0].ma_buoi).toBe(buoiCode('dat', hv(ids.thu), addDays(nowVN().date, 3), '13:00'));

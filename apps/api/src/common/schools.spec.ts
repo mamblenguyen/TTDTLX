@@ -30,13 +30,22 @@ describe('trường đào tạo (link treo giờ theo trường)', () => {
     expect(b.list.find((s) => s.id === 2)!.link).toBe('https://moi.huelms.com'); expect(b.list).toHaveLength(4);
   });
 
-  it('link gửi học viên: theo trường trong hồ sơ; chưa chọn / trường đã xóa / trường chưa có link thì dùng link chung', () => {
+  it('link gửi học viên: khóa chưa chọn trường thì theo trường trong hồ sơ; chưa chọn / trường đã xóa / trường chưa có link thì dùng link chung', () => {
     const l = normalizeSchools(null), chung = 'https://chung.huelms.com';
-    expect(treoGioLink(l, { truong_id: 2 }, chung)).toEqual({ link: 'https://ttdtvithanh.huelms.com', school: l[1] });
-    expect(treoGioLink(l, { truong_id: '1' }, chung).link).toBe('https://shlxcgdbcantho.huelms.com');
-    expect(treoGioLink(l, {}, chung)).toEqual({ link: chung, school: null });
-    expect(treoGioLink(l, { truong_id: 99 }, chung)).toEqual({ link: chung, school: null });
-    expect(treoGioLink([{ id: 1, name: 'A', link: '', note: '' }], { truong_id: 1 }, chung)).toEqual({ link: chung, school: null });
+    expect(treoGioLink(l, 0, { truong_id: 2 }, chung)).toEqual({ link: 'https://ttdtvithanh.huelms.com', school: l[1], theoKhoa: false });
+    expect(treoGioLink(l, 0, { truong_id: '1' }, chung).link).toBe('https://shlxcgdbcantho.huelms.com');
+    expect(treoGioLink(l, 0, {}, chung)).toEqual({ link: chung, school: null, theoKhoa: false });
+    expect(treoGioLink(l, 0, { truong_id: 99 }, chung)).toEqual({ link: chung, school: null, theoKhoa: false });
+    expect(treoGioLink([{ id: 1, name: 'A', link: '', note: '' }], 0, { truong_id: 1 }, chung)).toEqual({ link: chung, school: null, theoKhoa: false });
     expect(schoolOf(l, null)).toBeNull();
+  });
+
+  it('trường của khóa ưu tiên trước trường trong hồ sơ; trường của khóa đã xóa / chưa có link thì xét tiếp hồ sơ rồi link chung', () => {
+    const l = normalizeSchools(null), chung = 'https://chung.huelms.com';
+    expect(treoGioLink(l, 3, { truong_id: 2 }, chung)).toEqual({ link: 'https://shlxcgdbtaydo.huelms.com', school: l[2], theoKhoa: true });
+    expect(treoGioLink(l, 3, {}, chung).school?.name).toBe('Tây Đô');
+    expect(treoGioLink(l, 99, { truong_id: 2 }, chung)).toEqual({ link: 'https://ttdtvithanh.huelms.com', school: l[1], theoKhoa: false });
+    expect(treoGioLink(l, 99, {}, chung)).toEqual({ link: chung, school: null, theoKhoa: false });
+    expect(treoGioLink([{ ...l[2], link: '' }, l[1]], 3, { truong_id: 2 }, chung).school?.name).toBe('Vị Thanh');
   });
 });

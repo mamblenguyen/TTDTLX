@@ -11,6 +11,7 @@ import { testAllowsHv } from '../common/test-env';
 import { hvIdOf } from '../common/n8n-api';
 import { buoiCode, buoiLoai, treoGioTomTat } from '../common/n8n-jobs';
 import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
+import { truongCuaKhoa } from '../common/khoa-info';
 import { remainText } from '../common/progress-alert';
 const DON_VI: Record<string, string> = { buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' };
 import { scheduleBalance } from '../common/fee-schedule';
@@ -202,7 +203,7 @@ export class N8nTomTatService {
       tu_huy_doi: { con_huy: Math.max(0, r.soLanHuy - n('huy')), con_doi: Math.max(0, r.soLanDoi - n('doi')), truoc_gio: r.huyTruocGio },
       ghep_ruoc: await this.ghepRuoc.summary(st.id).catch(() => []),
       noi_dang_ky: needsPickup(st.province) ? String(st.province).trim() : 'Cần Thơ', co_ruoc: !noPickup(st.data), ...noiOChoN8n(st, await ruocCfg(this.prisma)), vi_tri_don: viTriDonOut(st),
-      treo_gio: treoGioTomTat({ tk: await this.api.tkConfig(), schools: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), data: d, lms: tcfg.lms, coCccd: !!st.cccd, online: onl ? { can: Number(onl.row.so_luong), da: r2(onl.value) } : null }),
+      treo_gio: treoGioTomTat({ tk: await this.api.tkConfig(), schools: normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), khoaTruongId: await truongCuaKhoa(this.prisma, st.classId), data: d, lms: tcfg.lms, coCccd: !!st.cccd, online: onl ? { can: Number(onl.row.so_luong), da: r2(onl.value) } : null }),
       cac_buoi: cac_buoi.map(({ _cat, _sid, _eid, ...b }) => b),
     };
   }
