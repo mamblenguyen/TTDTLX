@@ -53,7 +53,7 @@ export function StaffFields({ action, id, f }: { action: 'them' | 'sua'; id: num
       <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4"><summary className="cursor-pointer py-3.5 font-bold text-brand">Thông tin bổ sung (không bắt buộc)</summary>
         <HangPicker name="chuyen_mon" value={v.specialty} />
         <div className="grid gap-x-5 sm:grid-cols-2"><BizField name="gp_day_so" f={{ label: 'Số giấy chứng nhận giáo viên dạy thực hành / tập huấn', value: v.permitNo }} /><BizField name="gp_day_han" f={{ label: 'Ngày hết hạn', type: 'date', value: v.permitExpiry }} /></div>
-        <H hint="Dùng để rà soát hồ sơ giáo viên; tải bản scan văn bằng tại Kho hồ sơ số.">Tiêu chuẩn theo Nghị định 94/2026/NĐ-CP</H>
+        <H hint="Dùng để rà soát hồ sơ giáo viên.">Tiêu chuẩn theo Nghị định 94/2026/NĐ-CP</H>
         <div className="grid gap-x-5 sm:grid-cols-2"><Sel name="trinh_do" label="Trình độ bằng tốt nghiệp" value={v.level} blank="— Chọn —" options={['Trung cấp', 'Cao đẳng', 'Đại học', 'Thạc sĩ', 'Tiến sĩ', 'Khác']} /><BizField name="chuyen_nganh" f={{ label: 'Chuyên ngành', value: v.major }} /></div>
         <BizField name="su_pham" f={{ label: 'Văn bằng / chứng chỉ nghiệp vụ sư phạm', value: v.pedagogy }} />
         <div className="mb-4"><label htmlFor="anh_dai_dien" className={lab}>Ảnh giáo viên</label><input id="anh_dai_dien" type="file" name="anh_dai_dien" accept="image/jpeg,image/png,image/webp" className="block w-full text-sm" /></div>

@@ -87,7 +87,7 @@ export default async function LessonsPage({ searchParams }: { searchParams: Reco
       <DataTable empty="Chưa có buổi học nào." head={['Ngày', 'Giờ', 'Lớp', 'Loại', 'Nội dung', '']}
         rows={d.rows.map((s) => [s.date ? dmy(s.date) : '—', `${s.start}–${s.end}`, s.className || '—', <Tag key="t" tone={s.type === 'Thi' ? 'bad' : s.type === 'Thực hành' ? 'ok' : 'info'}>{s.type}</Tag>, s.content,
           <div key="a" className="flex flex-wrap gap-1.5">
-            {d.canSendZalo && s.noPush ? <ConfirmForm action={sendZaloOaAction} fields={{ id: s.id }} label={`Gửi Zalo (${s.noPush})`} variant="secondary" confirm={`Gửi lịch buổi này qua Zalo OA cho ${s.noPush} người chưa bật thông báo đẩy?`} /> : null}
+            {d.canSendZalo && s.noPush ? <ConfirmForm action={sendZaloOaAction} fields={{ id: s.id }} label={`Gửi Zalo (${s.noPush})`} variant="secondary" confirm={`Gửi lịch buổi này qua Zalo trung tâm cho ${s.noPush} người chưa bật thông báo đẩy?`} /> : null}
             <LinkButton href={adminUrl('lich-nghiep-vu', { session_id: s.id })}>Điểm danh</LinkButton><LinkButton href={adminUrl('lich-hoc', { action: 'sua', id: s.id })}>Sửa</LinkButton><LinkButton href={adminUrl('lich-ca-nhan', { event: s.id })}>Xem trên lịch</LinkButton>
           </div>])} />
       {pages > 1 ? <nav aria-label="Phân trang" className="mt-4 flex flex-wrap justify-center gap-1.5">{Array.from({ length: pages }, (_, i) => i + 1).map((n) => <Link key={n} href={adminUrl('lich-hoc', { bang: 1, lop: d.lop, an_da_qua: d.hide ? 1 : 0, paged: n })} className="grid min-h-[34px] min-w-[34px] place-items-center rounded-lg border border-slate-300 bg-white px-2 text-sm font-semibold text-slate-800 hover:border-brand">{n}</Link>)}</nav> : null}

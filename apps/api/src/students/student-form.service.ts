@@ -1,4 +1,7 @@
 import { emitHoSoMoi } from '../common/hook-bus';
+import { loiHoSo } from '../common/ho-so-loi';
+import { buocHocVien } from '../common/buoc-hoc-vien';
+import { firstInstallmentPaid } from '../common/n8n-api';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -30,7 +33,7 @@ import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
-import { isTheoryMode, lmsLines } from '../common/theory';
+import { isTheoryMode, lmsLines, theoryFinished, theoryLicenseOk } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
 import { NotifyService } from '../common/notify.service';
 import { ZaloContactService } from '../common/zalo-contact.service';
@@ -87,6 +90,11 @@ export class StudentFormService {
     const today = nowVN().date;
     const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const name = sanitizeText(b.ho_ten);
+    if (String(b.loi_tung_o ?? '') === '1') {   // biểu mẫu trên web: báo lỗi của mọi ô một lần, ngay dưới từng ô
+      const loi = loiHoSo(b, today, !id);
+      if (!loi.cccd && b.cccd) { const t = await this.kiemTrung(u, { cccd: b.cccd, bo: id }); if (t.cccd.length && !id) loi.cccd = 'CCCD này đã có hồ sơ. Mở hồ sơ cũ, không tạo thêm.'; }
+      if (Object.keys(loi).length) throw new BadRequestException({ message: `Chưa lưu. Có ${Object.keys(loi).length} ô cần sửa.`, loi });
+    }
     if (!name) fail('Vui lòng nhập Họ tên.');
     let docWarn = '', doiNoiO = false;   // cảnh báo thiếu hồ sơ khi chuyển Chờ thi (không chặn)
     const result = await withNamedLock(this.prisma, 'student-save', async (tx) => {
@@ -354,6 +362,42 @@ export class StudentFormService {
     if (!id) emitHoSoMoi(result.id);   // hồ sơ vừa TẠO: báo n8n gửi tin chào ngay (chạy nền, sau khi đã ghi nhận hình thức lý thuyết)
     const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo, không gửi được tin ZBS và không tra được Zalo của học viên.' : '';
     return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote };
+  }
+
+  /**
+   * Hồ sơ đã có cùng số điện thoại (so 9 số cuối) hoặc CCCD, để báo ngay lúc nhập. Số điện thoại trùng chỉ cảnh báo vì người nhà có thể dùng chung.
+   * Hồ sơ ngoài phạm vi của người xem chỉ báo là có, không lộ tên.
+   */
+  async kiemTrung(u: AuthUser, b: Record<string, any>) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const bo = Number(b?.bo) || 0, cccd = String(b?.cccd ?? '').replace(/\s+/g, ''), so = String(b?.sdt ?? '').replace(/\D+/g, ''), select = { id: true, fullName: true, profileCode: true, status: true, licenseClass: true, classId: true };
+    const tim = async (where: Prisma.StudentWhereInput) => {
+      const out: { id: number; ten: string; ma: string; trang_thai: string; hang: string }[] = [];
+      for (const s of await this.prisma.student.findMany({ where: { ...where, id: { not: bo } }, select, orderBy: { id: 'desc' }, take: 5 })) {
+        const thay = await this.scope.canSeeStudent(u, s);
+        out.push(thay ? { id: s.id, ten: s.fullName, ma: s.profileCode ?? '', trang_thai: s.status, hang: s.licenseClass ?? '' } : { id: 0, ten: 'Hồ sơ ngoài phạm vi của bạn', ma: '', trang_thai: '', hang: '' });
+      }
+      return out;
+    };
+    return { cccd: /^[0-9]{12}$/.test(cccd) ? await tim({ cccd }) : [], sdt: so.length >= 9 ? await tim({ phone: { endsWith: so.slice(-9) } }) : [] };
+  }
+
+  /** Bước hiện tại và việc cần làm tiếp của hồ sơ (chỉ để hiển thị). */
+  private async buocCua(s: any, prog: any, paid: number) {
+    const d = dataOf(s), now = nowVN(), cfg = await this.theory.config(), today = dateToDb(now.date);
+    const cua = { OR: [{ studentId: s.id }, { participants: { some: { studentId: s.id } } }] };
+    const [so, toi] = await Promise.all([this.prisma.session.count({ where: cua }), this.prisma.session.findMany({ where: { ...cua, date: { gte: today } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 3, select: { date: true, startTime: true, endTime: true, type: true, category: true } })]);
+    const hm = `${String(Math.floor(now.minutes / 60)).padStart(2, '0')}:${String(now.minutes % 60).padStart(2, '0')}`, next = toi.find((x) => dbToDate(x.date) > now.date || (x.endTime ?? '') > hm);
+    const LOAI: Record<string, string> = { san_tho: 'sân thô', sa_hinh: 'sa hình', duong_truong: 'DAT', thi_thu: 'thi thử' };
+    const thieu = ((prog?.items ?? []) as any[]).filter((p) => p.row.bat_buoc && !p.ok), nhom = (p: any) => (p.row.loai === 'ly_thuyet_online' ? 'online' : p.row.loai === 'ly_thuyet' ? 'lt' : p.tracked ? 'th' : 'khac');
+    const xongLT = theoryFinished(d.theory, now) || (!!prog?.rows?.length && !thieu.some((p) => nhom(p) === 'lt') && ((prog.items ?? []) as any[]).some((p) => p.row.loai === 'ly_thuyet'));
+    const total = Number(s.tuitionTotal);
+    return buocHocVien(s.id, {
+      status: s.status, phone: s.phone ?? '', license: s.licenseClass ?? '', daDongDot1: firstInstallmentPaid(total, paid, Array.isArray(s.feeSchedule) ? s.feeSchedule : []), conNo: total - paid > 0.5,
+      coLyThuyet: cfg.enabled && theoryLicenseOk(cfg, s.licenseClass), daXepLyThuyet: !!d.theory, xongLyThuyet: xongLT, hinhThuc: String(d.theoryChoice?.mode ?? ''), coLich: so > 0,
+      buoiToi: next ? { ngay: dbToDate(next.date), gio: next.startTime ?? '', loai: next.type === 'Thực hành' ? LOAI[next.category ?? ''] ?? 'thực hành' : next.type.toLowerCase() } : null,
+      thieuOnline: thieu.some((p) => nhom(p) === 'online'), thieuThucHanh: thieu.filter((p) => nhom(p) === 'th').map((p) => p.row.ten), thieuKhac: thieu.filter((p) => nhom(p) === 'khac').map((p) => p.row.ten), coKhoa: !!prog?.rows?.length, bangVe: d.bang?.ve === true,
+    });
   }
 
   /** Hồ sơ dưới dạng meta của bản gốc (tên trường gốc) – đầu vào của các hàm quy định. */
@@ -627,6 +671,7 @@ export class StudentFormService {
     const curriculum = { course: course ? { id: course.id, title: course.title } : null, upgradeFrom: m.gplx_cu_hang ?? '', hasRows: !!prog?.rows.length, lines: (prog?.items ?? []).map(curriculumLine), onlineHours: Number(s.onlineHours), canEditOnline: isAdmin(u), token: '' };
     const defBranch = await this.branches.defaultId();
     return {
+      buoc: isOffice(u) && !own ? await this.buocCua(s, prog, paidTotal) : null,
       examReadiness: isOffice(u) && !own ? await this.examReadiness(s) : null,
       zaloOa: isOffice(u) && !own ? (await this.zalo.trangThai([id])).get(id) : null,
       hoSoThu: isOffice(u) && !own ? d.hoSoThu === true : false, bang: isOffice(u) && !own && d.bang?.ve === true ? { at: String(d.bang.at ?? ''), nhanTu: String(d.bang.nhanTu ?? ''), diaDiem: String(d.bang.diaDiem ?? ''), giayTo: Array.isArray(d.bang.giayTo) ? d.bang.giayTo : [] } : null,

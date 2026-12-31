@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loi } from '@/components/forms/LoiO';
+import { MoneyInput } from '@/components/ui/MoneyInput';
 import { numberFormat } from '@/lib/format';
 
 export interface FeeRow { date: string; amount: number }
@@ -29,7 +31,7 @@ function build(count: string, pre: number, money: number, prev: Row[], depositDa
 export function FeeSchedule({ total, existing, initialDeposit, initialDepositDate }: { total: string; existing: FeeRow[]; initialDeposit: string; initialDepositDate: string }) {
   const [count, setCount] = useState(existing.length ? 'existing' : '0'), [deposit, setDeposit] = useState(initialDeposit), [depositDate, setDepositDate] = useState(initialDepositDate);
   const [rows, setRows] = useState<Row[]>(existing.map((r) => ({ date: r.date, amount: String(r.amount) })));
-  const money = Number(total), pre = deposit === '' ? 0 : Number(deposit), countRef = useRef<HTMLSelectElement>(null), depRef = useRef<HTMLInputElement>(null);
+  const money = Number(total), pre = deposit === '' ? 0 : Number(deposit), countRef = useRef<HTMLSelectElement>(null);
   const firstRun = useRef(true);
   const built = useMemo(() => build(count, pre, money, rows, depositDate), [count, deposit, total, depositDate]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (firstRun.current) { firstRun.current = false; if (count === 'existing') return; } if (count !== 'existing') setRows(built.rows); }, [built, count]);
@@ -40,7 +42,6 @@ export function FeeSchedule({ total, existing, initialDeposit, initialDepositDat
   const mismatch = shown.length > 0 && (!valid || diff !== 0);
   useEffect(() => {
     countRef.current?.setCustomValidity(built.error?.field === 'count' ? built.error.msg : mismatch ? 'Số tiền từng đợt phải là số nguyên dương và tổng các đợt phải bằng tổng học phí.' : '');
-    depRef.current?.setCustomValidity(built.error?.field === 'deposit' ? built.error.msg : '');
   });
   const hasDeposit = shown.some((r) => r.deposit), k = hasDeposit ? 1 : 0, vnd = (n: number) => numberFormat(n);
   let summary = 'Chưa lập lịch đóng học phí.', explain = '', bad = false;
@@ -63,19 +64,19 @@ export function FeeSchedule({ total, existing, initialDeposit, initialDepositDat
       <h3 className="mb-1 mt-0 text-[15px] font-bold text-slate-800">Lịch đóng học phí</h3>
       <p className="mb-3 mt-0 text-[13px] text-slate-500">Đóng trước chính là số đã đóng: khi tạo hồ sơ mới có Đóng trước và ngày đóng trước không ở tương lai, hệ thống tự lập phiếu thu. Phần còn lại chia đều theo số đợt (đợt cuối nhận phần dư). Ngày hạn của các đợt sau đóng trước có thể để trống (“Chưa định ngày”). Tổng các đợt phải bằng tổng học phí.</p>
       <div className="grid gap-x-5 sm:grid-cols-2">
-        <div className="mb-3"><label htmlFor="fee-deposit" className={lab}>Đóng trước (VNĐ)</label><input id="fee-deposit" ref={depRef} type="number" min={0} step={1} name="fee_deposit" value={deposit} onChange={(e) => setDeposit(e.target.value)} placeholder="Để trống nếu không đóng trước" className={input} /></div>
-        <div className="mb-3"><label htmlFor="fee-deposit-date" className={lab}>Ngày đóng trước</label><input id="fee-deposit-date" type="date" name="fee_deposit_date" value={depositDate} onChange={(e) => onDepositDate(e.target.value)} className={input} /></div>
+        <div className="mb-3"><label htmlFor="fee-deposit" className={lab}>Đóng trước (VNĐ)</label><MoneyInput id="fee-deposit" name="fee_deposit" value={deposit} onValue={setDeposit} error={built.error?.field === 'deposit' ? built.error.msg : ''} placeholder="Để trống nếu không đóng trước" className={input} /><Loi ten="fee_deposit" /></div>
+        <div className="mb-3"><label htmlFor="fee-deposit-date" className={lab}>Ngày đóng trước</label><input id="fee-deposit-date" type="date" name="fee_deposit_date" value={depositDate} onChange={(e) => onDepositDate(e.target.value)} className={input} /><Loi ten="fee_deposit_date" /></div>
       </div>
       <div className="mb-3"><label htmlFor="fee-count" className={lab}>Số đợt đóng (chia phần còn lại sau khi đóng trước)</label>
         <select id="fee-count" ref={countRef} name="fee_installments" value={count} onChange={(e) => setCount(e.target.value)} className={`${input} sm:max-w-md`}>
           {existing.length ? <option value="existing">Lịch đã lưu — có thể chỉnh sửa ({existing.length} đợt)</option> : null}
           <option value="0">Không chia đợt (đóng đủ một lần, hoặc chưa lập lịch)</option>
           {Array.from({ length: 100 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{i + 1} đợt</option>)}
-        </select></div>
+        </select><Loi ten="fee_installments" /></div>
       {shown.map((r, i) => (
         <div key={i} className="grid gap-x-5 sm:grid-cols-2">
           <div className="mb-3"><label className={lab}>{r.deposit ? 'Đóng trước — hạn đóng' : `Hạn đóng đợt ${i + 1 - k} (có thể bỏ trống)`}<input type="date" name="fee_dates[]" value={r.date} onChange={(e) => (r.deposit ? onDepositDate(e.target.value) : setRow(i, { date: e.target.value }))} className={`${input} mt-1 font-normal`} /></label></div>
-          <div className="mb-3"><label className={lab}>{r.deposit ? 'Số tiền đóng trước (VNĐ) — khóa theo ô Đóng trước' : 'Số tiền đợt (VNĐ)'}<input type="number" min={1} step={1} required name="fee_amounts[]" value={r.amount} readOnly={!!r.deposit} onChange={(e) => setRow(i, { amount: e.target.value })} className={`${input} mt-1 font-normal`} /></label></div>
+          <div className="mb-3"><label className={lab}>{r.deposit ? 'Số tiền đóng trước (VNĐ) — khóa theo ô Đóng trước' : 'Số tiền đợt (VNĐ)'}<MoneyInput name="fee_amounts[]" min={1} required value={r.amount} readOnly={!!r.deposit} onValue={(v) => setRow(i, { amount: v })} className={`${input} mt-1 font-normal`} /></label></div>
         </div>
       ))}
       <p aria-live="polite" className={`mb-1 mt-0 text-[13px] ${bad ? 'text-danger' : 'text-slate-600'}`}>{summary}</p>

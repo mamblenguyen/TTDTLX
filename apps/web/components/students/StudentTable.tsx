@@ -61,7 +61,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
               <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                 <tr>
                   {picking ? <th className="w-10 px-3 py-2.5"><input type="checkbox" checked={allOn} onChange={toggleAll} aria-label="Chọn tất cả trên trang" className="h-4 w-4 accent-brand" /></th> : null}
-                  <th className="px-3 py-2.5">Mã hồ sơ / Họ tên</th><th className="px-3 py-2.5">Hạng</th><th className="whitespace-nowrap px-3 py-2.5">Ngày nhập hồ sơ</th><th className="px-3 py-2.5">SĐT</th><th className="px-3 py-2.5">Ghi chú</th><th className="px-3 py-2.5">Trạng thái</th>{showZalo ? <th className="whitespace-nowrap px-3 py-2.5">Zalo OA</th> : null}{showExam ? <th className="px-3 py-2.5">Điều kiện thi</th> : null}<th className="px-3 py-2.5">Phụ trách</th>
+                  <th className="px-3 py-2.5">Mã hồ sơ / Họ tên</th><th className="px-3 py-2.5">Hạng</th><th className="whitespace-nowrap px-3 py-2.5">Ngày nhập hồ sơ</th><th className="px-3 py-2.5">SĐT</th><th className="px-3 py-2.5">Ghi chú</th><th className="px-3 py-2.5">Trạng thái</th>{showZalo ? <th className="whitespace-nowrap px-3 py-2.5">Zalo trung tâm</th> : null}{showExam ? <th className="px-3 py-2.5">Điều kiện thi</th> : null}<th className="px-3 py-2.5">Phụ trách</th>
                   {showFees ? <th className="px-3 py-2.5">Học phí</th> : null}<th className="px-3 py-2.5"><span className="sr-only">Thao tác</span></th>
                 </tr>
               </thead>

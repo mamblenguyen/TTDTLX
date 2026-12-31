@@ -5,7 +5,8 @@ import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Tag } from '@/components/ui/Badge';
-import { runAutoAction, type AutoOptions, type AutoReport } from '@/app/admin/(shell)/chay-tu-dong/actions';
+import { dmy } from '@/lib/format';
+import { previewAutoAction, runAutoAction, type AutoOptions, type AutoReport, type AutoXemTruoc } from '@/app/admin/(shell)/chay-tu-dong/actions';
 
 export interface AutoOverview { theory: { ready: number; noChoice: number; enabled: boolean }; practice: { ready: number; hasUpcoming: number; max: number }; pickup: { waiting: number; noDat: number } }
 export interface TeacherOption { id: number; name: string }
@@ -16,13 +17,16 @@ const SAN_MODES: [AutoOptions['sanTho'], string][] = [['config', 'Theo Cấu hì
 /** Chạy tự động toàn bộ: bấm nút mở cửa sổ cấu hình (bước nào, số ngày, sân thô, thầy, giờ, ngày bắt đầu), xem tóm tắt rồi mới chạy. */
 export function AutoRunPanel({ o, teachers = [] }: { o: AutoOverview; teachers?: TeacherOption[] }) {
   const [opts, setOpts] = useState<AutoOptions>({ theory: true, practice: true, pickup: true, days: 14, sanTho: 'config', teacherId: 0, startTime: '', fromDate: '' });
-  const [open, setOpen] = useState(false), [rep, setRep] = useState<AutoReport | null>(null), [err, setErr] = useState(''), [pending, start] = useTransition();
+  const [open, setOpen] = useState(false), [rep, setRep] = useState<AutoReport | null>(null), [xem, setXem] = useState<AutoXemTruoc | null>(null), [err, setErr] = useState(''), [pending, start] = useTransition();
   const nothing = !(opts.theory && o.theory.ready) && !(opts.practice && o.practice.ready) && !(opts.pickup && o.pickup.waiting);
   const set = (p: Partial<AutoOptions>) => setOpts((c) => ({ ...c, ...p }));
   const run = () => {
-    setErr(''); setRep(null); setOpen(false);
-    start(async () => { const r = await runAutoAction(opts); if (r.ok) setRep(r.report); else setErr(r.message); });
+    if (!xem) return; const x = xem;
+    setErr('');
+    start(async () => { const r = await runAutoAction(opts, x); setOpen(false); setXem(null); if (r.ok) setRep(r.report); else setErr(r.message); });
   };
+  const xemTruoc = () => { setErr(''); setRep(null); start(async () => { const r = await previewAutoAction(opts); if (r.ok) setXem(r.xem); else { setOpen(false); setErr(r.message); } }); };
+  const dong = () => { if (!pending) { setOpen(false); setXem(null); } };
   const stage = (key: 'theory' | 'practice' | 'pickup', title: string, n: number, text: string) => (
     <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white p-4">
       <input type="checkbox" checked={opts[key]} onChange={(e) => set({ [key]: e.target.checked })} className="mt-1 size-4 accent-brand" />
@@ -35,22 +39,23 @@ export function AutoRunPanel({ o, teachers = [] }: { o: AutoOverview; teachers?:
     <>
       <Card className="mb-5">
         <h2 className="mb-1 mt-0 text-[17px] font-bold text-slate-800">Chạy tự động toàn bộ</h2>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500">Làm lần lượt đúng các bước thủ công hiện có, một lần bấm. Hệ thống <strong>không tạo buổi DAT mới</strong>, <strong>không đoán hình thức lý thuyết</strong> và <strong>không gửi Zalo thay bạn</strong>: tin Zalo vẫn vào danh sách &quot;Cần báo Zalo&quot;. Bấm nút để mở cửa sổ cấu hình trước khi chạy.</p>
+        <p className="mb-3 mt-0 text-[13px] text-slate-500">Duyệt lý thuyết, xếp thực hành và ghép rước trong một lần. Bạn được <strong>xem trước ai học ngày nào, thầy nào</strong>; chỉ sau khi bạn đồng ý, hệ thống mới lưu lịch và báo học viên, thầy.</p>
         <div className="mb-4 grid gap-3 md:grid-cols-3">
           {stage('theory', '1. Duyệt lý thuyết', o.theory.ready, `Học viên đã chọn hình thức${o.theory.noChoice ? ` (còn ${o.theory.noChoice} người chưa chọn, sẽ bỏ qua)` : ''}.`)}
           {stage('practice', '2. Xếp gói thực hành', o.practice.ready, `Học viên đã xong lý thuyết và chưa có buổi sắp tới (tối đa ${o.practice.max} người mỗi lượt): sân thô, sa hình, DAT.`)}
           {stage('pickup', '3. Ghép rước từ lịch DAT', o.pickup.waiting, `Yêu cầu rước của học viên ở tỉnh${o.pickup.noDat ? ` (${o.pickup.noDat} yêu cầu chưa có DAT trong ngày, sẽ bỏ qua)` : ''}; cần có điểm đón.`)}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Button onClick={() => setOpen(true)} disabled={pending || nothing || !(opts.theory || opts.practice || opts.pickup)}>{pending ? 'Đang chạy…' : 'Cấu hình và chạy tự động'}</Button>
+          <Button onClick={() => setOpen(true)} disabled={pending || nothing || !(opts.theory || opts.practice || opts.pickup)}>{pending ? 'Đang làm…' : 'Chọn và xem trước'}</Button>
           {nothing ? <span className="text-slate-500">Không có việc nào để chạy ở các giai đoạn đã chọn.</span> : null}
         </div>
       </Card>
       {open ? (
-        <div role="dialog" aria-modal="true" aria-label="Cấu hình chạy tự động" className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-          <div className="max-h-[92vh] w-full max-w-[600px] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-            <div className="mb-2 flex items-start justify-between gap-3"><h2 className="m-0 text-[17px] font-bold text-slate-800">Cấu hình trước khi chạy tự động</h2><button type="button" onClick={() => setOpen(false)} aria-label="Đóng" className="rounded-lg px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100">×</button></div>
-            <p className="mb-3 mt-0 text-[13px] text-slate-500">Chọn đúng những gì bạn muốn rồi bấm <strong>Bắt đầu chạy</strong>. Sau khi chạy, hệ thống báo học viên và thầy ngay (không có bước xem lại), nên hãy kiểm tra tóm tắt bên dưới.</p>
+        <div role="dialog" aria-modal="true" aria-label="Cấu hình chạy tự động" className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) dong(); }}>
+          <div className="max-h-[92vh] w-full max-w-[680px] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+            {xem ? <XemTruoc x={xem} pending={pending} lam={opts} onBack={() => setXem(null)} onRun={run} /> : (<>
+            <div className="mb-2 flex items-start justify-between gap-3"><h2 className="m-0 text-[17px] font-bold text-slate-800">Chọn việc muốn làm</h2><button type="button" onClick={dong} aria-label="Đóng" className="rounded-lg px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100">×</button></div>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Chọn xong bấm <strong>Xem trước</strong>. Bước này chưa lưu lịch và chưa báo ai.</p>
             <fieldset className="mb-3 grid gap-1.5 border-0 p-0 text-sm"><legend className="mb-1 font-bold text-slate-800">Các bước sẽ chạy</legend>
               {([['theory', 'Duyệt lý thuyết cho học viên đã chọn hình thức'], ['practice', 'Xếp gói thực hành (sân thô, sa hình, DAT)'], ['pickup', 'Ghép rước từ lịch DAT']] as const).map(([k, l]) => <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={opts[k]} onChange={(e) => set({ [k]: e.target.checked })} className="size-4 accent-brand" />{l}</label>)}
             </fieldset>
@@ -71,12 +76,40 @@ export function AutoRunPanel({ o, teachers = [] }: { o: AutoOverview; teachers?:
               <strong>Tóm tắt:</strong> {steps.length ? `sẽ ${steps.join(', ')}.` : 'chưa chọn bước nào.'}
               {opts.practice ? <> Xếp trong {opts.days} ngày{opts.fromDate ? ` từ ${opts.fromDate.split('-').reverse().join('/')}` : ' tới'}{teacherName ? `, thầy ${teacherName}` : ', tự chọn thầy'}{opts.startTime ? `, bắt đầu ${opts.startTime}` : ', tự chọn giờ'}; sân thô: {opts.sanTho === 'all' ? 'cho mọi học viên' : opts.sanTho === 'none' ? 'không xếp' : 'theo cấu hình'}. Mỗi buổi vẫn được kiểm tra không trùng thầy, xe, học viên.</> : null}
             </div>
-            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setOpen(false)}>Hủy</Button><Button onClick={run} disabled={!(opts.theory || opts.practice || opts.pickup)}>Bắt đầu chạy</Button></div>
+            <div className="flex justify-end gap-2"><Button variant="secondary" onClick={dong}>Hủy</Button><Button onClick={xemTruoc} disabled={pending || !(opts.theory || opts.practice || opts.pickup)}>{pending ? 'Đang tính lịch…' : 'Xem trước'}</Button></div>
+            </>)}
           </div>
         </div>
       ) : null}
       {err ? <Alert>{err}</Alert> : null}
       {rep ? <Report r={rep} /> : null}
+    </>
+  );
+}
+
+const ten = (k: string) => (k === 'online' ? 'học online' : k === 'offline' ? 'học trực tiếp' : k);
+/** Danh sách sẽ làm, theo từng học viên; đồng ý mới lưu. */
+function XemTruoc({ x, pending, lam, onBack, onRun }: { x: AutoXemTruoc; pending: boolean; lam: AutoOptions; onBack: () => void; onRun: () => void }) {
+  const hv = new Map<number, AutoXemTruoc['thucHanh']>(); for (const b of x.thucHanh) hv.set(b.studentId, [...(hv.get(b.studentId) ?? []), b]);
+  const ruoc = x.ruoc.filter((r) => !r.noDat), khong = !x.lyThuyet.length && !x.thucHanh.length && !ruoc.length, h = 'mb-1.5 mt-4 text-[15px] font-bold text-slate-800';
+  const dong = (t: string, ds: string[]) => (ds.length ? <details className="mt-3 rounded-lg border border-slate-200 px-3"><summary className="cursor-pointer py-2 text-sm font-semibold text-slate-700">{t} ({ds.length})</summary><ul className="mb-2 mt-0 list-disc pl-5 text-sm text-slate-700">{ds.map((d, i) => <li key={i}>{d}</li>)}</ul></details> : null);
+  return (
+    <>
+      <h2 className="m-0 text-[17px] font-bold text-slate-800">Xem trước, chưa lưu</h2>
+      <p className="mb-0 mt-1 text-sm text-slate-600">{khong ? 'Không có lịch nào xếp được với lựa chọn này. Bấm Quay lại để đổi.' : `Sẽ duyệt lý thuyết ${x.lyThuyet.length} người, xếp ${x.thucHanh.length} buổi thực hành cho ${hv.size} người${lam.pickup ? `, ghép rước ${ruoc.length} yêu cầu` : ''}.`}</p>
+      {x.lyThuyet.length ? <><h3 className={h}>Lý thuyết</h3><ul className="m-0 grid list-none gap-1.5 p-0 text-sm">{x.lyThuyet.map((l) => <li key={l.studentId} className="rounded-lg border border-slate-200 px-3 py-2"><strong>{l.name}</strong> · {ten(l.mode)}{l.first ? `, từ ${dmy(l.first)}${l.last ? ` đến ${dmy(l.last)}` : ''}` : ''}</li>)}</ul></> : null}
+      {hv.size ? <><h3 className={h}>Thực hành</h3><ul className="m-0 grid list-none gap-1.5 p-0 text-sm">{[...hv.entries()].map(([id, ds]) => (
+        <li key={id} className="rounded-lg border border-slate-200 px-3 py-2"><strong>{ds[0].studentName}</strong> <span className="text-slate-500">({ds.length} buổi)</span>
+          <ul className="m-0 mt-1 list-none p-0">{ds.map((b) => <li key={b.key} className="py-0.5 text-slate-700">{dmy(b.date)} {b.start}–{b.end} · {b.label}{b.teacherName ? ` · ${b.teacherName}` : ''}{b.plate ? ` · ${b.plate}` : ''}</li>)}</ul></li>
+      ))}</ul></> : null}
+      {ruoc.length ? <><h3 className={h}>Ghép rước</h3><p className="mb-1.5 mt-0 text-[13px] text-slate-500">Xe cụ thể được chọn lúc lưu, theo chỗ trống của các buổi DAT trong ngày.</p><ul className="m-0 list-disc pl-5 text-sm text-slate-700">{ruoc.map((r, i) => <li key={i}>{r.name} · {r.meta}</li>)}</ul></> : null}
+      {x.conLai ? <p className="mb-0 mt-3 rounded-lg bg-blue-50 p-2.5 text-sm text-blue-900">Còn {x.conLai} người chưa nằm trong lượt này. Lưu xong, bấm chạy thêm lượt nữa.</p> : null}
+      {dong('Còn thiếu buổi vì hết giờ trống', x.thieu.map((t) => `${t.name}: thiếu ${t.missing} buổi ${t.label.toLowerCase()}`))}
+      {dong('Bỏ qua khi xếp thực hành', x.boQua.map((b) => `${b.name}: ${b.reason}`))}
+      {dong('Chưa chọn học online hay trực tiếp', x.chuaChon)}
+      {dong('Yêu cầu rước chưa có buổi DAT trong ngày', x.ruoc.filter((r) => r.noDat).map((r) => `${r.name} · ${r.meta}`))}
+      <p className="mb-0 mt-4 text-[13px] text-slate-600">Đồng ý thì hệ thống lưu lịch và báo học viên, thầy ngay.</p>
+      <div className="sticky -bottom-5 -mx-5 -mb-5 mt-2 flex justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3"><Button variant="secondary" onClick={onBack} disabled={pending}>Quay lại</Button><Button onClick={onRun} disabled={pending || khong}>{pending ? 'Đang lưu…' : 'Đồng ý, xếp lịch'}</Button></div>
     </>
   );
 }

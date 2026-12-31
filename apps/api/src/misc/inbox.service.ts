@@ -51,7 +51,7 @@ export class InboxService {
 
     // 5) Học viên cần báo tay qua Zalo (không dùng app / tin tự động không tới)
     const zl = (await this.zalo.list(u, { status: 'pending' })).items as any[];
-    sections.push({ key: 'zalo', title: 'Học viên cần báo tay qua Zalo', tone: 'warn', count: zl.length, hint: 'Bấm "Mở Zalo", dán nội dung đã soạn sẵn rồi bấm "Đã báo". Học viên dùng app và học viên đã nhắn OA thì hệ thống tự báo, không có mặt ở đây.',
+    sections.push({ key: 'zalo', title: 'Học viên cần báo tay qua Zalo', tone: 'warn', count: zl.length, hint: 'Bấm "Mở Zalo", dán nội dung đã soạn sẵn rồi bấm "Đã báo". Học viên dùng app và học viên đã nhắn Zalo của trung tâm thì hệ thống tự báo, không có mặt ở đây.',
       items: zl.slice(0, TOP).map((t) => ({ title: `${t.name}${t.code ? ' · ' + t.code : ''}`, meta: `${t.reasonLabel}${t.overdue ? ' · quá hạn báo' : ''}`, zalo: { taskId: t.id, text: t.text, link: t.link || '' } })), more: { page: 'bao-zalo' } });
 
     // 6) Chọn hình thức + duyệt lịch lý thuyết
@@ -95,8 +95,9 @@ export class InboxService {
     sections.push({ key: 'vao-hoc', title: 'Học viên đã có lịch học, chưa chuyển "Đang học"', tone: 'warn', count: cvh.length, hint: 'Chưa chuyển thì học viên không nhận tin mời học tiếp và nhắc học phí. Mở danh sách, bấm một nút là xong.',
       items: cvh.slice(0, TOP).map((s) => ({ title: s.fullName, meta: s.status })), cta: { label: 'Chuyển sang Đang học', link: { page: 'tin-zalo', args: { tab: 'vao-hoc' } } } });
 
+    // Người đã có lịch học nằm ở mục trên, không nhắc hai lần.
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)
-    const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
+    const files = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung'] }, participants: { none: {} }, sessions: { none: {} } }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, phone: true, status: true, data: true } });
     sections.push({ key: 'intake', title: 'Hồ sơ mới cần tiếp nhận', tone: 'info', count: files.length, hint: 'Tick "Hồ sơ đã đủ" và chuyển sang Đang học. Học viên tự đăng ký qua biểu mẫu được đánh dấu.',
       items: files.slice(0, TOP).map((s) => ({ title: s.fullName, meta: `${s.status}${s.phone ? ' · ' + s.phone : ''}${(s.data as any)?.source === 'dang-ky-online' ? ' · tự đăng ký online' : ''}`, open: { page: 'hoc-vien', args: { action: 'sua', id: s.id } } })), cta: { label: 'Mở danh sách học viên', link: { page: 'hoc-vien', args: { status: 'Mới tiếp nhận' } } } });
 

@@ -128,7 +128,7 @@ export class HocPhiService {
     const students = await this.prisma.student.findMany({ where, orderBy: { fullName: 'asc' } });
     const options: Record<string, [string, any][]> = {};
     for (const s of students) options[s.id] = await this.optionsFor(this.prisma, s, today);
-    return { token: await this.token(u), today, selected: students.some((s) => s.id === studentId) ? studentId : 0, students: students.map((s) => ({ id: s.id, name: s.fullName })), options };
+    return { token: await this.token(u), today, selected: students.some((s) => s.id === studentId) ? studentId : 0, students: students.map((s) => ({ id: s.id, name: s.fullName, phone: s.phone ?? '', code: s.profileCode ?? '', hang: s.licenseClass ?? '' })), options };
   }
 
   async receipt(u: AuthUser, id: number) {

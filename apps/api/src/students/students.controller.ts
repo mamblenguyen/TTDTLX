@@ -14,6 +14,7 @@ export class StudentFormController {
   constructor(private f: StudentFormService, private d: StudentDocsService) {}
   @Post('operation-token') @OfficeOnly() token(@CurrentUser() u: AuthUser) { return this.f.operationToken(u); }
   @Get('doc-form') @OfficeOnly() docForm() { return this.d.newForm(); }
+  @Post('kiem-trung') @HttpCode(200) @OfficeOnly() kiemTrung(@CurrentUser() u: AuthUser, @Body() b: any) { return this.f.kiemTrung(u, b ?? {}); }
   @Get(':id/form') @OfficeOnly() form(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.formValues(u, id); }
   @Get(':id/detail') @StaffOnly() detail(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.detail(u, id); }
   @Post(':id/cho-thi') @OfficeOnly() choThi(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.f.markReadyForExam(u, id); }

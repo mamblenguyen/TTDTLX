@@ -37,7 +37,7 @@ export default async function EnrollmentPage({ searchParams }: { searchParams: R
     student_id: { label: 'Học viên / lần ghi danh', type: 'select', required: true, options: opts(d.students) },
     course_id: { label: 'Khóa học', type: 'select', required: true, options: opts(d.courses) },
     class_id: { label: 'Lớp (có thể xếp sau)', type: 'select', options: opts(d.classes) },
-    tuition: { label: 'Học phí riêng của lần ghi danh', type: 'number', required: true },
+    tuition: { label: 'Học phí riêng của lần ghi danh', type: 'money', required: true },
     profile_code: { label: 'Mã ghi danh (để trống tự sinh)', type: 'text' },
     source: { label: 'Nguồn tuyển sinh', type: 'text' },
   };

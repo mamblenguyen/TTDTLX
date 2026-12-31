@@ -66,18 +66,27 @@ export async function studentDocsAction(id: number, _p: FormState, form: FormDat
   redirect(back(id, r.data.message ?? 'Đã lưu giấy tờ.', true, '#giay-to'));
 }
 
-/** Thêm (id = 0) hoặc sửa hồ sơ học viên. Thêm mới xong: nếu có đóng trước thì mở phiếu thu; mật khẩu tự sinh được ghi chú để hiện một lần ở danh sách. */
+/** Thêm (id = 0) hoặc sửa hồ sơ học viên. Thêm mới xong: mở trang "Đã thêm học viên" (tài khoản hiện một lần, link in phiếu thu, việc cần làm tiếp). */
 export async function saveStudentAction(id: number, _p: FormState, form: FormData): Promise<FormState> {
   const me = await getMe();
   if (!me) redirect('/admin/dang-nhap');
   if (me.role !== 'admin' && me.role !== 'sap_lich') redirect(adminUrl('dashboard'));
   const fd = new FormData();
-  for (const [k, v] of form.entries()) if (!k.startsWith('$ACTION') && k !== 'khoa_hoc_ui') fd.append(k, v);
-  const r = await apiForm<{ message?: string; generatedPassword?: string; receiptId?: number }>(id ? `/students/${id}/save` : '/students/save', fd);
-  if (r.status >= 400) return { error: r.data?.message || 'Không thể lưu hồ sơ học viên.' };
+  for (const [k, v] of form.entries()) if (!k.startsWith('$ACTION') && k !== 'khoa_hoc_ui' && k !== 'da_dong_ui') fd.append(k, v);
+  fd.set('loi_tung_o', '1');
+  const r = await apiForm<{ id?: number; message?: string; generatedPassword?: string; receiptId?: number }>(id ? `/students/${id}/save` : '/students/save', fd);
+  if (r.status >= 400) return { error: r.data?.message || 'Không thể lưu hồ sơ học viên.', loi: (r.data as { loi?: Record<string, string> })?.loi };
   if (!id && r.data.generatedPassword) await api('/drafts/note-save', { body: { text: encodeAccountNote({ phone: String(form.get('sdt') ?? ''), user: String(form.get('username') ?? '').trim() || String(form.get('sdt') ?? '').replace(/\D+/g, ''), pass: r.data.generatedPassword, name: String(form.get('ho_ten') ?? '') }) } }).catch(() => undefined);
-  if (!id && r.data.receiptId) redirect(adminUrl('phieu-thu', { id: r.data.receiptId, from: 'hoc-vien', msg: r.data.message }));
+  if (!id && r.data.id) redirect(adminUrl('hoc-vien', { action: 'da-tao', id: r.data.id, pt: r.data.receiptId || undefined, msg: r.data.message ?? 'Đã thêm học viên.', type: 'success' }));
   redirect(adminUrl('hoc-vien', { msg: r.data.message ?? 'Đã lưu hồ sơ.', type: 'success' }));
+}
+
+export interface HoSoTrung { id: number; ten: string; ma: string; trang_thai: string; hang: string }
+/** Trong lúc nhập: tìm hồ sơ đã có cùng số điện thoại hoặc CCCD (gửi trong thân yêu cầu, không nằm trên địa chỉ). */
+export async function kiemTrungAction(b: { sdt?: string; cccd?: string; bo?: number }): Promise<{ sdt: HoSoTrung[]; cccd: HoSoTrung[] }> {
+  if (!isOffice(await getMe())) return { sdt: [], cccd: [] };
+  const r = await api<{ sdt: HoSoTrung[]; cccd: HoSoTrung[] }>('/students/kiem-trung', { body: { sdt: String(b?.sdt ?? ''), cccd: String(b?.cccd ?? ''), bo: Number(b?.bo) || 0 } });
+  return r.status < 400 ? r.data : { sdt: [], cccd: [] };
 }
 
 /** Lưu trữ hồ sơ (xóa mềm, giữ nguyên lịch sử học/hợp đồng/học phí), cần lý do và đối chiếu bản sửa. Chỉ quản trị viên. */
