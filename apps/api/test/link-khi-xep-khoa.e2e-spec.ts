@@ -9,7 +9,7 @@ import { hashPassword } from '../src/auth/auth.service';
 import { addDays, dateToDb, nowVN } from '../src/common/time';
 import http from 'http';
 
-/** 02/01/2027: link học online 120 giờ chỉ gửi khi học viên được xếp vào khóa đã chọn trường. */
+/** 02/01/2027: link học online 120 giờ gửi khi đã biết trường của học viên (khóa, chưa có thì hồ sơ). */
 const PW = 'Mat-khau-test-1', KEY = 'khoa-thu-nghiem-n8n-123456';
 const prisma = new PrismaClient();
 let app: INestApplication, admin: ReturnType<typeof request.agent>;
@@ -68,6 +68,7 @@ const hang = async (id: number) => (await prisma.zaloTask.findMany({ where: { st
 describe('gửi link học online khi xếp khóa', () => {
   let sched: ReturnType<typeof request.agent>;
   beforeAll(async () => {
+    await setRules({ loaiBat: { link_treo_gio: true }, xacNhanLich: { guiMatKhauKhaiGiang: true } });
     const st = await prisma.staff.create({ data: { fullName: 'NV Xếp Lớp', role: 'sap_lich', phone: '0955669999' } });
     await prisma.account.create({ data: { username: 'nvxeplop', passwordHash: hashPassword(PW), role: 'sap_lich', entityId: st.id } });
     sched = request.agent(app.getHttpServer()); await sched.post('/api/auth/login').send({ username: 'nvxeplop', password: PW }).expect(200);
@@ -91,13 +92,13 @@ describe('gửi link học online khi xếp khóa', () => {
     const d = await mkHv('Link D', '0955660004', { ...ONLINE, classId: k }); expect(await cho(d)).toHaveLength(1); expect(await cho(d)).toHaveLength(1); expect(await tin(d)).toHaveLength(1);
   });
 
-  it('khóa chưa chọn trường: không gửi và nhắc nhân viên; chọn trường sau thì gửi; khóa trống không gửi gì', async () => {
+  it('khóa và hồ sơ đều chưa chọn trường: không gửi và nhắc nhân viên; chọn trường sau thì gửi; khóa trống không gửi gì', async () => {
     const k = await mkLop('Khóa Chưa Trường', 0), a = await mkHv('Chưa Trường', '0955660011', ONLINE);
-    expect(await luu(k, {})).not.toContain('chưa chọn trường');
-    expect(await luu(k, { hoc_vien_ids: [a] })).toContain('Khóa chưa chọn trường nên học viên chưa được gửi link học online.'); expect(await cho(a)).toHaveLength(0);
-    expect((await admin.get('/api/class-form?s=Khóa Chưa Trường').expect(200)).body.rows[0]).toMatchObject({ truong: '', thieuTruong: true });
+    expect(await luu(k, {})).not.toContain('chưa có trường');
+    expect(await luu(k, { hoc_vien_ids: [a] })).toContain('Còn 1 học viên chưa có trường nên chưa được gửi link học online'); expect(await cho(a)).toHaveLength(0);
+    expect((await admin.get('/api/class-form?s=Khóa Chưa Trường').expect(200)).body.rows[0]).toMatchObject({ truong: '', thieuTruong: 1 });
     expect(await luu(k, { khoa_truong_id: '3' })).toContain('Link học online sẽ gửi cho 1 học viên'); expect((await cho(a))[0].noi_dung).toContain(TD);
-    expect((await admin.get('/api/class-form?s=Khóa Chưa Trường').expect(200)).body.rows[0]).toMatchObject({ truong: 'Tây Đô', thieuTruong: false });
+    expect((await admin.get('/api/class-form?s=Khóa Chưa Trường').expect(200)).body.rows[0]).toMatchObject({ truong: 'Tây Đô', thieuTruong: 0 });
   });
 
   it('chọn nhầm trường rồi sửa trước giờ gửi: chỉ còn link đúng; gỡ khỏi khóa thì thu lại tin; xếp lại thì có tin', async () => {
@@ -135,5 +136,67 @@ describe('gửi link học online khi xếp khóa', () => {
     await sched.post(`/api/students/${a}/online-info`).expect(201); expect(await tin(a)).toHaveLength(1);
     const k = await mkLop('Khóa Xem Trước', 3), b = await mkHv('Xem Trước', '0955660052', { ...ONLINE, classId: k });
     await admin.get('/api/tin-zalo').catch(() => undefined); await get(`/api/n8n/viec-can-nhan?ngay=${addDays(nowVN().date, 1)}`).expect(200); expect(await tin(b)).toHaveLength(0);
+  });
+
+  it('chưa có khóa nhưng hồ sơ có trường: gửi theo hồ sơ; khóa chưa chọn trường vẫn theo hồ sơ; đổi trường trong hồ sơ làm link đổi thì gửi lại đúng một lần', async () => {
+    const a = await mkHv('Theo Hồ Sơ', '0955660061', { ...ONLINE, cccd: '079300005678', data: { truong_id: 3 } });
+    const v = mine(await jobs(), a, 'thong_bao'); expect(v).toHaveLength(1); expect(v[0].kenh_gui).toBe('chi_oa');
+    expect(v[0].du_lieu).toMatchObject({ loai_tin: 'link_treo_gio', truong: 'Tây Đô', link: TD, ten_dang_nhap: 'số CCCD của bạn (…5678)', mat_khau: '123456' });
+    expect(v[0].du_lieu.tin_nhan).toContain(TD); expect(v[0].du_lieu.tin_nhan).not.toContain('•'); expect(JSON.stringify(v[0].du_lieu)).not.toContain('079300005678');
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: v[0].ma_viec, hv_id: hv(a), kenh: 'zbs', ok: true }).expect(200); expect(await hang(a)).toHaveLength(0);
+    await luu(await mkLop('Khóa Theo Hồ Sơ', 0), { hoc_vien_ids: [a] }); expect(await cho(a)).toHaveLength(0); expect(await tin(a)).toHaveLength(1);   // link không đổi
+    await prisma.student.update({ where: { id: a }, data: { data: { truong_id: 2 } } });
+    expect((await cho(a)).map((t) => t.noi_dung.includes(VT))).toEqual([true]); await jobs(); expect(await tin(a)).toHaveLength(2);
+    // học viên xóa thông báo trong ứng dụng: không gửi lại
+    const w = mine(await jobs(), a, 'thong_bao')[0]; await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: w.ma_viec, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);
+    await prisma.notification.deleteMany({ where: { recipientId: a } }); expect(await cho(a)).toHaveLength(0);
+  });
+
+  it('tin link là việc riêng với tin khác; n8n báo chưa quan tâm OA thì tin nằm lại "Cần báo Zalo" kèm lý do, không trả lại mỗi ngày', async () => {
+    const a = await mkHv('Chưa Quan Tâm', '0955660071', { ...ONLINE, data: { truong_id: 3 } }); await jobs();
+    const t = await prisma.zaloTask.findFirstOrThrow({ where: { studentId: a, status: 'pending' } }), khac = { type: 'other_notice', title: 'Thông báo nghỉ lễ', message: 'Trung tâm nghỉ một ngày.', at: new Date().toISOString(), key: 'khac-1' };
+    await prisma.zaloTask.update({ where: { id: t.id }, data: { items: [...(t.items as any[]), khac] as any } });
+    const v = mine(await jobs(), a, 'thong_bao'), lk = v.find((x) => x.du_lieu.loai_tin), kh = v.find((x) => !x.du_lieu.loai_tin);
+    expect(v).toHaveLength(2); expect(lk.ma_viec).not.toBe(kh.ma_viec); expect(lk.du_lieu.cac_tin).toHaveLength(1); expect(kh.du_lieu.tin_nhan).not.toContain(TD); expect(kh.du_lieu).not.toHaveProperty('link');
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: lk.ma_viec, hv_id: hv(a), trang_thai: 'bo_qua', ly_do: 'khong_quan_tam_oa' }).expect(200);
+    await post('/api/n8n/da-gui', { request_id: rid(), ma_viec: kh.ma_viec, hv_id: hv(a), kenh: 'oa', ok: true }).expect(200);   // gửi được tin khác không làm mất tin link
+    expect(await hang(a)).toHaveLength(1); expect(mine(await jobs(), a, 'thong_bao')).toHaveLength(0);
+    const xem = async () => (await sched.get('/api/zalo-tasks').expect(200)).body.items.find((x: any) => x.studentId === a);
+    expect((await xem()).tuDong).toMatchObject({ state: 'can_gui_tay', nhan: 'Chưa quan tâm OA' }); expect((await xem()).count).toBe(1);
+    // tin quá 36 giờ vẫn còn đúng lý do; nhân viên bấm "Đã báo" thì 7 ngày sau mới hỏi tài khoản
+    const it = (await prisma.zaloTask.findUniqueOrThrow({ where: { id: t.id } })).items as any[]; await prisma.zaloTask.update({ where: { id: t.id }, data: { items: it.map((x) => ({ ...x, at: new Date(Date.now() - 50 * 3600e3).toISOString() })) as any } });
+    expect((await xem()).tuDong).toMatchObject({ nhan: 'Chưa quan tâm OA' });
+    await setRules({ tkTreoGio: { enabled: true, link: 'https://treo-gio.example.vn', chiHoSo: hv(a) } });
+    const hoi = async () => mine(await jobs(), a, 'hoi_tk_treo_gio'); expect(await hoi()).toHaveLength(0);
+    await sched.post(`/api/zalo-tasks/${t.id}/done`).send({}).expect(201); expect(await hoi()).toHaveLength(0);
+    await prisma.zaloTask.update({ where: { id: t.id }, data: { doneAt: new Date(Date.now() - 7 * 86400e3) } }); expect(await hoi()).toHaveLength(1);
+    await setRules({ tkTreoGio: { enabled: false } });
+  });
+
+  it('tắt "Gửi kèm mật khẩu": tin và du_lieu không có mật khẩu', async () => {
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: false } });
+    const a = await mkHv('Không Mật Khẩu', '0955660081', { ...ONLINE, data: { truong_id: 3 } }), d = mine(await jobs(), a, 'thong_bao')[0].du_lieu;
+    expect(d).not.toHaveProperty('mat_khau'); expect(d.tin_nhan).toContain('Mật khẩu: trung tâm gửi riêng cho bạn'); expect(JSON.stringify(d)).not.toContain('123456');
+    await setRules({ xacNhanLich: { guiMatKhauKhaiGiang: true } });
+  });
+
+  it('loại tin đang tắt: chỉ hồ sơ thử tự nhận, nhân viên được báo rõ; tin đang chờ bị thu lại; bật lên thì mọi người đã biết trường nhận', async () => {
+    const cho0 = await mkHv('Đang Chờ', '0955660091', { ...ONLINE, data: { truong_id: 3 } }); expect(await cho(cho0)).toHaveLength(1);
+    await setBat({ link_treo_gio: false });
+    const a = await mkHv('Học Viên Thật', '0955660092', ONLINE), th = await mkHv('Hồ Sơ Thử', '0955660093', { ...ONLINE, data: { truong_id: 2, hoSoThu: true } }), k = await mkLop('Khóa Khi Tắt', 3);
+    expect(await luu(k, { hoc_vien_ids: [a] })).toContain('đang tắt nên chưa tự gửi cho 1 học viên');
+    expect(await cho(a)).toHaveLength(0); expect(await tin(a)).toHaveLength(0); expect(await cho(cho0)).toHaveLength(0); expect(await hang(cho0)).toHaveLength(0);
+    expect(mine(await jobs(), th, 'thong_bao')[0].du_lieu).toMatchObject({ loai_tin: 'link_treo_gio', truong: 'Vị Thanh' });
+    await sched.post(`/api/students/${a}/online-info`).expect(201); expect(mine(await jobs(), a, 'thong_bao')[0].du_lieu).toMatchObject({ loai_tin: 'link_treo_gio', truong: 'Tây Đô' });   // nút gửi tay vẫn dùng được
+    await setBat({ link_treo_gio: true }); expect(await cho(cho0)).toHaveLength(1); expect(await cho(a)).toHaveLength(1); expect(await tin(a)).toHaveLength(1);
+  });
+
+  it('nhắc chọn trường ở việc hôm nay, danh sách học viên và bộ lọc; chọn trường xong thì hết nhắc', async () => {
+    const a = await mkHv('Thiếu Trường', '0955660101', ONLINE), b = await mkHv('Không Học Online', '0955660102', { curriculumSnapshot: { rows: [row('san_tho', 4, 'buoi')] } });
+    const loc = async () => ((await sched.get('/api/students?truong=chua&limit=100').expect(200)).body.items as any[]).map((x) => x.id);
+    const muc = async () => ((await sched.get('/api/inbox').expect(200)).body.sections as any[]).find((x) => x.key === 'chua-truong');
+    expect(await loc()).toContain(a); expect(await loc()).not.toContain(b); const n = (await muc()).count; expect(n).toBeGreaterThan(0);
+    expect(((await sched.get('/api/students?q=Thiếu Trường').expect(200)).body.items[0]).thieuTruong).toBe(true);
+    await prisma.student.update({ where: { id: a }, data: { data: { truong_id: 1 } } }); expect(await loc()).not.toContain(a); expect((await muc())?.count ?? 0).toBe(n - 1);
   });
 });

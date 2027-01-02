@@ -35,7 +35,7 @@ import { SettingsService } from '../common/settings.service';
 import { Meta, docRequirements, documentList, intakeReasons, isNew as isNewMeta, studentItems, upgradeNeed } from '../common/legal-student';
 import { normChannel } from '../common/zalo-queue';
 import { TheoryService } from '../sessions/theory.service';
-import { isTheoryMode, lmsLines, theoryFinished, theoryLicenseOk } from '../common/theory';
+import { isTheoryMode, theoryFinished, theoryLicenseOk } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools, schoolIdOf, schoolOf, treoGioLink } from '../common/schools';
 import { truongCuaKhoa } from '../common/khoa-info';
 import { NotifyService } from '../common/notify.service';
@@ -364,7 +364,7 @@ export class StudentFormService {
       } catch (e: any) { theoryNote = " Chưa ghi nhận được hình thức lý thuyết: " + (e?.message ?? "lỗi không xác định"); }
     }
     if (!id) emitHoSoMoi(result.id);   // hồ sơ vừa TẠO: báo n8n gửi tin chào ngay (chạy nền, sau khi đã ghi nhận hình thức lý thuyết)
-    const linkNote = cauLink({ ...(await this.linkKhoa.doiChieu([result.id])), khongCo: 0 });   // xếp lớp / đổi trạng thái ngay trong hồ sơ: gửi link học online của khóa
+    const linkNote = cauLink({ ...(await this.linkKhoa.doiChieu([result.id])), khongCo: 0 });   // chọn trường, xếp lớp, đổi trạng thái ngay trong hồ sơ: gửi link học online
     const phoneNote = b.sdt !== undefined && !normalizePhone(b.sdt) ? ' Lưu ý: hồ sơ chưa có số điện thoại nên hệ thống không nhắn được lịch học qua Zalo, không gửi được tin ZBS và không tra được Zalo của học viên.' : '';
     return { id: result.id, receiptId: result.receiptId, generatedPassword: result.generatedPassword, message: (id ? 'Đã cập nhật học viên.' : (result.receiptId ? 'Đã thêm học viên và lập phiếu thu đóng trước.' : 'Đã thêm học viên.')) + phoneNote + docWarn + theoryNote + linkNote };
   }
@@ -601,9 +601,9 @@ export class StudentFormService {
     const s = await this.prisma.student.findUnique({ where: { id } });
     if (!s || !(await this.scope.canSeeStudent(u, s))) throw new NotFoundException('Không tìm thấy học viên hoặc bạn không có quyền thao tác hồ sơ này.');
     const lms = (await this.theory.config()).lms, sl = treoGioLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), await truongCuaKhoa(this.prisma, s.classId), s.data, lms.url);
-    const lines = lmsLines({ ...lms, url: sl.link }, s.cccd);
-    if (!lines.length) fail('Chưa cấu hình link học online (Cài đặt → Lịch lý thuyết).');
-    const sent = await this.notify.send('hoc_vien', id, 'schedule', LMS_TITLE, lines.join('\n'), `lms-${id}-${nowVN().date}`);
+    const tin = await this.linkKhoa.soan(sl.link, s.cccd);
+    if (!tin) fail('Chưa cấu hình link học online (Cài đặt → Lịch lý thuyết).');
+    const sent = await this.notify.send('hoc_vien', id, 'schedule', LMS_TITLE, tin, `lms-${id}-${nowVN().date}`);
     if (sent) await this.audit.log(u, 'update', 'hoc-vien', id, 'Gửi thông tin học online 120 giờ');
     return { message: sent ? `Đã gửi thông tin học online cho ${s.fullName}. Học viên không dùng app sẽ nằm ở Cần báo Zalo để bạn gửi tin.` : 'Hôm nay đã gửi thông tin học online cho học viên này rồi.' };
   }

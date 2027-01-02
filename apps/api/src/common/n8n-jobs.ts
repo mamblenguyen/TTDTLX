@@ -1,5 +1,5 @@
 /** Việc nhắn cho n8n (API 1): quy tắc chọn việc cho từng học viên. Hàm thuần, không đụng CSDL. */
-import { School, schoolOf, treoGioLink, truongCoLink } from './schools';
+import { School, schoolOf, treoGioLink, truongCuaHocVien } from './schools';
 /**
  * Công tắc từng loại việc / loại buổi (CMS → Mốc nhắc việc cho n8n). Loại đang chạy giữ BẬT; loại mới mặc định TẮT cho tới khi n8n thử xong.
  * Việc "hoi_tk_treo_gio" và "canh_bao_tien_do" có công tắc riêng nên không nằm ở đây.
@@ -14,7 +14,7 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   xac_nhan_lich: false,
   san_tho_chua_diem_danh: false,
   ghep_ruoc: false, cho_ghep_ruoc_qua_han: false,
-  ho_so_moi: false, thong_bao_khoa: false,
+  ho_so_moi: false, thong_bao_khoa: false, link_treo_gio: false,
 };
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
@@ -28,6 +28,7 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
   san_tho_chua_diem_danh: 'Báo nhóm nhân viên buổi sân thô đã qua chưa điểm danh (khi bật "Sân thô cần điểm danh")',
   ghep_ruoc: 'Báo học viên đã xếp / sửa / hủy chuyến rước DAT (webhook W1, gửi ngay)', cho_ghep_ruoc_qua_han: 'Báo nhóm nhân viên học viên chờ ghép rước DAT quá hạn',
   thong_bao_khoa: 'Tin khai giảng khóa: ngày lý thuyết online, ngày chạy DAT, tháng thi, link + tài khoản học treo giờ (nhân viên bấm gửi ở trang Lớp học)',
+  link_treo_gio: 'Tự gửi link học online 120 giờ khi đã biết trường của học viên (đang tắt: chỉ gửi cho hồ sơ thử)',
   ho_so_moi: 'Chào học viên mới + mời quan tâm OA + mời chọn hình thức lý thuyết (gửi ngay khi tạo hồ sơ, webhook)',
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
@@ -49,7 +50,7 @@ export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
   moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
   moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
   du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
-  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa', ho_so_moi: 'oa_zbs', thong_bao_khoa: 'oa_zbs',
+  thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', link_treo_gio: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa', ho_so_moi: 'oa_zbs', thong_bao_khoa: 'oa_zbs',
 };
 /** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
 export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
@@ -126,7 +127,7 @@ export const N8N_RULES = {
   tuHuyDoi: { ...TU_HUY_DOI_DEFAULT } as TuHuyDoi,
   /** Công tắc từng loại việc / buổi. */
   loaiBat: { ...LOAI_BAT_DEFAULT } as Record<string, boolean>,
-  /** Hỏi tài khoản học treo giờ: sau buổi lý thuyết đầu bao nhiêu ngày. */
+  /** Hỏi tài khoản học treo giờ: sau ngày học viên nhận tin gửi link bao nhiêu ngày. */
   hoiTkTreoGioDays: 7,
   /** Học viên trả lời "chưa có tài khoản": sau bấy nhiêu ngày hỏi lại. */
   hoiLaiTkDays: 3,
@@ -298,8 +299,8 @@ export function denLucHoiTreoGio(f: Pick<StudentFacts, 'theoryStart' | 'theoryLa
 
 /** Thông tin để xét việc hỏi tài khoản treo giờ của một học viên. */
 export interface TkFacts {
-  /** Ngày bắt đầu học lý thuyết, xem mocHoiTk (null = chưa có: chưa hỏi). */
-  theoryStart: string | null;
+  /** Ngày học viên nhận tin gửi link học online (null = chưa nhận: chưa hỏi). */
+  nhanLink: string | null;
   /** null = chương trình không có mục lý thuyết online (treo giờ); true = đã đủ giờ. Chỉ hỏi khi false. */
   treoGioDone: boolean | null;
   /** Câu trả lời / đánh dấu gần nhất: da_co, chua_co, da_cap (nhân viên đã cấp) hoặc rỗng. */
@@ -311,19 +312,11 @@ export interface TkFacts {
   /** Tổng số lượt đã gửi thành công từ trước tới nay (để mã việc mỗi lượt một khác). */
   total: number;
 }
-/**
- * Mốc tính ngày hỏi tài khoản treo giờ: buổi đầu trong lịch lý thuyết riêng của học viên;
- * chưa có lịch riêng thì ngày "Học lý thuyết online từ" của khóa (`ltKhoa`, rỗng = khóa chưa nhập).
- */
-export const mocHoiTk = (f: Pick<StudentFacts, 'theoryStart' | 'hasTheory'>, ltKhoa: string, vaoKhoa = ''): string | null => {
-  const m = f.theoryStart ?? (f.hasTheory ? null : ltKhoa || null);
-  return m && vaoKhoa > m ? vaoKhoa : m;   // vừa xếp khóa là lúc mới nhận link: chưa hỏi ngay
-};
 /** Số lượt (lan) của việc hỏi tài khoản treo giờ nếu hôm nay đến hạn; 0 nếu chưa đến hạn hoặc đã dừng. */
 export function dueTk(f: TkFacts, today: string, rules: N8nRules): number {
-  if (!f.theoryStart || f.treoGioDone !== false) return 0;
+  if (!f.nhanLink || f.treoGioDone !== false) return 0;
   if (f.state === 'da_co' || f.state === 'da_cap') return 0;
-  if (daysBetween(f.theoryStart, today) < rules.hoiTkTreoGioDays) return 0;
+  if (daysBetween(f.nhanLink, today) < rules.hoiTkTreoGioDays) return 0;
   const lan = f.total + 1;
   // Đã trả lời "chưa có": lần hỏi lại đầu tiên sau hoiLaiTkDays ngày; không tính vào số lần nhắc tối đa (mỗi lần trả lời mở một chu kỳ mới).
   if (f.state === 'chua_co' && f.answerDate && f.cycle.count === 0) return daysBetween(f.answerDate, today) >= rules.hoiLaiTkDays ? lan : 0;
@@ -372,13 +365,13 @@ export type TkTrangThai = 'da_co' | 'chua_co' | 'da_cap' | 'chua_tra_loi';
 /**
  * Mục `treo_gio` trong API tóm tắt học viên (n8n trả lời "gửi lại tài khoản treo giờ", "em học trường nào").
  * Không trả số CCCD: chỉ ghi kiểu tên đăng nhập và hồ sơ đã có CCCD chưa. `link_hoc` (không đặt tên `link`: API tóm tắt cấm khóa link/url/token
- * để không lộ link cá nhân có mã) = link của trường của KHÓA. Học viên chưa xếp vào khóa có trường: `link_hoc` rỗng, `cho_xep_khoa` = true
- * (n8n trả lời trung tâm sẽ gửi link khi xếp khóa). `truong` = trường của khóa, chưa có thì trường ghi trong hồ sơ. Giờ học chỉ có khi chương trình có mục treo giờ.
+ * để không lộ link cá nhân có mã) = link của trường đã xác định (khóa, chưa có thì hồ sơ). Chưa biết trường: `link_hoc` rỗng, `cho_chon_truong` = true
+ * (n8n trả lời trung tâm sẽ gửi link khi xác định trường). `truong` = tên trường đó. Giờ học chỉ có khi chương trình có mục treo giờ.
  */
 export function treoGioTomTat(o: { tk: TkConfig; schools: School[]; khoaTruongId: number; data: unknown; lms: { password: string }; coCccd: boolean; online: { can: number; da: number } | null }) {
-  const k = truongCoLink(o.schools, o.khoaTruongId), truong = k ?? schoolOf(o.schools, o.data), tt = String((o.data as any)?.tkTreoGio?.trang_thai ?? '');
+  const k = truongCuaHocVien(o.schools, o.khoaTruongId, o.data), truong = k ?? schoolOf(o.schools, o.data), tt = String((o.data as any)?.tkTreoGio?.trang_thai ?? '');
   return {
-    ap_dung: !!o.online, truong: truong?.name ?? '', link_hoc: k?.link ?? '', cho_xep_khoa: !!o.online && !k, ten_dang_nhap_kieu: 'so_cccd' as const, co_cccd: o.coCccd,
+    ap_dung: !!o.online, truong: truong?.name ?? '', link_hoc: k?.link ?? '', cho_chon_truong: !!o.online && !k, ten_dang_nhap_kieu: 'so_cccd' as const, co_cccd: o.coCccd,
     mat_khau_mac_dinh: o.tk.matKhau || o.lms.password || '',
     trang_thai_tk: (['da_co', 'chua_co', 'da_cap'].includes(tt) ? tt : 'chua_tra_loi') as TkTrangThai,
     gio_da_hoc: o.online ? o.online.da : null, gio_can: o.online ? o.online.can : null,

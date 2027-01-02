@@ -17,7 +17,7 @@ const num = (n: number) => Math.round(n).toLocaleString('en-US');
  * - mọi link `localhost` → địa chỉ website công khai; số CCCD đủ 12 số → chỉ còn 4 số cuối;
  * - tin học phí: tính lại số nợ / số còn lại của đợt; hết nợ, hồ sơ "Mới tiếp nhận" hoặc chưa tới hạn đợt nào thì bỏ tin;
  * - tin lịch lý thuyết: lấy lại lịch từ hệ thống, chỉ liệt kê buổi CHƯA diễn ra, giờ đúng giờ buổi; không còn buổi nào thì bỏ tin.
- * - tin link học online gửi theo khóa: lấy lại link của trường hiện tại; học viên không còn ở khóa có trường thì bỏ tin; đang chờ cùng tin nhân viên bấm gửi thì giữ tin theo khóa.
+ * - tin link học online tự gửi: lấy lại link của trường hiện tại; không còn biết trường thì bỏ tin; đang chờ cùng tin nhân viên bấm gửi thì giữ tin tự gửi.
  * Hàm trả về danh sách tin còn hiệu lực (có thể rỗng: việc đó nên chuyển "Bỏ qua").
  */
 @Injectable()

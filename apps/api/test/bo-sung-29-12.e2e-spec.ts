@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
+import { hashTin } from '../src/common/link-khoa';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.config';
 import { hashPassword } from '../src/auth/auth.service';
@@ -228,6 +229,9 @@ describe('7. Che số CCCD trong ten_dang_nhap (công tắc)', () => {
   it('mặc định gửi đủ số; bật thì chỉ còn 4 số cuối', async () => {
     const lop = await prisma.class.create({ data: { name: 'Khóa có trường', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today()), capacity: 30, data: { khoa: { truongId: 1 } } } });
     const id = await mkHv('Tên Đăng Nhập', '0955220040', { classId: lop.id, cccd: '079300009999', curriculumSnapshot: { rows: [row('ly_thuyet_online', 120, 'gio')] } }); await xepLt(id, [-10, 4]);
+    const khoaTin = `lms-khoa-${id}-1-1`, luc = new Date(Date.now() - 8 * 86400e3);   // đã nhận link 8 ngày trước
+    await prisma.notification.create({ data: { recipientRole: 'hoc_vien', recipientId: id, notificationType: 'schedule', title: 'Học lý thuyết online 120 giờ', message: 'x', sourceKey: khoaTin, createdAt: luc } });
+    await prisma.n8nJob.create({ data: { jobCode: `thong_bao:${id.toString(36)}:1-${hashTin([khoaTin])}`, studentId: id, kind: 'thong_bao', channel: 'oa', ok: true, error: '', sentAt: luc } });
     const lay = async () => mine(await jobs(), id, 'hoi_tk_treo_gio')[0]?.du_lieu;
     await setRules({ loaiBat: { hoi_tk_treo_gio: true }, tkTreoGio: { enabled: true, link: 'https://treo-gio.example.vn' } });
     expect(await lay()).toMatchObject({ ten_dang_nhap: '079300009999', tai_khoan: 'số CCCD của bạn (…9999)' });

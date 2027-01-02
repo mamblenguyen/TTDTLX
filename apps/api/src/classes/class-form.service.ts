@@ -15,7 +15,7 @@ import { SettingsService } from '../common/settings.service';
 import { KhoaInfo, coMoc, khoaErrors, khoaKhac, khoaOf, normalizeKhoa } from '../common/khoa-info';
 import { HoSoKhop, gopNhan, khopDong, parseDanhSach } from '../common/khoa-import';
 import { emitKhaiGiang } from '../common/hook-bus';
-import { SCHOOLS_KEY, normalizeSchools, truongCoLink } from '../common/schools';
+import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
 import { normalizeN8nRules } from '../common/n8n-jobs';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { studentChanges } from '../common/student-rules';
@@ -48,13 +48,13 @@ export class ClassFormService {
     const page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const [total, rows] = await Promise.all([this.prisma.class.count({ where }), this.prisma.class.findMany({ where, orderBy: { id: 'desc' }, take: PER_PAGE, skip: (page - 1) * PER_PAGE, include: { teachers: { include: { staff: { select: { fullName: true } } } }, _count: { select: { students: true } } } })]);
     const out = [];
-    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
+    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), thieu = rows.length ? await this.linkKhoa.chuaTruong({ classIds: rows.filter((c) => (c.status || 'Đang mở') === 'Đang mở').map((c) => c.id) }) : [];
     const bmap = new Map((await this.branches.all()).map((b) => [b.id, b.name]));
     const defId = await this.branches.defaultId();
     for (const c of rows) {
       const names = (k: string) => c.teachers.filter((t) => t.kind === k).map((t) => t.staff.fullName);
       const extra = await this.defaultNames(c);
-      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', truong: schools.find((x) => x.id === khoaOf(dataOf(c)).truongId)?.name ?? '', thieuTruong: (c.status || 'Đang mở') === 'Đang mở' && !truongCoLink(schools, khoaOf(dataOf(c)).truongId), canEdit: isOffice(u) || (await this.teacherCanEdit(u, c.id)) });
+      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', truong: schools.find((x) => x.id === khoaOf(dataOf(c)).truongId)?.name ?? '', thieuTruong: thieu.filter((x) => x.classId === c.id).length, canEdit: isOffice(u) || (await this.teacherCanEdit(u, c.id)) });
     }
     return { isAdmin: isAdmin(u), canCreate: isOffice(u), total, page, perPage: PER_PAGE, search, rows: out };
   }
@@ -212,7 +212,7 @@ export class ClassFormService {
     return this.sauKhiLuu(res, gone);
   }
 
-  /** Sau khi lưu: báo người bị gỡ, gửi link học online cho học viên trong khóa có trường; thêm câu cho nhân viên biết việc gửi link. */
+  /** Sau khi lưu: báo người bị gỡ, gửi link học online cho học viên đã biết trường; thêm câu cho nhân viên biết việc gửi link. */
   private async sauKhiLuu<T extends { id: number; message: string }>(res: T, gone: { id: number; name: string }[]): Promise<T> {
     const link = await this.linkTail(res.id, gone.map((g) => g.id));
     await this.tellRemoved(res.id, gone);

@@ -42,10 +42,10 @@ function cleanLms(raw: any): LmsCfg {
 /** Khóa cài đặt lịch lý thuyết. */
 export const THEORY_KEY = 'theory_schedule';
 /** Các dòng thông tin học online 120 giờ đưa vào tin nhắn cho học viên (rỗng nếu chưa cấu hình link). */
-export function lmsLines(lms: LmsCfg | undefined, cccd?: string | null): string[] {
+export function lmsLines(lms: LmsCfg | undefined, cccd?: string | null, kemMatKhau = true): string[] {
   if (!lms?.url) return [];
   const acc = lms.account ? (cccd && /số\s*CCCD/i.test(lms.account) ? taiKhoanCccd(cccd) : lms.account) : '';
-  return ['Học online 120 giờ tại trung tâm:', `Link học: ${lms.url}`, ...(acc ? [`Tài khoản: ${acc}`] : []), ...(lms.password ? [`Mật khẩu mặc định: ${lms.password}`] : []), 'Học xong 120 giờ, bạn báo cho người sắp lịch để được ghi nhận hoàn thành.'];
+  return ['Học online 120 giờ tại trung tâm:', `Link học: ${lms.url}`, ...(acc ? [`Tài khoản: ${acc}`] : []), ...(!kemMatKhau ? ['Mật khẩu: trung tâm gửi riêng cho bạn'] : lms.password ? [`Mật khẩu mặc định: ${lms.password}`] : []), 'Học xong 120 giờ, bạn báo cho người sắp lịch để được ghi nhận hoàn thành.'];
 }
 /** Chuẩn hóa cấu hình đọc từ CSDL / form; giá trị sai quay về mặc định. */
 export function normalizeTheoryConfig(raw: unknown): TheoryConfig {

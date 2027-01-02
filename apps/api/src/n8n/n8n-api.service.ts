@@ -22,7 +22,7 @@ import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { lessonEndsOf, pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
 import { LinkKhoaService } from '../common/link-khoa.service';
-import { truongCoLink } from '../common/schools';
+import { duLieuLink, maThongBao, nhomCua, tinCuaNhom } from '../common/link-khoa';
 import { BO_QUA_CAN_NGUOI, boQuaText, denLucHoiTreoGio, BO_QUA_LY_DO, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
 import { N8nKhoaService } from './n8n-khoa.service';
 import { khoaOf } from '../common/khoa-info';
@@ -30,7 +30,7 @@ import { TinLamMoiService } from '../common/tin-lam-moi.service';
 import { eventOf, kindOfText } from '../common/zalo-queue';
 import { isoDow } from '../common/week-booking';
 import { inviteStreak } from '../common/week-streak';
-import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, mocHoiTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
+import { SAN_THO_DD_JOB, TK_DEFAULT, normalizeTuHuyDoi, KENH_GUI_VALUES, normalizeKenhGui, normalizeGiaZbsLoai, NOTICE_JOB_KINDS, N8N_RULES, NOTICE_SKIP_TYPES, BUOI_CODE_RE, buoiCode, buoiLoai, buoiText, JOB_KINDS, JobHistory, N8nRules, due, daysBetween, STUDENT_JOB_KINDS, StudentFacts, StudentJobKind, normalizeN8nRules, pickStudentJob, TK_JOB, TkConfig, TkFacts, dueTk, normalizeTkConfig, tkIds, tkLinkOk, tkActiveLink, tkOtherLink, PROGRESS_STAFF_JOB } from '../common/n8n-jobs';
 import { SettingsService } from '../common/settings.service';
 import { NotifyService } from '../common/notify.service';
 import { AttendanceService } from '../sessions/attendance.service';
@@ -43,7 +43,6 @@ import { staffZaloAll, staffZaloOne } from '../common/progress-alert';
 import { TestEnvService } from '../common/test-env.service';
 import { testAllowsGroupText, testAllowsHv } from '../common/test-env';
 import { gioVN, zaloBaoQuanTam } from '../common/zalo-quan-tam';
-import { createHash } from 'crypto';
 import { JobsService } from '../jobs/jobs.service';
 import { DEFAULT_THEORY } from '../common/theory';
 import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
@@ -334,8 +333,8 @@ export class N8nApiService {
     // Hồ sơ chưa vào học: chỉ xét mời lý thuyết (T1)
     const students = await this.prisma.student.findMany({ where: { status: { in: [...ACTIVE_FOR_TRAINING, ...PRE_STUDY] }, ...(tuy.chi ? { id: { in: tuy.chi } } : {}) }, select: { status: true, id: true, createdAt: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, classJoinedAt: true, data: true } });
     const ids = students.map((s) => s.id), lt = await this.theory.lichTom(ids), duoc = await this.testEnv.duocGui(ids, preview);   // duoc: không hạng A, A1; đúng hồ sơ thử / ngày nhập hồ sơ
-    // Trước khi lấy tin chờ: học viên trong khóa có trường mà chưa có tin link học online (đổi trạng thái, chuyển lớp ngoài trang Lớp học…) thì tạo tin; chỉ làm khi n8n lấy việc thật.
-    if (ghi && ngay === today) await this.linkKhoa.doiChieu(students.filter((s) => s.classId && duoc.has(s.id)).map((s) => s.id));
+    // Trước khi lấy tin chờ: học viên đã biết trường (khóa hoặc hồ sơ) mà chưa có tin link học online thì tạo tin; chỉ làm khi n8n lấy việc thật.
+    if (ghi && ngay === today) await this.linkKhoa.doiChieu(students.filter((s) => duoc.has(s.id)).map((s) => s.id));
     // n8n đã báo "bỏ qua" (trong boQuaNgay ngày): loại việc đó của học viên được bỏ qua để việc xếp kế tiếp được chọn (không chặn các tin khác).
     const skipMap = new Map<number, Set<string>>();
     for (const j of ids.length ? await this.prisma.n8nJob.findMany({ where: { channel: 'bo_qua', ok: false, studentId: { in: ids }, sentAt: { gte: new Date(Date.now() - rules.boQuaNgay * 86400e3) } }, select: { studentId: true, kind: true } }) : []) skipMap.set(j.studentId, new Set([...(skipMap.get(j.studentId) ?? []), j.kind]));
@@ -352,10 +351,11 @@ export class N8nApiService {
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
     // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link (link chung, hoặc link của trường đào tạo); lượt đã gửi thành công của từng học viên để tính chu kỳ.
-    // Chỉ hỏi học viên đã xếp vào khóa có trường (đã được gửi link); link trong tin là link của trường đó.
+    // Chỉ hỏi học viên ĐÃ NHẬN tin gửi link, tính từ ngày nhận; link trong tin là link của trường đang học.
     const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const tkOn = tk.enabled && bat('hoi_tk_treo_gio') && (!!tkActiveLink(tk) || schools.some((x) => !!x.link));
     const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
+    const nhanLink = tkOn ? await this.linkKhoa.ngayNhan(students.filter((s) => duoc.has(s.id)).map((s) => ({ id: s.id, khoaTruongId: classKhoa.get(s.classId ?? 0)?.truongId ?? 0, data: s.data }))) : new Map<number, Date>();
     const payBy = new Map(pay.map((p) => [p.studentId, p]));
     const zaloBy = new Map<number, string>(); for (const z of zalo) if (!zaloBy.has(z.studentId)) zaloBy.set(z.studentId, z.userId);
     const hist = new Map<number, JobHistory>();
@@ -406,9 +406,9 @@ export class N8nApiService {
       if (het || (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh'))) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; if (facts.saHinh.open) { tuanSh = await this.weekGate(st.id, 'sa_hinh', ngay, rules.maxReminders); if (!tuanSh.ok) facts.saHinh = { ...facts.saHinh, open: false }; if (tuanSh.tuan) facts.moiTuan = { ...facts.moiTuan, moi_sa_hinh: true }; } } catch { /* chưa cấu hình website */ } }
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
-      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: mocHoiTk(facts, classKhoa.get(st.classId ?? 0)?.ltOnline ?? '', dbToDate(st.classJoinedAt) || ''), treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
+      const tkFacts = (done: boolean | null): TkFacts => ({ nhanLink: nhanLink.has(st.id) ? this.vnDate(nhanLink.get(st.id)!) : null, treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
       const tkLink = tkLinkData(tk, schools, classKhoa.get(st.classId ?? 0)?.truongId ?? 0, d);
-      const tkIn = tkOn && !!truongCoLink(schools, classKhoa.get(st.classId ?? 0)?.truongId ?? 0) && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
+      const tkIn = tkOn && nhanLink.has(st.id) && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
       let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: TuanGate | null = null, tuanSt: TuanGate | null = null;
@@ -626,11 +626,11 @@ export class N8nApiService {
     const since = Math.max(Date.now() - maxAgeHours * 3600e3, from);
     return (Array.isArray(raw) ? (raw as QueueItem[]) : []).filter((x) => x && !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
   }
-  private noticeHash(items: QueueItem[]) { return createHash('md5').update(items.map((x) => x.key).join('|')).digest('hex').slice(0, 8); }
   private async noticeJobs(byStudent: Map<number, any>, zaloBy: Map<number, string>, hangOf: (s: any) => string, maxAge: number, from = 0, xacNhanOn = false, ghi = false): Promise<any[]> {
     const tasks = await this.prisma.zaloTask.findMany({ where: { status: 'pending', studentId: { in: [...byStudent.keys()] }, updatedAt: { gte: new Date(Date.now() - maxAge * 3600e3) } }, orderBy: { id: 'asc' } });
     if (!tasks.length) return [];
     const center = String(((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings', {})) ?? {}).contact_center_name ?? '').trim();
+    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), moc = Math.max(Date.now() - maxAge * 3600e3, from);
     const out: any[] = [], studentIds = [...new Set(tasks.map((t) => t.studentId))], existing = await this.xacNhan.existingKeysOf(studentIds), confirmed = xacNhanOn ? await this.xacNhan.keysOf(studentIds) : new Map<number, Set<string>>();
     for (const t of tasks) {
       const cur = await this.tinMoi.lamMoi(t.studentId, (t.items as unknown as QueueItem[]) ?? []);   // link, CCCD, số nợ, lịch lấy lại lúc gửi
@@ -639,10 +639,14 @@ export class N8nApiService {
       // Tin xác nhận đã gửi ngay cho buổi đó thì không đưa lại tin lịch của buổi đó vào thong_bao
       const items = live.filter((x) => { const ev = x.type === 'schedule' ? eventOf(`${x.title} ${x.message}`) : null; return !(ev && ev.start && confirmed.get(t.studentId)?.has(`${ev.date} ${ev.start}`)); });   // nội dung gửi bỏ tin lỗi thời
       if (!items.length || !st) continue;
-      const code = `thong_bao:${hvIdOf(st.id)}:${t.id}-${this.noticeHash(this.noticeItems(t.items, maxAge, from))}`;   // mã theo tin GỐC đang lưu, cùng cách tính với closeNotice
-      if (await this.prisma.n8nJob.findFirst({ where: { jobCode: code, ok: true }, select: { id: true } })) continue;
-      out.push({ ma_viec: code, loai: 'thong_bao', doi_tuong: 'hoc_vien', hv_id: hvIdOf(st.id), ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: 1,
-        du_lieu: { tin_nhan: composeZaloText(st.fullName, items, center), cac_tin: items.map((x) => ({ loai: x.type, tieu_de: x.title, noi_dung: x.message, luc: x.at, ma_buoi: this.maBuoiOf(hvIdOf(st.id), x) })) } });
+      // Tin gửi link học online đi thành một việc riêng (có loai_tin), các tin còn lại gộp một việc
+      for (const nhom of ['link', 'khac'] as const) {
+        const gui = items.filter((x) => nhomCua(x) === nhom); if (!gui.length) continue;
+        const code = maThongBao(hvIdOf(st.id), t.id, tinCuaNhom(t.items, nhom, moc));   // mã theo tin GỐC đang lưu, cùng cách tính với closeNotice
+        if (await this.prisma.n8nJob.findFirst({ where: { jobCode: code, ok: true }, select: { id: true } })) continue;
+        out.push({ ma_viec: code, loai: 'thong_bao', doi_tuong: 'hoc_vien', hv_id: hvIdOf(st.id), ho_ten: st.fullName, sdt: st.phone ?? '', zalo_id: zaloBy.get(st.id) ?? '', hang: hangOf(st), lan: 1,
+          du_lieu: { ...(nhom === 'link' ? duLieuLink(gui[0].message, schools, gui[0].key) : {}), tin_nhan: composeZaloText(st.fullName, gui, center), cac_tin: gui.map((x) => ({ loai: x.type, tieu_de: x.title, noi_dung: x.message, luc: x.at, ma_buoi: this.maBuoiOf(hvIdOf(st.id), x) })) } });
+      }
     }
     return out;
   }
@@ -672,9 +676,10 @@ export class N8nApiService {
     }
     const m = /^thong_bao:[0-9a-z]{1,10}:(\d+)-([0-9a-f]{8})$/.exec(code); if (!m) return;
     const task = await this.prisma.zaloTask.findFirst({ where: { id: Number(m[1]), studentId, status: 'pending' } });
-    if (!task || this.noticeHash(this.noticeItems(task.items, maxAge)) !== m[2]) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
-    // Tin n8n không gửi được và tin nhắc của buổi chưa diễn ra KHÔNG nằm trong tin vừa gửi: giữ lại cho nhân viên / lượt nhắc 19h
-    const con = ((Array.isArray(task.items) ? task.items : []) as unknown as QueueItem[]).filter((x) => NOTICE_SKIP_TYPES.includes(x.type) && !itemPast(x, nowVN()) && (x.type !== 'reminder' || eventOfAny(`${x.title} ${x.message}`)));
+    const hv = hvIdOf(studentId), nhom = task ? (['link', 'khac'] as const).find((n) => { const ds = tinCuaNhom(task.items, n, Date.now() - maxAge * 3600e3); return ds.length > 0 && maThongBao(hv, task.id, ds) === code; }) : undefined;
+    if (!task || !nhom) return;   // có tin mới gộp vào sau lúc n8n lấy việc: giữ lại để gửi lượt sau
+    // Giữ lại tin KHÔNG nằm trong việc vừa gửi: tin n8n không gửi được, tin nhắc của buổi chưa diễn ra, tin link (khi việc vừa gửi là các tin khác) và ngược lại
+    const con = ((Array.isArray(task.items) ? task.items : []) as unknown as QueueItem[]).filter((x) => NOTICE_SKIP_TYPES.includes(x.type) ? !itemPast(x, nowVN()) && (x.type !== 'reminder' || eventOfAny(`${x.title} ${x.message}`)) : nhomCua(x) !== nhom && !itemPast(x, nowVN()));
     if (con.length) await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { items: con as any } });
     else await this.prisma.zaloTask.updateMany({ where: { id: task.id, status: 'pending' }, data: { status: 'done', doneBy: 0, doneAt: new Date(), note: `n8n đã báo khách qua Zalo${kenh ? ' (' + kenh.toUpperCase() + ')' : ''}` } });
     await this.audit.log(SYSTEM, 'update', 'bao-zalo', task.id, 'n8n đã báo khách qua Zalo').catch(() => undefined);
@@ -838,6 +843,7 @@ export class N8nApiService {
 export function kenhOf(v: { loai: string; du_lieu?: any }, rules: { kenhGui: Record<string, string> }): string {
   if (v.loai === 'thong_bao') {
     const tin: { tieu_de?: string }[] = Array.isArray(v.du_lieu?.cac_tin) ? v.du_lieu.cac_tin : [];
+    if (v.du_lieu?.loai_tin) return rules.kenhGui[v.du_lieu.loai_tin] ?? '';   // tin gửi link học online có kênh riêng
     return rules.kenhGui[tin.length > 0 && tin.every((x) => x.tieu_de === PROGRESS_ALERT_TITLE) ? 'thong_bao_tien_do' : 'thong_bao_khac'] ?? '';
   }
   return rules.kenhGui[v.loai] ?? '';

@@ -58,7 +58,7 @@ export default async function TheoryConfigPage() {
             <p className="m-0 text-[13px] text-slate-500">Áp dụng cho hạng: {g.licenses.join(', ')}.{teacher ? '' : <strong> Chưa có giáo viên lý thuyết đang làm việc — các buổi sẽ chưa gán giáo viên.</strong>}</p>
           </Card>
           <Card className="mb-4"><h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học online 120 giờ tại trung tâm</h2>
-            <p className="mb-3 mt-0 text-[13px] text-slate-500">Tài khoản và mật khẩu này được gửi cùng link của trường khi học viên được xếp vào khóa có chọn trường, và khi bấm "Gửi link học và tài khoản" ở Tiến độ học. Tin lịch lý thuyết không kèm link này. Tài khoản ghi "số CCCD" thì tin ghi &quot;số CCCD của bạn&quot; kèm 4 số cuối, không ghi đủ số.</p>
+            <p className="mb-3 mt-0 text-[13px] text-slate-500">Tài khoản và mật khẩu này nằm trong tin gửi link học online (tự gửi khi đã biết trường của học viên, hoặc khi bấm "Gửi link học và tài khoản" ở Tiến độ học). Mật khẩu chỉ gửi kèm khi bật &quot;Gửi kèm mật khẩu&quot; ở Cài đặt → Xếp lịch và tích hợp. Tin lịch lý thuyết không kèm link này. Tài khoản ghi "số CCCD" thì tin ghi &quot;số CCCD của bạn&quot; kèm 4 số cuối, không ghi đủ số.</p>
             <div className="grid gap-x-4 sm:grid-cols-3">
               <BizField name="lms_url" f={{ label: 'Link học online (học viên chưa chọn trường)', value: g.lms?.url ?? '' }} />
               <BizField name="lms_account" f={{ label: 'Tài khoản đăng nhập', value: g.lms?.account ?? '' }} />

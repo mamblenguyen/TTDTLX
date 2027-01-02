@@ -7,6 +7,7 @@ export interface StudentItem {
   tuitionTotal?: number; paid?: number;
   /** Chỉ người quản lý: học viên đủ điều kiện dự thi chưa (chỉ để xem). null = không áp dụng (trạng thái khác). */
   zaloOa?: ZaloOa;
+  /** Chưa biết trường (khóa và hồ sơ đều chưa chọn) nên chưa được gửi link học online. */ thieuTruong?: boolean;
   exam?: { ready: boolean; missing: number } | null;
 }
 export interface StudentList { total: number; items: StudentItem[] }

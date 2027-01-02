@@ -22,7 +22,7 @@ export function ClassTable({ rows, isAdmin }: { rows: ClassRow[]; isAdmin: boole
   if (!rows.length) return <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500">Chưa có lớp học nào.</p>;
   const act = (k: ClassRow) => k.canEdit ? <div className="flex gap-1.5"><LinkButton href={adminUrl('lop-hoc', { action: 'sua', id: k.id })}>Sửa</LinkButton>{isAdmin ? <DeleteButton row={k} /> : null}</div> : null;
   const tag = (k: ClassRow) => <Tag tone={k.status === 'Đang mở' ? 'info' : 'neutral'}>{k.status}</Tag>;
-  const truong = (k: ClassRow) => k.thieuTruong ? <small className="block font-semibold text-amber-700">{k.truong ? `${k.truong}: chưa có link học online` : 'Chưa chọn trường: chưa gửi link học online'}</small> : k.truong ? <small className="block font-normal text-slate-500">{k.truong}</small> : null;
+  const truong = (k: ClassRow) => <>{k.truong ? <small className="block font-normal text-slate-500">{k.truong}</small> : null}{k.thieuTruong ? <small className="block font-semibold text-amber-700">{k.thieuTruong} học viên chưa có trường, chưa gửi link học online</small> : null}</>;
   return (
     <>
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
