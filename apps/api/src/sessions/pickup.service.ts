@@ -7,6 +7,7 @@
  * Mọi thay đổi lịch (từ bất kỳ đâu) → refresh(): so ảnh chụp chuyến lúc ghép, gỡ ghép + báo đúng khi buổi DAT / buổi học bị hủy, dời; báo sửa khi đổi thầy, xe, giờ đón.
  */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, OnApplicationBootstrap, OnApplicationShutdown, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotifyService } from '../common/notify.service';
@@ -61,7 +62,7 @@ export const newEvalCache = (): EvalCache => ({ dats: new Map(), day: new Map(),
 export interface ReqLike { id: number; studentId: number; province: string; kind: PickupKind; chieu: PickupChieu; learnDate: string; learnStart: string | null; learnEnd: string | null; veHomSau?: boolean }
 export interface Candidate {
   sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number;
-  pickupAt: string; arriveAt: string; dropAt: string; learnAt: string; learnEnd: string; oneWay: number; teacherName: string; plate: string; students: string[]; pickups: number;
+  pickupAt: string; arriveAt: string; dropAt: string; learnAt: string; learnEnd: string; oneWay: number; teacherName: string; plate: string; /** Biển số kèm tên thường gọi, chỉ cho màn hình nhân viên. */ xe: string; students: string[]; pickups: number;
   sameProvince: boolean; noVehicle: boolean; mode: 'a' | 'b' | null; destination: string; night: boolean; nightFit: boolean; kmShort: boolean; ok: boolean; reasons: string[]; warnings: string[]; /** Thầy hoặc xe có lịch khác trên Google Sheet trong khung đã kéo dài. */ sheetBan: boolean;
 }
 
@@ -231,7 +232,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
     const now = nowVN();
     const rows = await db.session.findMany({
       where: { date: { gte: dateToDb(from), lte: dateToDb(to) }, type: 'Thực hành', category: DAT, teacherId: { not: null }, ...(withNoVehicle ? {} : { vehicleId: { not: null } }), attendance: { none: {} } },
-      include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { where: { kind: 'participant' }, include: { student: { select: { fullName: true } } } }, student: { select: { fullName: true } }, pickups: { include: { student: { select: { province: true } } }, orderBy: { id: 'asc' } } },
+      include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, participants: { where: { kind: 'participant' }, include: { student: { select: { fullName: true } } } }, student: { select: { fullName: true } }, pickups: { include: { student: { select: { province: true } } }, orderBy: { id: 'asc' } } },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
     });
     return rows.filter((r: any) => dbToDate(r.date) > now.date || toMinutes(r.startTime) > now.minutes);
@@ -262,7 +263,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
     const ids = rows.map((r) => r.id as number), me = isStudent(u) ? u.entityId : 0;
     if (!ids.length) return out;
     const kindOf = new Map<number, PickupKind | null>(rows.map((r) => [r.id, r.type === 'Thực hành' || r.type === 'Mô phỏng' ? pickupKindOfSession({ type: r.type, category: r.category }) : null]));
-    const reqs = await this.prisma.pickupRequest.findMany({ where: { OR: [{ datSessionId: { in: ids } }, { sourceId: { in: ids }, kind: { in: ['san_tho', 'cam_ung'] } }] }, include: { student: { select: { fullName: true, phone: true, address: true, province: true } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, pickups: { include: { student: { select: { province: true } } } } } } } });
+    const reqs = await this.prisma.pickupRequest.findMany({ where: { OR: [{ datSessionId: { in: ids } }, { sourceId: { in: ids }, kind: { in: ['san_tho', 'cam_ung'] } }] }, include: { student: { select: { fullName: true, phone: true, address: true, province: true } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, pickups: { include: { student: { select: { province: true } } } } } } } });
     const timeOf = new Map<number, ReturnType<ReturnType<typeof legTimes>['get']>>();
     for (const r of reqs) if (r.datSession && !timeOf.has(r.id)) { const t = legTimes(r.datSession); for (const [k, v] of t) timeOf.set(k, v); }
     const srcIds = [...new Set(reqs.filter((r) => r.kind === 'san_tho' || r.kind === 'cam_ung').map((r) => r.sourceId))];
@@ -274,7 +275,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
       if (chieu === 've' && !ds && !(r.datSessionId && ids.includes(r.datSessionId))) { if (ids.includes(r.sourceId)) have.add(r.sourceId + ':' + r.studentId); continue; }   // chặng về chưa ghép: không hiện thêm dòng trên lịch
       const item = { id: r.id, studentId: r.studentId, name: r.student.fullName, phone: r.student.phone ?? '', address: r.address ?? r.student.address ?? '', kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, chieu, extra: r.extraMinutes, date: dbToDate(r.date), planned: !!ds, tuLo: !!meta.tuLo,
         ...(t ? { arriveAt: t.gioVe, pickupAt: t.gioDon, dropAt: t.gioTra, learnAt: ds && dbToDate(ds.date) === dbToDate(r.date) && chieu === 'di' ? learnOf.get(r.sourceId) ?? '' : '' } : { arriveAt: '', pickupAt: '', dropAt: '', learnAt: learnOf.get(r.sourceId) ?? '' }),
-        dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: ds.vehicle?.plateNumber ?? '' } : null };
+        dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: isStudent(u) ? ds.vehicle?.plateNumber ?? '' : xeLabel(ds.vehicle) } : null };
       if (r.datSessionId && ids.includes(r.datSessionId) && !me) slot(r.datSessionId).pickups.push(item);
       if (ids.includes(r.sourceId) && (r.kind === 'san_tho' || r.kind === 'cam_ung')) { slot(r.sourceId).source.push(item); have.add(r.sourceId + ':' + r.studentId); }
     }
@@ -297,7 +298,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
     const rows = await this.prisma.pickupRequest.findMany({
       where: { date: { gte: dateToDb(today) }, ...(q.mine === '1' ? { student: { ownerId: u.entityId } } : {}) },
       orderBy: [{ date: 'asc' }, { sourceId: 'asc' }, { chieu: 'asc' }, { id: 'asc' }],
-      include: { student: { select: { fullName: true, phone: true, address: true, province: true, class: { select: { name: true } } } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { where: { kind: 'participant' }, select: { studentId: true } } } } },
+      include: { student: { select: { fullName: true, phone: true, address: true, province: true, class: { select: { name: true } } } }, datSession: { include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, participants: { where: { kind: 'participant' }, select: { studentId: true } } } } },
     });
     // Mỗi chặng chờ ghép: đề xuất buổi DAT tốt nhất (bước a trước b), số buổi DAT có xe và thiếu xe.
     const propose = new Map<number, { best: Candidate | null; withVehicle: number; noVehicle: number }>();
@@ -322,8 +323,8 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         id: r.id, studentId: r.studentId, name: r.student.fullName, phone: r.student.phone ?? '', province: r.student.province ?? '', className: r.student.class?.name ?? '', chieu, code: pickupCode(r.id),
         address: r.address ?? r.student.address ?? '', kind: r.kind, kindLabel: PICKUP_KIND_LABEL[r.kind as PickupKind] ?? r.kind, label: r.label, date, daysLeft: Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000),
         planned, extraMinutes: r.extraMinutes, noDat: !planned && !meta.tuLo && !b, noVehicleDat: planned ? 0 : p?.noVehicle ?? 0,
-        proposal: b ? { sessionId: b.sessionId, date: b.date, sameDay: b.sameDay, daysBefore: b.daysBefore, start: b.start, end: b.end, newEnd: b.newEnd, extra: b.extra, pickupAt: b.pickupAt, arriveAt: b.arriveAt, dropAt: b.dropAt, learnAt: b.learnAt, teacherName: b.teacherName, plate: b.plate, students: b.students, mode: b.mode, destination: b.destination, night: b.night, kmShort: b.kmShort } : null,
-        dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: ds.vehicle?.plateNumber ?? '', destination: ds.destination ?? '' } : null,
+        proposal: b ? { sessionId: b.sessionId, date: b.date, sameDay: b.sameDay, daysBefore: b.daysBefore, start: b.start, end: b.end, newEnd: b.newEnd, extra: b.extra, pickupAt: b.pickupAt, arriveAt: b.arriveAt, dropAt: b.dropAt, learnAt: b.learnAt, teacherName: b.teacherName, plate: b.xe, students: b.students, mode: b.mode, destination: b.destination, night: b.night, kmShort: b.kmShort } : null,
+        dat: ds ? { sessionId: ds.id, date: dbToDate(ds.date), start: ds.startTime, end: ds.endTime, teacherName: ds.teacher?.fullName ?? '', plate: xeLabel(ds.vehicle), destination: ds.destination ?? '' } : null,
         broken: planned && !!ds && chieu === 'di' && dbToDate(ds.date) > date,   // buổi DAT bị dời sang SAU ngày học của học viên → cần xếp lại
         teacherOff, invalidOwn, tuLo: !!meta.tuLo, veHomSau: !!meta.veHomSau, daNhan: meta.daNhan ?? '', xinDoi: meta.xinDoi ?? null, canGhepLai: meta.canGhepLai ?? '', hoiVeSau: meta.hoiVeSauAt ?? '', hocHomSau,
       });
@@ -422,7 +423,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
       items.push({
         sessionId: d.id, date: dDate, sameDay, daysBefore: Math.round((Date.parse(r.learnDate) - Date.parse(dDate)) / 86_400_000), start: d.startTime, end: d.endTime, newEnd: newEnd ?? '', extra,
         pickupAt: sim?.gioDon ?? '', arriveAt: sim?.gioVe ?? '', dropAt: sim?.gioTra ?? '', learnAt: sameDay && r.chieu === 'di' ? r.learnStart ?? '' : '', learnEnd: r.learnEnd ?? '', oneWay: oneWayMinutes(r.province),
-        teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '', students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))] as string[], pickups: others.length,
+        teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '', xe: xeLabel(d.vehicle), students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))] as string[], pickups: others.length,
         sameProvince: others.some((x) => sameProvince(x.student?.province, r.province)), noVehicle, mode, destination: String(d.destination ?? '').trim(), night, nightFit: night && nightFit, kmShort: mode === 'b' && kmShort && drivers.length > 0,
         ok: uniq.length === 0, reasons: uniq, warnings, sheetBan,
       });
