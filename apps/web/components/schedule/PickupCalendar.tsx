@@ -6,7 +6,7 @@ import { wdOf } from '@/lib/schedule';
 
 export interface PickupCand {
   sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number; pickupAt: string; arriveAt: string; learnAt: string;
-  teacherName: string; plate: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[]; noVehicle?: boolean;
+  teacherName: string; plate: string; xe?: string; students: string[]; pickups: number; sameProvince: boolean; ok: boolean; reasons: string[]; noVehicle?: boolean;
   /** a = buổi đã đúng tuyến tỉnh; b = tuyến mở (ghép thì đặt tuyến); null = tuyến tỉnh khác. */ mode?: 'a' | 'b' | null; destination?: string; dropAt?: string; night?: boolean; nightFit?: boolean; kmShort?: boolean; warnings?: string[];
 }
 
@@ -76,7 +76,7 @@ export function PickupCalendar({ items, from, learnDate, learnLabel, disabled, c
           <strong className="block text-[14px] text-slate-900">{wdOf(cur.date)} {dmy(cur.date)} · DAT {cur.start}–{cur.end}</strong>
           <span className="block">{chieu === 've' ? 'Chở về sau buổi học' : cur.sameDay ? 'Cùng ngày học' : <strong className="text-amber-800">Đón trước {cur.daysBefore} ngày (học viên lên trung tâm trước ngày học)</strong>}</span>
           <span className="block">Tuyến: {cur.mode === 'a' ? <strong>{cur.destination || province} (đúng tỉnh)</strong> : cur.mode === 'b' ? <strong className="text-sky-800">chưa chốt – ghép sẽ đặt tuyến {province}, báo thầy và học viên DAT (giờ học của họ không đổi)</strong> : <strong className="text-amber-800">{cur.destination} (tỉnh khác)</strong>}</span>
-          <span className="block">Giáo viên: <strong>{cur.teacherName}</strong> · Xe: {cur.plate || '—'}</span>
+          <span className="block">Giáo viên: <strong>{cur.teacherName}</strong> · Xe: {cur.xe || cur.plate || '—'}</span>
           <span className="block">Học viên DAT: {cur.students.join(', ') || '—'}</span>
           <span className="block">Thời gian rước: <strong>{cur.extra} phút</strong> → kết thúc {cur.newEnd || '—'}</span>
           <span className="block">{chieu === 've' ? <>Chở về: xuất phát ở trung tâm khoảng {cur.pickupAt || '—'}, tới nơi khoảng {cur.dropAt || '—'}</> : <>Đón học viên khoảng {cur.pickupAt || '—'}, về trung tâm {cur.arriveAt || '—'}{cur.learnAt ? `, học ${cur.learnAt}` : ''}</>}</span>

@@ -1,6 +1,7 @@
 /** Tài sản / công nợ, báo cáo quản trị, đơn thuê xe, đối soát tiền dạy, hồ sơ giáo viên (port của business-finance.php, business-reporting.php, business-resources.php). */
 import { BranchService } from '../common/branch.service';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -34,9 +35,9 @@ export class AccountingService {
   /* ---------------- tài sản / công nợ ---------------- */
   async assets(u: AuthUser) {
     this.module(u, 'tai-san-cong-no');
-    const [obs, assets, classes, vehicles] = await Promise.all([this.prisma.obligation.findMany({ orderBy: [{ dueDate: 'asc' }, { id: 'desc' }], take: 200 }), this.prisma.asset.findMany({ orderBy: { id: 'desc' } }), this.prisma.class.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true } })]);
-    const vn = new Map(vehicles.map((v) => [v.id, v.plateNumber]));
-    return { token: await this.token(u), today: nowVN().date, classes: classes.map((c) => ({ id: c.id, name: c.name })), vehicles: vehicles.map((v) => ({ id: v.id, name: v.plateNumber })),
+    const [obs, assets, classes, vehicles] = await Promise.all([this.prisma.obligation.findMany({ orderBy: [{ dueDate: 'asc' }, { id: 'desc' }], take: 200 }), this.prisma.asset.findMany({ orderBy: { id: 'desc' } }), this.prisma.class.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true, name: true } })]);
+    const vn = new Map(vehicles.map((v) => [v.id, xeLabel(v)]));
+    return { token: await this.token(u), today: nowVN().date, classes: classes.map((c) => ({ id: c.id, name: c.name })), vehicles: vehicles.map((v) => ({ id: v.id, name: xeLabel(v) })),
       obligations: obs.map((r) => [r.id, r.direction === 'expense' ? 'Phải trả' : 'Phải thu', r.counterparty, r.description, dbToDate(r.dueDate), Math.round(Number(r.amount) - Number(r.settledAmount)).toLocaleString('en-US'), r.status]),
       assets: assets.map((r) => [r.id, vn.get(r.vehicleId) ?? '', Math.round(Number(r.cost)).toLocaleString('en-US'), r.usefulMonths, dbToDate(r.startDate), dbToDate(r.endDate) || '—']) };
   }

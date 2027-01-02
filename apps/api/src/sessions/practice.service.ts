@@ -1,6 +1,7 @@
 /** Xếp thực hành sau lý thuyết: danh sách "chờ xếp thực hành", gợi ý giờ rảnh (thầy + xe), xếp buổi, nhắc học viên phần còn thiếu. */
 import { NEED_REPLAN_WARNING, isStaleProposal, withoutReplanWarning } from '../common/proposal-stale';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { sheetBusySlots } from '../common/sheet-busy'; import { freshGoc, gocRows } from '../common/sheet-goc';
 import { eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { PrismaService } from '../prisma/prisma.service';
@@ -69,7 +70,7 @@ export class PracticeService {
     const category = isGroupCategory(q?.category) ? String(q.category) : 'thi_thu', today = nowVN().date;
     const rows = await this.sessions.sanThoGroups(this.prisma, { from: today, to: addDays(today, 90) }, category);
     const names = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set<number>(rows.flatMap((g: any) => g.members))] } }, select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
-    return { category, items: rows.map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId ?? 0, teacherName: g.teacher?.fullName ?? '', plate: g.vehicle?.plateNumber ?? '', location: g.location ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? `#${id}` })) })) };
+    return { category, items: rows.map((g: any) => ({ id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId ?? 0, teacherName: g.teacher?.fullName ?? '', plate: xeLabel(g.vehicle), location: g.location ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? `#${id}` })) })) };
   }
   /** Mở một buổi nhóm (thi thử) riêng, chưa cần học viên: chọn ngày, giờ, giáo viên, xe (tùy chọn), địa điểm. */
   async groupCreate(u: AuthUser, b: Record<string, any>) {
@@ -111,7 +112,7 @@ export class PracticeService {
     const cfg = await this.config(), today = nowVN().date;
     const rows = (await this.sessions.sanThoGroups(this.prisma, { from: today, to: addDays(today, 60) })).filter((g: any) => g.teacherId && g.vehicleId);
     const names = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set<number>(rows.flatMap((g: any) => g.members))] } }, select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
-    return { max: cfg.sanThoMax, items: rows.map((g: any) => ({ id: g.id, teacherId: g.teacherId, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherName: g.teacher?.fullName ?? '', plate: g.vehicle?.plateNumber ?? '', members: g.members.map((id: number) => ({ id, name: names.get(id) ?? '#' + id })), seatsLeft: Math.max(0, cfg.sanThoMax - g.members.length) })) };
+    return { max: cfg.sanThoMax, items: rows.map((g: any) => ({ id: g.id, teacherId: g.teacherId, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherName: g.teacher?.fullName ?? '', plate: xeLabel(g.vehicle), members: g.members.map((id: number) => ({ id, name: names.get(id) ?? '#' + id })), seatsLeft: Math.max(0, cfg.sanThoMax - g.members.length) })) };
   }
   /** Lịch bận của một thầy trong khoảng ngày (buổi đã xếp, lịch nghỉ, khung nhận dạy đã khai báo) để chọn ngày khác trong cửa sổ lịch. */
   async teacherBusy(u: AuthUser, q: Record<string, any>) {
@@ -145,11 +146,11 @@ export class PracticeService {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
     const cats = String(catsIn ?? '').split(',').filter((c) => (PLAN_ORDER as string[]).includes(c)), today = nowVN().date;
     const rows = await this.prisma.session.findMany({ where: { type: 'Thực hành', category: { in: cats.length ? cats : ['sa_hinh', 'duong_truong'] }, date: { gte: dateToDb(today), lte: dateToDb(addDays(today, 90)) }, attendance: { none: {} } },
-      orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 300, include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { name: true } } } });
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 300, include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, class: { select: { name: true } } } });
     const ids = [...new Set<number>(rows.flatMap((r: any) => [...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)]))];
     const names = new Map((await this.prisma.student.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName]));
     return { items: rows.map((r: any) => { const mem = [...new Set<number>([...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])];
-      return { id: r.id, category: r.category, label: SESSION_CATEGORIES[r.category]?.[0] ?? r.category, teacherId: r.teacherId, date: dbToDate(r.date), start: r.startTime, end: r.endTime, teacherName: r.teacher?.fullName ?? '', plate: r.vehicle?.plateNumber ?? '', members: mem.map((id) => ({ id, name: names.get(id) ?? '#' + id })), className: r.class?.name ?? '' }; }) };
+      return { id: r.id, category: r.category, label: SESSION_CATEGORIES[r.category]?.[0] ?? r.category, teacherId: r.teacherId, date: dbToDate(r.date), start: r.startTime, end: r.endTime, teacherName: r.teacher?.fullName ?? '', plate: xeLabel(r.vehicle), members: mem.map((id) => ({ id, name: names.get(id) ?? '#' + id })), className: r.class?.name ?? '' }; }) };
   }
 
   /**
@@ -352,7 +353,7 @@ export class PracticeService {
     return staffRows.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99)).map((t) => ({ id: t.id, name: t.fullName, role: t.role, workStatus: t.workStatus, teacherType: t.teacherType, specialty: t.specialty, permitExpiry: dbToDate(t.permitExpiry) || null, employmentStart: dbToDate(t.employmentStart) || null, employmentEnd: dbToDate(t.employmentEnd) || null }));
   }
   private async vehiclesAll() {
-    return (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' } })).map((v) => ({ id: v.id, plateNumber: v.plateNumber, licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: dataOf(v).training_off === true, offRanges: offRangesOf(dataOf(v).off_ranges), auto: vehicleTraits(v.vehicleType, v.licenseClass).auto }));
+    return (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' } })).map((v) => ({ id: v.id, plateNumber: v.plateNumber, label: xeLabel(v), licenseClass: v.licenseClass, inspectionExpiry: dbToDate(v.inspectionExpiry) || null, insuranceExpiry: dbToDate(v.insuranceExpiry) || null, permitExpiry: dbToDate(v.permitExpiry) || null, trainingOff: dataOf(v).training_off === true, offRanges: offRangesOf(dataOf(v).off_ranges), auto: vehicleTraits(v.vehicleType, v.licenseClass).auto }));
   }
 
   /** Gợi ý buổi sa hình / DAT trong `days` ngày tới theo lịch rảnh của thầy (thầy thực hành của lớp trước) và xe còn hạn, không trùng lịch. */
@@ -399,7 +400,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
         if (!tr || teacherIssues({ id: tr.id, role: tr.role, workStatus: tr.workStatus, teacherType: tr.teacherType, specialty: tr.specialty, permitExpiry: dbToDate(tr.permitExpiry) || null, employmentStart: dbToDate(tr.employmentStart) || null, employmentEnd: dbToDate(tr.employmentEnd) || null }, 'Thực hành', hang, dbToDate(g.date)).length) continue;   // thầy của buổi phải dạy được hạng của học viên
         const d = dbToDate(g.date), rows = (rowsByDay[d] ?? []).filter((x: any) => x.id !== g.id);
         if (sessionConflicts({ classId: cls?.id ?? null, teacherId: null, vehicleId: null, date: d, start: g.startTime, end: g.endTime, studentIds: [st.id] }, rows, new Map([[st.id, { id: st.id, name: st.fullName, classId: st.classId, joinedAt: dbToDate(st.classJoinedAt) || null }]])).length) continue;
-        base.joins.push({ sessionId: g.id, date: d, start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members.length, seats: Number.isFinite(cap) ? cap - g.members.length : null });
+        base.joins.push({ sessionId: g.id, date: d, start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: xeLabel(g.vehicle), members: g.members.length, seats: Number.isFinite(cap) ? cap - g.members.length : null });
         if (base.joins.length >= 8) break;
       }
     }
@@ -759,7 +760,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       ...(students.some((s) => s.needs.some((n) => n.loai === 'thi_thu')) ? await this.sessions.sanThoGroups(this.prisma, range, 'thi_thu') : []),
     ];
     const groups = groupRows.length
-      ? groupRows.filter((g: any) => g.teacherId && (g.vehicleId || g.category === 'thi_thu')).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: g.vehicle?.plateNumber ?? '', members: g.members as number[] }))
+      ? groupRows.filter((g: any) => g.teacherId && (g.vehicleId || g.category === 'thi_thu')).map((g: any) => ({ category: g.category as PlanCategory, id: g.id, date: dbToDate(g.date), start: g.startTime, end: g.endTime, teacherId: g.teacherId, teacherName: g.teacher?.fullName ?? '', vehicleId: g.vehicleId, plate: xeLabel(g.vehicle), members: g.members as number[] }))
       : [];
     // thầy được chọn cho cả nhóm nhưng không đủ điều kiện dạy hạng của học viên: nói rõ lý do thay vì chỉ báo "thiếu giờ trống"
     if (shared.teacherId) for (const s of students) {

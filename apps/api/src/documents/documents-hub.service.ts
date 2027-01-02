@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -58,10 +59,10 @@ export class DocumentsHubService {
     const [st, tc, vh] = await Promise.all([
       this.prisma.student.findMany({ where: { id: { in: pick('student') } }, select: { id: true, fullName: true } }),
       this.prisma.staff.findMany({ where: { id: { in: pick('teacher') } }, select: { id: true, fullName: true } }),
-      this.prisma.vehicle.findMany({ where: { id: { in: pick('vehicle') } }, select: { id: true, plateNumber: true } }),
+      this.prisma.vehicle.findMany({ where: { id: { in: pick('vehicle') } }, select: { id: true, plateNumber: true, name: true } }),
     ]);
     const m = new Map<string, string>();
-    st.forEach((s) => m.set('student:' + s.id, s.fullName)); tc.forEach((s) => m.set('teacher:' + s.id, s.fullName)); vh.forEach((s) => m.set('vehicle:' + s.id, s.plateNumber));
+    st.forEach((s) => m.set('student:' + s.id, s.fullName)); tc.forEach((s) => m.set('teacher:' + s.id, s.fullName)); vh.forEach((s) => m.set('vehicle:' + s.id, xeLabel(s)));
     return m;
   }
 
@@ -72,12 +73,12 @@ export class DocumentsHubService {
     const sc = await this.scope.visibleClassIds(u);
     const students = await this.prisma.student.findMany({ where: sc === null ? {} : { classId: { in: sc.length ? sc : [0] } }, select: { id: true, fullName: true }, orderBy: { id: 'desc' } });
     const teachers = await this.prisma.staff.findMany({ where: isAdmin(u) ? { role: 'giao_vien' } : { id: u.entityId }, select: { id: true, fullName: true }, orderBy: { id: 'desc' } });
-    const vehicles = isAdmin(u) ? await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { id: 'desc' } }) : [];
+    const vehicles = isAdmin(u) ? await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true }, orderBy: { id: 'desc' } }) : [];
     return {
       owners: [
         { type: 'student', label: 'Học viên', items: students.map((s) => ({ value: 'student:' + s.id, name: s.fullName })) },
         { type: 'teacher', label: 'Giáo viên', items: teachers.map((s) => ({ value: 'teacher:' + s.id, name: s.fullName })) },
-        ...(isAdmin(u) ? [{ type: 'vehicle', label: 'Xe', items: vehicles.map((s) => ({ value: 'vehicle:' + s.id, name: s.plateNumber })) }] : []),
+        ...(isAdmin(u) ? [{ type: 'vehicle', label: 'Xe', items: vehicles.map((s) => ({ value: 'vehicle:' + s.id, name: xeLabel(s) })) }] : []),
       ],
       types: HUB_DOCUMENT_TYPES, token: (await this.operationToken(u)).token,
       doc: doc && { id: doc.id, owner: doc.ownerType + ':' + doc.ownerId, type: doc.documentType, no: doc.documentNo ?? '', issue: dbToDate(doc.issueDate), expiry: dbToDate(doc.expiryDate), issuer: doc.issuer ?? '', note: doc.note ?? '' },

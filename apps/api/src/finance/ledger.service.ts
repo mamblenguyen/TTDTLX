@@ -1,5 +1,6 @@
 /** Sổ thu chi + chi phí xe + đối soát ngân hàng + bảo dưỡng (port của biz_finance_*, biz_bank_*, maintenance — business-finance.php / business-ui.php). */
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -63,7 +64,7 @@ export class LedgerService {
       out.from = from; out.to = to; out.totals = await this.totals(from, to);
     }
     if (kind === 'finance') out.categories = Object.entries(await this.categories()).map(([k, c]) => [k, (c.direction === 'income' ? 'Thu: ' : 'Chi: ') + c.label]);
-    else out.vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' } })).map((v) => ({ id: v.id, name: v.plateNumber }));
+    else out.vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' } })).map((v) => ({ id: v.id, name: xeLabel(v) }));
     if (kind === 'finance' && admin) {
       const posted = await this.prisma.financeEntry.findMany({ where: { status: 'posted' }, orderBy: { id: 'desc' } });
       const pay = await this.prisma.payment.findMany({ orderBy: { id: 'desc' }, include: { student: { select: { fullName: true } } } });
@@ -218,7 +219,7 @@ export class LedgerService {
   /* ---------------- bảo dưỡng xe ---------------- */
   async maintenance(u: AuthUser) {
     if (!canAccess(u, 'bao-duong-xe')) throw new ForbiddenException('Bạn không có quyền truy cập mục này.');
-    const vs = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((v) => [v.id, v.plateNumber]));
+    const vs = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true } })).map((v) => [v.id, xeLabel(v)]));
     const rows = await this.prisma.vehicleMaintenance.findMany({ orderBy: [{ dueDate: 'asc' }, { id: 'desc' }] });
     return { token: await this.token(u), admin: isAdmin(u), today: nowVN().date, vehicles: [...vs].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)), rows: rows.map((r) => ({ vehicle: vs.get(r.vehicleId) ?? '', type: `#${r.id} ${r.maintenanceType}`, status: r.status, due: dbToDate(r.dueDate) || '—', km: Number(r.dueOdometer) || '—', note: r.note ?? '' })) };
   }

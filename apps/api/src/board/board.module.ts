@@ -1,4 +1,5 @@
 import { BadRequestException, Controller, Get, Module, Query, Res } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { Response } from 'express';
 import * as ExcelJS from 'exceljs';
 import { PrismaService } from '../prisma/prisma.service';
@@ -19,11 +20,11 @@ export class BoardService {
     if (!isDate(date)) throw new BadRequestException('Ngày không hợp lệ.');
     const teachers = await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], workStatus: 'Đang làm việc' }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } });
     const known = new Set(teachers.map((t) => t.id));
-    const rows = await this.prisma.session.findMany({ where: { date: dateToDb(date) }, include: { class: { select: { name: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true, studentId: true } }, attendance: { select: { id: true } } } });
+    const rows = await this.prisma.session.findMany({ where: { date: dateToDb(date) }, include: { class: { select: { name: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true, studentId: true } }, attendance: { select: { id: true } } } });
     const sessions = rows.filter((r) => r.teacherId && known.has(r.teacherId)).map((r) => {
       const n = r.participants.filter((p) => p.kind === 'participant').length;
       return { id: r.id, teacher: r.teacherId!, vehicle: r.vehicleId ?? 0, a: toMinutes(r.startTime), b: toMinutes(r.endTime), start: r.startTime, end: r.endTime, type: r.type, content: r.content ?? '',
-        who: r.student ? r.student.fullName : n ? `${n} học viên` : `Cả lớp ${r.class?.name ?? ''}`, vehicle_name: r.vehicle?.plateNumber ?? '', locked: r.attendance.length > 0, students: r.studentId ? [r.studentId] : r.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId) };
+        who: r.student ? r.student.fullName : n ? `${n} học viên` : `Cả lớp ${r.class?.name ?? ''}`, vehicle_name: xeLabel(r.vehicle), locked: r.attendance.length > 0, students: r.studentId ? [r.studentId] : r.participants.filter((p) => p.kind === 'participant').map((p) => p.studentId) };
     });
     const dow = weekdayOf(date);
     const slots = await this.prisma.teacherSlot.findMany({ where: { status: 'approved', dateFrom: { lte: dateToDb(date) }, dateTo: { gte: dateToDb(date) } } });
@@ -33,7 +34,7 @@ export class BoardService {
       const a = toMinutes(s.timeFrom), b = toMinutes(s.timeTo);
       if (s.slotType === 'unavailable') blocks.push({ teacher: s.teacherId, a, b, reason: s.reason ?? '' }); else (windows[s.teacherId] ??= []).push([a, b]);
     }
-    const vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, take: 100 })).filter((v) => (v.data as any)?.training_off !== true).map((v) => ({ id: v.id, name: v.plateNumber, hang: (v.licenseClass ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean) }));
+    const vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, take: 100 })).filter((v) => (v.data as any)?.training_off !== true).map((v) => ({ id: v.id, name: xeLabel(v), hang: (v.licenseClass ?? '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean) }));
     return { teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), sessions, blocks, windows, vehicles, today: nowVN().date, nowMinutes: nowVN().minutes };
   }
 

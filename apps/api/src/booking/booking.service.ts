@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { datChoThay, ganDiemDen, ruocCfg, NOI_O_SELECT } from '../common/diem-den';
 import { diemDenCua } from '../common/noi-o';
 import { tinhOf } from '../common/ghep-ruoc';
@@ -382,8 +383,8 @@ export class BookingService {
   private visible(u: AuthUser, p: any) { return isAdmin(u) || (p.owner && p.owner === u.entityId) || [p.teacher, p.source_teacher, p.target_teacher].includes(u.entityId); }
 
   /** Gắn tên giáo viên/xe của khung giờ đề nghị (hiển thị trên lịch duyệt). */
-  private async decorate(list: any[]) {
-    const staff = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), veh = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
+  private async decorate(list: any[], choNhanVien = false) {
+    const staff = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), veh = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true } })).map((x) => [x.id, choNhanVien ? xeLabel(x) : x.plateNumber]));
     return list.map((e) => ({ ...e, toTeacher: staff.get(e.to?.giao_vien_id) ?? '', toVehicle: veh.get(e.to?.xe_id) ?? '' }));
   }
 
@@ -410,11 +411,11 @@ export class BookingService {
   async between(u: AuthUser, q: { from: string; to: string; teacherId?: string }) {
     if (!isDate(q.from) || !isDate(q.to)) throw new BadRequestException('Khoảng ngày không hợp lệ.');
     const rows = await this.prisma.request.findMany({ where: { requestType: { in: ['booking', 'reschedule'] }, status: { not: 'withdrawn' }, dateFrom: { gte: dateToDb(q.from), lte: dateToDb(q.to) } }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], include: { student: { select: { fullName: true } } } });
-    return this.decorate(rows.filter((r) => { const p = r.proposedData as any; return isSlotProposal(p) && this.visible(u, p) && (!q.teacherId || this.shape(r, u).teacherIds.includes(Number(q.teacherId))); }).map((r) => this.shape(r, u)));
+    return this.decorate(rows.filter((r) => { const p = r.proposedData as any; return isSlotProposal(p) && this.visible(u, p) && (!q.teacherId || this.shape(r, u).teacherIds.includes(Number(q.teacherId))); }).map((r) => this.shape(r, u)), !isStudent(u));
   }
   async waiting(u: AuthUser) {
     const rows = await this.prisma.request.findMany({ where: { requestType: { in: ['booking', 'reschedule'] }, status: 'pending' }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], take: 300, include: { student: { select: { fullName: true } } } });
-    return this.decorate(rows.filter((r) => isSlotProposal(r.proposedData) && this.canReview(u, r, r.proposedData)).map((r) => this.shape(r, u)));
+    return this.decorate(rows.filter((r) => isSlotProposal(r.proposedData) && this.canReview(u, r, r.proposedData)).map((r) => this.shape(r, u)), !isStudent(u));
   }
 
   /** Cho người duyệt: danh sách giáo viên / xe có thể đổi sang cho đề nghị đặt giờ này (ok = không trùng lịch, đủ điều kiện). */
@@ -426,9 +427,9 @@ export class BookingService {
     if (p.kind !== 'book') return { current: null, teachers: [], vehicles: [] };
     const cur = p.to, base = { date: cur.ngay, start: cur.gio_bat_dau, end: cur.gio_ket_thuc };
     const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, ...base }, 0, id, 0, p.hang_muc);
-    const [ts, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { plateNumber: 'asc' } })]);
+    const [ts, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true }, orderBy: { plateNumber: 'asc' } })]);
     const teachers = await Promise.all(ts.map(async (t) => { const e = await check(t.id, cur.xe_id); return { id: t.id, name: t.fullName, ok: !e.length, why: e.join(' ') }; }));
-    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(cur.giao_vien_id, v.id); return { id: v.id, name: v.plateNumber, ok: !e.length, why: e.join(' ') }; }));
+    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(cur.giao_vien_id, v.id); return { id: v.id, name: xeLabel(v), ok: !e.length, why: e.join(' ') }; }));
     return { current: { teacher: cur.giao_vien_id, vehicle: cur.xe_id }, teachers, vehicles };
   }
 
@@ -531,14 +532,14 @@ export class BookingService {
     this.officeOnly(u);
     const today = nowVN().date;
     const rows = await this.prisma.request.findMany({ where: { requestType: 'booking', status: 'approved', dateFrom: { gte: dateToDb(addDays(today, -1)) }, proposedData: { path: '$.auto', equals: true } }, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }], take: 200, include: { student: { select: { fullName: true } } } });
-    const sess = await this.prisma.session.findMany({ where: { id: { in: rows.map((r) => r.makeupSessionId ?? 0).filter(Boolean) as number[] } }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, participants: { select: { studentId: true, kind: true } }, attendance: { select: { id: true } } } });
+    const sess = await this.prisma.session.findMany({ where: { id: { in: rows.map((r) => r.makeupSessionId ?? 0).filter(Boolean) as number[] } }, include: { teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, participants: { select: { studentId: true, kind: true } }, attendance: { select: { id: true } } } });
     const byId = new Map(sess.map((x: any) => [x.id, x]));
     return rows.map((r) => {
       const found: any = byId.get(r.makeupSessionId ?? 0), p: any = r.proposedData;
       const x: any = found && (found.studentId === r.studentId || membersOf(found).includes(r.studentId)) ? found : undefined;   // học viên không còn trong buổi = coi như buổi của họ đã hủy
       const date = x ? dbToDate(x.date) : p.to.ngay, start = x?.startTime ?? p.to.gio_bat_dau, end = x?.endTime ?? p.to.gio_ket_thuc;
       const members = x ? new Set<number>([...(x.studentId ? [x.studentId] : []), ...x.participants.filter((q: any) => q.kind === 'participant').map((q: any) => q.studentId)]).size : 0;
-      return { id: r.id, studentId: r.studentId, studentName: r.student?.fullName ?? '', sessionId: x?.id ?? null, cancelled: !x, date, start, end, teacherId: x?.teacherId ?? null, teacherName: x?.teacher?.fullName ?? '', vehicleId: x?.vehicleId ?? null, vehicle: x?.vehicle?.plateNumber ?? '', members, locked: !!x && (x.attendance.length > 0 || (ts(date, start) <= Date.now())), at: r.updatedAt };
+      return { id: r.id, studentId: r.studentId, studentName: r.student?.fullName ?? '', sessionId: x?.id ?? null, cancelled: !x, date, start, end, teacherId: x?.teacherId ?? null, teacherName: x?.teacher?.fullName ?? '', vehicleId: x?.vehicleId ?? null, vehicle: xeLabel(x?.vehicle), members, locked: !!x && (x.attendance.length > 0 || (ts(date, start) <= Date.now())), at: r.updatedAt };
     });
   }
 
@@ -558,9 +559,9 @@ export class BookingService {
   async autoOptions(u: AuthUser, id: number) {
     const { r, s, date } = await this.autoTarget(u, id);
     const check = (teacher: number, vehicle: number) => this.checkSlot(this.prisma, r.studentId, { teacher, vehicle, date, start: s.startTime, end: s.endTime }, 0, 0, s.id, '');
-    const [ts_, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true }, orderBy: { plateNumber: 'asc' } })]);
+    const [ts_, vs] = await Promise.all([this.prisma.staff.findMany({ where: { role: 'giao_vien', workStatus: 'Đang làm việc' }, select: { id: true, fullName: true }, orderBy: { fullName: 'asc' } }), this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true }, orderBy: { plateNumber: 'asc' } })]);
     const teachers = await Promise.all(ts_.map(async (t) => { const e = await check(t.id, s.vehicleId ?? 0); return { id: t.id, name: t.fullName, ok: !e.length, why: e.join(' ') }; }));
-    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(s.teacherId ?? 0, v.id); return { id: v.id, name: v.plateNumber, ok: !e.length, why: e.join(' ') }; }));
+    const vehicles = await Promise.all(vs.map(async (v) => { const e = await check(s.teacherId ?? 0, v.id); return { id: v.id, name: xeLabel(v), ok: !e.length, why: e.join(' ') }; }));
     return { current: { teacher: s.teacherId, vehicle: s.vehicleId }, teachers, vehicles };
   }
 

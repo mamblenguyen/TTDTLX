@@ -2,6 +2,7 @@
 import { DAT_CAT, NOI_O_SELECT, coDiemDen, datChoThay, nguoiHoc, ownerOfSrc, ruocCfg } from '../common/diem-den';
 import { lessonEnd } from '../common/pickup';
 import { Body, Controller, ForbiddenException, Get, HttpException, Injectable, Post, Query } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { ScopeService } from '../common/scope.service';
@@ -35,12 +36,13 @@ export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: nu
 export class CalendarService {
   constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private notify: NotifyService, private sessions: SessionsService, private theory: TheoryService, private pickup: PickupService, private settings: SettingsService) {}
 
-  private namesCache: { at: number; t: Map<number, string>; v: Map<number, string> } | null = null;
+  private namesCache: { at: number; t: Map<number, string>; v: Map<number, string>; ten: Map<number, string> } | null = null;
   /** Tên giáo viên/xe để mô tả đổi lịch (nhớ 10 giây để không truy vấn lặp cho từng buổi). */
   private async nameMaps() {
     if (this.namesCache && Date.now() - this.namesCache.at < 10_000) return this.namesCache;
-    const t = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), v = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
-    return (this.namesCache = { at: Date.now(), t, v });
+    const t = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), xe = await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true } });
+    const v = new Map(xe.map((x) => [x.id, x.plateNumber])), ten = new Map(xe.map((x) => [x.id, xeLabel(x)]));
+    return (this.namesCache = { at: Date.now(), t, v, ten });
   }
   /** Hồ sơ thử (nhớ 10 giây) để gắn nhãn "THỬ" cho buổi có học viên thử. */
   private thuCache: { at: number; ids: Set<number> } | null = null;
@@ -69,14 +71,14 @@ export class CalendarService {
     const lessonEndAt = ruocMin ? lessonEnd(r.startTime, r.endTime, ruocMin) : '';
     const e: Record<string, any> = {
       id: r.id, class_id: r.classId ?? 0, class_name: r.class?.name ?? (theory ? (r.content || 'Lý thuyết') : ''), date: dbToDate(r.date), start: r.startTime, end: isStudent(u) && lessonEndAt ? lessonEndAt : r.endTime, lesson_end: lessonEndAt, type: r.type, content: r.content ?? '',
-      teacher_id: r.teacherId ?? 0, teacher_name: r.teacher?.fullName ?? '', vehicle_id: r.vehicleId ?? 0, vehicle_name: r.vehicle ? r.vehicle.plateNumber : '',
+      teacher_id: r.teacherId ?? 0, teacher_name: r.teacher?.fullName ?? '', vehicle_id: r.vehicleId ?? 0, vehicle_name: r.vehicle ? (isStudent(u) ? r.vehicle.plateNumber : xeLabel(r.vehicle)) : '',
       participants: parts.p, student_id: r.studentId ?? 0, student_name: r.student?.fullName ?? '', category: r.category ?? '', room: r.room ?? '', location: r.location ?? '', destination: r.destination ?? '', distance: Number(r.km),
       editable: editable && !locked, attendance_locked: locked,
     };
     if (!isStudent(u)) { const thu = await this.thuSet(); if (thu.size && [...parts.p, ...(r.studentId ? [r.studentId] : [])].some((id: number) => thu.has(id))) e.thu = true; }   // buổi có hồ sơ thử
     if (pk?.pickups.length) e.pickups = pk.pickups;          // buổi DAT: học viên thầy phải đi rước
     if (pk?.source.length) e.pickup_source = pk.source;      // buổi sân thô / cảm ứng: học viên cần rước và đã ghép vào buổi DAT nào
-    const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, m.v) }; }
+    const ch = recentChange(r.history); if (ch) { const m = await this.nameMaps(); e.changed = { at: vnStamp(ch.at), by: ch.by ?? '', parts: changeParts(ch, m.t, isStudent(u) ? m.v : m.ten) }; }
     if (theory) {
       e.theory = true; e.can_manage = isOffice(u);
       if (isStudent(u)) { // học viên: trạng thái nút "Xác nhận tham gia" trong popup
@@ -89,7 +91,7 @@ export class CalendarService {
     if (locked && isOffice(u)) e.adjust_revision = sessionRevision(r, parts);
     return e;
   }
-  private static INCLUDE = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: true, attendance: { select: { id: true } } } as const;
+  private static INCLUDE = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: true, attendance: { select: { id: true } } } as const;
 
   private async eventById(u: AuthUser, id: number) {
     const r = await this.prisma.session.findUnique({ where: { id }, include: CalendarService.INCLUDE });
@@ -160,7 +162,7 @@ export class CalendarService {
       events: evs,
       classes: classes.map((c) => ({ id: c.id, name: c.name, theory_teacher: c.theoryTeacherId ?? 0, teachers_lt: tlist(c, 'lt'), teachers_th: tlist(c, 'th'), practice_teacher: c.practiceTeacherId ?? 0, location: c.location ?? '', license: c.licenseClass ?? '' })),
       teachers: teachers.map((t) => ({ id: t.id, name: t.fullName, type: t.teacherType ?? '' })),
-      vehicles: vehicles.map((v) => ({ id: v.id, off: (v.data as any)?.training_off === true, name: v.plateNumber + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
+      vehicles: vehicles.map((v) => ({ id: v.id, off: (v.data as any)?.training_off === true, name: xeLabel(v) + (v.vehicleType?.trim() ? ' · ' + v.vehicleType.trim() : '') + (v.licenseClass?.trim() ? ' · Hạng ' + v.licenseClass.trim() : '') })),
       students: student ? [] : await this.studentOptions(u),
       practice_categories: PRACTICE_CATEGORIES, types: SESSION_TYPES,
       ...(await this.settings.get(GHEP_RUOC_KEY, null).then((raw) => { const g = normalizeGhepRuoc(raw); return { destinations: g.tinhDiemDen, destination_default: g.diemDenMacDinh }; })),

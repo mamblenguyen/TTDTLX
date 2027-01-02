@@ -1,4 +1,5 @@
 import { Controller, ForbiddenException, Get, Injectable } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, canAccess, isAdmin, isOffice, isScheduler, isStudent } from '../auth/access';
@@ -87,9 +88,9 @@ export class DashboardExtrasService {
     const { date: today, minutes: nowMin } = nowVN();
     const [wFrom, wTo] = weekOf(today), mFrom = today.slice(0, 8) + '01', next7 = addDays(today, 7);
     const dur = (s: { startTime: string | null; endTime: string | null }) => { const m = (t: string | null) => { const x = /^(\d{2}):(\d{2})$/.exec(t ?? ''); return x ? +x[1] * 60 + +x[2] : null; }, a = m(s.startTime), b = m(s.endTime); return a !== null && b !== null && b > a ? (b - a) / 60 : 0; };
-    const INC = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true } }, attendance: { select: { id: true } } } as const;
+    const INC = { class: { select: { name: true } }, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, student: { select: { fullName: true } }, participants: { select: { kind: true } }, attendance: { select: { id: true } } } as const;
     const mineOnly = role === 'teacher' ? { teacherId: u.entityId } : {};
-    const shape = (r: any) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime ?? '', end: r.endTime ?? '', type: r.type, content: r.content ?? '', className: r.class?.name ?? (r.student?.fullName ? 'Thực hành: ' + r.student.fullName : ''), teacher: r.teacher?.fullName ?? '', vehicle: r.vehicle?.plateNumber ?? '', place: [r.room, r.location].filter(Boolean).join(' · '), students: (r.participants ?? []).filter((x: any) => x.kind === 'participant').length, attended: (r.attendance?.length ?? 0) > 0, ended: dbToDate(r.date) < today || (dbToDate(r.date) === today && !!r.endTime && /^(\d{2}):(\d{2})$/.test(r.endTime) && +r.endTime.slice(0, 2) * 60 + +r.endTime.slice(3) <= nowMin) });
+    const shape = (r: any) => ({ id: r.id, date: dbToDate(r.date), start: r.startTime ?? '', end: r.endTime ?? '', type: r.type, content: r.content ?? '', className: r.class?.name ?? (r.student?.fullName ? 'Thực hành: ' + r.student.fullName : ''), teacher: r.teacher?.fullName ?? '', vehicle: xeLabel(r.vehicle), place: [r.room, r.location].filter(Boolean).join(' · '), students: (r.participants ?? []).filter((x: any) => x.kind === 'participant').length, attended: (r.attendance?.length ?? 0) > 0, ended: dbToDate(r.date) < today || (dbToDate(r.date) === today && !!r.endTime && /^(\d{2}):(\d{2})$/.test(r.endTime) && +r.endTime.slice(0, 2) * 60 + +r.endTime.slice(3) <= nowMin) });
     const sessionsOf = (from: string, to: string) => this.prisma.session.findMany({ where: { ...mineOnly, date: { gte: dateToDb(from), lte: dateToDb(to) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: INC });
     const [todayRows, weekRows, monthRows, upcoming, past] = await Promise.all([
       sessionsOf(today, today), sessionsOf(wFrom, wTo), sessionsOf(mFrom, today.slice(0, 8) + '31'), sessionsOf(today, next7),
@@ -100,7 +101,7 @@ export class DashboardExtrasService {
     const missing = past.map(shape).filter((x) => x.ended && !x.attended && x.type !== 'Thi').slice(0, 8);
     // Lịch vừa thay đổi trong 14 ngày (đổi ngày/giờ/giáo viên/xe): để người xếp lịch và giáo viên nắm tình hình chính xác
     const changedRows = await this.prisma.session.findMany({ where: { ...mineOnly, date: { gte: dateToDb(addDays(today, -14)) }, history: { not: Prisma.DbNull } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], take: 300, include: INC });
-    const tn = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), vn = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true } })).map((x) => [x.id, x.plateNumber]));
+    const tn = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((x) => [x.id, x.fullName])), vn = new Map((await this.prisma.vehicle.findMany({ select: { id: true, plateNumber: true, name: true } })).map((x) => [x.id, xeLabel(x)]));
     const changes = changedRows.flatMap((r) => { const ch = recentChange(r.history); return ch ? [{ ...shape(r), changedAt: vnStamp(ch.at), changedIso: ch.at, by: ch.by ?? '', parts: changeParts(ch, tn, vn) }] : []; }).sort((a, b) => b.changedIso.localeCompare(a.changedIso)).slice(0, 12);
     const out: any = {
       role, today, week: { from: wFrom, to: wTo }, changes,

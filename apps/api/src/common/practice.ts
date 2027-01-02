@@ -51,7 +51,7 @@ export interface SuggestInput {
   classId: number; classHang: string | null;
   student: StudentCtx;
   teachers: (TeacherLite & { name: string })[];          // thứ tự = ưu tiên (thầy của lớp trước)
-  vehicles: (VehicleLite & { id: number; auto: boolean })[];
+  vehicles: (VehicleLite & { id: number; auto: boolean; /** Biển số kèm tên thường gọi để hiển thị. */ label?: string })[];
   rowsByDay: Record<string, RowSession[]>;              // các buổi đã có trong ngày (kiểm tra trùng)
   slotsByTeacherDay: Record<string, SlotLite[]>;        // khóa `${teacherId}|${date}`
   preferAuto?: boolean;                                 // còn thiếu giờ xe số tự động → ưu tiên xe tự động
@@ -88,7 +88,7 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
         if (sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: null, date, start, end, studentIds: [i.student.id] }, rows, students).length) continue;
         const v = okVehicles.find((x) => !offHit(x, date, start, end) && !sessionConflicts({ classId: i.classId, teacherId: t.id, vehicleId: x.id, date, start, end, studentIds: [i.student.id] }, rows, students).length);
         if (!v && !i.vehicleOptional) continue;
-        found = { date, start, end, teacherId: t.id, teacherName: t.name, vehicleId: v?.id ?? 0, plate: v?.plateNumber ?? '', night: isNight(start, end), auto: !!v?.auto };
+        found = { date, start, end, teacherId: t.id, teacherName: t.name, vehicleId: v?.id ?? 0, plate: v?.label ?? v?.plateNumber ?? '', night: isNight(start, end), auto: !!v?.auto };
         break;
       }
       if (found) { out.push(found); today++; }

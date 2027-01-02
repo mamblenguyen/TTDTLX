@@ -14,7 +14,7 @@ export async function saveVehicleAction(id: number, _p: FormState, form: FormDat
   const f = (k: string) => String(form.get(k) ?? '');
   const plate = f('bien_so').replace(/<[^>]*>/g, '').trim().toUpperCase();
   if (!plate) return { error: 'Vui lòng nhập biển số.' };
-  const body = { plateNumber: plate, vehicleType: f('loai_xe'), licenseClass: f('hang_xe'), branchId: f('chi_nhanh'), inspectionExpiry: f('han_kiem_dinh') || null, insuranceExpiry: f('han_bao_hiem') || null, permitExpiry: f('han_giay_phep') || null, note: f('ghi_chu'), trainingOff: !form.get('dung_lich_hoc') };
+  const body = { plateNumber: plate, name: f('ten_goi').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(), vehicleType: f('loai_xe'), licenseClass: f('hang_xe'), branchId: f('chi_nhanh'), inspectionExpiry: f('han_kiem_dinh') || null, insuranceExpiry: f('han_bao_hiem') || null, permitExpiry: f('han_giay_phep') || null, note: f('ghi_chu'), trainingOff: !form.get('dung_lich_hoc') };
   const r = id ? await api<{ message?: string }>(`/vehicles/${id}`, { method: 'PATCH', body }) : await api<{ message?: string }>('/vehicles', { body });
   if (r.status >= 400) return { error: r.data?.message || FAIL_MSG };
   redirect(adminUrl('xe-tap-lai', { msg: 'Đã lưu xe tập lái.', type: 'success' }));
