@@ -2,7 +2,7 @@
 export interface ClassRow { id: number; name: string; license: string; teachers: string; students: number; capacity: number; start: string; status: string; /** Trường của khóa. */ truong?: string; /** Số học viên của lớp đang mở mà khóa và hồ sơ đều chưa có trường: chưa được gửi link học online. */ thieuTruong?: number; canEdit: boolean }
 export interface ClassList { rows: ClassRow[]; total: number; page: number; perPage: number; isAdmin: boolean; canCreate: boolean }
 
-export interface CurriculumRow { ten: string; so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number; bat_buoc?: boolean; ap_dung_tu?: string[] }
+export interface CurriculumRow { ten: string; loai?: string; so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number; bat_buoc?: boolean; ap_dung_tu?: string[] }
 export interface ClassCourse { id: number; title: string; license: string; curriculum: CurriculumRow[] | null }
 export interface ClassCandidate { id: number; name: string; phone: string; license: string; course: number; branch: number; owner: number; cccd: string; inClass: boolean; locked: boolean; nhan: string[]; uuTien: boolean }
 export interface ClassFormData {

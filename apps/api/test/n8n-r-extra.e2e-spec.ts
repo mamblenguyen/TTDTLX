@@ -126,6 +126,9 @@ describe('R1 + R7: link thực hành', () => {
     expect((await link(ids.xong, 'san_tho')).state).toBe('open');
     const d1 = await link(ids.xong, 'dat'); expect(d1.state).toBe('closed'); expect(String(d1.message)).toMatch(/treo giờ|sân thô|lý thuyết/);
     await prisma.student.update({ where: { id: ids.xong }, data: { onlineHours: 120 } });
+    const d2 = await link(ids.xong, 'dat'); expect(d2.state).toBe('closed'); expect(d2.message).toMatch(/^Cần học đủ \d+ buổi sân thô \(đã học 0 buổi\) trước khi đăng ký DAT\.$/);   // chỉ còn thiếu sân thô
+    const xong = await prisma.student.findUniqueOrThrow({ where: { id: ids.xong } });
+    await prisma.student.update({ where: { id: ids.xong }, data: { data: { ...(xong.data as any), sanTho: { want: 'no' } } } });   // nhân viên miễn sân thô: coi như đủ
     expect((await link(ids.xong, 'dat')).state).toBe('open');
   });
 });

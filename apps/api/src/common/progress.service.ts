@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurriculumRow, applyTheory, metricsOf, overallPercent, progressOf, rowsForStudent } from './progress';
 import { dateToDb, dbToDate, nowVN, toMinutes } from './time';
 import { theoryFinished } from './theory';
+import { daChuyenDat, duSanTho, mienSanTho } from './san-tho-dat';
 
 @Injectable()
 export class ProgressService {
@@ -49,7 +50,10 @@ export class ProgressService {
     }
     applyTheory(metrics, rows, theoryFinished((st.data as any)?.theory, nowVN())); // xong chuỗi 6 buổi theo lịch → mặc định đủ lý thuyết
     const items = progressOf(rows, metrics, Number(st.onlineHours));
-    return { rows, metrics, items, percent: overallPercent(items) };
+    /* Miễn sân thô, hoặc đã chuyển sang DAT khi chưa đủ 4 buổi: sân thô không còn bắt buộc (không chặn thi, không tự xếp, không nhắc) */
+    const thieuSt = items.some((x) => x.row.loai === 'san_tho' && !duSanTho(x)), sanThoThoi = thieuSt && (mienSanTho(st.data) || (await daChuyenDat(this.prisma, studentId, st.data)));
+    const ra = sanThoThoi ? items.map((x) => (x.row.loai === 'san_tho' ? { ...x, row: { ...x.row, bat_buoc: false } } : x)) : items;
+    return { rows, metrics, items: ra, percent: overallPercent(ra), sanThoThoi };
   }
 
   /** Số buổi lý thuyết theo lịch (chung, không thuộc lớp) của học viên đã qua giờ kết thúc, và tổng số giờ. */

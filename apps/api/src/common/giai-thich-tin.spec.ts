@@ -16,16 +16,17 @@ describe('giải thích tin khớp với bộ chọn tin', () => {
   it('3000 hồ sơ ngẫu nhiên: tin được chọn luôn là tin ĐỦ ĐIỀU KIỆN đầu tiên theo thứ tự ưu tiên, không có thì không tin nào được báo là đủ', () => {
     const r = rng(7), b = () => r() < 0.5, hay = () => r() < 0.85, so = (n: number) => Math.floor(r() * (n + 1)), thay = new Set<string>(); let co = 0;
     for (let i = 0; i < 3000; i++) {
-      const link = { moi_san_tho: { open: hay(), cau: '' }, moi_dat: { open: hay(), cau: '' }, moi_sa_hinh: { open: hay(), cau: '' } };
-      const gate = () => (b() ? null : hay() ? { ok: true } : { ok: false, vi: 'cho_thu' as const, ngayMoi: [5] }), tuan = { moi_san_tho: gate(), moi_dat: gate(), moi_sa_hinh: gate() };
-      const mo = (k: 'moi_san_tho' | 'moi_dat' | 'moi_sa_hinh') => link[k].open && (tuan[k]?.ok ?? true), n = () => ({ daHoc: so(3), daXep: so(3), can: 6 });
+      const link = { moi_san_tho: { open: hay(), cau: '' }, moi_dat: { open: hay(), cau: '' } };
+      const gate = () => (b() ? null : hay() ? { ok: true } : { ok: false, vi: 'cho_thu' as const, ngayMoi: [5] }), tuan = { moi_san_tho: gate(), moi_dat: gate() };
+      const mo = (k: 'moi_san_tho' | 'moi_dat') => link[k].open && (tuan[k]?.ok ?? true), n = () => ({ daHoc: so(3), daXep: so(3), can: 6 });
       const hasTheory = b(), sanThoDone = r() < 0.2, start = hasTheory ? addDays(HOM_NAY, -so(60)) : null;
       const f: StudentFacts = { paidFirst: b(), theoryEligible: hay(), hasTheory, hasChoice: r() < 0.2, theoryStart: start, theoryLast: start ? addDays(start, 35) : null, sanTho: sanThoDone ? null : { open: mo('moi_san_tho'), ...n() }, sanThoDone, sanThoDoneDate: null, treoGioDone: r() < 0.1 ? null : b(), treoGioReported: r() < 0.2, sanThoRegistered: true,
-        sanThoTu: start ? addDays(start, 36) : null, saHinh: { open: mo('moi_sa_hinh'), ...n() }, camUng: r() < 0.2 ? null : { open: hay(), gioDaHoc: so(2), gioCan: 2 }, dat: { open: mo('moi_dat') }, sanThoChuaXong: r() < 0.3, boSung: r() < 0.15 ? ['CCCD'] : [], khamHan: r() < 0.15 ? HOM_NAY : null, tkChuaCo: r() < 0.1,
-        moiTuan: { moi_san_tho: !!tuan.moi_san_tho, moi_dat: !!tuan.moi_dat, moi_sa_hinh: !!tuan.moi_sa_hinh } };
+        sanThoTu: start ? addDays(start, 36) : null, dat: { open: mo('moi_dat') }, boSung: r() < 0.15 ? ['CCCD'] : [], khamHan: r() < 0.15 ? HOM_NAY : null, tkChuaCo: r() < 0.1,
+        moiTuan: { moi_san_tho: !!tuan.moi_san_tho, moi_dat: !!tuan.moi_dat } };
+      const hoac = r() < 0.15 ? { cau: b() ? '' : 'Hệ thống mời lại sau.' } : null; if (hoac) { f.hoacDat = { ma: '4-1', moi: !hoac.cau, lan: 1 }; f.sanTho = null; f.dat = null; }
       const hist: JobHistory = {}; for (const k of STUDENT_JOB_KINDS) if (r() < 0.3) hist[k] = { count: 1 + so(5), lastOk: addDays(HOM_NAY, -so(8)) };
-      const boQua = STUDENT_JOB_KINDS.filter(() => r() < 0.05), tat = new Set(STUDENT_JOB_KINDS.filter(() => r() < 0.1)), pre = r() < 0.15, hocPhi = f.paidFirst || b(), datTu = r() < 0.1 ? '2027-02-01' : '';
-      const x: GiaiIn = { preStudy: pre, facts: f, hist, tuan, link, boQua: [...boQua], hocPhi, ltKhoa: '', datTu };
+      const boQua = STUDENT_JOB_KINDS.filter(() => r() < 0.05), tat = new Set<string>(STUDENT_JOB_KINDS.filter((k) => r() < 0.1 && !(hoac && k === 'moi_san_tho_hoac_dat'))), pre = r() < 0.15, hocPhi = f.paidFirst || b(), datTu = r() < 0.1 ? '2027-02-01' : '';
+      const x: GiaiIn = { preStudy: pre, facts: f, hist, tuan, link, boQua: [...boQua], hocPhi, ltKhoa: '', datTu, hoacDat: hoac, hoacDatBat: !tat.has('moi_san_tho_hoac_dat') };
       const job = pickStudentJob(f, HOM_NAY, hist, N8N_RULES, (k) => !tat.has(k as any) && !boQua.includes(k as any) && (!pre || k === 'moi_ly_thuyet') && !(k === 'moi_dat' && !!datTu));
       const g = THU_TU_TIN.map((k) => ({ k, ...giaiThichTin(k, x, HOM_NAY, N8N_RULES, !tat.has(k)) })), dau = g.find((y) => y.tt === 'du');
       expect(dau?.k ?? null).toBe(job?.loai ?? null);

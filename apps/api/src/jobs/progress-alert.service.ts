@@ -40,7 +40,7 @@ export class ProgressAlertService {
     const rows: AlertRow[] = [];
     // Chọn lịch theo tuần đang bật cho loại nào (và số lần mời tối đa) để báo học viên đã ngừng được mời vì không chọn
     const pcfg = normalizePracticeConfig(await this.settings.get(PRACTICE_CONFIG_KEY, null)), maxMoi = normalizeN8nRules(await this.settings.get('n8n_rules', null)).maxReminders;
-    const tuanCats = ([['san_tho', 'sân thô', pcfg.tuanSanTho], ['duong_truong', 'DAT', pcfg.tuanDat], ['sa_hinh', 'sa hình', pcfg.tuanSaHinh]] as const).filter(([, , w]) => w.bat);
+    const tuanCats = ([['san_tho', 'sân thô', pcfg.tuanSanTho], ['duong_truong', 'DAT', pcfg.tuanDat]] as const).filter(([, , w]) => w.bat);
     const one = async (s: (typeof students)[number]): Promise<AlertRow | null> => {
       if (!studentCanBeReminded(s.status)) return null;
       const d = dataOf(s), th = d.theory as { mode?: string; startDate?: string; endDate?: string; endTime?: string } | undefined;

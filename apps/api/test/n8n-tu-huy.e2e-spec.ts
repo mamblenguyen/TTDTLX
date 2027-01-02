@@ -314,11 +314,12 @@ describe('API A + API B: đổi / đặt buổi ngay trong tin nhắn Zalo', () 
 
   it('API B đặt thêm (không có ma_buoi_cu): cần Zalo đã xác minh; đặt được thì ket_qua da_dat', async () => {
     const d = addDays(nowVN().date, 6);
-    const s = (await A(`hv_id=${hv(e)}&loai=san_tho&tu_ngay=${d}`).expect(200)).body.buoi_trong[0];
-    expect(s.ma_slot).toMatch(/^st-/);
+    const st = (await A(`hv_id=${hv(e)}&loai=san_tho&tu_ngay=${d}`).expect(200)).body; expect(st.buoi_trong).toEqual([]); expect(JSON.stringify(st)).toContain('đã chuyển sang học DAT');   // đã có buổi DAT: không chọn thêm sân thô
+    const s = (await A(`hv_id=${hv(e)}&loai=dat&tu_ngay=${d}`).expect(200)).body.buoi_trong[0];
+    expect(s.ma_slot).toMatch(/^dat-/);
     expect((await B({ request_id: rid(), hv_id: hv(e), ma_slot_moi: s.ma_slot }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_duoc_chon' });   // chưa xác minh Zalo
     const r = (await B({ request_id: rid(), hv_id: hv(e), ma_slot_moi: s.ma_slot, zalo_id: ZE }).expect(200)).body;
-    expect(r).toMatchObject({ ok: true, ket_qua: 'da_dat', buoi_moi: { loai: 'san_tho', ngay: s.ngay, bat_dau: s.bat_dau }, con_lai_doi: 2 });
+    expect(r).toMatchObject({ ok: true, ket_qua: 'da_dat', buoi_moi: { loai: 'dat', ngay: s.ngay, bat_dau: s.bat_dau }, con_lai_doi: 2 });
   });
 });
 
@@ -363,7 +364,7 @@ describe('Tóm tắt hồ sơ + thông tin trung tâm (n8n tự trả lời họ
     const r = (await get(`/api/n8n/hoc-vien/tom-tat?zalo_id=${ZT}`).expect(200)).body;
     expect(r).toMatchObject({ ok: true, hv_id: hv(t), da_xac_thuc_zalo: true, hang: 'C1', giai_doan: 'ly_thuyet', giai_doan_ten: 'Đang học lý thuyết',
       hoc_phi: { tong: 17400000, da_dong: 7000000, con_lai: 10400000, cac_dot: [{ dot: 1, so_tien: 7000000, da_dong: 7000000, xong: true }, { dot: 2, so_tien: 10400000, han: null, da_dong: 0, xong: false }] },
-      tien_do: { ly_thuyet: { hinh_thuc: 'offline', can: 6, xong: false }, treo_gio: { can_gio: 120, da_xac_nhan_du: false }, san_tho: { dang_ky: true, can: 6, toi_thieu: 4, da_xep: 1, mo: false, ngay_mo: addDays(start, 7) }, dat: { km_can: 825, gio_can: 24, mo: false } },
+      tien_do: { ly_thuyet: { hinh_thuc: 'offline', can: 6, xong: false }, treo_gio: { can_gio: 120, da_xac_nhan_du: false }, san_tho: { dang_ky: true, can: 4, toi_thieu: 4, toi_da: 6, da_chuyen_dat: false, da_xep: 1, mo: false, ngay_mo: addDays(start, 7) }, dat: { km_can: 825, gio_can: 24, mo: false } },
       tu_huy_doi: { truoc_gio: expect.any(Number) } });
     expect(r.tien_do.san_tho.ly_do_chua_mo).toContain(`thì mới đăng ký sân thô, dự kiến từ ngày ${addDays(start, 7).split('-').reverse().join('/')}`); expect(r.tien_do.san_tho.mo_tu).toBe(addDays(start, 7));
     expect(r.buoc_tiep_theo).toMatch(/^Học sân thô từ /);
@@ -405,7 +406,7 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
     expect(r.buoc_tiep_theo).toBe('Học sân thô từ ' + addDays(addDays(today, -3), 7).split('-').reverse().join('/'));
     expect(r.buoc_tiep_theo_ghi_chu).toBe('Mở đăng ký sau buổi lý thuyết đầu 7 ngày');
     expect(r.tien_do.dat.ly_do_chua_mo).toBe('Để đăng ký DAT cần: học xong lý thuyết; hoàn thành học lý thuyết online (treo giờ) đủ 120 giờ.');
-    expect(r.tien_do.sa_hinh).toMatchObject({ don_vi: 'buổi', cho_xong_san_tho: true, ghi_chu_moi: expect.stringMatching(/sau khi học viên học xong sân thô/) });
+    expect(r.tien_do.sa_hinh).toMatchObject({ don_vi: 'buổi', cho_xong_san_tho: false, ghi_chu_moi: expect.stringMatching(/nhân viên trung tâm sắp xếp/) });
     expect(r.tien_do.cam_ung).toMatchObject({ can: 2, don_vi: 'giờ' });
     // mục treo_gio (n8n trả lời "gửi lại tài khoản treo giờ", "em học trường nào"): chưa chọn trường, không trả số CCCD
     expect(r.treo_gio).toMatchObject({ ap_dung: true, truong: '', ten_dang_nhap_kieu: 'so_cccd', co_cccd: false, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_tra_loi', gio_da_hoc: 0, gio_can: 120 });

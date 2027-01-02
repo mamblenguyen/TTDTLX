@@ -10,7 +10,7 @@ import { askConfirm } from '@/components/ui/dialog';
 import { useRouter } from 'next/navigation';
 import { deHieu } from '@/lib/chu-de';
 
-export interface TinItem { nhom: string; nhan: string; muc_dich: string; tieu_de: string; noi_dung: string; luc: string; da_qua?: boolean; ly_do?: string }
+export interface TinItem { nhom: string; nhan: string; muc_dich: string; tieu_de: string; noi_dung: string; luc: string; da_qua?: boolean; ly_do?: string; bao_tay?: boolean }
 export interface ZaloItem { id: number; name: string; code?: string; overdue: boolean; soon?: boolean; reasonLabel: string; phone?: string; owner?: string; studentStatus?: string; count: number; at: string; nextIn: number | null; text: string; status: string; link?: string; doneAt?: string; note?: string; tin?: TinItem[]; tuDong?: { state: 'can_gui_tay' | 'cho_n8n' | 'het_han'; label: string; note: string; nhan?: string } | null; giaZbs?: number | null; lanGuiCuoi?: string; soTinGui?: number }
 function Go({ children, variant }: { children: string; variant?: 'primary' | 'secondary' }) { const { pending } = useFormStatus(); return <Button type="submit" size="sm" variant={variant} disabled={pending}>{children}</Button>; }
 
@@ -48,7 +48,7 @@ export function ZaloTask({ t, guiNhanh }: { t: ZaloItem; guiNhanh?: boolean }) {
       {t.tin?.length ? (
         <div className="mb-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
           <div className="mb-1 text-[13px] font-bold text-slate-700">Tin này gửi để làm gì</div>
-          <ul className="m-0 list-none space-y-1 p-0">{t.tin.map((x, i) => <li key={i} className="text-[13px] text-slate-700"><Tag tone="neutral">{x.nhan}</Tag> <strong className={x.da_qua ? 'text-slate-400 line-through' : ''}>{x.tieu_de}</strong>{x.da_qua ? <Tag tone="bad" className="ml-1">đã qua</Tag> : null}{x.luc ? <span className="text-slate-500"> · {x.luc}</span> : null}{x.ly_do ? <span className="block text-xs font-semibold text-amber-800">Hệ thống không gửi được: {deHieu(x.ly_do)}</span> : null}<span className="block text-xs text-slate-500">{x.muc_dich}</span></li>)}</ul>
+          <ul className="m-0 list-none space-y-1 p-0">{t.tin.map((x, i) => <li key={i} className="text-[13px] text-slate-700"><Tag tone="neutral">{x.nhan}</Tag> <strong className={x.da_qua ? 'text-slate-400 line-through' : ''}>{x.tieu_de}</strong>{x.da_qua ? <Tag tone="bad" className="ml-1">đã qua</Tag> : null}{x.luc ? <span className="text-slate-500"> · {x.luc}</span> : null}{x.ly_do ? <span className="block text-xs font-semibold text-amber-800">{x.bao_tay ? x.ly_do : `Hệ thống không gửi được: ${deHieu(x.ly_do)}`}</span> : null}<span className="block text-xs text-slate-500">{x.muc_dich}</span></li>)}</ul>
         </div>
       ) : null}
       {t.status === 'pending' && t.soTinGui !== undefined && t.soTinGui > 0 && t.soTinGui < t.count ? <p className="mb-1 mt-0 text-xs text-slate-600">Nội dung gửi đã bỏ {t.count - t.soTinGui} tin về buổi đã diễn ra; chỉ gửi {t.soTinGui} tin còn giá trị.</p> : null}

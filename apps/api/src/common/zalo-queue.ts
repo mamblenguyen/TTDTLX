@@ -16,8 +16,8 @@ export const STALE_APP_DAYS = 7;
 export const OVERDUE_HOURS = 2;
 
 export type ContactChannel = 'auto' | 'zalo' | 'app';
-export type QueueReason = 'channel' | 'no_push' | 'stale_push' | 'zns_failed';
-export const REASON_LABEL: Record<QueueReason, string> = { channel: 'Khách chọn nhận qua Zalo', no_push: 'Chưa cài app / chưa bật thông báo', stale_push: 'Lâu không mở app', zns_failed: 'Tin Zalo tự động gửi lỗi' };
+export type QueueReason = 'channel' | 'no_push' | 'stale_push' | 'zns_failed' | 'bao_tay';
+export const REASON_LABEL: Record<QueueReason, string> = { channel: 'Khách chọn nhận qua Zalo', no_push: 'Chưa cài app / chưa bật thông báo', stale_push: 'Lâu không mở app', zns_failed: 'Tin Zalo tự động gửi lỗi', bao_tay: 'Nhân viên chủ động báo' };
 
 export const normChannel = (v: unknown): ContactChannel => (['zalo', 'app'].includes(String(v)) ? (String(v) as ContactChannel) : 'auto');
 
@@ -177,7 +177,7 @@ export function tinKind(x: QueueItem): { nhom: TinNhom; nhan: string; muc_dich: 
   else if (x.type === 'schedule' && (isCancelItem(x) || /hủy/i.test(title))) nhom = 'huy_lich';
   else if (x.type === 'schedule' && /đổi/i.test(title)) nhom = 'doi_lich';   // Đổi lịch thực hành, Lịch học đã thay đổi, Thầy / xe buổi học đã đổi, Đổi giờ học…
   else if (x.type === 'schedule' && (/mới|được xếp|đã xếp|lịch chính thức|bạn học ghép/i.test(t) || /^Lịch (học|thực hành)/i.test(title))) nhom = 'lich_moi';   // gồm "Lịch học lý thuyết (…)"
-  return { nhom, nhan: TIN_NHOM_LABEL[nhom], muc_dich: MUC_DICH[nhom] };
+  return { nhom, nhan: TIN_NHOM_LABEL[nhom], muc_dich: x.type === 'bao_tay' ? 'Nhân viên quyết định có báo học viên hay không.' : MUC_DICH[nhom] };
 }
 
 /** Tình trạng gửi tự động của một việc "Cần báo Zalo" so với luồng n8n đang chạy. */
@@ -206,6 +206,8 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (i.items.length && i.items.every((x) => itemPast(x, i.now))) return { state: 'het_han', label: 'Tin đã qua ngày', note: 'Buổi học trong tin đã diễn ra, không cần gửi nữa. Bấm "Bỏ qua" để dọn.' };
   if (i.deleted) return tay('Hồ sơ học viên đã bị xóa: không gửi được. Bấm "Bỏ qua" (ghi lý do).');
   if (i.thieuSdt) return tay('Hồ sơ chưa có số điện thoại nên không gửi Zalo được. Hãy liên hệ học viên bằng cách khác và bổ sung số vào hồ sơ.', 'Thiếu SĐT');
+  const baoTay = i.items.some((x) => x.type !== 'bao_tay') ? undefined : i.items[0];
+  if (baoTay) return tay('Việc này hệ thống không tự gửi. Nếu muốn báo học viên, bấm "Gửi ngay" hoặc nhắn tay; chưa cần thì để lại hoặc bấm "Bỏ qua".', baoTay.ly_do || 'Nhân viên chủ động báo');
   if (i.testBlocked) return tay('Môi trường thử đang bật: n8n chỉ gửi cho hồ sơ thử.');
   if (i.chan) return tay(i.chan, /^Ngoài nhóm gửi tự động/.test(i.chan) ? 'Ngoài nhóm gửi tự động' : i.chan.startsWith(TAM_DUNG_NHAN) ? TAM_DUNG_NHAN : undefined);
   if (!i.activeForN8n) return tay('Học viên không ở trạng thái Đang học hoặc Chờ thi: n8n không gửi tin này.');
@@ -215,8 +217,10 @@ export function autoState(i: { deleted?: boolean; items: QueueItem[]; now: { dat
   if (traLai) return tay('n8n không gửi được tin này cho học viên (xem lý do ở từng tin). Hãy gọi hoặc nhắn tay rồi bấm "Đã báo".', traLai.ly_do || 'n8n không gửi được');
   const nhac = (i.nhacJobs ?? []).find(chuaToi);
   if (nhac) return ketQua(nhac);
-  const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && Date.parse(x.at) >= since);
+  const since = i.nowMs - i.maxAgeHours * 3600e3, notice = i.items.filter((x) => x.type !== 'reminder' && x.type !== 'bao_tay' && Date.parse(x.at) >= since);
   if (notice.length) return i.thongBaoOn ? { state: 'cho_n8n', label: 'n8n sẽ gửi lúc 8h05', note: 'n8n gửi tự động ở lần chạy 8h05 tới. Không cần gửi tay, trừ khi gấp (gửi tay rồi thì bấm "Đã báo" để n8n không gửi lặp).' } : tay('Loại "Tin thông báo khác" đang tắt cho n8n.');
+  const coBaoTay = i.items.find((x) => x.type === 'bao_tay');
+  if (coBaoTay) return tay('Việc này hệ thống không tự gửi. Nếu muốn báo học viên, bấm "Gửi ngay" hoặc nhắn tay; chưa cần thì để lại hoặc bấm "Bỏ qua".', coBaoTay.ly_do || 'Nhân viên chủ động báo');
   if (i.items.some(isAppOnlyReminder) && i.items.every((x) => x.type === 'reminder')) return tay('Tin nhắc tiến độ gửi qua app; n8n không gửi loại tin này. Lưu ý n8n có thể đã mời đăng ký sân thô/DAT, tránh nhắn trùng.');
   const rem = i.items.filter((x) => x.type === 'reminder');
   if (rem.length && rem.length === i.items.length) {

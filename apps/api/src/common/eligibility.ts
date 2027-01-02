@@ -38,7 +38,8 @@ export function eligibility(i: { classId: number; profileOk: boolean; status: st
 }
 
 /** curriculum_amount: "5–8 buổi · 2 giờ". */
-export function curriculumAmount(row: { so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number }): string {
+export function curriculumAmount(row: { so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number; loai?: string; bat_buoc?: boolean }): string {
+  if (row.loai === 'san_tho' && row.bat_buoc && row.toi_da) return `${viNumber(Number(row.so_luong))} ${UNITS[row.don_vi] ?? row.don_vi} bắt buộc, tối đa ${viNumber(Number(row.toi_da))}`;
   let t = viNumber(Number(row.so_luong)) + (row.toi_da ? '–' + viNumber(Number(row.toi_da)) : '') + ' ' + (UNITS[row.don_vi] ?? row.don_vi);
   if (row.gio_kem) t += ' · ' + viNumber(Number(row.gio_kem)) + ' giờ';
   return t;

@@ -130,7 +130,7 @@ export class InboxService {
     v['hoc-som'] = ((ts as any).items as any[]).filter((x) => !x.early).length;
     const qi = (q as any).items as any[];
     v['xep-thuc-hanh'] = qi.filter((x) => (x.needs?.length ?? 0) > 0).length;
-    v['xep-san-tho'] = qi.filter((x) => x.sanTho && !x.sanTho.complete && x.sanTho.want !== 'no' && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0).length;
+    v['xep-san-tho'] = qi.filter((x) => x.sanTho && !x.sanTho.complete && x.sanTho.want !== 'no' && !x.sanTho.thoi && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0).length;
     v['xep-ruoc'] = ((pk as any).items as any[]).filter((x) => !x.planned && x.chieu !== 've' && !x.tuLo).length;
     // các tab khác: hồ sơ mới cần tiếp nhận, học viên đủ nội dung chờ chuyển thi, buổi đã dạy giáo viên chưa báo cáo
     const { date: today, minutes: nowMin } = nowVN();

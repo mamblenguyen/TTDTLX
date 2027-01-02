@@ -21,7 +21,7 @@ import { N8nApiService } from './n8n-api.service';
 
 /** Giờ n8n lấy việc: tin mời / nhắc 8h05 sáng, nhắc buổi học 19h. */
 const GIO_SANG = 8 * 60 + 5, GIO_TOI = 19 * 60;
-const TEN_NGAN: Record<string, string> = { thong_bao: 'Học phí / thông báo khác', nhac_buoi_hoc: 'Nhắc buổi học', ho_so_moi: 'Tin chào học viên mới', xac_nhan_lich: 'Báo thay đổi lịch học', ghep_ruoc: 'Báo xe rước', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe', thong_bao_khoa: 'Tin khai giảng', hoi_treo_gio: 'Hỏi đã học đủ 120 giờ online chưa', hoi_tk_treo_gio: 'Hỏi đã có tài khoản học online chưa' };
+const TEN_NGAN: Record<string, string> = { thong_bao: 'Học phí / thông báo khác', nhac_buoi_hoc: 'Nhắc buổi học', ho_so_moi: 'Tin chào học viên mới', xac_nhan_lich: 'Báo thay đổi lịch học', ghep_ruoc: 'Báo xe rước', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe', thong_bao_khoa: 'Tin khai giảng', moi_san_tho_hoac_dat: 'Mời học thêm sân thô hoặc đăng ký DAT', moi_sa_hinh: 'Mời đăng ký sa hình', moi_cam_ung: 'Mời học cảm ứng sa hình', hoi_treo_gio: 'Hỏi đã học đủ 120 giờ online chưa', hoi_tk_treo_gio: 'Hỏi đã có tài khoản học online chưa' };
 const tenTin = (k: string) => TEN_NGAN[k] ?? LOAI_BAT_LABEL[k] ?? k;
 const gioVN = (d: Date) => { const s = new Date(d.getTime() + 7 * 3600e3).toISOString(); return `${s.slice(11, 16)} ${dmy(s.slice(0, 10))}`; };
 const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'object' ? s.data : {});
@@ -61,7 +61,7 @@ export class TinHocVienService {
       for (const v of viec) sap.push({ ten: tenViec(v), luc: luc(ngaySang, '8h05'), ghi_chu: '' });
       for (const r of (buoi.buoi as any[]).filter((x) => x.hv_id === hv)) sap.push({ ten: 'Nhắc buổi học', luc: luc(ngayToi, '19h'), ghi_chu: `Buổi ${r.bat_dau || ''} ngày ${dmy(nhacNgay)}` });
       const x = giai.get(id), dangGui = new Set(viec.map((v) => v.loai)), dangGiu = new Set(giu.map((v) => v.loai));
-      if (x) loai = giaiThichTatCa(x, ngaySang, rules, (k) => rules.loaiBat[k] !== false).map((g) => ({ ma: g.ma, ten: tenTin(g.ma), tt: dangGui.has(g.ma) ? 'se_gui' : g.tt,
+      if (x) loai = giaiThichTatCa(x, ngaySang, rules, (k) => (k === 'moi_san_tho_hoac_dat' ? !!x.hoacDatBat : rules.loaiBat[k] !== false)).map((g) => ({ ma: g.ma, ten: tenTin(g.ma), tt: dangGui.has(g.ma) ? 'se_gui' : g.tt,
         ly_do: dangGui.has(g.ma) ? `Sẽ gửi lúc ${luc(ngaySang, '8h05')}.` : dangGiu.has(g.ma) ? 'Đủ điều kiện, đang chờ gửi tin chào trước.' : g.tt === 'du' ? 'Đủ điều kiện, đang chờ lượt: mỗi sáng chỉ gửi một tin mời hoặc nhắc.' : g.ly_do }));
     }
     // Đã gửi: tin chào kèm mời lý thuyết được ghi hai dòng cùng giờ, chỉ hiện một

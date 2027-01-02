@@ -14,12 +14,15 @@ export const LOAI_BAT_DEFAULT: Record<string, boolean> = {
   xac_nhan_lich: false,
   san_tho_chua_diem_danh: false,
   ghep_ruoc: false, cho_ghep_ruoc_qua_han: false,
-  ho_so_moi: false, thong_bao_khoa: false, link_treo_gio: false,
+  ho_so_moi: false, thong_bao_khoa: false, link_treo_gio: false, moi_san_tho_hoac_dat: false,
 };
+/** Việc không bao giờ tự gửi cho học viên (chốt 02/01/2027): nhân viên thấy ở "Cần báo Zalo" và tự báo. Công tắc luôn tắt dù trước đây đã bật. */
+export const BAO_TAY_KINDS = ['moi_sa_hinh', 'moi_cam_ung'] as const;
+export const laBaoTay = (k: string): boolean => (BAO_TAY_KINDS as readonly string[]).includes(k);
 /** Tên tiếng Việt của từng loại để hiện ở CMS. */
 export const LOAI_BAT_LABEL: Record<string, string> = {
-  moi_ly_thuyet: 'Mời đăng ký lý thuyết', moi_san_tho: 'Mời đăng ký sân thô', hoi_treo_gio: 'Hỏi đã đủ 120 giờ treo giờ chưa', moi_dat: 'Mời đăng ký DAT', het_han_giay_to: 'Giấy tờ sắp hết hạn (báo nhóm)', thong_bao: 'Tin thông báo khác (đổi lịch, học phí…)',
-  moi_sa_hinh: 'Mời đăng ký sa hình', moi_cam_ung: 'Mời học cảm ứng sa hình', bo_sung_ho_so: 'Nhắc bổ sung hồ sơ', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe sắp hết hạn',
+  moi_ly_thuyet: 'Mời đăng ký lý thuyết', moi_san_tho: 'Mời đăng ký sân thô', hoi_treo_gio: 'Hỏi đã đủ 120 giờ treo giờ chưa', moi_dat: 'Mời đăng ký DAT', moi_san_tho_hoac_dat: 'Đủ 4 buổi sân thô: học thêm sân thô hoặc đăng ký DAT (đang tắt: chỉ gửi cho hồ sơ thử)', het_han_giay_to: 'Giấy tờ sắp hết hạn (báo nhóm)', thong_bao: 'Tin thông báo khác (đổi lịch, học phí…)',
+  moi_sa_hinh: 'Mời đăng ký sa hình (nhân viên báo tay)', moi_cam_ung: 'Mời học cảm ứng sa hình (nhân viên báo tay)', bo_sung_ho_so: 'Nhắc bổ sung hồ sơ', kham_suc_khoe_het_han: 'Nhắc giấy khám sức khỏe sắp hết hạn',
   du_dieu_kien_thi: 'Báo đủ điều kiện dự thi', bao_lich_thi: 'Báo lịch thi', ket_qua_thi: 'Báo kết quả thi', nhan_bang: 'Báo nhận bằng',
   buoi_sa_hinh: 'Nhắc buổi sa hình (API buổi học)', buoi_cam_ung: 'Nhắc buổi cảm ứng (API buổi học)', buoi_thi: 'Nhắc buổi thi (API buổi học)',
   hoi_tk_treo_gio: 'Hỏi đã có tài khoản học online treo giờ chưa', nhac_buoi_hoc: 'Nhắc buổi lý thuyết, sân thô, DAT ngày mai (API buổi học)', canh_bao_tien_do: 'Báo nhóm nhân viên học viên chậm tiến độ',
@@ -33,7 +36,7 @@ export const LOAI_BAT_LABEL: Record<string, string> = {
 };
 export const normalizeLoaiBat = (raw: unknown): Record<string, boolean> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, boolean> = {};
-  for (const [k, d] of Object.entries(LOAI_BAT_DEFAULT)) out[k] = r[k] === undefined || r[k] === null ? d : r[k] === true || r[k] === 'true' || r[k] === 1 || r[k] === '1' || r[k] === 'on';
+  for (const [k, d] of Object.entries(LOAI_BAT_DEFAULT)) out[k] = laBaoTay(k) ? false : r[k] === undefined || r[k] === null ? d : r[k] === true || r[k] === 'true' || r[k] === 1 || r[k] === '1' || r[k] === 'on';
   return out;
 };
 
@@ -47,13 +50,13 @@ export type KenhGui = (typeof KENH_GUI_VALUES)[number];
 export const KENH_GUI_LABEL: Record<KenhGui, string> = { oa_zbs: 'OA + ZBS (tốn phí)', chi_oa: 'Chỉ OA', chi_oa_bo_qua: 'Chỉ OA, bỏ qua' };
 /** Mặc định giữ đúng cách đang chạy; tin báo nhóm nhân viên (het_han_giay_to, canh_bao_tien_do) không có kênh. */
 export const KENH_GUI_DEFAULT: Record<string, KenhGui> = {
-  moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs',
+  moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs', moi_san_tho_hoac_dat: 'oa_zbs',
   moi_sa_hinh: 'chi_oa', moi_cam_ung: 'chi_oa', hoi_treo_gio: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', bo_sung_ho_so: 'chi_oa', kham_suc_khoe_het_han: 'chi_oa',
   du_dieu_kien_thi: 'chi_oa', bao_lich_thi: 'chi_oa', ket_qua_thi: 'chi_oa', nhan_bang: 'chi_oa',
   thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', link_treo_gio: 'chi_oa', nhac_buoi_hoc: 'chi_oa', xac_nhan_lich: 'chi_oa_bo_qua', ghep_ruoc: 'chi_oa', ho_so_moi: 'oa_zbs', thong_bao_khoa: 'oa_zbs',
 };
 /** Giá ZBS ước tính (đồng/tin) của các loại có mẫu ZBS; chỉnh được ở CMS. */
-export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
+export const GIA_ZBS_DEFAULT: Record<string, number> = { moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, moi_san_tho_hoac_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 };
 export const normalizeKenhGui = (raw: unknown): Record<string, KenhGui> => {
   const r: any = raw && typeof raw === 'object' ? raw : {}, out: Record<string, KenhGui> = {};
   for (const [k, d] of Object.entries(KENH_GUI_DEFAULT)) out[k] = (KENH_GUI_VALUES as readonly string[]).includes(r[k]) ? r[k] : d;
@@ -96,7 +99,7 @@ export const N8N_RULES = {
   /** Hỏi treo giờ: sau khi đủ sân thô bao nhiêu ngày. */
   treoGioAfterSanThoDays: 15,
   /** Mỗi loại tin nhắc tối đa bấy nhiêu lần (tránh nhắn mãi một người). */
-  maxReminders: 5,
+  maxReminders: 3,
   /** Cảnh báo giấy tờ sắp hết hạn trong bấy nhiêu ngày. */
   docWarnDays: 30,
   /** Tin thông báo (đổi lịch, học phí…) trong hàng đợi "Cần báo Zalo" cũ hơn bấy nhiêu giờ thì không đưa cho n8n. */
@@ -150,7 +153,7 @@ export function normalizeN8nRules(raw: unknown): N8nRules {
   };
 }
 
-export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat', 'moi_sa_hinh', 'moi_cam_ung', 'bo_sung_ho_so', 'kham_suc_khoe_het_han'] as const;
+export const STUDENT_JOB_KINDS = ['moi_ly_thuyet', 'moi_san_tho', 'hoi_treo_gio', 'moi_dat', 'moi_san_tho_hoac_dat', 'bo_sung_ho_so', 'kham_suc_khoe_het_han'] as const;
 /** Việc báo tin (gửi một lần, không nhắc lại): thi và nhận bằng. Mã việc: <loai>:<hv_id>:<mã sự kiện>. */
 export const REPORT_JOB_KINDS = ['du_dieu_kien_thi', 'bao_lich_thi', 'ket_qua_thi', 'nhan_bang'] as const;
 /** Việc một lần cho từng tin: tin thông báo khác (đổi lịch, học phí…) đang chờ báo Zalo trong hàng đợi "Cần báo Zalo". */
@@ -170,9 +173,9 @@ export const HO_SO_MOI_JOB = 'ho_so_moi' as const;
 export const THONG_BAO_KHOA_JOB = 'thong_bao_khoa' as const;
 /** Giá trị cột su_kien (bảng xac_nhan_lich) của tin khai giảng gửi qua webhook. */
 export const KHAI_GIANG_SU_KIEN = 'khai_giang' as const;
-export const JOB_KINDS = [...STUDENT_JOB_KINDS, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
+export const JOB_KINDS = [...STUDENT_JOB_KINDS, ...BAO_TAY_KINDS, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, ...REPORT_JOB_KINDS, TK_JOB, XAC_NHAN_JOB, 'het_han_giay_to', PROGRESS_STAFF_JOB, SAN_THO_DD_JOB, ...NOTICE_JOB_KINDS, ...GHEP_RUOC_JOBS] as const;
 /** Loại tin do API buoi-hoc lo (nhắc trước buổi học), không gộp vào thong_bao. */
-export const NOTICE_SKIP_TYPES = ['reminder', 'n8n_tra_lai'];   // n8n_tra_lai: tin n8n không gửi được, chỉ nhân viên xử lý (tin-tra-lai.ts)
+export const NOTICE_SKIP_TYPES = ['reminder', 'n8n_tra_lai', 'bao_tay'];   // n8n_tra_lai: tin n8n không gửi được, chỉ nhân viên xử lý (tin-tra-lai.ts); bao_tay: việc nhân viên tự quyết định có báo không (bao-tay.ts)
 
 /** API buoi-hoc: loại buổi n8n nhận (lý thuyết online / trực tiếp, sân thô, DAT). Buổi loại khác (sa hình, cảm ứng, thi…) chưa trả. */
 export type BuoiLoai = 'lt_online' | 'lt_truc_tiep' | 'san_tho' | 'dat' | 'sa_hinh' | 'cam_ung' | 'thi';
@@ -222,13 +225,13 @@ export interface StudentFacts {
   dat?: { open: boolean } | null;
   /** Học viên có đăng ký / đã xếp buổi sân thô nào chưa (kể cả buổi sắp tới). false = không học sân thô. */
   sanThoRegistered?: boolean;
-  /** Sa hình / cảm ứng sa hình: trang đăng ký đang mở và còn thiếu bao nhiêu (null = chưa tra cứu hoặc không có mục). */
-  saHinh?: { open: boolean; daHoc: number; daXep: number; can: number } | null;
-  camUng?: { open: boolean; gioDaHoc: number; gioCan: number } | null;
-  /** Học viên đang học sân thô mà chưa xong (khóa có sân thô, không báo "không học", còn đang được mời sân thô): chưa mời sa hình. */
-  sanThoChuaXong?: boolean;
+  /**
+   * Đã đủ 4 buổi sân thô, chưa hết 6 buổi và chưa chuyển DAT: một tin với hai lựa chọn thay cho tin mời sân thô và tin mời DAT.
+   * `ma`: tình trạng (số buổi đã học + DAT đã mở chưa), nằm trong mã việc; `moi`: hôm nay mời được; `lan`: lần mời thứ mấy của tình trạng này.
+   */
+  hoacDat?: { ma: string; moi: boolean; lan: number } | null;
   /** Chọn lịch theo tuần đang bật cho loại mời này: ngày mời / dừng mời đã xét ở chỗ khác (theo số tuần liên tiếp không chọn), bỏ giới hạn tổng số lần mời. */
-  moiTuan?: Partial<Record<'moi_san_tho' | 'moi_dat' | 'moi_sa_hinh', boolean>>;
+  moiTuan?: Partial<Record<'moi_san_tho' | 'moi_dat', boolean>>;
   /** Ngày bắt đầu mời sân thô theo lịch lý thuyết hiện tại (sanThoMoTu); bỏ trống = buổi lý thuyết đầu + sanThoAfterTheoryDays. */
   sanThoTu?: string | null;
   /** Tên giấy tờ bắt buộc còn thiếu (rỗng = đủ). */
@@ -266,7 +269,7 @@ export function due(h: JobHistory, kind: StudentJobKind, today: string, rules: N
 
 /**
  * Việc nhắn học viên hôm nay: TỐI ĐA MỘT việc mỗi học viên mỗi ngày, theo thứ tự ưu tiên:
- * bổ sung hồ sơ > giấy khám sắp hết hạn > mời lý thuyết > hỏi tài khoản treo giờ > hỏi đủ 120 giờ > mời sân thô > mời sa hình > mời cảm ứng > mời DAT.
+ * bổ sung hồ sơ > giấy khám sắp hết hạn > mời lý thuyết > hỏi tài khoản treo giờ > hỏi đủ 120 giờ > đủ 4 buổi sân thô (học thêm hoặc DAT) > mời sân thô > mời DAT. Sa hình, cảm ứng: nhân viên báo tay.
  * Treo giờ đứng trước sân thô vì là điều kiện mở DAT; mỗi loại cách nhau remindEveryDays ngày nên mời sân thô vẫn vào các ngày kế tiếp.
  * `bat`: công tắc từng loại (loại đang tắt bị bỏ qua để không che việc kế tiếp). Việc báo tin (thi, bằng) và tin thông báo không tính vào giới hạn này.
  */
@@ -280,9 +283,8 @@ export function pickStudentJob(f: StudentFacts, today: string, h: JobHistory, ru
   if (bat('moi_ly_thuyet') && f.theoryEligible && f.paidFirst && !f.hasTheory && !f.hasChoice) { const j = ask('moi_ly_thuyet'); if (j) return j; }
   if (f.tkLan) return { loai: TK_JOB, lan: f.tkLan };
   if (bat('hoi_treo_gio') && f.treoGioDone === false && !f.treoGioReported && !f.tkChuaCo && denLucHoiTreoGio(f, today, rules)) { const j = ask('hoi_treo_gio'); if (j) return j; }
+  if (bat('moi_san_tho_hoac_dat') && f.hoacDat) return f.hoacDat.moi ? { loai: 'moi_san_tho_hoac_dat', lan: f.hoacDat.lan } : null;   // tin này thay cho mời sân thô và mời DAT
   if (bat('moi_san_tho') && f.hasTheory && f.theoryStart && (f.sanThoTu ? today >= f.sanThoTu : daysBetween(f.theoryStart, today) >= rules.sanThoAfterTheoryDays) && f.sanTho && f.sanTho.open && f.sanTho.daHoc + f.sanTho.daXep < f.sanTho.can) { const j = ask('moi_san_tho'); if (j) return j; }
-  if (bat('moi_sa_hinh') && !f.sanThoChuaXong && f.saHinh && f.saHinh.open && f.saHinh.daHoc + f.saHinh.daXep < f.saHinh.can) { /* sa hình chỉ mời khi đã xong sân thô */ const j = ask('moi_sa_hinh'); if (j) return j; }
-  if (bat('moi_cam_ung') && !f.sanThoChuaXong && f.camUng && f.camUng.open && f.camUng.gioDaHoc < f.camUng.gioCan) { const j = ask('moi_cam_ung'); if (j) return j; }
   if (bat('moi_dat') && f.treoGioDone === true && f.dat?.open) { const j = ask('moi_dat'); if (j) return j; }
   return null;
 }

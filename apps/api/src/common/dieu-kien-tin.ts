@@ -1,7 +1,7 @@
 import type { AuthUser } from '../auth/access';
 import { TEN_THU } from './giai-thich-tin';
 import { O_SO } from './moc-nhac';
-import { LOAI_BAT_LABEL, N8nRules } from './n8n-jobs';
+import { LOAI_BAT_LABEL, N8nRules, laBaoTay } from './n8n-jobs';
 import type { ScheduleConfig } from './notify-schedule';
 import type { WeekCfg } from './week-booking';
 
@@ -86,10 +86,10 @@ export function nhomTin(c: NguCanh): NhomTin[] {
       t('link_treo_gio', 'Link học online 120 giờ', MOI_SANG, [daDang, 'Chương trình có phần học online và chưa đủ 120 giờ.', 'Đã biết trường của học viên: theo khóa, khóa chưa chọn thì theo hồ sơ. Chưa biết trường thì chưa gửi.', 'Mỗi người nhận một lần. Đổi sang trường có link khác thì gửi lại một lần.'], [], r.loaiBat.link_treo_gio ? {} : { ghi_chu: 'Đang tắt: chỉ hồ sơ thử tự nhận link. Học viên khác thì nhân viên bấm nút gửi link ở trang Tiến độ.' }),
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),
       t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Đã nhận tin gửi link học online được ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chưa nhận được link thì chưa hỏi. Nhân viên gửi link bằng tay rồi bấm "Đã báo" cũng tính là đã nhận.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
-      t('moi_san_tho', 'Mời đăng ký sân thô', MOI_SANG, [daDang, saBuoiLt ? 'Đã học xong lý thuyết.' : `Sau buổi lý thuyết đầu ${c.sanThoSau} ngày.`, 'Còn thiếu buổi sân thô.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], ['sanThoAfterTheoryDays']),
-      t('moi_sa_hinh', 'Mời đăng ký sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu buổi sa hình.', ...moiCau(c.tuan.sa_hinh, r, 'sa hình')]),
-      t('moi_cam_ung', 'Mời học cảm ứng sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu giờ cảm ứng.', nhacLai(r)]),
-      t('moi_dat', 'Mời đăng ký DAT', MOI_SANG, [daDang, `Đã học xong lý thuyết và đủ 120 giờ online${c.datCanXongSanTho ? ', xong sân thô (nếu có đăng ký)' : ''}.`, 'Khóa đã tới ngày bắt đầu chạy DAT, còn thiếu buổi.', ...moiCau(c.tuan.dat, r, 'DAT')]),
+      t('moi_san_tho', 'Mời đăng ký sân thô', MOI_SANG, [daDang, saBuoiLt ? 'Đã học xong lý thuyết.' : `Sau buổi lý thuyết đầu ${c.sanThoSau} ngày.`, 'Chưa học đủ 4 buổi sân thô và chưa đăng ký DAT.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], ['sanThoAfterTheoryDays']),
+      t('moi_san_tho_hoac_dat', 'Đủ 4 buổi sân thô: học thêm hoặc đăng ký DAT', MOI_SANG, [daDang, 'Đã học đủ 4 buổi sân thô, chưa hết 6 buổi và chưa đăng ký DAT.', 'Gửi ngay sáng hôm sau khi đủ 4 buổi, sau buổi 5, và khi nhân viên xác nhận đủ 120 giờ.', 'Có hai lựa chọn: học thêm sân thô hoặc đăng ký DAT. Chưa xác nhận đủ 120 giờ thì chưa có lựa chọn DAT.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], [], r.loaiBat.moi_san_tho_hoac_dat ? {} : { ghi_chu: 'Đang tắt: chỉ gửi cho hồ sơ thử. Học viên khác vẫn nhận tin mời sân thô hoặc mời DAT như trước.' }),
+      t('moi_dat', 'Mời đăng ký DAT', MOI_SANG, [daDang, `Đã học xong lý thuyết và đủ 120 giờ online${c.datCanXongSanTho ? ', đủ 4 buổi sân thô (trừ học viên được miễn)' : ''}.`, 'Khóa đã tới ngày bắt đầu chạy DAT, chưa đủ km, giờ hoặc giờ đêm.', ...moiCau(c.tuan.dat, r, 'DAT')]),
+      t('moi_sa_hinh', 'Sa hình và cảm ứng', 'Không tự gửi', ['Học viên đủ 4 buổi sân thô thì có tên ở trang Báo khách qua Zalo với nhãn "Có thể mời học sa hình".', 'Nhân viên quyết định có báo hay không. Tin chỉ gửi khi nhân viên bấm "Gửi ngay".'], [], { bat: false, kenh: '', ghi_chu: 'Nhân viên báo tay, không bật gửi tự động được.' }),
     ] },
     { ten: 'Lịch học', tin: [
       t('nhac_buoi_hoc', 'Nhắc buổi học', 'Tối, khoảng 19h', [c.nhacTruoc === 0 ? 'Học viên có buổi học trong ngày.' : c.nhacTruoc === 1 ? 'Học viên có buổi học vào ngày mai.' : `Học viên có buổi học sau ${c.nhacTruoc} ngày nữa.`, 'Mỗi buổi nhắc một lần.'], ['nhacLichTruocNgay']),
@@ -107,7 +107,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
   ];
 }
 /** Loại tin bật / tắt được ngay trên trang này. */
-export const batTatDuoc = (ma: string): boolean => ma in LOAI_BAT_LABEL && ma !== 'hoi_tk_treo_gio';
+export const batTatDuoc = (ma: string): boolean => ma in LOAI_BAT_LABEL && ma !== 'hoi_tk_treo_gio' && !laBaoTay(ma);
 export function oChinh(ma: string, c: NguCanh): OChinh {
   const r: any = c.rules, gia = ma === 'chaoGiuNgay' ? c.rules.xacNhanLich.chaoGiuNgay : ma === 'nhacLichTruocNgay' ? c.nhacTruoc : ma === 'sanThoAfterTheoryDays' ? c.sanThoSau : r[ma], m = O_SO[DUONG_O[ma] ?? ma];
   return { ma, ...O[ma], kieu: ma === 'chiGuiTuNgay' ? 'ngay' : 'so', ...(m ? { min: m.min, max: m.max } : {}), gia_tri: gia ?? '' };
