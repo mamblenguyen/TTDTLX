@@ -39,7 +39,7 @@ const GROUPS: { title: string; note: string; fields: Field[] }[] = [
 ];
 const FIELDS: Field[] = GROUPS.flatMap((g) => g.fields);
 const LOAI: [string, string, string][] = [
-  ['moi_ly_thuyet', 'Mời đăng ký lý thuyết', 'Học viên chưa có lịch lý thuyết.'], ['moi_san_tho', 'Mời đăng ký sân thô', 'Sau mốc ngày ở trên.'], ['moi_sa_hinh', 'Mời đăng ký sa hình', 'Mới.'], ['hoi_treo_gio', 'Hỏi đã đủ 120 giờ treo giờ chưa', 'Khi đã học xong lý thuyết. Ưu tiên trước mời sân thô.'], ['moi_cam_ung', 'Mời học cảm ứng sa hình', 'Mới. Dùng chung link sa hình.'], ['moi_dat', 'Mời đăng ký DAT', 'Chỉ khi đủ điều kiện mở link DAT.'],
+  ['moi_ly_thuyet', 'Mời đăng ký lý thuyết', 'Học viên chưa có lịch lý thuyết.'], ['moi_san_tho', 'Mời đăng ký sân thô', 'Sau mốc ngày ở trên.'], ['moi_san_tho_hoac_dat', 'Đủ 4 buổi sân thô: học thêm sân thô hoặc đăng ký DAT', 'Mới. Khi tắt chỉ gửi cho hồ sơ thử. Bật sau khi n8n thử xong. Sa hình và cảm ứng không có công tắc vì nhân viên báo tay ở trang Báo khách qua Zalo.'], ['hoi_treo_gio', 'Hỏi đã đủ 120 giờ treo giờ chưa', 'Khi đã học xong lý thuyết. Ưu tiên trước mời sân thô.'], ['moi_dat', 'Mời đăng ký DAT', 'Chỉ khi đủ điều kiện mở link DAT.'],
   ['bo_sung_ho_so', 'Nhắc bổ sung hồ sơ', 'Mới.'], ['kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe sắp hết hạn', 'Mới.'], ['het_han_giay_to', 'Giấy tờ sắp hết hạn (báo nhóm)', ''], ['thong_bao', 'Tin thông báo khác (đổi lịch, học phí…)', ''],
   ['du_dieu_kien_thi', 'Báo đủ điều kiện dự thi', 'Mới.'], ['bao_lich_thi', 'Báo lịch thi', 'Mới.'], ['ket_qua_thi', 'Báo kết quả thi', 'Mới.'], ['nhan_bang', 'Báo nhận bằng', 'Mới.'],
   ['buoi_sa_hinh', 'Nhắc buổi sa hình (API buổi học)', 'Mới.'], ['buoi_cam_ung', 'Nhắc buổi cảm ứng (API buổi học)', 'Mới.'], ['buoi_thi', 'Nhắc buổi thi (API buổi học)', 'Mới.'],
@@ -54,7 +54,7 @@ const LOAI: [string, string, string][] = [
 ];
 /** Loại tin gửi học viên có chọn kênh gửi: [mã loại ở bảng công tắc, [khóa kênh, nhãn]...]. Tin báo nhóm nhân viên không có kênh. */
 const KENH: Record<string, [string, string][]> = {
-  moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_sa_hinh: [['moi_sa_hinh', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_cam_ung: [['moi_cam_ung', '']], moi_dat: [['moi_dat', '']],
+  moi_ly_thuyet: [['moi_ly_thuyet', '']], moi_san_tho: [['moi_san_tho', '']], moi_san_tho_hoac_dat: [['moi_san_tho_hoac_dat', '']], hoi_treo_gio: [['hoi_treo_gio', '']], hoi_tk_treo_gio: [['hoi_tk_treo_gio', '']], moi_dat: [['moi_dat', '']],
   bo_sung_ho_so: [['bo_sung_ho_so', '']], kham_suc_khoe_het_han: [['kham_suc_khoe_het_han', '']], thong_bao: [['thong_bao_tien_do', 'Tin tiến độ'], ['thong_bao_khac', 'Tin khác']],
   du_dieu_kien_thi: [['du_dieu_kien_thi', '']], bao_lich_thi: [['bao_lich_thi', '']], ket_qua_thi: [['ket_qua_thi', '']], nhan_bang: [['nhan_bang', '']], nhac_buoi_hoc: [['nhac_buoi_hoc', '']], xac_nhan_lich: [['xac_nhan_lich', '']], ghep_ruoc: [['ghep_ruoc', '']], ho_so_moi: [['ho_so_moi', '']], thong_bao_khoa: [['thong_bao_khoa', '']], link_treo_gio: [['link_treo_gio', '']],
 };

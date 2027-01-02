@@ -34,7 +34,7 @@ const tokenOf = async (studentId: number, cat: string) => new URL((await sched.g
 beforeAll(async () => {
   process.env.WEB_ORIGIN = 'http://localhost:3000';
   await truncateAll();
-  await prisma.dataVersion.create({ data: { moduleName: 'option:practice_config', entityId: 0, actionName: 'set', snapshot: { chuaCoLichLyThuyet: 'mo' } as any, accountId: 0 } });   // các test cũ dùng học viên chưa có lịch lý thuyết (R1 mặc định đóng)
+  await prisma.dataVersion.create({ data: { moduleName: 'option:practice_config', entityId: 0, actionName: 'set', snapshot: { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false } as any, accountId: 0 } });   // các test cũ dùng học viên chưa có lịch lý thuyết (R1 mặc định đóng)
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   app = configureApp(mod.createNestApplication());
   await app.init(); await app.listen(0);
@@ -193,12 +193,12 @@ describe('Tự mở sân thô sau N ngày: chỉ cho học viên tự đăng ký
     const r = (await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${day.date}|${part}`] }).expect(201)).body.results[0];
     expect(r.ok).toBe(true);
     // "tự xếp luôn" bật (như production): học viên giữa chừng lý thuyết được xếp thật, không bị chặn ở bước duyệt tự động
-    const settings = app.get(SettingsService); await settings.set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', sanThoLinkAuto: true, sanThoMax: 3 });
+    const settings = app.get(SettingsService); await settings.set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false, sanThoLinkAuto: true, sanThoMax: 3 });
     const mid2 = (await prisma.student.create({ data: { fullName: 'HV Giữa Chừng Hai', status: 'Đang học', licenseClass: 'B', curriculumSnapshot: { rows: [row('san_tho', 3, 'buoi')] } as any, data: { theory: { mode: 'online', count: 6, startDate: d(-8), endDate: d(34), endTime: '21:00' } } } })).id;
     const t2 = await tokenOf(mid2, 'san_tho'), days2 = (await anon().get(`/api/san-tho-public/${t2}/days?cat=san_tho`).expect(200)).body.days as any[], day2 = days2[days2.length - 2];
     const r2 = (await anon().post(`/api/san-tho-public/${t2}/book-parts`).send({ cat: 'san_tho', parts: [`${day2.date}|${day2.items[0].start < '12:00' ? 'sang' : day2.items[0].start < '17:00' ? 'chieu' : 'toi'}`] }).expect(201)).body.results[0];
     expect(r2).toMatchObject({ ok: true, official: true });
-    await settings.set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', sanThoLinkAuto: false, sanThoMax: 3 });
+    await settings.set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false, sanThoLinkAuto: false, sanThoMax: 3 });
     // mới 3 ngày: link đóng
     const ty = await tokenOf(young, 'san_tho');
     expect((await anon().get(`/api/san-tho-public/${ty}?cat=san_tho`).expect(200)).body.state).toBe('closed');
@@ -261,7 +261,7 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
     expect(await queued(m1)).toBeCloseTo(1.75); expect(await queued(m2)).toBeCloseTo(1.75);
     const r3 = await book(m3); if (r3.ok) { expect(r3.members).toBe(1); expect(r3.teacherId).not.toBe(r1.teacherId); }   // buổi đã đủ 2 → sang thầy khác
     const ra = await book(at); if (ra.ok) { expect(ra.members).toBe(1); expect(ra.teacherId).not.toBe(r1.teacherId); }   // số tự động không ghép với số sàn
-    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', sanThoLinkAuto: true, datMax: 1 });
+    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false, sanThoLinkAuto: true, datMax: 1 });
     const day2 = d(8);
     const n1 = await hvWith('Không Ghép 1', san), n2 = await hvWith('Không Ghép 2', san);
     const one = async (hv: number) => (await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day2}|chieu`] }).expect(201)).body.results[0];
@@ -271,7 +271,7 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
   it('người sắp lịch kéo đổi giờ buổi DAT đăng ký bằng link: vẫn ghi lên sheet LLV, giữ đủ học viên', async () => {
     const course = (await prisma.course.create({ data: { title: 'B số sàn (kéo lịch)', licenseClass: 'B', curriculum: [] } as any })).id;
     const x = await hvWith('Kéo Lịch 1', course), y = await hvWith('Kéo Lịch 2', course), day = d(7);
-    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', sanThoLinkAuto: true, datMax: 2 });
+    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false, sanThoLinkAuto: true, datMax: 2 });
     for (const hv of [x, y]) await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day}|sang`] }).expect(201);
     const s = await prisma.session.findFirstOrThrow({ where: { category: 'duong_truong', date: dateToDb(day), participants: { some: { studentId: x } } } });
     const lines = async () => (await app.get(SheetSyncService).desired(day, day)).filter((l) => l.id.startsWith(`${s.id}:`)).length;
@@ -285,7 +285,7 @@ describe('Thầy không dạy buổi tối và xe đúng loại số khi hệ th
   it('buổi DAT ghép: người đặt trước được báo; tách một người thì đơn đi theo, hủy không đụng buổi người còn lại', async () => {
     const course = (await prisma.course.create({ data: { title: 'B số sàn (tách)', licenseClass: 'B', curriculum: [] } as any })).id;
     const x = await hvWith('Tách Một', course), y = await hvWith('Tách Hai', course), day = d(5);
-    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', sanThoLinkAuto: true, datMax: 2 });
+    await app.get(SettingsService).set(null, 'practice_config', { chuaCoLichLyThuyet: 'mo', datCanXongSanTho: false, sanThoLinkAuto: true, datMax: 2 });
     for (const hv of [x, y]) await anon().post(`/api/san-tho-public/${await tokenOf(hv, 'duong_truong')}/book-parts`).send({ cat: 'duong_truong', parts: [`${day}|toi`] }).expect(201);
     const s = await prisma.session.findFirstOrThrow({ where: { category: 'duong_truong', date: dateToDb(day), participants: { some: { studentId: x } } }, include: { participants: true } });
     expect(await prisma.sessionParticipant.count({ where: { sessionId: s.id, kind: 'participant' } })).toBe(2);

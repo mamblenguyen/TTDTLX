@@ -142,7 +142,7 @@ describe('trang điều kiện gửi tin', () => {
     await admin.put('/api/tin-zalo/dieu-kien').send({ o: { matKhau: 'x' } }).expect(400); await admin.put('/api/tin-zalo/dieu-kien').send({}).expect(400);
   });
   it('bật tắt loại tin; đổi ngày bắt đầu thì báo trước số học viên', async () => {
-    const r = (await lichChinh.put('/api/tin-zalo/dieu-kien').send({ bat: { moi_dat: false } }).expect(200)).body; expect(the(r, 'moi_dat').bat).toBe(false); expect(the(r, 'moi_sa_hinh').bat).toBe(true);
+    const r = (await lichChinh.put('/api/tin-zalo/dieu-kien').send({ bat: { moi_dat: false } }).expect(200)).body; expect(the(r, 'moi_dat').bat).toBe(false); expect(the(r, 'moi_san_tho').bat).toBe(true); expect(the(r, 'moi_sa_hinh').bat_tat).toBe(false);
     expect(loai(await khung(await mkHv('Xem Loại Tắt', '0901000030')), 'moi_dat').tt).toBe('tat');
     await lichChinh.put('/api/tin-zalo/dieu-kien').send({ bat: { moi_dat: true } }).expect(200);
     const t = (await admin.post('/api/tin-zalo/tac-dong').send({ ngay: '' }).expect(200)).body; expect(t.sau_khi_doi).toBe(t.hien_tai + 1);   // "Hồ Sơ Cũ" tạo trước 01/12

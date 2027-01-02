@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { dmy } from '@/lib/format';
 
@@ -46,12 +46,41 @@ function One({ studentId, cat, title, note }: { studentId: number; cat: string; 
   );
 }
 
+interface TinhTrang { co: boolean; text: string; du: boolean; mien: boolean; da_chuyen_dat: boolean }
+/** Tình trạng sân thô và ô "Miễn sân thô": nhân viên dùng khi học viên không cần học 4 buổi bắt buộc. */
+function MienSanTho({ studentId }: { studentId: number }) {
+  const [d, setD] = useState<TinhTrang | null>(null), [hoi, setHoi] = useState(false), [busy, setBusy] = useState(false), [tin, setTin] = useState(''), [err, setErr] = useState('');
+  const tai = () => fetch(`/api/practice/san-tho/${studentId}`, { cache: 'no-store' }).then(async (r) => setD(r.ok ? await r.json() : null)).catch(() => setD(null));
+  useEffect(() => { void tai(); }, [studentId]);
+  async function luu(want: '' | 'no') {
+    setBusy(true); setErr(''); setTin('');
+    try {
+      const r = await fetch(`/api/practice/san-tho/${studentId}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ want }) }), j = await r.json().catch(() => ({}));
+      if (r.ok) { setTin(want === 'no' ? 'Đã miễn sân thô.' : 'Đã bỏ miễn. Học viên học sân thô như bình thường.'); setHoi(false); await tai(); } else setErr(j.message || 'Chưa lưu được. Hãy thử lại.');
+    } catch { setErr('Không kết nối được. Vui lòng thử lại.'); }
+    setBusy(false);
+  }
+  if (!d?.co) return null;
+  return (
+    <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <p className="m-0 font-semibold text-slate-800">{d.text}{d.mien ? ' · Được miễn' : d.da_chuyen_dat ? ' · Đã chuyển sang học DAT' : d.du ? ' · Đủ buổi bắt buộc' : ''}</p>
+      {d.mien ? <div className="mt-2"><Button size="sm" variant="secondary" onClick={() => luu('')} disabled={busy}>{busy ? 'Đang lưu…' : 'Bỏ miễn sân thô'}</Button></div>
+        : d.du ? null : hoi ? (
+          <div className="mt-2"><p className="mb-2 mt-0 text-[13px] text-slate-700">Học viên được tính là đã đủ sân thô, không nhận tin mời sân thô nữa và không cần sân thô để đăng ký DAT.</p>
+            <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => luu('no')} disabled={busy}>{busy ? 'Đang lưu…' : 'Miễn sân thô'}</Button><Button size="sm" variant="secondary" onClick={() => setHoi(false)} disabled={busy}>Không miễn</Button></div></div>
+        ) : <div className="mt-2"><Button size="sm" variant="secondary" onClick={() => { setHoi(true); setTin(''); }}>Miễn sân thô…</Button></div>}
+      <div role="status" aria-live="polite">{tin ? <p className="mb-0 mt-2 text-[13px] text-emerald-800">{tin}</p> : null}{err ? <p className="mb-0 mt-2 text-[13px] text-red-700">{err}</p> : null}</div>
+    </div>
+  );
+}
+
 /** Lấy link đăng ký (không cần đăng nhập) của một học viên để gửi tay qua Zalo: sân thô, sa hình, DAT, ghép rước. Chỉ văn phòng; link còn hạn 14 ngày. */
 export function SanThoLinkCard({ studentId }: { studentId: number }) {
   return (
     <section id="link-san-tho" className="mb-4 scroll-mt-20 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
       <h2 className="m-0 text-[15px] font-bold text-slate-800">Link đăng ký giờ học cho học viên</h2>
       <p className="mb-3 mt-1 text-[13px] text-slate-500">Học viên bấm link là đăng ký được, không cần đăng nhập. Mỗi loại một link riêng; cùng một học viên thì mã trong link giống nhau.</p>
+      <MienSanTho studentId={studentId} />
       {KINDS.map((k) => <One key={k.cat} studentId={studentId} {...k} />)}
     </section>
   );

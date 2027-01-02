@@ -3,14 +3,15 @@ import { HO_SO_MOI_JOB, JOB_KINDS, StudentFacts, TkFacts, dueTk, normalizeTkConf
 const base: StudentFacts = { paidFirst: true, theoryEligible: true, hasTheory: false, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: false };
 const T = '2026-12-15';
 describe('việc nhắn n8n', () => {
-  it('mời lý thuyết: cần đóng lần 1, chưa chọn; nhắc lại sau 3 ngày; tối đa 5 lần', () => {
+  it('mời lý thuyết: cần đóng lần 1, chưa chọn; nhắc lại sau 3 ngày; tối đa 3 lần', () => {
     expect(pickStudentJob(base, T, {})).toEqual({ loai: 'moi_ly_thuyet', lan: 1 });
     expect(pickStudentJob({ ...base, paidFirst: false }, T, {})).toBeNull();
     expect(pickStudentJob({ ...base, hasChoice: true }, T, {})).toBeNull();
     expect(pickStudentJob({ ...base, theoryEligible: false }, T, {})).toBeNull();
     expect(pickStudentJob(base, T, { moi_ly_thuyet: { count: 1, lastOk: '2026-12-13' } })).toBeNull();
     expect(pickStudentJob(base, T, { moi_ly_thuyet: { count: 1, lastOk: '2026-12-12' } })).toEqual({ loai: 'moi_ly_thuyet', lan: 2 });
-    expect(pickStudentJob(base, T, { moi_ly_thuyet: { count: 5, lastOk: '2026-01-01' } })).toBeNull();
+    expect(pickStudentJob(base, T, { moi_ly_thuyet: { count: 2, lastOk: '2026-01-01' } })).toEqual({ loai: 'moi_ly_thuyet', lan: 3 });
+    expect(pickStudentJob(base, T, { moi_ly_thuyet: { count: 3, lastOk: '2026-01-01' } })).toBeNull();
   });
   it('mời sân thô: sau buổi lý thuyết đầu 7 ngày, còn thiếu và còn đăng ký được', () => {
     const f: StudentFacts = { ...base, hasTheory: true, theoryStart: '2026-12-08', sanTho: { open: true, daHoc: 0, daXep: 0, can: 6 } };
@@ -92,7 +93,7 @@ describe('hỏi tài khoản học treo giờ', () => {
   it('chưa trả lời: nhắc lại theo remindEveryDays và dừng ở maxReminders', () => {
     expect(dueTk(f({ cycle: { count: 1, lastOk: '2026-12-19' }, total: 1 }), T2, R)).toBe(0);
     expect(dueTk(f({ cycle: { count: 1, lastOk: '2026-12-18' }, total: 1 }), T2, R)).toBe(2);
-    expect(dueTk(f({ cycle: { count: 5, lastOk: '2026-01-01' }, total: 5 }), T2, R)).toBe(0);
+    expect(dueTk(f({ cycle: { count: 3, lastOk: '2026-01-01' }, total: 3 }), T2, R)).toBe(0);
   });
   it('đã có hoặc nhân viên đã cấp: ngừng hỏi', () => {
     expect(dueTk(f({ state: 'da_co', total: 1 }), T2, R)).toBe(0);
@@ -131,8 +132,8 @@ describe('hỏi tài khoản học treo giờ', () => {
 describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 120 giờ khi không học sân thô', () => {
   const T3 = '2026-12-22';
   const F = (o: Partial<StudentFacts>): StudentFacts => ({ paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: '2026-11-01', sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, ...o });
-  const all: Partial<StudentFacts> = { boSung: ['CCCD'], khamHan: '2026-12-30', sanTho: { open: true, daHoc: 0, daXep: 0, can: 4 }, saHinh: { open: true, daHoc: 0, daXep: 0, can: 4 }, tkLan: 1, treoGioDone: false, sanThoRegistered: false, camUng: { open: true, gioDaHoc: 0, gioCan: 2 }, dat: { open: true } };
-  it('một việc mỗi ngày theo đúng thứ tự: bổ sung hồ sơ > giấy khám > (lý thuyết) > tài khoản treo giờ > 120 giờ > sân thô > sa hình > cảm ứng > DAT', () => {
+  const all: Partial<StudentFacts> = { boSung: ['CCCD'], khamHan: '2026-12-30', sanTho: { open: true, daHoc: 0, daXep: 0, can: 4 }, tkLan: 1, treoGioDone: false, sanThoRegistered: false, dat: { open: true } };
+  it('một việc mỗi ngày theo đúng thứ tự: bổ sung hồ sơ > giấy khám > (lý thuyết) > tài khoản treo giờ > 120 giờ > sân thô > DAT', () => {
     const order: string[] = [], bat = new Set<string>();
     const off = (k: string) => !bat.has(k);
     for (let i = 0; i < 9; i++) {
@@ -140,17 +141,17 @@ describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 
       order.push(j.loai); bat.add(j.loai);   // tắt việc vừa nhận để lộ việc kế tiếp
       if (j.loai === 'hoi_tk_treo_gio') all.tkLan = 0;
     }
-    expect(order).toEqual(['bo_sung_ho_so', 'kham_suc_khoe_het_han', 'hoi_tk_treo_gio', 'hoi_treo_gio', 'moi_san_tho', 'moi_sa_hinh', 'moi_cam_ung']);
-    all.tkLan = 1; expect(pickStudentJob(F({ ...all, treoGioDone: true, boSung: [], khamHan: null, sanTho: null, saHinh: null, camUng: null, tkLan: 0 }), T3, {}, N8N_RULES)).toEqual({ loai: 'moi_dat', lan: 1 });
+    expect(order).toEqual(['bo_sung_ho_so', 'kham_suc_khoe_het_han', 'hoi_tk_treo_gio', 'hoi_treo_gio', 'moi_san_tho']);
+    all.tkLan = 1; expect(pickStudentJob(F({ ...all, treoGioDone: true, boSung: [], khamHan: null, sanTho: null, tkLan: 0 }), T3, {}, N8N_RULES)).toEqual({ loai: 'moi_dat', lan: 1 });
   });
   it('công tắc: loại đang tắt không che việc kế tiếp; mặc định loại mới tắt, loại cũ bật', () => {
     expect(N8N_RULES.loaiBat).toMatchObject({ moi_ly_thuyet: true, moi_san_tho: true, hoi_treo_gio: true, moi_dat: true, moi_sa_hinh: false, moi_cam_ung: false, bo_sung_ho_so: false, du_dieu_kien_thi: false, nhan_bang: false, buoi_sa_hinh: false, buoi_thi: false });
-    const f = F({ sanTho: { open: true, daHoc: 0, daXep: 0, can: 4 }, saHinh: { open: true, daHoc: 0, daXep: 0, can: 4 } });
+    const f = F({ sanTho: { open: true, daHoc: 0, daXep: 0, can: 4 }, treoGioDone: true, dat: { open: true } });
     expect(pickStudentJob(f, T3, {}, N8N_RULES)?.loai).toBe('moi_san_tho');
-    expect(pickStudentJob(f, T3, {}, N8N_RULES, (k) => k !== 'moi_san_tho')?.loai).toBe('moi_sa_hinh');
-    expect(pickStudentJob(f, T3, {}, N8N_RULES, (k) => k !== 'moi_san_tho' && k !== 'moi_sa_hinh')).toBeNull();
-    const n = normalizeN8nRules({ loaiBat: { moi_sa_hinh: 'on', moi_san_tho: false, khong_co: true } }).loaiBat;
-    expect(n.moi_sa_hinh).toBe(true); expect(n.moi_san_tho).toBe(false); expect(n.khong_co).toBeUndefined(); expect(n.moi_dat).toBe(true);
+    expect(pickStudentJob(f, T3, {}, N8N_RULES, (k) => k !== 'moi_san_tho')?.loai).toBe('moi_dat');
+    expect(pickStudentJob(f, T3, {}, N8N_RULES, (k) => k !== 'moi_san_tho' && k !== 'moi_dat')).toBeNull();
+    const n = normalizeN8nRules({ loaiBat: { bo_sung_ho_so: 'on', moi_sa_hinh: 'on', moi_san_tho: false, khong_co: true } }).loaiBat;
+    expect(n.bo_sung_ho_so).toBe(true); expect(n.moi_sa_hinh).toBe(false); expect(n.moi_san_tho).toBe(false); expect(n.khong_co).toBeUndefined(); expect(n.moi_dat).toBe(true);
   });
   it('R8: không học sân thô thì hỏi đủ 120 giờ từ buổi lý thuyết đầu + 30 ngày; có học sân thô thì giữ cách cũ (15 ngày sau khi xong sân thô)', () => {
     const base = { treoGioDone: false, sanThoRegistered: false, theoryStart: '2026-11-22' };
@@ -166,15 +167,15 @@ describe('R8 + R9: thứ tự ưu tiên, công tắc từng loại, hỏi đủ 
   });
 });
 
-describe('mời sa hình chỉ khi đã xong sân thô', () => {
-  it('đang học sân thô chưa xong → không mời sa hình; xong (hoặc không học sân thô) → mời', () => {
-    const f: any = { paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: null, sanTho: null, sanThoDone: false, sanThoDoneDate: null, treoGioDone: null, saHinh: { open: true, daHoc: 0, daXep: 0, can: 4 } };
-    expect(pickStudentJob({ ...f, sanThoChuaXong: true }, '2027-01-10', {})).toBeNull();
-    expect(pickStudentJob({ ...f, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
-    expect(pickStudentJob(f, '2027-01-10', {})).toEqual({ loai: 'moi_sa_hinh', lan: 1 });
-    const c: any = { ...f, saHinh: null, camUng: { open: true, gioDaHoc: 0, gioCan: 2 } };   // cảm ứng sa hình: cùng điều kiện
-    expect(pickStudentJob({ ...c, sanThoChuaXong: true }, '2027-01-10', {})).toBeNull();
-    expect(pickStudentJob({ ...c, sanThoChuaXong: false }, '2027-01-10', {})).toEqual({ loai: 'moi_cam_ung', lan: 1 });
+describe('đủ 4 buổi sân thô: một tin với hai lựa chọn', () => {
+  const f: any = { paidFirst: true, theoryEligible: true, hasTheory: true, hasChoice: false, theoryStart: '2026-11-01', sanTho: { open: true, daHoc: 4, daXep: 0, can: 6 }, sanThoDone: true, sanThoDoneDate: '2027-01-08', treoGioDone: true, dat: { open: true } }, bat = () => true;
+  it('thay cho tin mời sân thô và tin mời DAT; chưa tới lượt nhắc lại thì không gửi tin nào', () => {
+    expect(pickStudentJob({ ...f, hoacDat: { ma: '4-1', moi: true, lan: 1 } }, '2027-01-10', {}, N8N_RULES, bat)).toEqual({ loai: 'moi_san_tho_hoac_dat', lan: 1 });
+    expect(pickStudentJob({ ...f, hoacDat: { ma: '4-1', moi: false, lan: 2 } }, '2027-01-10', {}, N8N_RULES, bat)).toBeNull();
+    expect(pickStudentJob({ ...f, hoacDat: null, sanTho: null }, '2027-01-10', {}, N8N_RULES, bat)).toEqual({ loai: 'moi_dat', lan: 1 });
+  });
+  it('sa hình, cảm ứng không bao giờ tự gửi dù công tắc từng bật; loại mới mặc định tắt', () => {
+    expect(normalizeN8nRules({ loaiBat: { moi_sa_hinh: true, moi_cam_ung: 'on' } }).loaiBat).toMatchObject({ moi_sa_hinh: false, moi_cam_ung: false, moi_san_tho_hoac_dat: false });
   });
 });
 

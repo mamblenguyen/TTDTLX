@@ -19,6 +19,7 @@ import { PLAN_MAX_STUDENTS, PLAN_ORDER, PlanCategory, PlanItem, PlanStudent, DAT
 import { isDate, toMinutes } from '../common/time';
 import { teacherTitle } from '../common/pickup';
 import { sanThoLinkUrl, expDate } from '../common/san-tho-link';
+import { daChuyenDat } from '../common/san-tho-dat';
 import { jwtSecret } from '../auth/auth.service';
 import { Need, PRACTICE_CONFIG_KEY, SAN_THO, SUGGEST_CATEGORIES, groupMax, isGroupCategory, SanThoWant, SuggestCategory, needsMessage, normWant, normalizePracticeConfig, practiceConfigErrors, practiceNeeds, sanThoInfo, sanThoOpen, sanThoText, startTimesFor, suggestSlots } from '../common/practice';
 import { SessionsService } from './sessions.service';
@@ -205,17 +206,26 @@ export class PracticeService {
     return { message: `Đã lưu: buổi sân thô tối đa ${cfg.sanThoMax} học viên, thời lượng gợi ý ${cfg.sanThoDuration} phút; ${cfg.sanThoAuto ? 'tự xếp sân thô cho mọi học viên' : 'chỉ xếp sân thô cho người chọn học'}.`, config: cfg };
   }
 
-  /* ---------- học viên có học sân thô (tự chọn) không ---------- */
+  /* ---------- học viên có học sân thô không (nhân viên đánh dấu "Miễn sân thô" = want 'no') ---------- */
   private wantOf(s: any): SanThoWant { return normWant(dataOf(s).sanTho?.want); }
   async setWant(u: AuthUser, studentId: number, wantIn: unknown) {
     if (!isOffice(u) && !(isStudent(u) && u.entityId === studentId)) throw new ForbiddenException('Không có quyền.');
     const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true, fullName: true } });
     if (!st) throw new NotFoundException('Không tìm thấy học viên.');
     const want = normWant(wantIn), data = dataOf(st);
+    if (want === 'no' && isStudent(u)) throw new ForbiddenException('Sân thô là phần bắt buộc của khóa học (4 buổi). Cần miễn, bạn liên hệ trung tâm.');
     if (want) data.sanTho = { want, at: new Date().toISOString(), by: isStudent(u) ? 'student' : 'staff' }; else delete data.sanTho;
     await this.prisma.student.update({ where: { id: studentId }, data: { data } });
-    await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, `Sân thô: ${want === 'yes' ? 'có học' : want === 'no' ? 'không học' : 'chưa hỏi'}`);
-    return { message: want === 'yes' ? `Đã ghi nhận ${st.fullName} học sân thô.` : want === 'no' ? `Đã ghi nhận ${st.fullName} không học sân thô.` : `Đã bỏ lựa chọn sân thô của ${st.fullName}.`, want };
+    await this.audit.log(u, 'update', 'xep-thuc-hanh', studentId, `Sân thô: ${want === 'yes' ? 'có học' : want === 'no' ? 'miễn sân thô' : 'bỏ đánh dấu'}`);
+    return { message: want === 'yes' ? `Đã ghi nhận ${st.fullName} học sân thô.` : want === 'no' ? `Đã miễn sân thô cho ${st.fullName}: coi như đủ 4 buổi.` : `Đã bỏ lựa chọn sân thô của ${st.fullName}.`, want };
+  }
+  /** Tình trạng sân thô của một học viên, cho ô "Miễn sân thô" trong hồ sơ. */
+  async sanThoCua(u: AuthUser, studentId: number) {
+    if (!isOffice(u)) throw new ForbiddenException('Không có quyền.');
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } });
+    if (!st) throw new NotFoundException('Không tìm thấy học viên.');
+    const info = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []);
+    return { co: !!info, text: info ? sanThoText(info) : '', du: !!info?.enough, mien: this.wantOf(st) === 'no', da_chuyen_dat: info ? await daChuyenDat(this.prisma, studentId, st.data) : false };
   }
   /** Thông tin sân thô của chính học viên (trang Sân thô / thẻ trên Tổng quan). */
   async meInfo(u: AuthUser) {
@@ -319,14 +329,14 @@ export class PracticeService {
     const rows = await this.candidates(q.mine === '1' ? { ownerId: u.entityId } : {}), earlyDat = await this.earlyDatOn();
     const items = [];
     for (const r of rows) {
-      const items0 = (await this.progress.forStudent(r.id))?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access, earlyDat), st = sanThoInfo(items0), want = this.wantOf(r);
+      const pr0 = await this.progress.forStudent(r.id), items0 = pr0?.items ?? [], needs = restrictNeeds(practiceNeeds(items0), r.access, earlyDat), st = sanThoInfo(items0), want = this.wantOf(r);
       if (!needs.length && !sanThoOpen(st, want)) continue;
       const upBy = await this.upcomingBy(r.id);   // số buổi sa hình / DAT còn phải xếp (trừ buổi đã xếp sắp tới) để người sắp lịch chọn từng người
-      const sa = needs.find((n) => n.loai === 'sa_hinh'), dt = needs.find((n) => n.loai === 'duong_truong'), dh = 2;
+      const sa = needs.find((n) => n.loai === 'sa_hinh'), saThem = sa ? undefined : practiceNeeds(items0, ['sa_hinh']).find((n) => n.loai === 'sa_hinh'), dt = needs.find((n) => n.loai === 'duong_truong'), dh = 2;
       const plan = { sa_hinh: sa ? Math.max(0, sa.sessions - (upBy['sa_hinh']?.count ?? 0)) : 0, duong_truong: dt ? Math.max(0, Math.max(Math.ceil((dt.hours - (upBy['duong_truong']?.minutes ?? 0) / 60 - 1e-9) / dh), Math.ceil((dt.km - ((upBy['duong_truong']?.minutes ?? 0) / 60) * DAT_KM_PER_HOUR - 1e-9) / (DAT_KM_PER_HOUR * dh)))) : 0 };
       const up = await this.upcoming(r.id, '', true), upSt = st ? await this.upcoming(r.id, SAN_THO) : { count: 0, next: '' };
-      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, plan, upcoming: up.count, next: up.next,
-        sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want) } : null });
+      items.push({ id: r.id, name: r.fullName, code: r.profileCode ?? '', license: r.licenseClass ?? '', classId: r.classId, className: r.class?.name ?? '', owner: r.owner?.fullName ?? '', theoryEnd: String(dataOf(r).theory?.endDate ?? ''), access: r.access, early: r.access === 'early', needs, plan, /** Sa hình không bắt buộc: số buổi nhân viên xếp thêm được (mặc định không chọn). */ saHinhThem: saThem ? Math.max(0, saThem.sessions - (upBy['sa_hinh']?.count ?? 0)) : 0, upcoming: up.count, next: up.next,
+        sanTho: st ? { text: sanThoText(st), done: st.done, min: st.min, max: st.max, complete: st.complete, want, upcoming: upSt.count, open: sanThoOpen(st, want), /** Được miễn hoặc đã chuyển sang học DAT: không cần xếp thêm sân thô. */ thoi: !!pr0?.sanThoThoi } : null });
     }
     items.sort((a, b) => Number(a.upcoming > 0) - Number(b.upcoming > 0) || a.theoryEnd.localeCompare(b.theoryEnd));
     return { items, mine: q.mine === '1', earlyDat };
@@ -425,8 +435,8 @@ const slotsByTeacherDay: Record<string, any[]> = {};
   /** Dòng mời đăng ký giờ SÂN THÔ bằng link riêng (không cần đăng nhập); rỗng nếu học viên không còn đăng ký được sân thô hoặc chưa cấu hình WEB_ORIGIN. */
   private async sanThoLinkLine(studentId: number, studentRow?: any): Promise<string> {
     const st = studentRow ?? await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true } });
-    const info = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []);
-    if (!sanThoOpen(info, this.wantOf(st))) return '';
+    const pr = await this.progress.forStudent(studentId), info = sanThoInfo(pr?.items ?? []);
+    if (!sanThoOpen(info, this.wantOf(st)) || info!.enough || pr?.sanThoThoi) return '';
     const { url, exp } = sanThoLinkUrl(studentId, jwtSecret());
     return url ? `\nĐăng ký giờ sân thô không cần đăng nhập (đến ${expDate(exp).split('-').reverse().join('/')}): ${url}` : '';
   }
@@ -454,7 +464,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
       const key = `practice-ready-${r.id}-${String(dataOf(r).theory?.enrolledAt ?? '').replace(/[^0-9]/g, '').slice(0, 14)}`;
       const up = await this.upcoming(r.id);
       const st = sanThoInfo((await this.progress.forStudent(r.id))?.items ?? []), want = this.wantOf(r);
-      const extra = st && !want ? `\nBạn có thể học thêm sân thô (tự chọn, ${st.min}${st.max > st.min ? '–' + st.max : ''} buổi) để làm quen xe trước khi học sa hình/đường trường. Hãy báo trung tâm hoặc chọn trong ứng dụng.` : '';
+      const extra = st && !want ? `\nBạn cần học ${st.min} buổi sân thô${st.max > st.min ? ` (tối đa ${st.max} buổi)` : ''} trước khi học đường trường (DAT). Hãy chọn lịch trong ứng dụng hoặc báo trung tâm.` : '';
       if (await this.notify.send('hoc_vien', r.id, 'reminder', 'Hoàn thành lý thuyết — chuẩn bị học thực hành', needsMessage(needs, up.count) + extra + await this.sanThoLinkLine(r.id, r), key).catch(() => false)) n++;
       const staffMsg = `${r.fullName}${r.profileCode ? ' (' + r.profileCode + ')' : ''} đã xong lý thuyết, chờ xếp thực hành. ${needs.map((x) => x.text).join('; ')}.`;
       if (r.ownerId) { if (await this.notify.send('sap_lich', r.ownerId, 'practice_ready', 'Học viên chờ xếp thực hành', staffMsg, key + '-owner').catch(() => false)) n++; }
@@ -522,10 +532,16 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     return n;
   }
 
-  /** Số buổi còn thiếu của một phần (0/null = không còn cần): sân thô theo mục tối đa của khóa; sa hình, DAT theo phần thực hành còn thiếu. */
+  /** Số buổi nhân viên chỉnh được tới: sân thô được tới số buổi tối đa (6) dù hệ thống chỉ đề xuất đủ 4. */
+  private async chinhToiDa(studentId: number, cat: PropCat): Promise<number> {
+    const left = await this.leftOf(studentId, cat); if (cat !== SAN_THO || !left) return left;
+    const i = sanThoInfo((await this.progress.forStudent(studentId))?.items ?? []); return i ? Math.max(left, Math.ceil(i.max - i.done - 1e-9)) : left;
+  }
+
+  /** Số buổi còn thiếu của một phần (0/null = không còn cần): sân thô theo số buổi bắt buộc (học thêm là do học viên chọn; miễn hoặc đã chuyển DAT thì thôi); sa hình không bắt buộc thì không tự đề xuất; DAT theo phần thực hành còn thiếu. */
   private async leftOf(studentId: number, cat: PropCat): Promise<number> {
-    const items = (await this.progress.forStudent(studentId))?.items ?? [];
-    if (cat === SAN_THO) { const info = sanThoInfo(items); return info && !info.complete ? Math.max(1, Math.ceil(info.max - info.done - 1e-9)) : 0; }
+    const pr = await this.progress.forStudent(studentId), items = pr?.items ?? [];
+    if (cat === SAN_THO) { const info = sanThoInfo(items); return info && !info.enough && !pr?.sanThoThoi ? Math.max(1, Math.ceil(info.min - info.done - 1e-9)) : 0; }
     const need = practiceNeeds(items).find((x) => x.loai === cat);
     if (!need) return 0;
     if (cat === 'sa_hinh') return need.sessions;
@@ -583,7 +599,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     // thêm: số buổi chọn được (1 đến tối đa còn thiếu, không quá 6) và các thầy chọn được, để người sắp lịch chỉnh đề xuất
     const items = [];
     for (const p of list) {
-      const cat = catOf(p.category), left = await this.leftOf(p.studentId, cat);
+      const cat = catOf(p.category), left = await this.chinhToiDa(p.studentId, cat);
       const st = await this.prisma.student.findUnique({ where: { id: p.studentId }, select: { classId: true } });
       const cls = st?.classId ? await this.prisma.class.findUnique({ where: { id: st.classId }, include: { teachers: true } }) : null;
       const teachers = (await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] })).map((t) => ({ id: t.id, name: t.name }));
@@ -601,7 +617,7 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     if (!p) throw new NotFoundException('Không còn đề xuất cho học viên này (có thể đã được duyệt hoặc xếp tay).');
     const left = await this.leftOf(studentId, cat);
     if (!left) throw new BadRequestException(`Học viên đã đủ phần ${PROP_LABEL[cat]}.`);
-    const maxCount = Math.min(PROPOSAL_MAX_COUNT, Math.max(left, p.items.length));
+    const maxCount = Math.min(PROPOSAL_MAX_COUNT, Math.max(await this.chinhToiDa(studentId, cat), p.items.length));
     const count = b?.count === undefined || b?.count === '' ? p.items.length : Math.trunc(Number(b.count));
     if (!Number.isInteger(count) || count < 1 || count > maxCount) throw new BadRequestException(`Số buổi ${PROP_LABEL[cat]} phải từ 1 đến ${maxCount}.`);
     const fromIn = String(b?.fromDate ?? ''), from = isDate(fromIn) ? fromIn : p.fromDate, teacherId = Number(b?.teacherId) > 0 ? Number(b.teacherId) : 0;
@@ -706,16 +722,17 @@ const slotsByTeacherDay: Record<string, any[]> = {};
         if (!cls) { skipped.push({ id, name: r.fullName, reason: 'Không tìm thấy lớp của học viên.' }); continue; }
         classes.set(r.classId, cls); teachersOf.set(r.classId, await this.teachersOfClass(cls));
       }
-      const cls = r.classId ? classes.get(r.classId) : null, items0 = (await this.progress.forStudent(id))?.items ?? [];
+      const cls = r.classId ? classes.get(r.classId) : null, pr0 = await this.progress.forStudent(id), items0 = pr0?.items ?? [];
+      const saChuDong = (caps[id]?.sa_hinh ?? 0) > 0 || (only?.length === 1 && only[0] === 'sa_hinh');   // sa hình không bắt buộc: chỉ xếp khi nhân viên chủ động chọn
       const up = await this.upcomingBy(id), upSan = up[SAN_THO]?.count ?? 0;
       // trừ phần đã có buổi sắp tới
-      const needs = restrictNeeds(practiceNeeds(items0), r.access, cfg.earlyDat).map((n) => {
+      const needs = restrictNeeds(practiceNeeds(items0, saChuDong ? ['sa_hinh'] : []), r.access, cfg.earlyDat).map((n) => {
         if (n.loai === 'sa_hinh') return { ...n, sessions: Math.max(0, n.sessions - (up['sa_hinh']?.count ?? 0)) };
         if (n.loai === 'thi_thu') return { ...n, sessions: Math.max(0, n.sessions - (up['thi_thu']?.count ?? 0)) };
         if (n.loai === 'duong_truong') { const h = (up['duong_truong']?.minutes ?? 0) / 60; return { ...n, hours: Math.max(0, n.hours - h), km: Math.max(0, n.km - h * DAT_KM_PER_HOUR) }; }
         return n;
       }).filter((n) => n.sessions > 0 || n.km > 0 || n.hours > 0);
-      const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
+      const st = sanThoInfo(items0), want = sanExplicit ? (sanYes.has(id) ? 'yes' : 'no') : (pr0?.sanThoThoi ? 'no' : this.wantOf(r) || (cfg.sanThoAuto ? 'yes' : ''));
       if (st && !st.complete) sanOpt.set(id, { name: r.fullName, on: want === 'yes' });
       const sanThoRemaining = st && want === 'yes' && !st.complete ? Math.max(0, Math.ceil((sanYes.has(id) && caps[id]?.san_tho !== undefined ? Math.max(st.max, st.min) : st.min) - st.done - 1e-9) - upSan) : 0;   // tự chọn số buổi: được xếp tới mức tối đa của khóa
       if (only?.length === 1 && only[0] === 'duong_truong' && r.access === 'early' && !cfg.earlyDat) { skipped.push({ id, name: r.fullName, reason: `Học viên đang học sớm: chỉ xếp được sân thô và sa hình. DAT mở sau khi xong lý thuyết${dataOf(r).theory?.endDate ? ' (' + dmy(String(dataOf(r).theory.endDate)) + ')' : ''}.` }); continue; }
@@ -849,12 +866,13 @@ export class PracticeController {
   @Get('theory-students') theoryStudents(@CurrentUser() u: AuthUser) { return this.s.theoryStudents(u); }
   @Post('early/:id') early(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setEarly(u, id, b?.on); }
   @Post('remind/:id') remind(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.remind(u, id); }
+  @Get('san-tho/:id') sanThoCua(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number) { return this.s.sanThoCua(u, id); }
   @Post('san-tho/:id') want(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() b: any) { return this.s.setWant(u, id, b?.want); }
   @Get('config') config() { return this.s.config(); }
   @Put('config') @AdminOnly() saveConfig(@CurrentUser() u: AuthUser, @Body() b: any) { return this.s.saveConfig(u, b); }
 }
 
-/** Học viên: xem và chọn có học sân thô (tự chọn) hay không. */
+/** Học viên: xem tiến độ sân thô và báo muốn học. */
 @Controller('practice-me')
 @StudentOnly()
 export class PracticeMeController {

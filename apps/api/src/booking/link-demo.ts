@@ -19,6 +19,12 @@ export function demoInfo(cat: string) {
   return { name: 'Học viên Mẫu', state: 'open' as const, message: '', note: NOTE, ...horizon(), duration: cat === 'san_tho' ? 120 : 0, pending: [] as any[], auto: false, maxPick: 3, maxReason: '' as const };
 }
 
+/** Trang "Chọn tiếp" mẫu: hai nút dẫn tới hai trang đăng ký mẫu. */
+export function demoChonTiep() {
+  return { name: 'Học viên Mẫu', mau: true, note: 'Đây là trang mẫu: thông tin chỉ để minh họa.', da_hoc: 4, toi_thieu: 4, toi_da: 6, da_chuyen_dat: false, zalo_oa: null,
+    san_tho: { mo: true, ly_do: '', nhan: 'Chọn lịch sân thô buổi 5', duong_dan: '/admin/dang-ky-san-tho?t=demo' }, dat: { mo: true, ly_do: '', nhan: 'Đăng ký học DAT', duong_dan: '/admin/dang-ky-dat?t=demo' } };
+}
+
 export function demoCalendar(from: string, to: string) {
   return { from, to, events: [] as any[] };
 }

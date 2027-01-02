@@ -62,7 +62,7 @@ export function StudentDashboard({ me, d, cfg, panel, theory, practice, contact 
             <LinkButton href={adminUrl('ly-thuyet')}>{nextTheory?.canConfirm ? 'Xác nhận tham gia' : theory.mode ? 'Xem lịch lý thuyết' : theory.pendingMode ? 'Xem lựa chọn' : 'Chọn hình thức học'}</LinkButton>
           </Box>
         ) : null}
-        {practice?.available ? <Box title="Sân thô (tự chọn)"><p className="mt-0 text-sm">{practice.want === 'yes' ? `Bạn đã đăng ký học sân thô · ${practice.text.replace('Sân thô (tự chọn): ', '')}${practice.next ? ` — buổi tiếp theo ${dmy(practice.next.slice(0, 10))} lúc ${practice.next.slice(11)}` : ''}` : practice.want === 'no' ? 'Bạn đã chọn không học sân thô.' : 'Học thêm sân thô (tự chọn) để làm quen xe trước khi học sa hình và đường trường.'}</p><LinkButton href={adminUrl('san-tho')}>{practice.want === 'yes' ? 'Xem / đặt giờ sân thô' : 'Xem chi tiết'}</LinkButton></Box> : null}
+        {practice?.available ? <Box title="Sân thô"><p className="mt-0 text-sm">{practice.want === 'no' ? 'Trung tâm đã miễn sân thô cho bạn.' : `${practice.text}${practice.next ? `. Buổi tiếp theo ${dmy(practice.next.slice(0, 10))} lúc ${practice.next.slice(11)}` : ''}`}</p><LinkButton href={adminUrl('san-tho')}>{practice.want === 'no' ? 'Xem chi tiết' : 'Xem / đặt giờ sân thô'}</LinkButton></Box> : null}
       </div>
 
       <Card className="mt-5">

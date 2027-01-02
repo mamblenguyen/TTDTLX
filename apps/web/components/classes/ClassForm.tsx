@@ -15,7 +15,7 @@ import type { ClassCandidate, ClassFormData, CurriculumRow } from '@/types/class
 
 const UNITS: Record<string, string> = { buoi: 'buổi', gio: 'giờ', km: 'km', ngay: 'ngày' };
 const n2 = (v: unknown) => String(Math.round((Number(v) || 0) * 100) / 100).replace('.', ',');
-const amount = (r: CurriculumRow) => n2(r.so_luong) + (r.toi_da ? `–${n2(r.toi_da)}` : '') + ` ${UNITS[r.don_vi] ?? r.don_vi}` + (r.gio_kem ? ` · ${n2(r.gio_kem)} giờ` : '');
+const amount = (r: CurriculumRow) => r.loai === 'san_tho' && r.bat_buoc && r.toi_da ? `${n2(r.so_luong)} ${UNITS[r.don_vi] ?? r.don_vi} bắt buộc, tối đa ${n2(r.toi_da)}` : n2(r.so_luong) + (r.toi_da ? `–${n2(r.toi_da)}` : '') + ` ${UNITS[r.don_vi] ?? r.don_vi}` + (r.gio_kem ? ` · ${n2(r.gio_kem)} giờ` : '');
 const select = 'min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand-ring/30';
 const label = 'mb-1.5 block text-[13px] font-bold text-slate-700';
 const STEP = 10;

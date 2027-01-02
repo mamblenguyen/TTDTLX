@@ -8,7 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { confirmClick } from '@/components/ui/dialog';
 
 export interface CurRow { id?: number | string; ten: string; loai: string; so_luong?: number | string; toi_da?: number | string; don_vi: string; gio_kem?: number | string; ap_dung_tu?: string[]; bat_buoc?: boolean; ghi_chu?: string }
-const TYPES: [string, string][] = [['ly_thuyet', 'Lý thuyết tại lớp'], ['ly_thuyet_online', 'Lý thuyết online (tự học)'], ['san_tho', 'Thực hành sân thô (tự chọn)'], ['sa_hinh', 'Thực hành sa hình'], ['duong_truong', 'Thực hành đường trường (DAT)'], ['ban_dem', 'Chạy ban đêm'], ['xe_tu_dong', 'Xe số tự động'], ['xe_tai', 'Chạy xe tải'], ['cam_ung', 'Cảm ứng sa hình'], ['cam_ung_duong_truong', 'Cảm ứng đường trường'], ['thi_thu', 'Thực hành thi thử'], ['thi', 'Ngày thi'], ['khac', 'Khác']];
+const TYPES: [string, string][] = [['ly_thuyet', 'Lý thuyết tại lớp'], ['ly_thuyet_online', 'Lý thuyết online (tự học)'], ['san_tho', 'Thực hành sân thô'], ['sa_hinh', 'Thực hành sa hình'], ['duong_truong', 'Thực hành đường trường (DAT)'], ['ban_dem', 'Chạy ban đêm'], ['xe_tu_dong', 'Xe số tự động'], ['xe_tai', 'Chạy xe tải'], ['cam_ung', 'Cảm ứng sa hình'], ['cam_ung_duong_truong', 'Cảm ứng đường trường'], ['thi_thu', 'Thực hành thi thử'], ['thi', 'Ngày thi'], ['khac', 'Khác']];
 const UNITS: [string, string][] = [['buoi', 'buổi'], ['gio', 'giờ'], ['km', 'km'], ['ngay', 'ngày']];
 const input = 'min-h-[36px] w-full min-w-[70px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 const blank = (): CurRow => ({ id: '', ten: '', loai: 'ly_thuyet', so_luong: '', toi_da: '', don_vi: 'buoi', gio_kem: '', ap_dung_tu: [], bat_buoc: true, ghi_chu: '' });
@@ -47,7 +47,7 @@ export function CurriculumEditor({ courseId, title, license, initial }: { course
             </tbody>
           </table>
         </div>
-        <p className="mb-3 mt-0 text-[13px] text-slate-500"><b>Số lượng / Tối đa</b>: VD sa hình 4–6 buổi. <b>Kèm số giờ</b>: tổng giờ yêu cầu cho mục tính bằng km (VD DAT 810 km · 20 giờ). <b>Áp dụng khi có GPLX hạng</b>: để trống = mọi học viên; VD “B” = chỉ học viên nâng từ hạng B.</p>
+        <p className="mb-3 mt-0 text-[13px] text-slate-500"><b>Số lượng / Tối đa</b>: VD sân thô 4–6 buổi. <b>Kèm số giờ</b>: tổng giờ yêu cầu cho mục tính bằng km (VD DAT 810 km · 20 giờ). <b>Áp dụng khi có GPLX hạng</b>: để trống = mọi học viên; VD “B” = chỉ học viên nâng từ hạng B.</p>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => { setRows((rs) => [...rs, { ...blank(), _k: next }]); setNext(next + 1); }}>+ Thêm nội dung</Button>
           <Save name="save" value="1">Lưu nội dung học</Save>

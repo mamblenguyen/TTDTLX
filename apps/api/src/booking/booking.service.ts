@@ -17,6 +17,7 @@ import { testOpensDat } from '../common/test-env';
 import { categoryAllowed, earlyByDays, practiceAccess, sanThoMoTu } from '../common/theory';
 import { EVENING_FROM, eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { DAT } from '../common/practice';
+import { CAU_DA_CHUYEN_DAT, daChuyenDat, duSanTho } from '../common/san-tho-dat';
 import { Proposal, advance, canReviewStage, canonicalStage, isSlotProposal, kindOf, newProposal, nextReviewer, normalize, stageLabel, stagesOf } from '../common/proposal';
 
 import { TEACHER_STAFF } from '../common/teacher-staff';
@@ -58,6 +59,9 @@ export class BookingService {
     return Math.min(others.size + 1, g.max);
   }
 
+  /** Tiến độ học của học viên (trang "Chọn tiếp"). */
+  tienDo(studentId: number) { return this.progress.forStudent(studentId); }
+
   /** opts.excludeSessionId: không tính buổi này (đổi buổi qua Zalo: buổi cũ sẽ bỏ sau khi đặt được buổi mới); opts.allowCat: loại buổi đang đổi, không bị quy tắc điều kiện khóa (như đổi qua link). */
   async items(studentId: number, opts: { excludeSessionId?: number; allowCat?: string } = {}) {
     const st = await this.prisma.student.findUnique({ where: { id: studentId } });
@@ -67,9 +71,9 @@ export class BookingService {
     if (!pr?.rows.length) return { error: 'Khóa học của bạn chưa có chương trình học trên hệ thống nên chưa đặt giờ được. Vui lòng liên hệ trung tâm.', items: {} };
     const planned = await this.planned(studentId, opts.excludeSessionId ?? 0);
     const items: Record<string, any> = {};
-    const wantSanTho = (st.data as any)?.sanTho?.want;
+    const wantSanTho = (st.data as any)?.sanTho?.want, chuyenDat = await daChuyenDat(this.prisma, studentId, st.data);
     for (const cat of PRACTICE) {
-      if (cat === SAN_THO && wantSanTho === 'no') continue;   // học viên đã báo không học sân thô
+      if (cat === SAN_THO && wantSanTho === 'no') continue;   // trung tâm đã miễn sân thô (coi như đủ)
       let has = false, open: any = null, full = false; const notes: string[] = [];
       for (const p of pr.items.filter((x) => x.row.loai === cat)) {
         has = true; const plan = planned[cat] ?? { sessions: 0, hours: 0 }; const r = p.row;
@@ -89,7 +93,7 @@ export class BookingService {
       const label = SESSION_CATEGORIES[cat][0];
       items[cat] = open ? { label, name: open.name, status: 'open', note: open.note, stats: open.stats } : { label, name: label, status: full ? 'full' : 'done', note: notes.join(' ') };
     }
-    if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (items[before] && items[before].status !== 'done') { items.thi_thu = { ...items.thi_thu, status: 'locked', ly_do: `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử.`, tien_do: items.thi_thu.note, note: `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}` }; break; }
+    if (items.thi_thu?.status === 'open') for (const before of ['sa_hinh', 'duong_truong']) if (pr.items.some((x) => x.row.loai === before && x.row.bat_buoc) && items[before] && items[before].status !== 'done') { items.thi_thu = { ...items.thi_thu, status: 'locked', ly_do: `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử.`, tien_do: items.thi_thu.note, note: `Cần học xong ${items[before].label.toLowerCase()} trước khi đặt giờ thi thử. — Tiến độ: ${items.thi_thu.note}` }; break; }
     // Đang học lý thuyết: chỉ đặt được khi người sắp lịch đã bật học sớm, và chỉ sân thô, sa hình.
     const tcfg = await this.theory.config(), pcfg = await this.sessions.practiceConfig(), early = (st.data as any)?.practiceEarly === true || earlyByDays(tcfg, (st.data as any)?.theory, nowVN());
     const pa = practiceAccess(tcfg, st.licenseClass, (st.data as any)?.theory, early, nowVN());
@@ -104,19 +108,22 @@ export class BookingService {
     const moLabel: Record<string, string> = { san_tho: 'Sân thô', sa_hinh: 'Sa hình' };
     /* Khóa một mục: ly_do = lý do (không kèm tiến độ), tien_do = câu tiến độ; note giữ cách ghép cũ "lý do — Tiến độ: …" cho giao diện */
     const lock = (it: any, ly: string, extra: Record<string, any> = {}) => ({ ...it, ...extra, status: 'locked', ly_do: ly, tien_do: it.note || '', note: ly + (it.note ? ` — Tiến độ: ${it.note}` : '') });
-    /* R7: link DAT chỉ mở khi đủ MỌI điều kiện: xong lý thuyết; có đăng ký sân thô thì xong sân thô (cài đặt datCanXongSanTho); mục học online treo giờ (nếu có) được nhân viên xác nhận. Lý do liệt kê đủ các điều kiện còn thiếu. */
+    /* R7: link DAT chỉ mở khi đủ MỌI điều kiện: xong lý thuyết; đủ số buổi sân thô bắt buộc (4; cài đặt datCanXongSanTho; miễn sân thô hoặc đã chuyển DAT thì không xét); mục học online treo giờ (nếu có) được nhân viên xác nhận. Lý do liệt kê đủ các điều kiện còn thiếu. */
     let datWhy = '';
     if (items[DAT] && items[DAT].status !== 'done' && items[DAT].status !== 'full' && !doiOv.has(DAT)) {
       const thieu: string[] = [];
       if (acc !== 'full') thieu.push('học xong lý thuyết');
       const stItems = pr.items.filter((x) => x.row.loai === SAN_THO), registered = stItems.some((x) => x.value > 0) || (planned[SAN_THO]?.sessions ?? 0) > 0;
-      if (pcfg.datCanXongSanTho && registered && wantSanTho !== 'no' && items[SAN_THO] && items[SAN_THO].status !== 'done') thieu.push('học xong sân thô');
+      const stThieu = stItems.find((x) => !duSanTho(x) && (x.row.bat_buoc || registered));
+      if (pcfg.datCanXongSanTho && stThieu && wantSanTho !== 'no' && !chuyenDat) thieu.push(`học đủ ${stThieu.row.so_luong} buổi sân thô (đã học ${String(Math.round(stThieu.value * 10) / 10).replace('.', ',')} buổi)`);
       const onl = pr.items.find((x) => x.row.loai === 'ly_thuyet_online' && !x.ok);
       if (onl) thieu.push(`hoàn thành học lý thuyết online (treo giờ)${onl.row.don_vi === 'gio' ? ` đủ ${onl.row.so_luong} giờ` : ''}`);
       datWhy = thieu.length === 1 ? `Cần ${thieu[0]} trước khi đăng ký DAT.` : thieu.length ? `Để đăng ký DAT cần: ${thieu.join('; ')}.` : '';
     }
     if (acc !== 'full') for (const [cat, it] of Object.entries(items)) if (!categoryAllowed(acc, cat, earlyDat) && !doiOv.has(cat)) items[cat] = lock(it, cat === DAT && datWhy ? datWhy : ngayMo && moLabel[cat] ? `Anh/chị học xong ${tcfg.sessions} buổi lý thuyết thì mới đăng ký ${moLabel[cat].toLowerCase()}, dự kiến từ ngày ${ngayMo.split('-').reverse().join('/')}.` : acc === 'blocked' ? 'Cần học xong lý thuyết (hoặc nhờ trung tâm cho học thực hành sớm) mới đặt được giờ thực hành.' : 'Cần học xong lý thuyết mới đặt được giờ này. Trong lúc học lý thuyết chỉ đặt được sân thô và sa hình.', ngayMo && moLabel[cat] ? { ngay_mo: ngayMo } : {});
     if (items[DAT]?.status === 'open' && datWhy) items[DAT] = lock(items[DAT], datWhy);
+    // Đã đăng ký DAT: học viên không tự chọn thêm sân thô (buổi đã có vẫn giữ và vẫn đổi được; nhân viên vẫn xếp tay được)
+    if (items[SAN_THO] && chuyenDat && !doiOv.has(SAN_THO)) items[SAN_THO] = { ...items[SAN_THO], status: 'locked', ly_do: CAU_DA_CHUYEN_DAT, tien_do: items[SAN_THO].note || '', note: CAU_DA_CHUYEN_DAT, da_chuyen_dat: true };
     return { error: '', items };
   }
 

@@ -17,6 +17,7 @@ export function tinTraLai(kind: string, du: Record<string, any> = {}): TinTraLai
     case 'moi_ly_thuyet': return { title: 'Mời đăng ký lý thuyết', message: 'Bạn chọn giúp trung tâm hình thức học lý thuyết (học online hoặc học trực tiếp) để trung tâm xếp lịch nhé.' };
     case 'moi_san_tho': return { title: 'Mời đăng ký sân thô', message: 'Bạn đã tới lượt đăng ký học sân thô.' + mo(du.link) };
     case 'moi_dat': return { title: 'Mời đăng ký DAT', message: 'Bạn đã đủ điều kiện học chạy đường trường (DAT).' + mo(du.link) };
+    case 'moi_san_tho_hoac_dat': { const n = Number(du.da_hoc_san_tho) || 4; return { title: 'Đã đủ sân thô', message: `Bạn đã học đủ ${n} buổi sân thô. Bạn có thể học thêm sân thô hoặc đăng ký học đường trường (DAT).${!du.link_dat && du.ly_do_chua_dat ? ` Đăng ký DAT: ${String(du.ly_do_chua_dat).replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase())}.` : ''}${mo(du.link_chon_tiep)}` }; }
     case 'moi_sa_hinh': return { title: 'Mời đăng ký sa hình', message: 'Bạn đã tới lượt đăng ký học sa hình.' + mo(du.link) };
     case 'moi_cam_ung': return { title: 'Mời học cảm ứng sa hình', message: 'Bạn còn thiếu giờ học cảm ứng sa hình.' + mo(du.link) };
     case 'hoi_treo_gio': return { title: 'Hỏi đã đủ 120 giờ treo giờ chưa', message: 'Bạn đã học đủ 120 giờ lý thuyết online trên trang của trường chưa? Bạn nhắn lại để trung tâm kiểm tra và mở đăng ký DAT nhé.' };

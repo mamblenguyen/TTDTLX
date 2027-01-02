@@ -55,6 +55,18 @@ export class ZaloQueueService {
     await this.enqueue(studentId, 'zns_failed', { type: TRA_LAI_TYPE, ...it, ly_do: it.ly_do.slice(0, 120) });
   }
 
+  /** Việc nhân viên tự quyết định có báo học viên không (sa hình, chưa chọn lịch…): n8n không bao giờ tự gửi. `ly_do` là nhãn hiện trên việc. */
+  async baoTay(studentId: number, it: { title: string; message: string; key: string; ly_do: string }): Promise<void> { await this.enqueue(studentId, 'bao_tay', { type: 'bao_tay', ...it }); }
+  /** Gỡ việc loại trên khỏi hàng đợi khi không còn cần; việc hết tin thì chuyển Bỏ qua kèm ghi chú. */
+  async goBaoTay(studentId: number, keyPrefix: string, ghiChu: string): Promise<void> {
+    for (const t of await this.prisma.zaloTask.findMany({ where: { studentId, status: 'pending' } })) {
+      const prev = Array.isArray(t.items) ? (t.items as unknown as QueueItem[]) : [], left = prev.filter((x) => !(x.type === 'bao_tay' && String(x.key ?? '').startsWith(keyPrefix)));
+      if (left.length === prev.length) continue;
+      if (left.length) await this.prisma.zaloTask.update({ where: { id: t.id }, data: { items: left as any } });
+      else await this.prisma.zaloTask.updateMany({ where: { id: t.id, status: 'pending' }, data: { status: 'skipped', doneBy: 0, doneAt: new Date(), note: ghiChu } });
+    }
+  }
+
   private async center() { return String(((await this.settings.get<Record<string, any>>('dtlx_qldt_notify_settings')) ?? {}).contact_center_name ?? '').trim(); }
 
   /** Số việc đang chờ (cho huy hiệu trên menu). */
@@ -109,9 +121,9 @@ export class ZaloQueueService {
     const auto = status === 'pending' ? await this.autoStates(rows, new Map(studentsArr.map((s) => [s.id, s.status]))) : new Map<number, AutoState>();
     const all = rows.map((r) => {
       const s = students.get(r.studentId), list = (r.items as unknown as QueueItem[]) ?? [], nextIn = next.get(r.studentId) ?? null;
-      const nowV = nowVN(), live = list.filter((x) => !itemPast(x, nowV)), textItems = live.length ? live : list, tin = list.map((x) => ({ ...tinKind(x), ...(x.ly_do ? { ly_do: x.ly_do } : {}), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
+      const nowV = nowVN(), live = list.filter((x) => !itemPast(x, nowV)), textItems = live.length ? live : list, tin = list.map((x) => ({ ...tinKind(x), ...(x.ly_do ? { ly_do: x.ly_do } : {}), ...(x.type === 'bao_tay' ? { bao_tay: true } : {}), tieu_de: x.title, noi_dung: x.message, luc: x.at ? vn(new Date(x.at)) : '', da_qua: itemPast(x, nowV) }));
       return { id: r.id, studentId: r.studentId, name: s?.fullName ?? '(đã xóa)', code: s?.profileCode ?? '', phone: s?.phone ?? '', ownerId: s?.ownerId ?? 0, owner: s?.owner?.fullName ?? '', studentStatus: s?.status ?? '', reason: r.reason, reasonLabel: !s?.phone && s ? 'Thiếu số điện thoại' : REASON_LABEL[r.reason as QueueReason] ?? r.reason, status: r.status, link: zaloChatLink(s?.phone), count: list.length, soTinGui: live.length, text: composeZaloText(s?.fullName ?? '', textItems, center), tin, nhom: [...new Set(tin.map((t) => t.nhom))],
-        at: vn(r.createdAt), doneAt: r.doneAt ? vn(r.doneAt) : '', note: r.note ?? '', nextIn, soon: nextIn !== null && nextIn <= SOON_MINUTES, overdue: r.status === 'pending' && (isOverdue(r.createdAt, now) || (nextIn ?? Infinity) <= SOON_MINUTES), tuDong: auto.get(r.id) ?? null, giaZbs: (() => { const k = this.zbsKey(list); return k ? rulesNow.giaZbsLoai[k] ?? rulesNow.giaZbs : null; })(), lanGuiCuoi: r.status === 'pending' ? r.note ?? '' : '' };
+        at: vn(r.createdAt), doneAt: r.doneAt ? vn(r.doneAt) : '', note: r.note ?? '', nextIn, soon: nextIn !== null && nextIn <= SOON_MINUTES, overdue: r.status === 'pending' && !list.every((x) => x.type === 'bao_tay') && (isOverdue(r.createdAt, now) || (nextIn ?? Infinity) <= SOON_MINUTES), tuDong: auto.get(r.id) ?? null, giaZbs: (() => { const k = this.zbsKey(list); return k ? rulesNow.giaZbsLoai[k] ?? rulesNow.giaZbs : null; })(), lanGuiCuoi: r.status === 'pending' ? r.note ?? '' : '' };
     });
     // Số đếm cho từng bộ lọc (trên toàn bộ việc cùng trạng thái)
     const counts = { total: all.length, can_gui_tay: all.filter((x) => x.tuDong?.state === 'can_gui_tay').length, cho_n8n: all.filter((x) => x.tuDong?.state === 'cho_n8n').length, het_han: all.filter((x) => x.tuDong?.state === 'het_han').length, qua_han: all.filter((x) => x.overdue).length, sap_hoc: all.filter((x) => x.soon).length,

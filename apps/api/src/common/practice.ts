@@ -14,12 +14,12 @@ export interface Need { loai: string; label: string; sessions: number; km: numbe
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const fmt = (n: number) => String(r1(n)).replace('.', ',');
 
-/** Phần còn thiếu của các mục thực hành BẮT BUỘC (rỗng = đã đủ thực hành). */
-export function practiceNeeds(items: ProgressItem[]): Need[] {
+/** Phần còn thiếu của các mục thực hành BẮT BUỘC (rỗng = đã đủ thực hành). `kem`: các mục không bắt buộc cũng lấy (nhân viên chủ động xếp sa hình). */
+export function practiceNeeds(items: ProgressItem[], kem: readonly string[] = []): Need[] {
   const out: Need[] = [];
   for (const p of items) {
     const row = p.row;
-    if (!(PRACTICE_LOAI as readonly string[]).includes(row.loai) || !row.bat_buoc || !p.tracked || p.ok) continue;
+    if (!(PRACTICE_LOAI as readonly string[]).includes(row.loai) || (!row.bat_buoc && !kem.includes(row.loai)) || !p.tracked || p.ok) continue;
     const left = Math.max(0, row.so_luong - p.value), hoursLeft = row.gio_kem ? Math.max(0, row.gio_kem - p.hours) : 0;
     const need: Need = { loai: row.loai, label: row.ten, sessions: 0, km: 0, hours: 0, text: '' };
     const parts: string[] = [];
@@ -98,7 +98,7 @@ export function suggestSlots(i: SuggestInput): Suggestion[] {
   return out;
 }
 
-/* ---------- Sân thô: tự chọn, buổi nhóm ---------- */
+/* ---------- Sân thô: 4 buổi bắt buộc, học thêm tới 6, buổi nhóm ---------- */
 export const SAN_THO = 'san_tho';
 /** Hạng mục học NHÓM: nhiều học viên chung một buổi (sân thô; thi thử thực hành của hạng A/A1). */
 export const GROUP_CATEGORIES: readonly string[] = ['san_tho', 'thi_thu'];
@@ -116,7 +116,7 @@ export interface PracticeConfig {
   tuanSaHinh: WeekCfg;
   /** Sân thô cần điểm danh: bật = chỉ buổi điểm danh "có mặt" mới tính đã học; tắt (mặc định, như trước) = buổi đã qua giờ kết thúc, không bị ghi vắng, tự tính đã học. */
   sanThoCanDiemDanh: boolean;
-  sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number; /** Cho học viên đang học sớm (chưa xong lý thuyết) cũng được xếp đường trường (DAT) như sân thô và sa hình. */ earlyDat: boolean; /** Link sân thô của học viên: xếp được là thành buổi chính thức ngay (không qua người sắp lịch duyệt). */ sanThoLinkAuto: boolean; /** Số học viên tối đa một buổi DAT học viên tự đặt (ghép cùng hạng, chia giờ); 1 = không ghép. */ datMax: number; /** Hồ sơ chưa có lịch lý thuyết trong hệ thống: 'dong' = chưa mở link thực hành, 'mo' = giữ như cũ (mở). */ chuaCoLichLyThuyet: 'dong' | 'mo'; /** Link DAT chỉ mở khi học viên có đăng ký sân thô đã học xong sân thô. */ datCanXongSanTho: boolean }
+  sanThoMax: number; sanThoDuration: number; sanThoAuto: boolean; /** Tự đề xuất sân thô cho học viên vừa xong lý thuyết (người sắp lịch duyệt). */ sanThoPropose: boolean; /** Đề xuất bắt đầu sau ngày xong lý thuyết bao nhiêu ngày. */ sanThoProposeDays: number; /** Cho học viên đang học sớm (chưa xong lý thuyết) cũng được xếp đường trường (DAT) như sân thô và sa hình. */ earlyDat: boolean; /** Link sân thô của học viên: xếp được là thành buổi chính thức ngay (không qua người sắp lịch duyệt). */ sanThoLinkAuto: boolean; /** Số học viên tối đa một buổi DAT học viên tự đặt (ghép cùng hạng, chia giờ); 1 = không ghép. */ datMax: number; /** Hồ sơ chưa có lịch lý thuyết trong hệ thống: 'dong' = chưa mở link thực hành, 'mo' = giữ như cũ (mở). */ chuaCoLichLyThuyet: 'dong' | 'mo'; /** Link DAT chỉ mở khi học viên đã học đủ số buổi sân thô bắt buộc (4). */ datCanXongSanTho: boolean }
 export const DEFAULT_PRACTICE_CONFIG: PracticeConfig = { tuanSanTho: { ...WEEK_CFG_DEFAULT }, tuanDat: { ...WEEK_CFG_DEFAULT }, tuanSaHinh: { ...WEEK_CFG_DEFAULT }, sanThoCanDiemDanh: false, sanThoMax: 3, sanThoDuration: 90, sanThoAuto: false, sanThoPropose: true, sanThoProposeDays: 2, earlyDat: false, sanThoLinkAuto: false, datMax: 2, chuaCoLichLyThuyet: 'dong', datCanXongSanTho: true };
 export const PRACTICE_CONFIG_KEY = 'practice_config';
 /** Link đăng ký sân thô của học viên: một BUỔI là cả khối giờ cố định, một thầy + một xe phụ trách, các học viên (tối đa sanThoMax) chia nhau học trong khối. */
@@ -139,17 +139,17 @@ export function practiceConfigErrors(b: any): string[] {
 }
 export type SanThoWant = 'yes' | 'no' | '';
 export const normWant = (v: unknown): SanThoWant => (v === 'yes' || v === 'no' ? v : '');
-export interface SanThoInfo { label: string; done: number; min: number; max: number; complete: boolean }
+export interface SanThoInfo { label: string; done: number; min: number; max: number; /** Đủ số buổi bắt buộc (4). */ enough: boolean; /** Đã học hết số buổi tối đa (6). */ complete: boolean }
 /** Tiến độ sân thô của học viên (null nếu khóa học không có mục sân thô). */
 export function sanThoInfo(items: ProgressItem[]): SanThoInfo | null {
   const p = items.find((x) => x.row.loai === SAN_THO);
   if (!p) return null;
   const min = Number(p.row.so_luong) || 0, max = Math.max(min, Number(p.row.toi_da) || 0);
-  return { label: p.row.ten, done: p.value, min, max, complete: p.value + 1e-4 >= max };
+  return { label: p.row.ten, done: p.value, min, max, enough: p.value + 1e-4 >= min, complete: p.value + 1e-4 >= max };
 }
 /** Còn nên xếp sân thô không: khóa có mục sân thô, học viên không từ chối, chưa học đủ số buổi tối đa. */
 export const sanThoOpen = (info: SanThoInfo | null, want: SanThoWant) => !!info && want !== 'no' && !info.complete;
-export const sanThoText = (info: SanThoInfo) => `Sân thô (tự chọn): đã học ${String(Math.round(info.done * 10) / 10).replace('.', ',')}/${info.min}${info.max > info.min ? '–' + info.max : ''} buổi`;
+export const sanThoText = (info: SanThoInfo) => `Sân thô: đã học ${String(Math.round(info.done * 10) / 10).replace('.', ',')}/${info.min} buổi${info.max > info.min ? ` (tối đa ${info.max})` : ''}`;
 
 /** Các giờ bắt đầu thử: ban ngày 07:00–17:00 mỗi giờ; cần chạy ban đêm thì thêm 17:30, 18:00, 19:00 và ưu tiên trước. */
 export function startTimesFor(night: boolean): string[] {

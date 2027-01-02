@@ -2,9 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import { ProgressService } from '../common/progress.service';
-import { BookingService } from '../booking/booking.service';
-import { SanThoPublicService } from '../booking/san-tho-public.service';
 import { StudentFormService } from '../students/student-form.service';
 import { EXAM_PARTS } from '../common/class-rules';
 import { hangLabel, hvIdOf } from '../common/n8n-api';
@@ -22,7 +19,7 @@ const sha8 = (s: string) => createHash('md5').update(s).digest('hex').slice(0, 8
 /** Dữ liệu và việc bổ trợ cho API n8n: sa hình, cảm ứng, bổ sung hồ sơ, giấy khám, thi, nhận bằng, hồ sơ thử, nhắc qua ứng dụng. Chỉ đọc. */
 @Injectable()
 export class N8nExtraService {
-  constructor(private prisma: PrismaService, private booking: BookingService, private sanTho: SanThoPublicService, private progress: ProgressService, private mref: ModuleRef) {}
+  constructor(private prisma: PrismaService, private mref: ModuleRef) {}
   private form() { return this.mref.get(StudentFormService, { strict: false }); }
 
   /** Học viên đang đánh dấu "hồ sơ thử" (data.hoSoThu = true). */
@@ -43,27 +40,6 @@ export class N8nExtraService {
   khamHan(student: { data: unknown }, ngay: string, docWarnDays: number): string | null {
     const han = String(dataOf(student).gks_han ?? '');
     return isDate(han) && han <= addDays(ngay, docWarnDays) ? han : null;
-  }
-
-  /** Sa hình: trang đăng ký đang mở và còn thiếu bao nhiêu (cùng điều kiện với link sa hình). */
-  async saHinh(studentId: number) {
-    const l = await this.sanTho.linkForN8n(studentId, 'sa_hinh');
-    return { open: l.state === 'open', daHoc: l.da_hoc, daXep: l.da_xep, can: l.can, url: l.url, han: l.han, cau: l.message };
-  }
-
-  /**
-   * Cảm ứng sa hình: chương trình có mục cảm ứng chưa đủ giờ và học viên đã được vào học sa hình (trang sa hình không bị khóa). Link dùng chung trang sa hình (cảm ứng).
-   */
-  async camUng(studentId: number, items: { row: { loai: string; so_luong: number }; value: number; ok: boolean }[]) {
-    const it = items.find((p) => p.row.loai === 'cam_ung');
-    if (!it || it.ok) return null;
-    const st = await this.booking.items(studentId), bk = st.items as Record<string, any>, sh = bk.sa_hinh;
-    const base = { gioDaHoc: Math.round(it.value * 100) / 100, gioCan: Number(it.row.so_luong) };
-    if (sh) { const l = await this.sanTho.linkForN8n(studentId, 'sa_hinh'); return { ...base, open: !st.error && sh.status !== 'locked', url: l.url, han: l.han }; }
-    // Khóa không có sa hình (nâng hạng, bằng C…): cảm ứng do nhân viên xếp buổi mô phỏng. Mời khi học viên đã được học thực hành
-    // (có mục thực hành không bị khóa, vd. DAT đã mở); không có trang tự đăng ký nên link trống, tin ghi "liên hệ trung tâm".
-    const open = !st.error && Object.values(bk).some((x: any) => x && x.status !== 'locked');
-    return { ...base, open, url: '', han: '' };
   }
 
   /** Học viên đã được `classReminder` gửi thông báo đẩy thành công cho các buổi này: Map<mã buổi, tập mã học viên>. */

@@ -57,15 +57,15 @@ afterAll(async () => { await app?.close(); server?.close(); await prisma.$discon
 const hv = (id: number) => id.toString(36);
 
 describe('Trang "Thử tin Zalo"', () => {
-  it('chỉ quản trị cấp cao; chỉ hồ sơ thử; hiện đủ 51 tình huống', async () => {
+  it('chỉ quản trị cấp cao; chỉ hồ sơ thử; hiện đủ 53 tình huống', async () => {
     const a2 = request.agent(app.getHttpServer()); await a2.post('/api/auth/login').send({ username: 'admin2', password: PW }).expect(200);
     await a2.get(`/api/n8n-gui-thu?hv_id=${hv(ids.thu)}`).expect(403);
     expect((await admin.get(`/api/n8n-gui-thu?hv_id=${hv(ids.that)}`).expect(400)).body.message).toContain('không phải hồ sơ thử');
     await admin.post('/api/n8n-gui-thu').send({ hv_id: hv(ids.that), ma: 'A01', xem_truoc: true }).expect(400);
     const c = (await admin.get(`/api/n8n-gui-thu?hv_id=${hv(ids.thu)}`).expect(200)).body;
-    expect(c.tinh_huong).toHaveLength(51);
+    expect(c.tinh_huong).toHaveLength(53);
     const by = (n: string) => c.tinh_huong.filter((t: any) => t.nhom === n).length;
-    expect([by('viec'), by('buoi_hoc'), by('xac_nhan'), by('nut'), by('tin')]).toEqual([23, 8, 4, 10, 6]);
+    expect([by('viec'), by('buoi_hoc'), by('xac_nhan'), by('nut'), by('tin')]).toEqual([25, 8, 4, 10, 6]);
     expect(c.hoc_vien).toMatchObject({ hv_id: hv(ids.thu), ho_ten: 'HV Thử Tin', da_gan_zalo: true, quan_tam_oa: true, ho_so_thu: true });
     expect(c.hoc_vien.buoi_sap_toi[0].ma_buoi).toBe(buoiCode('dat', hv(ids.thu), addDays(nowVN().date, 3), '13:00'));
     expect(c.webhook_da_nhap).toBe(false);
