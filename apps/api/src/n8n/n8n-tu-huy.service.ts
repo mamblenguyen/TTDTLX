@@ -349,9 +349,9 @@ export class N8nTuHuyController {
   }
   /** API A: buổi còn trống học viên được chọn. */
   @Get('lich-hoc/buoi-trong') buoiTrong(@Query() q: any) { return this.s.buoiTrong(q); }
-  /** API B: đổi / đặt vào một khối giờ cụ thể (nguyên khối), chống gửi lặp theo request_id. */
+  /** API B: đổi / đặt vào một khối giờ cụ thể (nguyên khối), chống gửi lặp theo request_id (lần trước không thành công thì xử lý lại). */
   @Post('lich-hoc/doi-buoi') async doiDat(@Body() b: any, @Res({ passthrough: true }) res: any) {
-    const r = await this.api.once(b?.request_id, 'lich-hoc-doi-buoi', () => this.s.doiDat(b), 200);
+    const r = await this.api.once(b?.request_id, 'lich-hoc-doi-buoi', () => this.s.doiDat(b), 200, true);
     res.status(r.status);
     return r.body;
   }

@@ -55,17 +55,17 @@ function SlotTable({ data, day, hint, busy, picked, onPick }: { data: SlotData; 
 }
 const slotStr = (s: Slot) => [s.teacher, s.vehicle, s.date, s.start, s.end].join('|');
 
-/** Tiến độ một nội dung: Cần / Đã học / Đã xếp và ô nổi bật "còn đăng ký thêm được". */
+/** Tiến độ một nội dung: Cần (sân thô: bắt buộc / tối đa) / Đã học / Đã xếp và ô nổi bật "còn đăng ký thêm được". */
 function Stats({ s, off }: { s: { need: string; done: string; queued: string; left: string; unit: string; min?: string }; off: boolean }) {
   const chip = (k: string, v: string, tone: string) => <span className={cn('inline-flex items-baseline gap-1 rounded-lg border px-2 py-1 text-[13px]', tone)}>{k}<b className="text-[15px] tabular-nums">{v}</b></span>;
   const none = Number(s.left.replace(',', '.')) <= 0;
   return (
     <span className={cn('mt-1.5 flex flex-wrap items-center gap-1.5', off && 'opacity-80')}>
-      {chip('Cần', `${s.need} ${s.unit}`, 'border-slate-200 bg-slate-50 text-slate-700')}
+      {chip(s.min ? 'Bắt buộc' : 'Cần', `${s.min || s.need} ${s.unit}`, 'border-slate-200 bg-slate-50 text-slate-700')}
       {chip('Đã học', s.done, 'border-emerald-200 bg-emerald-50 text-emerald-800')}
       {chip('Đã xếp', s.queued, 'border-blue-200 bg-blue-50 text-blue-800')}
       <span className={cn('inline-flex items-baseline gap-1.5 rounded-lg px-2.5 py-1 text-[13px] font-semibold', none ? 'bg-slate-200 text-slate-600' : 'bg-brand text-white')}>{none ? 'Đã đủ, không đăng ký thêm' : 'Còn đăng ký thêm được'}{none ? null : <b className="text-[17px] tabular-nums">{s.left} {s.unit}</b>}</span>
-      {s.min ? <small className="text-slate-500">(tối thiểu {s.min} {s.unit})</small> : null}
+      {s.min ? <small className="text-slate-500">(học được tối đa {s.need} {s.unit})</small> : null}
     </span>
   );
 }

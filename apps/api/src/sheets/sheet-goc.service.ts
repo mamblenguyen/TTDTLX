@@ -21,7 +21,7 @@ export interface GocReport { at: string; busy: number; leave: number; cars: numb
 @Injectable()
 export class SheetGocService implements OnApplicationBootstrap, OnApplicationShutdown {
   private log = new Logger('SheetGoc');
-  private at = 0; private sheetId = ''; private inflight: Promise<boolean> | null = null; private failAt = 0; private timer: NodeJS.Timeout | null = null;
+  private at = 0; private sheetId = ''; private inflight: Promise<boolean> | null = null; private failAt = 0; /** Mốc bắt đầu tạm khóa chọn giờ (đã báo nhân viên), 0 = không khóa. */ private khoaTu = 0; private timer: NodeJS.Timeout | null = null;
   error = ''; last: GocReport | null = null;
   constructor(private prisma: PrismaService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private sync: SheetSyncService) { onGocRefresh((ms) => this.ensure(ms)); }
   onApplicationBootstrap() {
@@ -51,21 +51,36 @@ export class SheetGocService implements OnApplicationBootstrap, OnApplicationShu
   /** Bảo đảm bản đọc không cũ hơn `maxAgeMs`. Nhiều người gọi cùng lúc chỉ đọc một lần. */
   async ensure(maxAgeMs: number): Promise<boolean> {
     const c = await this.config();
-    if (!c.enabled || !c.spreadsheetId) { if (this.at) { this.at = 0; } setGoc(null); this.error = ''; return true; }
+    if (!c.enabled || !c.spreadsheetId) { if (this.at) { this.at = 0; } this.khoaTu = 0; setGoc(null); this.error = ''; return true; }
     if (this.sheetId !== c.spreadsheetId) { this.at = 0; this.failAt = 0; setGoc(null); this.sheetId = c.spreadsheetId; }
     if (this.at && Date.now() - this.at <= maxAgeMs) return true;
     const usable = () => !!this.at && Date.now() - this.at <= HONG_TOI_DA_MS;
     if (this.failAt && Date.now() - this.failAt < 15_000) return usable();   // vừa lỗi: không gọi Google dồn dập
     this.inflight ??= (async () => {
       const t0 = Date.now();
-      try { const r = await this.read(c.spreadsheetId); setGoc(r.data); this.last = r.report; this.at = t0; this.failAt = 0; this.error = ''; return true; }
+      try { const r = await this.read(c.spreadsheetId); setGoc(r.data); this.last = r.report; this.at = t0; this.failAt = 0; this.error = ''; await this.baoMoLai(); return true; }
       catch (e: any) {
         this.failAt = Date.now(); this.error = String(e?.message ?? e); this.log.warn('Chưa đọc được lịch làm việc chung: ' + this.error);
-        if (!usable()) await this.notify.send('admin', 0, 'system', 'Chưa đọc được lịch làm việc chung', `Học viên tạm thời chưa chọn được giờ học vì hệ thống không đối chiếu được lịch thầy và xe. Lỗi: ${this.error}`, `sheet-goc-loi-${nowVN().date}`).catch(() => undefined);
+        if (!usable() && !this.khoaTu) {
+          this.khoaTu = Date.now();
+          await this.baoNhanVien('Tạm ngưng cho học viên chọn giờ', `Hệ thống chưa đọc được lịch làm việc chung trên Google Sheet nên chưa kiểm tra được thầy và xe. Học viên tạm thời chưa chọn được giờ học. Lỗi: ${this.error}`, `sheet-goc-khoa-${this.khoaTu}`);
+        }
         return false;
       } finally { this.inflight = null; }
     })();
     return (await this.inflight) || usable();
+  }
+
+  /** Chỉ báo trong CMS (chuông thông báo) cho quản trị và người sắp lịch. */
+  private async baoNhanVien(title: string, msg: string, key: string) {
+    await this.notify.send('admin', 0, 'system', title, msg, `${key}-admin`, { chiApp: true }).catch(() => undefined);
+    const sl = await this.prisma.staff.findMany({ where: { role: 'sap_lich', workStatus: { not: 'Ngừng công tác' } }, select: { id: true } }).catch(() => []);
+    for (const s of sl) await this.notify.send('sap_lich', s.id, 'system', title, msg, `${key}-${s.id}`, { chiApp: true }).catch(() => undefined);
+  }
+  private async baoMoLai() {
+    if (!this.khoaTu) return;
+    const tu = this.khoaTu, phut = Math.max(1, Math.round((Date.now() - tu) / 60_000)); this.khoaTu = 0;
+    await this.baoNhanVien('Học viên đã chọn giờ lại được', `Hệ thống đã đọc lại được lịch làm việc chung sau khoảng ${phut} phút. Học viên chọn giờ học bình thường.`, `sheet-goc-mo-${tu}`);
   }
 
   private async read(id: string): Promise<{ data: GocData; report: GocReport }> {

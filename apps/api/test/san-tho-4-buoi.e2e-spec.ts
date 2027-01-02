@@ -82,6 +82,14 @@ describe('tin "học thêm sân thô hoặc đăng ký DAT"', () => {
     const j = mine(await jobs(), a); expect(j).toHaveLength(1); expect(j[0]).toMatchObject({ loai: 'moi_san_tho', du_lieu: { da_hoc: 3, can: 4, toi_thieu: 4, toi_da: 6 } });
     const t = (await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(a)}`)).body; if (t.tien_do) expect(t.tien_do.san_tho).toMatchObject({ da_hoc: 3, toi_thieu: 4, toi_da: 6, xong: false, da_chuyen_dat: false });
   });
+  it('câu tiến độ ghi "Bắt buộc 4, tối đa 6", không ghi "Cần 6 buổi"; lý do trả cho n8n không kèm tiến độ', async () => {
+    const t = maT((await admin.get(`/api/san-tho-link/${a}?cat=san_tho`).expect(200)).body.url), w = (await n8n().get(`/api/san-tho-public/${t}?cat=san_tho`).expect(200)).body;
+    expect(w.note).toContain('Bắt buộc 4 buổi, học được tối đa 6 buổi'); expect(w.note).not.toContain('Cần 6');
+    const moi = await mk('Chưa Học Lý Thuyết', { theory: { mode: 'online', startDate: addDays(HOM_NAY, 2), endDate: addDays(HOM_NAY, 40) } }), ngay = addDays(HOM_NAY, 3);
+    const r = (await get(`/api/n8n/lich-hoc/buoi-trong?hv_id=${hv(moi)}&loai=san_tho&tu_ngay=${ngay}`).expect(200)).body;
+    expect(r.duoc_chon).toBe(false); expect(r.ly_do_khong).toMatch(/lý thuyết/); expect(r.ly_do_khong).not.toMatch(/Tiến độ|Cần 6/);
+    await prisma.student.delete({ where: { id: moi } });
+  });
   it('đủ 4 buổi, chưa xác nhận 120 giờ: gửi ngay một tin, chỉ có link sân thô và lý do', async () => {
     await buoi(a, 'san_tho', addDays(HOM_NAY, -2));
     const j = mine(await jobs(), a); expect(j).toHaveLength(1); v1 = j[0];
