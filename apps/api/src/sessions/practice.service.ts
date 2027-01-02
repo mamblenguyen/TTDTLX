@@ -1,7 +1,7 @@
 /** Xếp thực hành sau lý thuyết: danh sách "chờ xếp thực hành", gợi ý giờ rảnh (thầy + xe), xếp buổi, nhắc học viên phần còn thiếu. */
 import { NEED_REPLAN_WARNING, isStaleProposal, withoutReplanWarning } from '../common/proposal-stale';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
-import { sheetBusySlots } from '../common/sheet-busy';
+import { sheetBusySlots } from '../common/sheet-busy'; import { freshGoc, gocRows } from '../common/sheet-goc';
 import { eveningOffSlot, gearOk, isAutomatic } from '../common/auto-limits';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProgressService } from '../common/progress.service';
@@ -380,7 +380,8 @@ export class PracticeService {
     const teachers = await this.teachersOfClass(cls ?? { practiceTeacherId: null, teachers: [] }), vehicles = await this.vehiclesAll();
     const today = nowVN().date, days = opt.days?.length ? opt.days : Array.from({ length: nDays }, (_, i) => addDays(today, i + 1));
     const rowsByDay: Record<string, any[]> = {};
-    for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
+    await freshGoc(60_000);   // xe đang dùng theo lịch làm việc chung (chỉ đọc), nếu bật
+    for (const d of days) rowsByDay[d] = [...(await this.sessions.dayRows(this.prisma, d)), ...gocRows(d)];
     const slots = teachers.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: teachers.map((t) => t.id) }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
         const noEve = await this.sessions.noEveningTeachers(this.prisma, teachers.map((t) => t.id));
 const slotsByTeacherDay: Record<string, any[]> = {};
@@ -746,7 +747,8 @@ const slotsByTeacherDay: Record<string, any[]> = {};
     }
     const vehicles = await this.vehiclesAll();
     const rowsByDay: Record<string, any[]> = {};
-    for (const d of days) rowsByDay[d] = await this.sessions.dayRows(this.prisma, d);
+    await freshGoc(60_000);   // xe đang dùng theo lịch làm việc chung (chỉ đọc), nếu bật
+    for (const d of days) rowsByDay[d] = [...(await this.sessions.dayRows(this.prisma, d)), ...gocRows(d)];
     const tIds = [...new Set(students.flatMap((s) => s.teachers.map((t) => t.id)))];
     const slots = tIds.length ? await this.prisma.teacherSlot.findMany({ where: { status: 'approved', teacherId: { in: tIds }, dateFrom: { lte: dateToDb(days[days.length - 1]) }, dateTo: { gte: dateToDb(days[0]) } } }) : [];
         const noEve = await this.sessions.noEveningTeachers(this.prisma, tIds);

@@ -10,6 +10,7 @@ import { zaloOaUrl } from '../common/zalo-oa-box';
 import { SettingsService } from '../common/settings.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Public } from '../auth/decorators';
+import { CAU_CHUA_DOI_CHIEU, freshGoc } from '../common/sheet-goc';
 import { AuthUser } from '../auth/access';
 import { jwtSecret } from '../auth/auth.service';
 import { INACTIVE_STATUSES } from '../common/constants';
@@ -71,10 +72,11 @@ export class GhepRuocPublicService {
     const req = await this.prisma.pickupRequest.findUnique({ where: { id: requestId }, select: { studentId: true, datSessionId: true } });
     if (!req || req.studentId !== st.id) throw new NotFoundException('Không tìm thấy yêu cầu rước của bạn.');
     if (req.datSessionId) throw new BadRequestException('Yêu cầu này đã được ghép vào một buổi DAT.');
+    if (!(await freshGoc(60_000))) throw new BadRequestException(CAU_CHUA_DOI_CHIEU);
     const r = await this.pickup.candidates(SYSTEM, requestId, extra);
     return {
       request: { id: requestId, label: r.request.label, date: r.request.date, kindLabel: r.request.kindLabel },
-      items: r.items.filter((c: any) => c.mode === 'a' && !c.noVehicle).map((c: any) => ({ sessionId: c.sessionId, date: c.date, sameDay: c.sameDay, start: c.start, end: c.end, newEnd: c.newEnd, teacher: c.teacherName, plate: c.plate ?? '', pickupAt: c.pickupAt, arriveAt: c.arriveAt, learnAt: c.learnAt, students: c.students?.length ?? 0, ok: c.ok, reasons: c.ok ? [] : publicReasons(c.reasons)})),
+      items: r.items.filter((c: any) => c.mode === 'a' && !c.noVehicle && !c.sheetBan).map((c: any) => ({ sessionId: c.sessionId, date: c.date, sameDay: c.sameDay, start: c.start, end: c.end, newEnd: c.newEnd, teacher: c.teacherName, plate: c.plate ?? '', pickupAt: c.pickupAt, arriveAt: c.arriveAt, learnAt: c.learnAt, students: c.students?.length ?? 0, ok: c.ok, reasons: c.ok ? [] : publicReasons(c.reasons)})),
     };
   }
 

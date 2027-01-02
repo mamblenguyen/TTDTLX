@@ -108,3 +108,16 @@ Lưu ý:
 - Mất quyền (tài khoản đổi mật khẩu thu hồi, quản trị gỡ ứng dụng, token hết hạn 7 ngày ở chế độ Testing…): "Kiểm tra kết nối" báo *"Kết nối lại tài khoản Google"*; bấm **Kết nối lại** là xong.
 - **Ngắt kết nối** thu hồi quyền ở Google và xóa token; Client ID/secret được giữ lại. **Xóa cấu hình** xóa cả hai. Đổi sang Client ID khác thì token cũ bị bỏ.
 - Quyền chọn cách ghi (khóa Google / Apps Script / OAuth2) ở mục **Cách ghi Google Sheet**: cấu hình được cả ba, giữ riêng, chuyển qua lại không mất; nhập hoặc kết nối xong cách nào thì chuyển sang dùng cách đó.
+
+## Tránh trùng với lịch làm việc chung (chỉ đọc)
+
+Cài đặt → Xếp lịch và tích hợp → Sheet lịch học → "Tránh trùng với lịch làm việc chung". Mặc định **tắt**; tách riêng với phần đồng bộ ghi ở trên và **không có lệnh ghi sheet**.
+
+- Đọc lại sheet khi bản đang giữ cũ hơn 60 giây (lúc hiện giờ trống) hoặc 20 giây (lúc đặt, lúc duyệt).
+- Ô có chữ: thầy bận cả buổi của ô, cộng mọi khung giờ ghi trong ô. Ô NGHỈ: thầy nghỉ buổi đó.
+- Dòng xe (dưới dòng Tối): xe để dành cho thầy đó cả ngày; nhận biển đầy đủ, số đuôi biển hoặc tên xe.
+- Ô chỉ ghi lại đúng học viên của buổi đã có trong hệ thống thì không tính bận thêm.
+- Không đọc được quá 10 phút: không mời và không nhận đặt giờ, báo quản trị.
+- Nhân viên xếp tay không bị chặn theo sheet.
+
+Mã: `common/sheet-goc.ts`, `sheets/sheet-goc.service.ts`. Kiểm thử: `test/chong-trung-lich.e2e-spec.ts`.
