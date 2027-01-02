@@ -11,6 +11,7 @@ import { ZaloQueueService } from '../common/zalo-queue.service';
 import { NotifyService } from '../common/notify.service';
 import { AuditService } from '../common/audit.service';
 import { ProgressService } from '../common/progress.service';
+import { LinkKhoaService } from '../common/link-khoa.service';
 import { curriculumReasons } from '../common/eligibility';
 import { InboxSection, inboxTotal, needsTeacherReport, orderSections, remindText } from '../common/inbox';
 
@@ -20,7 +21,7 @@ const TOP = 5;
 
 @Injectable()
 export class InboxService {
-  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private pickup: PickupService, private progress: ProgressService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private booking: BookingService, private practice: PracticeService, private pickup: PickupService, private progress: ProgressService, private theory: TheoryService, private zalo: ZaloQueueService, private notify: NotifyService, private audit: AuditService, private linkKhoa: LinkKhoaService) {}
 
   async get(u: AuthUser) {
     if (!isOffice(u)) throw new ForbiddenException('Chỉ quản trị viên hoặc Sắp lịch.');
@@ -95,6 +96,11 @@ export class InboxService {
     const cvh = await this.prisma.student.findMany({ where: { status: { in: ['Mới tiếp nhận', 'Chờ bổ sung', 'Đã duyệt hồ sơ'] }, OR: [{ participants: { some: {} } }, { sessions: { some: {} } }] }, orderBy: { id: 'desc' }, take: 100, select: { id: true, fullName: true, status: true } });
     sections.push({ key: 'vao-hoc', title: 'Học viên đã có lịch học, chưa chuyển "Đang học"', tone: 'warn', count: cvh.length, hint: 'Chưa chuyển thì học viên không nhận tin mời học tiếp và nhắc học phí. Mở danh sách, bấm một nút là xong.',
       items: cvh.slice(0, TOP).map((s) => ({ title: s.fullName, meta: s.status, open: { page: 'hoc-vien', args: { action: 'xem', id: s.id } } })), cta: { label: 'Chuyển sang Đang học', link: { page: 'tin-zalo', args: { tab: 'vao-hoc' } } } });
+
+    // 7e) Chưa biết trường đào tạo: chưa gửi được link học online 120 giờ
+    const ct = await this.linkKhoa.chuaTruong({ tuDong: true });
+    sections.push({ key: 'chua-truong', title: 'Học viên chưa chọn trường', tone: 'warn', count: ct.length, hint: 'Chưa có trường thì học viên chưa được gửi link học online 120 giờ. Chọn trường cho khóa ở trang Lớp học, hoặc chọn trong từng hồ sơ.',
+      items: ct.slice(0, TOP).map((s) => ({ title: s.fullName, meta: 'Khóa và hồ sơ đều chưa có trường', open: { page: 'hoc-vien', args: { action: 'sua', id: s.id } } })), cta: { label: 'Mở danh sách', link: { page: 'hoc-vien', args: { truong: 'chua' } } }, more: { page: 'hoc-vien', args: { truong: 'chua' } } });
 
     // Người đã có lịch học nằm ở mục trên, không nhắc hai lần.
     // 8) Hồ sơ mới tiếp nhận / chờ bổ sung (gồm cả học viên tự đăng ký qua biểu mẫu công khai)

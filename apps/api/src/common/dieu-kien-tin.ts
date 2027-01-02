@@ -34,7 +34,7 @@ export const chiQuanTriO = (ma: string): boolean => !!O[ma]?.quanTri;
 export const nhanO = (ma: string): string => O[ma]?.nhan ?? ma;
 export const donViO = (ma: string): string => O[ma]?.don_vi ?? '';
 
-/** Trung tâm chốt 31/12/2026: không gửi tin khai giảng riêng; link học online đi theo các tin sẵn có. Bên gửi tin chưa có luồng cho loại này. */
+/** Trung tâm chốt 31/12/2026: không gửi tin khai giảng riêng; link học online gửi riêng khi biết trường của học viên (link-khoa.service.ts). Bên gửi tin chưa có luồng cho loại này. */
 export const KHAI_GIANG_KHONG_DUNG = 'Trung tâm không dùng tin này, hãy để tắt. Bên gửi tin Zalo chưa có luồng cho tin này: nếu bật, tin không gửi được và có thể làm các tin khác của học viên trong lớp bị chờ.';
 
 export interface NguCanh { rules: N8nRules; /** Mốc mời sân thô đang lưu ở Lịch lý thuyết. */ sanThoSau: number; soBuoiLt: number; hangLt: string[]; nhacTruoc: number; tuan: { san_tho: WeekCfg; dat: WeekCfg; sa_hinh: WeekCfg }; datCanXongSanTho: boolean; lich: ScheduleConfig; hoiTk: boolean }
@@ -83,8 +83,9 @@ export function nhomTin(c: NguCanh): NhomTin[] {
       t('thong_bao_khoa', 'Tin khai giảng khóa', 'Khi nhân viên bấm "Gửi tin khai giảng" ở trang Lớp học', ['Học viên thuộc lớp đó, mỗi người nhận một lần.', 'Người xếp vào lớp sau khi đã gửi sẽ tự nhận vào sáng hôm sau.'], [], { ghi_chu: KHAI_GIANG_KHONG_DUNG }),
     ] },
     { ten: 'Mời học và hỏi tiến độ', tin: [
+      t('link_treo_gio', 'Link học online 120 giờ', MOI_SANG, [daDang, 'Chương trình có phần học online và chưa đủ 120 giờ.', 'Đã biết trường của học viên: theo khóa, khóa chưa chọn thì theo hồ sơ. Chưa biết trường thì chưa gửi.', 'Mỗi người nhận một lần. Đổi sang trường có link khác thì gửi lại một lần.'], [], r.loaiBat.link_treo_gio ? {} : { ghi_chu: 'Đang tắt: chỉ hồ sơ thử tự nhận link. Học viên khác thì nhân viên bấm nút gửi link ở trang Tiến độ.' }),
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),
-      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết đầu ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chưa có lịch lý thuyết riêng thì tính từ ngày "Học lý thuyết online từ" của khóa.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
+      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Đã nhận tin gửi link học online được ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chưa nhận được link thì chưa hỏi. Nhân viên gửi link bằng tay rồi bấm "Đã báo" cũng tính là đã nhận.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
       t('moi_san_tho', 'Mời đăng ký sân thô', MOI_SANG, [daDang, saBuoiLt ? 'Đã học xong lý thuyết.' : `Sau buổi lý thuyết đầu ${c.sanThoSau} ngày.`, 'Còn thiếu buổi sân thô.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], ['sanThoAfterTheoryDays']),
       t('moi_sa_hinh', 'Mời đăng ký sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu buổi sa hình.', ...moiCau(c.tuan.sa_hinh, r, 'sa hình')]),
       t('moi_cam_ung', 'Mời học cảm ứng sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu giờ cảm ứng.', nhacLai(r)]),

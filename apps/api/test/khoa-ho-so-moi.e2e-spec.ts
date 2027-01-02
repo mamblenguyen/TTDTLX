@@ -111,7 +111,7 @@ describe('ho_so_moi: báo n8n ngay khi tạo hồ sơ', () => {
     expect(await until(() => gotHooks.length === 1)).toBe(true);
     expect(gotHooks[0].headers['x-schedule-key']).toBe(KEY);
     expect(gotHooks[0].body).toMatchObject({ hv_id: hv(id), job_id: `ho_so_moi:${hv(id)}:1`, ho_ten: 'Tạo Bằng Form', sdt: '0769628661', hang: 'B', zalo_id: '', ly_thuyet_theo_khoa: false, da_co_lich_ly_thuyet: false });
-    expect(await until(async () => (await goiCuoi())?.ok === true)).toBe(true);
+    expect(await until(async () => { const g = await goiCuoi(); return g?.ok === true && g.hv_id === hv(id); })).toBe(true);
     expect(await goiCuoi()).toMatchObject({ hv_id: hv(id), ho_ten: 'Tạo Bằng Form', httpStatus: 200, lan: 1, con_thu: false });
     expect(mine(await jobs(), id, 'ho_so_moi')).toHaveLength(0);
     await admin.post(`/api/students/${id}/save`).send({ operation_token: (await admin.post('/api/students/operation-token').expect(201)).body.token, tinh_noi_o: 'Cần Thơ', ho_ten: 'Tạo Bằng Form Sửa', sdt: '0769628661', hang_dang_ky: 'B' });

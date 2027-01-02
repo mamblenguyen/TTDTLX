@@ -89,10 +89,10 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
   const s = (searchParams.s ?? '').trim(), license = parseHang(searchParams.license).join(',');
   let status = (searchParams.status ?? '').trim(); if (status && status !== 'tat-ca' && !STUDENT_STATUS.includes(status)) status = '';
   const classId = Math.max(0, parseInt(searchParams.class_id ?? '0', 10) || 0), ownerMe = isOffice(me) && searchParams.owner === 'me', dk = isOffice(me) && (searchParams.dk === 'du' || searchParams.dk === 'chua') ? searchParams.dk : '';
-  const zalo = isOffice(me) && ZALO_LOC.some(([k]) => k === searchParams.zalo) ? searchParams.zalo! : '';
+  const zalo = isOffice(me) && ZALO_LOC.some(([k]) => k === searchParams.zalo) ? searchParams.zalo! : '', truong = isOffice(me) && searchParams.truong === 'chua' ? 'chua' : '';
   const n = Math.min(MAX, Math.max(STEP, parseInt(searchParams.n ?? String(STEP), 10) || STEP));
   const q = new URLSearchParams({ page: '1', limit: String(n) });
-  if (s) q.set('q', s); if (status) q.set('status', status); if (classId) q.set('classId', String(classId)); if (license) q.set('license', license); if (ownerMe) q.set('owner', 'me'); if (dk) q.set('dk', dk); if (zalo) q.set('zalo', zalo);
+  if (s) q.set('q', s); if (status) q.set('status', status); if (classId) q.set('classId', String(classId)); if (license) q.set('license', license); if (ownerMe) q.set('owner', 'me'); if (dk) q.set('dk', dk); if (zalo) q.set('zalo', zalo); if (truong) q.set('truong', truong);
 
   const [list, classes, sched, shell, note] = await Promise.all([
     api<StudentList>(`/students?${q}`), api<{ id: number; name: string }[]>('/classes'),
@@ -100,9 +100,9 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
     // Mật khẩu tài khoản vừa tạo (hiện đúng một lần sau khi thêm học viên)
     api<{ text?: string }>('/drafts/note-take', { body: {} }).catch(() => null),
   ]);
-  const total = list.data.total ?? 0, items = list.data.items ?? [], hasFilter = !!(s || status || classId || license || ownerMe || dk || zalo);
+  const total = list.data.total ?? 0, items = list.data.items ?? [], hasFilter = !!(s || status || classId || license || ownerMe || dk || zalo || truong);
   const owners = sched && Array.isArray(sched.data) ? sched.data : [];
-  const more = new URLSearchParams(); for (const [k, v] of Object.entries({ s, status, class_id: classId || '', license, owner: ownerMe ? 'me' : '', dk, zalo, n: Math.min(MAX, n + STEP) })) if (v !== '' && v !== undefined) more.set(k, String(v));
+  const more = new URLSearchParams(); for (const [k, v] of Object.entries({ s, status, class_id: classId || '', license, owner: ownerMe ? 'me' : '', dk, zalo, truong, n: Math.min(MAX, n + STEP) })) if (v !== '' && v !== undefined) more.set(k, String(v));
 
   const acct = note?.data?.text ? decodeAccountNote(note.data.text) : null, h = headers(), origin = `${h.get('x-forwarded-proto') ?? 'http'}://${h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost'}`;
   return (
@@ -118,7 +118,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
           <option value="">Hồ sơ đang quản lý</option><option value="tat-ca">Tất cả, gồm lưu trữ</option>
           {STUDENT_STATUS.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <details open={!!(classId || license || ownerMe || dk || zalo)} className="sm:col-span-2 lg:order-last lg:w-full">
+        <details open={!!(classId || license || ownerMe || dk || zalo || truong)} className="sm:col-span-2 lg:order-last lg:w-full">
           <summary className="inline-flex min-h-[42px] cursor-pointer list-none items-center rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:border-brand">Lọc thêm</summary>
           <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:flex lg:flex-wrap">
             <select name="class_id" defaultValue={classId ? String(classId) : ''} aria-label="Lớp" className={control}>
@@ -127,6 +127,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Rec
             {isOffice(me) ? <select name="owner" defaultValue={ownerMe ? 'me' : ''} aria-label="Người phụ trách" className={control}><option value="">Tất cả học viên</option><option value="me">Học viên của tôi</option></select> : null}
             {isOffice(me) ? <select name="dk" defaultValue={dk} aria-label="Điều kiện dự thi" className={control}><option value="">Mọi điều kiện dự thi</option><option value="du">Đủ điều kiện dự thi</option><option value="chua">Chưa đủ điều kiện dự thi</option></select> : null}
             {isOffice(me) ? <select name="zalo" defaultValue={zalo} aria-label="Zalo trung tâm" className={control}><option value="">Zalo trung tâm: tất cả</option>{ZALO_LOC.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select> : null}
+            {isOffice(me) ? <select name="truong" defaultValue={truong} aria-label="Trường đào tạo" className={control}><option value="">Trường đào tạo: tất cả</option><option value="chua">Chưa chọn trường</option></select> : null}
           </div>
         </details>
         <Button type="submit" variant="secondary">Lọc</Button>

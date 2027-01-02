@@ -16,6 +16,7 @@ import type { StudentItem } from '@/types/student';
 import { RowActionMenu } from '@/components/ui/RowActionMenu';
 
 const zaloTag = (z: StudentItem['zaloOa']) => { const t = z?.trang_thai ?? 'chua'; return <span title={zaloOaCau(z)}><Tag tone={ZALO_MAU[t]}>{ZALO_NHAN[t]}</Tag></span>; };
+const thieuTruong = (s: StudentItem) => (s.thieuTruong ? <div className="text-xs font-semibold text-amber-700" title="Khóa và hồ sơ đều chưa chọn trường nên chưa gửi link học online">Chưa chọn trường</div> : null);
 const examTag = (s: StudentItem) => (s.exam ? <Tag tone={s.exam.ready ? 'ok' : 'neutral'}>{s.exam.ready ? 'Đủ điều kiện' : `Chưa đủ (${s.exam.missing})`}</Tag> : <span className="text-slate-400">—</span>);
 const tone = (s: string) => (s === 'Đang học' ? 'info' : ['Đã thi đạt', 'Đã cấp GPLX'].includes(s) ? 'ok' : 'neutral') as 'info' | 'ok' | 'neutral';
 
@@ -70,7 +71,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
                 {items.map((s) => (
                   <tr key={s.id} className="border-t border-slate-100 align-middle hover:bg-slate-50">
                     {picking ? <td className="px-3 py-2.5">{box(s)}</td> : null}
-                    <td className="min-w-[170px] px-3 py-2.5"><Link href={view(s)} className="font-semibold text-brand hover:underline">{s.fullName}</Link><div className="text-xs text-slate-500">{s.profileCode || '—'}</div></td>
+                    <td className="min-w-[170px] px-3 py-2.5"><Link href={view(s)} className="font-semibold text-brand hover:underline">{s.fullName}</Link><div className="text-xs text-slate-500">{s.profileCode || '—'}</div>{thieuTruong(s)}</td>
                     <td className="px-3 py-2.5">{s.licenseClass}</td><td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{dmyHmVN(s.createdAt) || <span className="text-slate-400">—</span>}</td><td className="whitespace-nowrap px-3 py-2.5">{s.phone}</td><td className="max-w-[260px] px-3 py-2.5 text-slate-600">{s.note ? <span className="line-clamp-2 break-words" title={s.note}>{s.note}</span> : <span className="text-slate-400">—</span>}</td>
                     <td className="px-3 py-2.5"><Tag tone={tone(s.status || 'Đang học')}>{s.status || 'Đang học'}</Tag></td>
                     {showZalo ? <td className="whitespace-nowrap px-3 py-2.5">{zaloTag(s.zaloOa)}</td> : null}
@@ -91,7 +92,7 @@ export function StudentTable({ items, canEdit, admin, showFees, showExam, select
                   {picking ? <div className="pt-1">{box(s)}</div> : null}
                   <div className="min-w-0 flex-1">
                     <Link href={view(s)} className="font-semibold text-brand">{s.fullName}</Link>
-                    <div className="text-xs text-slate-500">{s.profileCode || '—'}{s.licenseClass ? ` · Hạng ${s.licenseClass}` : ''}{s.phone ? ` · ${s.phone}` : ''}</div>
+                    <div className="text-xs text-slate-500">{s.profileCode || '—'}{s.licenseClass ? ` · Hạng ${s.licenseClass}` : ''}{s.phone ? ` · ${s.phone}` : ''}</div>{thieuTruong(s)}
                   </div>
                   <Tag tone={tone(s.status || 'Đang học')}>{s.status || 'Đang học'}</Tag>
                 </div>
