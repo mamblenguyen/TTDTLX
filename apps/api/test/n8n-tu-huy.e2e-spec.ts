@@ -409,15 +409,16 @@ describe('Rà soát 25/12: tiến độ lý thuyết theo ngày, lý do DAT, g�
     expect(r.tien_do.cam_ung).toMatchObject({ can: 2, don_vi: 'giờ' });
     // mục treo_gio (n8n trả lời "gửi lại tài khoản treo giờ", "em học trường nào"): chưa chọn trường, không trả số CCCD
     expect(r.treo_gio).toMatchObject({ ap_dung: true, truong: '', ten_dang_nhap_kieu: 'so_cccd', co_cccd: false, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_tra_loi', gio_da_hoc: 0, gio_can: 120 });
-    expect(typeof r.treo_gio.link_hoc).toBe('string'); expect(JSON.stringify(r.treo_gio)).not.toMatch(/\d{12}/);
+    expect(r.treo_gio).toMatchObject({ link_hoc: '', cho_chon_truong: true });   // khóa và hồ sơ đều chưa chọn trường
+    expect(JSON.stringify(r.treo_gio)).not.toMatch(/\d{12}/);
     const dt0 = (await prisma.student.findUniqueOrThrow({ where: { id: t }, select: { data: true } })).data as any;
     await prisma.student.update({ where: { id: t }, data: { cccd: '079300000099', data: { ...dt0, truong_id: 2, tkTreoGio: { trang_thai: 'chua_co' } } } });
     const r2 = (await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body.treo_gio;
-    expect(r2).toMatchObject({ truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', co_cccd: true, trang_thai_tk: 'chua_co' }); expect(JSON.stringify(r2)).not.toContain('079300000099');
+    expect(r2).toMatchObject({ truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', cho_chon_truong: false, co_cccd: true, trang_thai_tk: 'chua_co' }); expect(JSON.stringify(r2)).not.toContain('079300000099');
     // trường của khóa ưu tiên trước trường trong hồ sơ
     const lop = await prisma.class.create({ data: { name: 'Khóa Tây Đô', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today), capacity: 30, data: { khoa: { truongId: 3 } } } }), lop0 = (await prisma.student.findUniqueOrThrow({ where: { id: t }, select: { classId: true } })).classId;
     await prisma.student.update({ where: { id: t }, data: { classId: lop.id } });
-    expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body.treo_gio).toMatchObject({ truong: 'Tây Đô', link_hoc: 'https://shlxcgdbtaydo.huelms.com' });
+    expect((await get(`/api/n8n/hoc-vien/tom-tat?hv_id=${hv(t)}`).expect(200)).body.treo_gio).toMatchObject({ truong: 'Tây Đô', link_hoc: 'https://shlxcgdbtaydo.huelms.com', cho_chon_truong: false });
     await prisma.student.update({ where: { id: t }, data: { cccd: null, data: dt0, classId: lop0 } });
     // link-thuc-hanh: message chỉ còn lý do, tiến độ tách sang tien_do
     const l = await link(t, 'dat');

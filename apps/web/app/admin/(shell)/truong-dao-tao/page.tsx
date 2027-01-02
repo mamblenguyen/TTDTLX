@@ -51,7 +51,7 @@ export default async function SchoolsPage({ searchParams }: { searchParams: Reco
   return (
     <>
       <PageHeader me={me} slug="truong-dao-tao" title="Trường đào tạo" pending={shell.pending} actions={<LinkButton primary href={adminUrl('truong-dao-tao', { action: 'them' })}>+ Thêm trường</LinkButton>} />
-      <p className="mb-3 mt-0 text-sm text-slate-500">Mỗi trường có một link học online 120 giờ riêng. Chọn trường cho cả khóa ở trang Lớp học, hoặc cho từng học viên ở Thêm / Sửa hồ sơ. Tin gửi link theo trường của khóa trước; khóa chưa chọn trường thì theo hồ sơ; cả hai chưa chọn thì gửi link chung.</p>
+      <p className="mb-3 mt-0 text-sm text-slate-500">Mỗi trường có một link học online 120 giờ riêng. Chọn trường cho cả khóa ở trang Lớp học, hoặc cho từng học viên ở Thêm / Sửa hồ sơ. Học viên nhận link theo trường của khóa; khóa chưa chọn thì theo trường trong hồ sơ. Chưa biết trường thì hệ thống chưa gửi. Link chung chỉ dùng khi nhân viên vẫn bấm gửi bằng tay lúc chưa biết trường.</p>
       <DataTable head={['Trường', 'Link học online 120 giờ', 'Học viên', 'Khóa', '']} empty="Chưa có trường nào. Bấm “+ Thêm trường”."
         rows={rows.map((x) => [
           <span key="n"><strong>{x.name}</strong>{x.note ? <small className="block text-slate-500">{x.note}</small> : null}</span>,

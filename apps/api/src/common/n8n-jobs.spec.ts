@@ -80,14 +80,14 @@ describe('API buổi học (nhắc trước buổi học)', () => {
 
 describe('hỏi tài khoản học treo giờ', () => {
   const R = N8N_RULES, T2 = '2026-12-21';
-  const f = (o: Partial<TkFacts> = {}): TkFacts => ({ theoryStart: '2026-12-14', treoGioDone: false, state: '', answerDate: null, cycle: { count: 0, lastOk: null }, total: 0, ...o });
+  const f = (o: Partial<TkFacts> = {}): TkFacts => ({ nhanLink: '2026-12-14', treoGioDone: false, state: '', answerDate: null, cycle: { count: 0, lastOk: null }, total: 0, ...o });
   it('mặc định 7 ngày sau buổi lý thuyết đầu; chưa có lịch lý thuyết hoặc không có mục treo giờ hoặc đã đủ giờ thì không hỏi', () => {
     expect(dueTk(f(), T2, R)).toBe(1);
-    expect(dueTk(f({ theoryStart: '2026-12-15' }), T2, R)).toBe(0);
-    expect(dueTk(f({ theoryStart: null }), T2, R)).toBe(0);
+    expect(dueTk(f({ nhanLink: '2026-12-15' }), T2, R)).toBe(0);
+    expect(dueTk(f({ nhanLink: null }), T2, R)).toBe(0);
     expect(dueTk(f({ treoGioDone: null }), T2, R)).toBe(0);
     expect(dueTk(f({ treoGioDone: true }), T2, R)).toBe(0);
-    expect(dueTk(f({ theoryStart: T2 }), T2, { ...R, hoiTkTreoGioDays: 0 })).toBe(1);
+    expect(dueTk(f({ nhanLink: T2 }), T2, { ...R, hoiTkTreoGioDays: 0 })).toBe(1);
   });
   it('chưa trả lời: nhắc lại theo remindEveryDays và dừng ở maxReminders', () => {
     expect(dueTk(f({ cycle: { count: 1, lastOk: '2026-12-19' }, total: 1 }), T2, R)).toBe(0);
@@ -200,16 +200,20 @@ describe('link trong việc hỏi tài khoản treo giờ (API 1 và gửi thử
 import { treoGioTomTat } from './n8n-jobs';
 describe('mục treo_gio trong tóm tắt học viên', () => {
   const tk = normalizeTkConfig({ enabled: true, link: 'https://shlxcgdbcantho.huelms.com', link2: '', dangDung: 1, matKhau: '123456' }), schools = normalizeSchools(null), lms = { url: 'https://lt.huelms.com', password: '999' };
-  it('đã chọn trường Vị Thanh: tên + link trường; không trả CCCD; trạng thái tài khoản và giờ học', () => {
-    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { truong_id: 2, tkTreoGio: { trang_thai: 'chua_co' } }, lms, coCccd: true, online: { can: 120, da: 35.5 } }))
-      .toEqual({ ap_dung: true, truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', ten_dang_nhap_kieu: 'so_cccd', co_cccd: true, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_co', gio_da_hoc: 35.5, gio_can: 120 });
+  it('đã xếp khóa của trường Vị Thanh: tên + link trường; không trả CCCD; trạng thái tài khoản và giờ học', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 2, data: { truong_id: 3, tkTreoGio: { trang_thai: 'chua_co' } }, lms, coCccd: true, online: { can: 120, da: 35.5 } }))
+      .toEqual({ ap_dung: true, truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', cho_chon_truong: false, ten_dang_nhap_kieu: 'so_cccd', co_cccd: true, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_co', gio_da_hoc: 35.5, gio_can: 120 });
   });
-  it('chưa chọn trường: link chung; chưa trả lời; chương trình không có treo giờ thì giờ = null', () => {
-    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: {}, lms, coCccd: false, online: null })).toMatchObject({ ap_dung: false, truong: '', link_hoc: 'https://shlxcgdbcantho.huelms.com', co_cccd: false, trang_thai_tk: 'chua_tra_loi', gio_da_hoc: null, gio_can: null });
+  it('chưa xếp khóa: theo trường trong hồ sơ; cả hai trống thì cho_chon_truong = true', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { truong_id: 2 }, lms, coCccd: true, online: { can: 120, da: 0 } })).toMatchObject({ truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', cho_chon_truong: false });
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: {}, lms, coCccd: true, online: { can: 120, da: 0 } })).toMatchObject({ truong: '', link_hoc: '', cho_chon_truong: true });
   });
-  it('CMS chưa nhập link chung: dùng link ở Cài đặt lý thuyết; trạng thái lạ coi như chưa trả lời; da_cap giữ nguyên', () => {
+  it('chưa trả lời; chương trình không có treo giờ thì giờ = null', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: {}, lms, coCccd: false, online: null })).toMatchObject({ ap_dung: false, truong: '', link_hoc: '', cho_chon_truong: false, co_cccd: false, trang_thai_tk: 'chua_tra_loi', gio_da_hoc: null, gio_can: null });
+  });
+  it('trạng thái lạ coi như chưa trả lời; da_cap giữ nguyên', () => {
     const off = normalizeTkConfig({});
-    expect(treoGioTomTat({ tk: off, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'xyz' } }, lms, coCccd: true, online: null })).toMatchObject({ link_hoc: 'https://lt.huelms.com', trang_thai_tk: 'chua_tra_loi', mat_khau_mac_dinh: '123456' });
+    expect(treoGioTomTat({ tk: off, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'xyz' } }, lms, coCccd: true, online: null })).toMatchObject({ link_hoc: '', trang_thai_tk: 'chua_tra_loi', mat_khau_mac_dinh: '123456' });
     expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'da_cap' } }, lms, coCccd: true, online: null }).trang_thai_tk).toBe('da_cap');
   });
 });
@@ -228,12 +232,4 @@ describe('tin hồ sơ mới (ho_so_moi)', () => {
     expect(r.xacNhanLich).toMatchObject({ webhook: 'https://a.test/xn', webhookHoSoMoi: 'https://a.test/hsm' });
     expect(r.loaiBat.ho_so_moi).toBe(true);
   });
-});
-
-import { mocHoiTk } from './n8n-jobs';
-it('mốc hỏi tài khoản treo giờ: lịch riêng trước, rồi ngày của khóa', () => {
-  expect(mocHoiTk({ theoryStart: '2026-12-10', hasTheory: true }, '2026-12-01')).toBe('2026-12-10');
-  expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '2026-12-01')).toBe('2026-12-01');
-  expect(mocHoiTk({ theoryStart: null, hasTheory: true }, '2026-12-01')).toBeNull();
-  expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '')).toBeNull();
 });

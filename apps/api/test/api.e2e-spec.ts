@@ -2420,7 +2420,7 @@ describe('Tác vụ nền, gửi thông báo ra ngoài, IP nhật ký', () => {
     expect((await notes('installment')).length).toBe(4);
   });
   it('nhắc nợ chỉ vào thứ Hai, mỗi tuần một lần; học viên bảo lưu không nhận', async () => {
-    let monday = addDays(today, 1); while (isoWeekday(monday) !== 1) monday = addDays(monday, 1);
+    let monday = addDays(today, 3); /* đợt đóng hạn sau 3 ngày: thứ Hai phải từ hạn trở đi, nếu không bài này trượt khi chạy cuối tuần */ while (isoWeekday(monday) !== 1) monday = addDays(monday, 1);
     expect(await jobs.debtReminders(addDays(monday, 1))).toBe(0);
     const debt0 = (await notes('debt')).length; expect(await jobs.debtReminders(monday)).toBeGreaterThan(0); expect((await notes('debt')).length).toBe(debt0 + 1);
     expect(await jobs.debtReminders(monday)).toBe(0);

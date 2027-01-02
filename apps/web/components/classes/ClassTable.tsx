@@ -22,6 +22,7 @@ export function ClassTable({ rows, isAdmin }: { rows: ClassRow[]; isAdmin: boole
   if (!rows.length) return <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-500">Chưa có lớp học nào.</p>;
   const act = (k: ClassRow) => k.canEdit ? <div className="flex gap-1.5"><LinkButton href={adminUrl('lop-hoc', { action: 'sua', id: k.id })}>Sửa</LinkButton>{isAdmin ? <DeleteButton row={k} /> : null}</div> : null;
   const tag = (k: ClassRow) => <Tag tone={k.status === 'Đang mở' ? 'info' : 'neutral'}>{k.status}</Tag>;
+  const truong = (k: ClassRow) => <>{k.truong ? <small className="block font-normal text-slate-500">{k.truong}</small> : null}{k.thieuTruong ? <small className="block font-semibold text-amber-700">{k.thieuTruong} học viên chưa có trường, chưa gửi link học online</small> : null}</>;
   return (
     <>
       <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
@@ -30,7 +31,7 @@ export function ClassTable({ rows, isAdmin }: { rows: ClassRow[]; isAdmin: boole
           <tbody>
             {rows.map((k) => (
               <tr key={k.id} className="border-t border-slate-100 hover:bg-slate-50">
-                <td className="px-3 py-2.5 font-semibold text-slate-800">{k.name}</td><td className="px-3 py-2.5">{k.license}</td><td className="px-3 py-2.5">{k.teachers || '—'}</td>
+                <td className="px-3 py-2.5 font-semibold text-slate-800">{k.name}{truong(k)}</td><td className="px-3 py-2.5">{k.license}</td><td className="px-3 py-2.5">{k.teachers || '—'}</td>
                 <td className="px-3 py-2.5 tabular-nums">{k.students} / {k.capacity}</td><td className="whitespace-nowrap px-3 py-2.5">{k.start ? dmy(k.start) : '—'}</td><td className="px-3 py-2.5">{tag(k)}</td><td className="px-3 py-2.5">{act(k)}</td>
               </tr>
             ))}
@@ -40,7 +41,7 @@ export function ClassTable({ rows, isAdmin }: { rows: ClassRow[]; isAdmin: boole
       <ul className="m-0 grid list-none gap-3 p-0 md:hidden">
         {rows.map((k) => (
           <li key={k.id} className="rounded-xl border border-slate-200 bg-white p-3.5">
-            <div className="flex items-start justify-between gap-2"><div className="font-semibold text-slate-800">{k.name}</div>{tag(k)}</div>
+            <div className="flex items-start justify-between gap-2"><div className="font-semibold text-slate-800">{k.name}{truong(k)}</div>{tag(k)}</div>
             <div className="mt-1 text-[13px] text-slate-500">Hạng {k.license} · {k.students} / {k.capacity} học viên{k.start ? ` · Khai giảng ${dmy(k.start)}` : ''}</div>
             {k.teachers ? <div className="mt-0.5 text-[13px] text-slate-500">GV: {k.teachers}</div> : null}
             <div className="mt-3">{act(k)}</div>

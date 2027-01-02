@@ -76,7 +76,7 @@ export class N8nPreviewService {
     };
     for (const v of j.viec) {
       const tin: { tieu_de?: string }[] = Array.isArray(v.du_lieu?.cac_tin) ? v.du_lieu.cac_tin : [];
-      add(v.loai, v.hv_id, v.kenh_gui ?? '', v.loai === 'thong_bao' ? (tin.length > 0 && tin.every((x) => x.tieu_de === PROGRESS_ALERT_TITLE) ? 'thong_bao_tien_do' : 'thong_bao_khac') : v.loai);
+      add(v.du_lieu?.loai_tin ?? v.loai, v.hv_id, v.kenh_gui ?? '', v.du_lieu?.loai_tin ? v.du_lieu.loai_tin : v.loai === 'thong_bao' ? (tin.length > 0 && tin.every((x) => x.tieu_de === PROGRESS_ALERT_TITLE) ? 'thong_bao_tien_do' : 'thong_bao_khac') : v.loai);
     }
     for (const r of b.buoi) add('nhac_buoi_hoc', r.hv_id, b.kenh_gui ?? '', 'nhac_buoi_hoc');
     const loai = [...by.entries()].map(([ma, x]) => ({ ma, ten: LOAI_BAT_LABEL[ma] ?? ma, so_viec: x.so, so_hoc_vien: x.hv.size, kenh_gui: x.kenh, uoc_tinh_zbs_toi_da: x.zbs })).sort((a, c) => c.so_viec - a.so_viec);

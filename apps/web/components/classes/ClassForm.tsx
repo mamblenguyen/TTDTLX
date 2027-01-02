@@ -53,6 +53,7 @@ export function ClassForm({ data }: { data: ClassFormData }) {
 
   useEffect(() => suggest(start), []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [truong, setTruong] = useState(String(data.khoa.truongId || ''));
   const [sua, setSua] = useState(false);   // có thay đổi chưa lưu: nhắc lưu trước khi gửi tin
   return (
     <>
@@ -79,15 +80,16 @@ export function ClassForm({ data }: { data: ClassFormData }) {
           </fieldset>
             <details className="my-4 rounded-[10px] border border-slate-200 bg-slate-50 px-4" open>
               <summary className="cursor-pointer py-3.5 font-bold text-brand">Ngày học, ngày thi và trường của khóa</summary>
-              <p className="mb-3 mt-0 text-xs text-slate-500">Chọn trường thì mọi tin có link học online gửi cho học viên trong lớp đều dùng link của trường này, kể cả khi hồ sơ đang chọn trường khác.{data.tinKhaiGiangBat ? ' Các ngày bên dưới được ghi vào tin khai giảng.' : ''}</p>
+              <p className="mb-3 mt-0 text-xs text-slate-500">Học viên nhận link học online 120 giờ theo trường của khóa; khóa chưa chọn thì theo trường trong hồ sơ. Mỗi người nhận một lần, khoảng 8h05 sáng kế tiếp, khi loại tin &quot;Link học online&quot; đang bật. Đọc dòng thông báo sau khi lưu để biết bao nhiêu người sẽ nhận.{data.tinKhaiGiangBat ? ' Các ngày bên dưới được ghi vào tin khai giảng.' : ''}</p>
               <div className="mb-4"><label htmlFor="khoa_truong_id" className={label}>Trường đào tạo của khóa</label>
-                <select id="khoa_truong_id" name="khoa_truong_id" defaultValue={String(data.khoa.truongId || '')} className={select}>
-                  <option value="">— Theo trường của từng hồ sơ —</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
-                </select></div>
+                <select id="khoa_truong_id" name="khoa_truong_id" value={truong} onChange={(e) => setTruong(e.target.value)} aria-describedby="khoa-truong-nhac" className={select}>
+                  <option value="">Theo trường của từng hồ sơ</option>{data.truongs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.coLink ? '' : ' (chưa có link)'}</option>)}
+                </select>
+                <p id="khoa-truong-nhac" className="mb-0 mt-1.5 text-[13px] font-semibold text-amber-700">{!truong ? 'Học viên nào chưa chọn trường trong hồ sơ thì chưa được gửi link học online.' : data.truongs.some((t) => String(t.id) === truong && !t.coLink) ? 'Trường này chưa có link: hệ thống dùng trường trong hồ sơ, hồ sơ chưa chọn thì chưa gửi link.' : null}</p></div>
               <div className="grid gap-x-4 sm:grid-cols-2">
                 <Field label="Học lý thuyết online từ" type="date" name="khoa_lt_online" defaultValue={data.khoa.ltOnline} />
                 <Field label="Bắt đầu chạy DAT từ" type="date" name="khoa_dat_tu" defaultValue={data.khoa.datTu} />
-                <p className="mb-4 mt-0 text-xs text-slate-500 sm:col-span-2">Nhập ngày học lý thuyết online thì học viên trong lớp không nhận tin mời đăng ký lý thuyết nữa; ít ngày sau ngày đó, hệ thống tự hỏi tài khoản và gửi link học online cho người chưa học đủ giờ. Nhập ngày chạy DAT thì chưa tới ngày đó hệ thống chưa mời đăng ký DAT. Không chắc thì để trống.</p>
+                <p className="mb-4 mt-0 text-xs text-slate-500 sm:col-span-2">Nhập ngày học lý thuyết online thì học viên trong lớp không nhận tin mời đăng ký lý thuyết nữa. Nhập ngày chạy DAT thì chưa tới ngày đó hệ thống chưa mời đăng ký DAT. Không chắc thì để trống.</p>
                 <Field label="Dự kiến thi tốt nghiệp" type="date" name="khoa_thi_tn" defaultValue={data.khoa.thiTn} />
                 <Field label="Dự kiến thi sát hạch" type="date" name="khoa_thi_sh" defaultValue={data.khoa.thiSh} />
               </div>

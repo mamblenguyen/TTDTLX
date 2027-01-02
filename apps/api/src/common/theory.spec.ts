@@ -119,10 +119,11 @@ describe('học online 120 giờ (LMS)', () => {
     expect(t).toContain('123456');
   });
   it('chưa cấu hình link thì không gửi', () => { expect(lmsLines({ url: '', account: '', password: '' }, '1')).toEqual([]); });
-  it('tự thêm https và gắn vào tin lịch lý thuyết', () => {
+  it('tự thêm https; tin lịch lý thuyết KHÔNG kèm link học online (gửi riêng khi xếp khóa)', () => {
     const c = normalizeTheoryConfig({ lms: { url: 'abc.vn', account: 'CCCD', password: 'x' } });
     expect(c.lms.url).toBe('https://abc.vn');
-    expect(theoryMessage('online', [{ date: '2026-12-03', start: '07:00', end: '10:00' }], c.online, '', c.lms, '1').message).toContain('https://abc.vn');
+    const m = theoryMessage('online', [{ date: '2026-12-03', start: '07:00', end: '10:00' }], { ...c.online, joinUrl: 'https://zoom.us/j/9' }).message;
+    expect(m).toContain('Link học: https://zoom.us/j/9'); expect(m).not.toMatch(/abc\.vn|120 giờ|Mật khẩu mặc định/);
   });
 });
 

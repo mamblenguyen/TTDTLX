@@ -6,9 +6,9 @@ import { CurrentUser, StaffOnly } from '../auth/decorators';
 import { AuthUser, isOffice } from '../auth/access';
 import { PROGRESS_ALERT_TITLE } from './progress-alert';
 import { AutoState, itemPast, QueueItem, QueueReason, REASON_LABEL, SOON_MINUTES, TIN_NHOM_LABEL, TinNhom, autoState, composeZaloText, eventOfAny, isOverdue, mergeItems, minutesToNext, normChannel, tinKind, zaloChatLink } from './zalo-queue';
-import { createHash } from 'crypto';
 import { openSecret } from './secret-box';
-import { BUOI_CODE_RE, NOTICE_SKIP_TYPES, normalizeN8nRules } from './n8n-jobs';
+import { BUOI_CODE_RE, normalizeN8nRules } from './n8n-jobs';
+import { maThongBao, tinCuaNhom } from './link-khoa';
 import { hvIdOf } from './n8n-api';
 import { ACTIVE_FOR_TRAINING } from './constants';
 import { TestEnvService } from './test-env.service';
@@ -64,11 +64,9 @@ export class ZaloQueueService {
   private async autoStates(rows: { id: number; studentId: number; items: unknown }[], status: Map<number, string>): Promise<Map<number, AutoState>> {
     const out = new Map<number, AutoState>(); if (!rows.length) return out;
     const rules = normalizeN8nRules(await this.settings.get('n8n_rules', null)), env = await this.testEnv.get(), n = nowVN(), nowMs = Date.now(), since = nowMs - rules.noticeMaxAgeHours * 3600e3;
-    const codeOf = (r: { id: number; studentId: number; items: unknown }) => {
-      const base = (((r as any).goc ?? r.items) as unknown as QueueItem[] ?? []).filter((x) => !NOTICE_SKIP_TYPES.includes(x.type) && Date.parse(x.at) >= since);
-      return `thong_bao:${hvIdOf(r.studentId)}:${r.id}-${createHash('md5').update(base.map((x) => x.key).join('|')).digest('hex').slice(0, 8)}`;
-    };
-    const codes = new Map(rows.map((r) => [r.id, codeOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()] } }, select: { jobCode: true, ok: true, channel: true, error: true } });
+    // Một dòng có thể là hai việc thong_bao: tin gửi link học online đi riêng
+    const codesOf = (r: { id: number; studentId: number; items: unknown }) => (['link', 'khac'] as const).map((n) => tinCuaNhom((r as any).goc ?? r.items, n, since)).filter((x) => x.length).map((x) => maThongBao(hvIdOf(r.studentId), r.id, x));
+    const codes = new Map(rows.map((r) => [r.id, codesOf(r)])), jobs = await this.prisma.n8nJob.findMany({ where: { jobCode: { in: [...codes.values()].flat() } }, select: { jobCode: true, ok: true, channel: true, error: true } });
     const gui = await this.testEnv.duocGui(rows.map((r) => r.studentId)), hangA = new Set((await this.prisma.student.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.studentId))] }, licenseClass: { in: HANG_KHONG_ZALO } }, select: { id: true } })).map((s) => s.id));
     const dung = new Map((await this.prisma.student.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.studentId))] } }, select: { id: true, data: true } })).map((s) => [s.id, tamDungCua(s.data, n.date)]));
     const cauDung = (id: number) => { const t = dung.get(id); return t ? `${TAM_DUNG_NHAN}${t.den ? ' đến hết ' + t.den.split('-').reverse().join('/') : ''}: hệ thống không tự gửi cho học viên này. Nếu tin cần thiết, hãy gọi hoặc nhắn tay.` : ''; };
@@ -78,7 +76,7 @@ export class ZaloQueueService {
     // Không có SĐT và cũng chưa quan tâm OA: không kênh Zalo nào gửi được
     const coOa = new Set((await this.prisma.zaloContact.findMany({ where: { studentId: { in: sids }, following: true }, select: { studentId: true } })).map((c) => c.studentId)), thieu = new Set((await this.prisma.student.findMany({ where: { id: { in: sids }, OR: [{ phone: null }, { phone: '' }] }, select: { id: true } })).map((s) => s.id).filter((id) => !coOa.has(id)));
     for (const r of rows) {
-      const js = jobs.filter((j) => j.jobCode === codes.get(r.id)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error }));
+      const js = jobs.filter((j) => codes.get(r.id)!.includes(j.jobCode)).map((j) => ({ ok: j.ok, channel: j.channel, error: j.error }));
       out.set(r.id, autoState({ deleted: !status.has(r.studentId), items: (r.items as unknown as QueueItem[]) ?? [], now: n, nowMs, thongBaoOn: rules.loaiBat.thong_bao !== false, nhacOn: rules.loaiBat.nhac_buoi_hoc !== false, maxAgeHours: rules.noticeMaxAgeHours, testBlocked: !testAllowsHv(env, hvIdOf(r.studentId)), chan: hangA.has(r.studentId) ? 'Hạng A, A1: hệ thống không gửi tin Zalo. Bấm "Bỏ qua" để dọn.' : dung.get(r.studentId) ? cauDung(r.studentId) : status.has(r.studentId) && !gui.has(r.studentId) ? 'Ngoài nhóm gửi tự động: hồ sơ nhập trước ngày bắt đầu gửi (Cài đặt → n8n), n8n không gửi.' : '', activeForN8n: ACTIVE_FOR_TRAINING.includes(status.get(r.studentId) ?? ''), jobs: js, nhacJobs: nhacOf(r), thieuSdt: thieu.has(r.studentId) }));
     }
     return out;
