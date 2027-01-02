@@ -15,6 +15,7 @@ import { hangLabel, hvIdOf, parseHvId } from '../common/n8n-api';
 import { PROGRESS_ALERT_TITLE } from '../common/progress-alert';
 import { QueueItem, composeZaloText } from '../common/zalo-queue';
 import { paidAmount } from '../common/student-rules';
+import { CAU_CHO_120_GIO } from '../common/san-tho-dat';
 import { SessSnap, snapOf } from '../common/lich-bus';
 import { addDays, dateToDb, dbToDate, nowVN } from '../common/time';
 import { N8nApiService, kenhOf } from './n8n-api.service';
@@ -25,13 +26,13 @@ import { JobsService } from '../jobs/jobs.service';
 type Nhom = 'viec' | 'buoi_hoc' | 'xac_nhan' | 'nut' | 'tin';
 interface TinhHuong { ma: string; nhom: Nhom; ten: string; khi_nao: string; doi_du_lieu: boolean; chon_buoi?: boolean; tin_mau?: string }
 const th = (ma: string, nhom: Nhom, ten: string, khi_nao: string, doi_du_lieu = false, extra: Partial<TinhHuong> = {}): TinhHuong => ({ ma, nhom, ten, khi_nao, doi_du_lieu, ...extra });
-/** 51 tình huống của trang "Thử tin Zalo" (A: tin 8h05, B: nhắc 19h, C: xác nhận gửi ngay, D: học viên bấm nút, E: học viên nhắn chat). */
+/** 53 tình huống của trang "Thử tin Zalo" (A: tin 8h05, B: nhắc 19h, C: xác nhận gửi ngay, D: học viên bấm nút, E: học viên nhắn chat). */
 export const TINH_HUONG: TinhHuong[] = [
   th('A01', 'viec', 'Mời đăng ký lý thuyết, lần đầu', 'Học viên đã đóng đợt 1, chưa có lịch lý thuyết (8h05)'),
   th('A02', 'viec', 'Mời đăng ký lý thuyết, nhắc lại lần 3', 'Học viên chưa chọn sau 2 lần mời'),
   th('A03', 'viec', 'Mời đăng ký sân thô', 'Sau mốc ngày kể từ buổi lý thuyết đầu, còn đăng ký được'),
-  th('A04', 'viec', 'Mời đăng ký sa hình', 'Trang sa hình đang mở, còn thiếu buổi'),
-  th('A05', 'viec', 'Mời học cảm ứng', 'Mục cảm ứng chưa đủ giờ, đã được học sa hình'),
+  th('A04', 'viec', 'Mời đăng ký sa hình', 'Không còn tự gửi từ 02/01/2027, nhân viên báo tay'),
+  th('A05', 'viec', 'Mời học cảm ứng', 'Không còn tự gửi từ 02/01/2027, nhân viên báo tay'),
   th('A06', 'viec', 'Mời đăng ký DAT', 'Đủ điều kiện mở link DAT'),
   th('A07', 'viec', 'Hỏi tài khoản học online, lần đầu', 'Sau mốc ngày kể từ buổi lý thuyết đầu'),
   th('A08', 'viec', 'Hỏi lại tài khoản (đã trả lời "Chưa có")', 'Sau số ngày hỏi lại'),
@@ -50,6 +51,8 @@ export const TINH_HUONG: TinhHuong[] = [
   th('A21', 'viec', 'Bằng đã về', 'Nhân viên bấm "Bằng đã về"'),
   th('A22', 'viec', 'Tin nhóm: giấy tờ sắp hết hạn', 'Giấy tờ học viên sắp hết hạn (báo nhóm)'),
   th('A23', 'viec', 'Tin nhóm: học viên chậm tiến độ', 'Cảnh báo tiến độ báo nhóm nhân viên'),
+  th('A24', 'viec', 'Đủ 4 buổi sân thô: học thêm hoặc đăng ký DAT', 'Đủ 4 buổi, nhân viên đã xác nhận đủ 120 giờ (link thật, số buổi mẫu)'),
+  th('A25', 'viec', 'Đủ 4 buổi sân thô, chưa đủ 120 giờ', 'Đủ 4 buổi, chưa xác nhận 120 giờ: chỉ có lựa chọn học thêm sân thô'),
   th('B01', 'buoi_hoc', 'Ngày mai học lý thuyết online', 'Lần nhắc 19h'),
   th('B02', 'buoi_hoc', 'Ngày mai học lý thuyết trực tiếp', 'Lần nhắc 19h'),
   th('B03', 'buoi_hoc', 'Ngày mai học sân thô', 'Lần nhắc 19h'),
@@ -141,7 +144,11 @@ export class N8nGuiThuService {
     switch (ma) {
       case 'A01': return base('moi_ly_thuyet', {}, 1);
       case 'A02': return base('moi_ly_thuyet', {}, 3);
-      case 'A03': { const l = await link('san_tho'); return base('moi_san_tho', { da_hoc: l?.da_hoc ?? 0, da_xep: l?.da_xep ?? 0, can: l?.can ?? 0, link: l?.url ?? '', han_link: l?.han ?? '' }); }
+      case 'A03': { const l = await link('san_tho'); return base('moi_san_tho', { da_hoc: l?.da_hoc ?? 0, da_xep: l?.da_xep ?? 0, can: l?.can ?? 0, toi_thieu: l?.toi_thieu ?? 4, toi_da: l?.toi_da ?? 6, link: l?.url ?? '', han_link: l?.han ?? '' }); }
+      case 'A24': case 'A25': {
+        const co = ma === 'A24', l = await link('san_tho'), dl = co ? await link('duong_truong') : null, r = items.find((i: any) => i.row?.loai === 'san_tho')?.row as any;
+        return base('moi_san_tho_hoac_dat', { da_hoc_san_tho: 4, buoi_tiep: 5, toi_thieu_san_tho: Number(r?.so_luong) || 4, toi_da_san_tho: Number(r?.toi_da) || 6, link_san_tho: l?.url ?? '', link_dat: dl?.url ?? '', ly_do_chua_dat: co ? '' : CAU_CHO_120_GIO, ...this.api.datStats(items), han_link: l?.han ?? '', link_chon_tiep: l ? this.sanTho.linkChonTiep(l.t) : '' });
+      }
       case 'A04': { const l = await link('sa_hinh'); return base('moi_sa_hinh', { da_hoc: l?.da_hoc ?? 0, da_xep: l?.da_xep ?? 0, can: l?.can ?? 0, link: l?.url ?? '', han_link: l?.han ?? '' }); }
       case 'A05': { const l = await link('sa_hinh'), cu = items.find((i: any) => i.row?.loai === 'cam_ung'); return base('moi_cam_ung', { gio_da_hoc: cu ? Math.round(cu.value * 100) / 100 : 0, gio_can: cu ? Number(cu.row.so_luong) : 0, link: l?.url ?? '', han_link: l?.han ?? '' }); }
       case 'A06': { const l = await link('duong_truong'); return base('moi_dat', { ...this.api.datStats(items), link: l?.url ?? '', han_link: l?.han ?? '' }); }

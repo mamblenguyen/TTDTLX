@@ -49,7 +49,7 @@ describe('sân thô (tự chọn)', () => {
   const st = (done: number, max = 6) => [{ row: { id: 'st', ten: 'Sân thô (làm quen)', loai: 'san_tho', so_luong: 4, toi_da: max, don_vi: 'buoi', bat_buoc: false }, value: done, hours: 0, tracked: true, ok: done >= 4 }] as any;
   it('tiến độ 4–6 buổi; không tính là "còn thiếu" bắt buộc', () => {
     expect(sanThoInfo(st(2))).toMatchObject({ done: 2, min: 4, max: 6, complete: false });
-    expect(sanThoText(sanThoInfo(st(2))!)).toBe('Sân thô (tự chọn): đã học 2/4–6 buổi');
+    expect(sanThoText(sanThoInfo(st(2))!)).toBe('Sân thô: đã học 2/4 buổi (tối đa 6)');
     expect(sanThoInfo(st(6))!.complete).toBe(true);
     expect(practiceNeeds(st(0))).toEqual([]);
     expect(sanThoInfo([])).toBeNull();

@@ -23,7 +23,7 @@ import { FoldCard } from '@/components/ui/FoldCard';
 
 export const metadata: Metadata = { title: 'Chờ xếp thực hành' };
 
-const ALL_CATS: [string, string][] = [['san_tho', 'Sân thô (tự chọn)'], ['sa_hinh', 'Sa hình'], ['duong_truong', 'Đường trường (DAT)'], ['thi_thu', 'Thi thử thực hành (xếp chung)']];
+const ALL_CATS: [string, string][] = [['san_tho', 'Sân thô'], ['sa_hinh', 'Sa hình'], ['duong_truong', 'Đường trường (DAT)'], ['thi_thu', 'Thi thử thực hành (xếp chung)']];
 const sel = 'min-h-[38px] rounded-lg border border-slate-300 bg-white px-2 text-sm';
 const when = (s?: string) => (s ? `${wdOf(s.slice(0, 10))} ${dmy(s.slice(0, 10))} ${s.slice(11)}` : '');
 const chips = (needs: { text: string }[]) => (needs.length ? <span className="flex flex-wrap gap-1">{needs.map((n, i) => <Tag key={i} tone="warn">{n.text}</Tag>)}</span> : <Tag tone="ok">Đã đủ thực hành bắt buộc</Tag>);

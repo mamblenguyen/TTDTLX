@@ -79,7 +79,9 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
   const r = await api<{ items: QueueItem[] }>('/practice/queue');
   const proposals = await loadProposals();
   if (r.status >= 400) redirect(adminUrl('dashboard', { msg: (r.data as any)?.message || FAIL_MSG, type: 'error' }));
-  const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete);
+  /** Còn thiếu buổi bắt buộc và chưa xếp đủ: cần xếp. */
+  const can = (x: QueueItem) => !!x.sanTho && x.sanTho.want !== 'no' && !x.sanTho.thoi && Math.ceil(x.sanTho.min - x.sanTho.done - 1e-9) - (x.sanTho.upcoming ?? 0) > 0;
+  const items = r.data.items.filter((x) => x.sanTho && !x.sanTho.complete).sort((a, b) => Number(can(b)) - Number(can(a)));
   const gr = await api<{ max: number; items: { id: number; date: string; start: string; end: string; teacherName: string; plate: string; members: { id: number; name: string }[]; seatsLeft: number }[] }>('/practice/san-tho-groups');
   const groups = gr.status < 400 ? gr.data.items : [];
   const cfgR = await api<{ teachers: { id: number; name: string; type?: string }[] }>('/calendar/config');
@@ -89,8 +91,8 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
       {head()}
       <SanThoProposals proposals={proposals} back="xep-san-tho" />
       <Card>
-        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.length})</h2>
-        <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Sân thô là nội dung tự chọn. Tích học viên muốn học, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p></details>
+        <h2 className="mb-2 mt-0 text-[17px] font-bold text-slate-800">Học viên chờ xếp sân thô ({items.filter(can).length})</h2>
+        <details className="mb-3 text-[13px] text-slate-500"><summary className="cursor-pointer font-semibold text-brand">Cách hoạt động</summary><p className="mb-0 mt-1.5">Mỗi học viên học 4 buổi sân thô bắt buộc, có thể học thêm tới 6 buổi. Học viên còn thiếu buổi được tích sẵn. Tích thêm người cần xếp, nhập số buổi muốn xếp lần này, rồi bấm <strong>Xem trước</strong>. Hệ thống tự chia giờ và thầy đúng thời gian dạy; bạn xem lại rồi mới lưu.</p></details>
         {!items.length ? <div className="text-sm text-slate-600"><p className="m-0">Chưa có học viên nào cần xếp sân thô.</p><p className="mb-0 mt-2 text-[13px] text-slate-500">Chỉ học viên <strong>đã xong lý thuyết</strong> hoặc <strong>được bật học thực hành sớm</strong> mới hiện ở đây. Học viên đang học lý thuyết (6 tuần) thì vào <Link className="font-semibold text-brand hover:underline" href={adminUrl('xep-thuc-hanh')}>Chờ xếp thực hành</Link>, mục "Học viên đang học lý thuyết", bấm <strong>Cho học sớm</strong>. Học viên chưa được duyệt lịch lý thuyết thì duyệt ở <Link className="font-semibold text-brand hover:underline" href={adminUrl('duyet-ly-thuyet')}>Duyệt lý thuyết</Link> trước.</p></div> : (
           <form method="get">
             <input type="hidden" name="plan" value="1" />
@@ -106,9 +108,9 @@ export default async function SanThoQueuePage({ searchParams }: { searchParams: 
                   const st = s.sanTho!, left = Math.max(0, Math.ceil(st.min - st.done - 1e-9) - (st.upcoming ?? 0));
                   return (
                     <tr key={s.id} data-hang={s.license || ''} className="border-t border-slate-100">
-                      <td className="p-2.5"><input type="checkbox" name="ids" value={s.id} defaultChecked={st.want !== 'no'} className="size-4 accent-brand" aria-label={`Chọn ${s.name}`} /></td>
+                      <td className="p-2.5"><input type="checkbox" name="ids" value={s.id} defaultChecked={can(s)} className="size-4 accent-brand" aria-label={`Chọn ${s.name}`} /></td>
                       <td className="p-2.5"><strong>{s.name}</strong><br /><span className="text-xs text-slate-500">{[s.code, `Hạng ${s.license}`].filter(Boolean).join(' · ')}</span></td>
-                      <td className="p-2.5">{st.done}/{st.min}{st.max > st.min ? ` (tối đa ${st.max})` : ''} buổi {st.want === 'no' ? <Tag>Không học</Tag> : st.want === 'yes' ? <Tag tone="ok">Có học</Tag> : null}</td>
+                      <td className="p-2.5">{st.done}/{st.min}{st.max > st.min ? ` (tối đa ${st.max})` : ''} buổi {st.want === 'no' ? <Tag>Được miễn</Tag> : st.thoi ? <Tag>Đã chuyển DAT</Tag> : st.done >= st.min ? <Tag tone="ok">Đủ buổi bắt buộc</Tag> : null}</td>
                       <td className="p-2.5">{st.upcoming ? `${st.upcoming} buổi` : '—'}</td>
                       <td className="p-2.5"><input type="number" name={`n_${s.id}`} min={0} max={st.max || 20} defaultValue={left || 1} className={`${sel} w-20`} aria-label={`Số buổi sân thô của ${s.name}`} /></td>
                     </tr>

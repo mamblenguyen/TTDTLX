@@ -140,26 +140,26 @@ describe('C1 + C3: loaiBat đủ mã, bo_qua chuyển sang việc kế tiếp', 
     const row = await prisma.dataVersion.findFirst({ where: { moduleName: 'option:n8n_tk_treo_gio' }, orderBy: { id: 'desc' } });
     expect((row!.snapshot as any).matKhau).toBe('Mk-moi-77');
   });
-  it('bo_qua một việc: học viên nhận việc xếp kế tiếp (sa hình → cảm ứng); loại đang tắt thì không bị chọn', async () => {
+  it('bo_qua một việc: học viên nhận việc xếp kế tiếp (bổ sung hồ sơ → giấy khám); sa hình, cảm ứng không tự gửi; loại đang tắt thì không bị chọn', async () => {
     ids.course2 = (await prisma.course.create({ data: { title: 'B (sa hình + cảm ứng)', licenseClass: 'B', curriculum: [
       { id: 'sh', ten: 'Sa hình', loai: 'sa_hinh', so_luong: 2, don_vi: 'buoi', bat_buoc: true },
       { id: 'cu', ten: 'Cảm ứng', loai: 'cam_ung', so_luong: 2, don_vi: 'gio', bat_buoc: true },
     ] as any } })).id;
-    ids.sh = (await prisma.student.create({ data: { fullName: 'HV Sa Hình Cảm Ứng', status: 'Đang học', licenseClass: 'B', courseId: ids.course2, phone: '0955000006', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) } } } })).id;
+    ids.sh = (await prisma.student.create({ data: { fullName: 'HV Sa Hình Cảm Ứng', status: 'Đang học', licenseClass: 'B', courseId: ids.course2, phone: '0955000006', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) }, gks_han: addDays(nowVN().date, 10) } } })).id;
     expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')).toHaveLength(0);   // loại mới mặc định tắt
-    await setBat({ moi_sa_hinh: true, moi_cam_ung: true });
-    const a = mine(await jobs(), ids.sh);
-    expect(a).toHaveLength(1); expect(a[0].loai).toBe('moi_sa_hinh');
-    expect(a[0].du_lieu).toMatchObject({ da_hoc: 0, da_xep: 0, can: 2 }); expect(a[0].du_lieu.link).toMatch(/dang-ky-sa-hinh\?t=/);
+    await setBat({ moi_sa_hinh: true, moi_cam_ung: true }); expect(mine(await jobs(), ids.sh).filter((v) => v.doi_tuong === 'hoc_vien')).toHaveLength(0);   // nhân viên báo tay: bật cũng không tự gửi
+    expect((await admin.get('/api/n8n-rules').expect(200)).body.loaiBat).toMatchObject({ moi_sa_hinh: false, moi_cam_ung: false });
+    await setBat({ bo_sung_ho_so: true, kham_suc_khoe_het_han: true });
+    const a = mine(await jobs(), ids.sh).filter((v) => v.doi_tuong === 'hoc_vien');
+    expect(a).toHaveLength(1); expect(a[0].loai).toBe('bo_sung_ho_so');
     await daGui({ request_id: rid(), ma_viec: a[0].ma_viec, hv_id: a[0].hv_id, trang_thai: 'bo_qua', ly_do: 'khong_co_zalo' }).expect(200);
-    const b = mine(await jobs(), ids.sh);
-    expect(b).toHaveLength(1); expect(b[0].loai).toBe('moi_cam_ung');
-    expect(b[0].du_lieu).toMatchObject({ gio_da_hoc: 0, gio_can: 2 }); expect(b[0].du_lieu.link).toMatch(/dang-ky-sa-hinh\?t=/);
-    await setBat({ moi_cam_ung: false });
-    expect(mine(await jobs(), ids.sh)).toHaveLength(0);   // sa hình đang bị bỏ qua, cảm ứng đang tắt
-    await setBat({ moi_sa_hinh: false });
+    const b = mine(await jobs(), ids.sh).filter((v) => v.doi_tuong === 'hoc_vien');
+    expect(b).toHaveLength(1); expect(b[0].loai).toBe('kham_suc_khoe_het_han');
+    await setBat({ kham_suc_khoe_het_han: false });
+    expect(mine(await jobs(), ids.sh).filter((v) => v.doi_tuong === 'hoc_vien')).toHaveLength(0);   // bổ sung hồ sơ đang bị bỏ qua, giấy khám đang tắt
+    await setBat({ bo_sung_ho_so: false });
   });
-  it('K2: khóa nâng hạng (không sa hình) có cảm ứng → mời cảm ứng khi đã được học thực hành; link trống; khóa chưa mở thực hành thì không mời', async () => {
+  it('K2: khóa nâng hạng (không sa hình) có cảm ứng → không tự mời cảm ứng; xong lý thuyết thì vào "Cần báo Zalo" cho nhân viên', async () => {
     const c = (await prisma.course.create({ data: { title: 'Nâng hạng B lên C (thử)', licenseClass: 'C', curriculum: [
       { id: 'dt-b', ten: 'DAT', loai: 'duong_truong', so_luong: 210, don_vi: 'km', bat_buoc: true, ap_dung_tu: ['B'] },
       { id: 'cu', ten: 'Cảm ứng', loai: 'cam_ung', so_luong: 2, don_vi: 'gio', bat_buoc: true },
@@ -167,9 +167,10 @@ describe('C1 + C3: loaiBat đủ mã, bo_qua chuyển sang việc kế tiếp', 
     const done = (await prisma.student.create({ data: { fullName: 'HV Nâng Hạng Xong LT', status: 'Đang học', licenseClass: 'C', currentLicense: 'B', courseId: c, phone: '0955000016', data: { theory: { endDate: addDays(nowVN().date, -3), startDate: addDays(nowVN().date, -40) } } } })).id;
     const dang = (await prisma.student.create({ data: { fullName: 'HV Nâng Hạng Đang LT', status: 'Đang học', licenseClass: 'C', currentLicense: 'B', courseId: c, phone: '0955000017', data: { theory: { endDate: addDays(nowVN().date, 20), startDate: addDays(nowVN().date, -5) } } } })).id;
     await setBat({ moi_cam_ung: true });
-    const a = mine(await jobs(), done, 'moi_cam_ung');
-    expect(a).toHaveLength(1); expect(a[0].du_lieu).toMatchObject({ gio_da_hoc: 0, gio_can: 2, link: '' });
-    expect(mine(await jobs(), dang, 'moi_cam_ung')).toHaveLength(0);   // còn đang học lý thuyết: thực hành chưa mở
+    await prisma.student.update({ where: { id: done }, data: { onlineHours: 120 } });
+    const j = await jobs(); expect(j.viec.filter((v: any) => v.loai === 'moi_cam_ung')).toHaveLength(0);
+    const nhan = async (id: number) => (await prisma.zaloTask.findMany({ where: { studentId: id } })).flatMap((t) => t.items as any[]).filter((x) => x.type === 'bao_tay').map((x) => x.ly_do);
+    expect(await nhan(done)).toEqual(['Có thể mời học cảm ứng']); expect(await nhan(dang)).toEqual([]);
     await setBat({ moi_cam_ung: false });
   });
   it('D1–D5: công tắc "Sân thô cần điểm danh": tắt = buổi đã qua tự tính; bật = chỉ tính có mặt, báo nhóm buổi chưa điểm danh; có nhật ký; n8n-rules trả trạng thái', async () => {
@@ -248,7 +249,7 @@ describe('K1 + K3: kênh gửi từng loại tin', () => {
     const r = (await admin.get('/api/n8n-rules').expect(200)).body;
     expect(r.kenhGui).toMatchObject({ moi_ly_thuyet: 'oa_zbs', moi_san_tho: 'oa_zbs', moi_dat: 'oa_zbs', moi_sa_hinh: 'chi_oa', nhac_buoi_hoc: 'chi_oa', thong_bao_tien_do: 'chi_oa', thong_bao_khac: 'chi_oa', hoi_tk_treo_gio: 'chi_oa', nhan_bang: 'chi_oa' });
     expect(r.kenhGui.het_han_giay_to).toBeUndefined(); expect(r.kenhGui.canh_bao_tien_do).toBeUndefined();
-    expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
+    expect(r.giaZbsLoai).toEqual({ moi_ly_thuyet: 500, moi_san_tho: 400, moi_dat: 400, moi_san_tho_hoac_dat: 400, ho_so_moi: 500, thong_bao_khoa: 500, nhac_buoi_hoc: 300, thong_bao_tien_do: 300, hoi_tk_treo_gio: 500 });
     const a = await kenh({ moi_san_tho: 'chi_oa' });
     expect(a.kenhGui).toMatchObject({ moi_san_tho: 'chi_oa', moi_ly_thuyet: 'oa_zbs' });
     const sai = (await admin.put('/api/n8n-rules').send({ kenhGui: { moi_san_tho: 'tat', moi_dat: 'chi_oa_bo_qua' } }).expect(400)).body;
@@ -265,13 +266,13 @@ describe('K1 + K3: kênh gửi từng loại tin', () => {
   });
   it('API 1: mỗi việc có kenh_gui theo CMS, đổi là đổi ngay; thong_bao tự chọn tiến độ / khác; việc báo nhóm không có kênh', async () => {
     await prisma.n8nJob.deleteMany({ where: { studentId: ids.sh, channel: 'bo_qua' } });   // bỏ qua ở bài trước
-    await setBat({ moi_sa_hinh: true });
-    let j = mine(await jobs(), ids.sh, 'moi_sa_hinh'); expect(j).toHaveLength(1); expect(j[0].kenh_gui).toBe('chi_oa');
-    await kenh({ moi_sa_hinh: 'oa_zbs' });
-    expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')[0].kenh_gui).toBe('oa_zbs');
-    await kenh({ moi_sa_hinh: 'chi_oa_bo_qua' });
-    expect(mine(await jobs(), ids.sh, 'moi_sa_hinh')[0].kenh_gui).toBe('chi_oa_bo_qua');
-    await kenh({ moi_sa_hinh: 'chi_oa' }); await setBat({ moi_sa_hinh: false });
+    await setBat({ bo_sung_ho_so: true });
+    let j = mine(await jobs(), ids.sh, 'bo_sung_ho_so'); expect(j).toHaveLength(1); expect(j[0].kenh_gui).toBe('chi_oa');
+    await kenh({ bo_sung_ho_so: 'oa_zbs' });
+    expect(mine(await jobs(), ids.sh, 'bo_sung_ho_so')[0].kenh_gui).toBe('oa_zbs');
+    await kenh({ bo_sung_ho_so: 'chi_oa_bo_qua' });
+    expect(mine(await jobs(), ids.sh, 'bo_sung_ho_so')[0].kenh_gui).toBe('chi_oa_bo_qua');
+    await kenh({ bo_sung_ho_so: 'chi_oa' }); await setBat({ bo_sung_ho_so: false });
     const now = new Date().toISOString();
     const t1 = await prisma.zaloTask.create({ data: { studentId: ids.sh, reason: 'no_push', items: [{ type: 'schedule', title: 'Nhắc tiến độ học', message: 'Anh/chị còn thiếu 2 buổi sân thô', at: now, key: 'kg-1' }] as any } });
     await kenh({ thong_bao_tien_do: 'oa_zbs', thong_bao_khac: 'chi_oa_bo_qua' });

@@ -15,9 +15,11 @@ import { checkSanThoToken, expDate, makeSanThoToken, sanThoLinkUrl } from '../co
 import { addDays, dateToDb, dbToDate, isDate, nowVN } from '../common/time';
 import { orderByLoad } from '../common/slot-pick';
 import { SAN_THO_BLOCKS } from '../common/practice';
+import { CAU_CHO_120_GIO, daChuyenDat, duSanTho, mienSanTho, sanThoToiDa, sanThoToiThieu } from '../common/san-tho-dat';
+import { khoaOf } from '../common/khoa-info';
 import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
-import { DEMO_TOKEN, demoBook, demoBookMany, demoBookParts, demoCalendar, demoDays, demoInfo, demoSlots } from './link-demo';
+import { DEMO_TOKEN, demoBook, demoBookMany, demoBookParts, demoCalendar, demoChonTiep, demoDays, demoInfo, demoSlots } from './link-demo';
 
 /** Link công khai: đăng ký sân thô, sa hình (cảm ứng), DAT; ghép rước xe ở ghep-ruoc-public.service.ts. */
 import { WeekCfg, bookingWindow, weekStart, weeksIn, windowFromExp, THU_LABEL } from '../common/week-booking';
@@ -28,6 +30,8 @@ export const LINK_CATS: Record<string, { label: string; page: string; title: str
   sa_hinh: { label: 'sa hình (cảm ứng)', page: 'dang-ky-sa-hinh', title: 'Đăng ký giờ học sa hình' },
   duong_truong: { label: 'DAT', page: 'dang-ky-dat', title: 'Đăng ký giờ học DAT' },
 };
+/** Trang công khai "Chọn tiếp": chọn học thêm sân thô hoặc đăng ký DAT. */
+export const CHON_TIEP_PAGE = 'chon-tiep';
 const num = (v: unknown) => Number(String(v ?? '').replace(',', '.')) || 0;   // số hiển thị dùng dấu phẩy
 const SLOT_RE = /^\d+\|\d+\|\d{4}-\d{2}-\d{2}\|\d{2}:\d{2}\|\d{2}:\d{2}$/;
 const MAX_RANGE_DAYS = 70;
@@ -46,6 +50,8 @@ const dataOf = (s: any): Record<string, any> => (s?.data && typeof s.data === 'o
  * Đăng ký giờ SÂN THÔ bằng link riêng gửi qua thông báo/Zalo, không cần đăng nhập, có lịch của học viên như giao diện học viên.
  * Mọi quy tắc dùng lại đúng của học viên đăng nhập (BookingService); hệ thống tự chọn giáo viên và xe; kết quả là đề nghị chờ duyệt.
  */
+export interface LinkN8n { url: string; t: string; han: string; state: 'open' | 'closed'; message: string; da_hoc: number; da_xep: number; can: number; tien_do?: string; /** Chỉ sân thô. */ toi_thieu?: number; toi_da?: number; da_chuyen_dat?: boolean; ngay_mo?: string }
+
 @Injectable()
 export class SanThoPublicService {
   private hits = new Map<string, number[]>();
@@ -125,7 +131,7 @@ export class SanThoPublicService {
     const r = await this.booking.items(u.entityId);
     if (r.error) return closed(r.error);
     const it = (r.items as Record<string, any>)[CAT];
-    if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
+    if (!it) return closed(`Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn được miễn sân thô' : ''}. Cần thay đổi xin liên hệ trung tâm.`);
     if (it.status !== 'open') return closed(String(it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500));
     const mp = await this.maxPick(u, it), tuan = win.week ? { so_buoi: win.week.soBuoi, tu: from, den: until, mot_ngay: win.week.moiNgay1, ngay_moi: win.week.ngayMoi.map((n) => THU_LABEL[n]).join(', '), con: {} as Record<string, number> } : null;
     /* tuan_con: số buổi còn chọn được của từng tuần trong khoảng (khóa = Thứ 2 đầu tuần) để trang ẩn ô Sáng/Chiều/Tối của tuần đã đủ */
@@ -483,7 +489,7 @@ export class SanThoPublicService {
 
   /** Cho nhân viên: link của một học viên. */
   /** Cho n8n (API 4): link + tình trạng đăng ký sân thô của học viên, cùng điều kiện với trang công khai. */
-  async linkForN8n(studentId: number, catIn: unknown = CAT, days?: number) {
+  async linkForN8n(studentId: number, catIn: unknown = CAT, days?: number): Promise<LinkN8n> {
     const CAT = this.catOf(catIn), L = LINK_CATS[CAT].label, win = await this.windowOf(CAT);
     // Chọn theo tuần: link còn hạn tới hết ngày cuối của khoảng được chọn (link mời Thứ 6 dùng được cả tuần sau)
     const linkDays = win.week ? daysBetween(nowVN().date, win.until) : days;   // hết hạn đúng ngày cuối khoảng (Chủ nhật) để mở trễ vẫn hiện đúng khoảng trong tin
@@ -494,10 +500,50 @@ export class SanThoPublicService {
     const base = { url: `${origin}/admin/${LINK_CATS[CAT].page}?t=${token}`, t: token, han: expDate(exp) };
     if (r.error) return { ...base, state: 'closed' as const, message: r.error, da_hoc: 0, da_xep: 0, can: 0 };
     const it = (r.items as Record<string, any>)[CAT];
-    if (!it) return { ...base, state: 'closed' as const, message: `Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn đã báo không học sân thô' : ''}.`, da_hoc: 0, da_xep: 0, can: 0 };
-    const s = it.stats ?? {};
-    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.ly_do || it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), tien_do: String(it.tien_do ?? (it.status === 'open' ? it.note ?? '' : '')).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: num(s.need), ...(it.ngay_mo ? { ngay_mo: String(it.ngay_mo) } : {}) };
+    if (!it) return { ...base, state: 'closed' as const, message: `Chương trình của bạn không có ${L}${CAT === 'san_tho' ? ', hoặc bạn được miễn sân thô' : ''}.`, da_hoc: 0, da_xep: 0, can: 0 };
+    /* Sân thô: `can` là số buổi bắt buộc (4); `toi_da` là số buổi học thêm được tới (6) */
+    const s = it.stats ?? {}, st = CAT === 'san_tho' && s.need !== undefined ? { toi_thieu: num(s.min) || num(s.need), toi_da: num(s.need) } : null;
+    return { ...base, state: it.status === 'open' ? ('open' as const) : ('closed' as const), message: it.status === 'open' ? '' : String(it.ly_do || it.note || `Hiện chưa đăng ký được ${L}.`).slice(0, 500), tien_do: String(it.tien_do ?? (it.status === 'open' ? it.note ?? '' : '')).slice(0, 500), da_hoc: num(s.done), da_xep: num(s.queued), can: st ? st.toi_thieu : num(s.need), ...(st ?? {}), ...(it.da_chuyen_dat ? { da_chuyen_dat: true } : {}), ...(it.ngay_mo ? { ngay_mo: String(it.ngay_mo) } : {}) };
   }
+
+  /**
+   * Hai lựa chọn sau khi đủ 4 buổi sân thô: học thêm sân thô (tới 6 buổi) hoặc đăng ký DAT. Dùng chung cho việc `moi_san_tho_hoac_dat` (n8n) và trang "Chọn tiếp".
+   * Lựa chọn nào chưa dùng được thì `mo` = false kèm `ly_do` viết cho học viên. null = không có hồ sơ.
+   */
+  async haiLuaChon(studentId: number, o: { exp?: string } = {}) {
+    const st = await this.prisma.student.findUnique({ where: { id: studentId }, select: { data: true, class: { select: { data: true } } } });
+    if (!st) return null;
+    const r = await this.booking.items(studentId), bk = (r.items ?? {}) as Record<string, any>, today = nowVN().date;
+    const pr = await this.booking.tienDo(studentId), row = pr?.items.find((x) => x.row.loai === 'san_tho'), mien = mienSanTho(st.data), chuyen = await daChuyenDat(this.prisma, studentId, st.data);
+    const conCho = async (cat: string) => { const w = await this.windowOf(cat, today, { exp: o.exp }); return !w.week || (await this.weekRoom(studentId, cat, w.week, w.from, w.until)) > 0; };
+    const xet = async (cat: string, ten: string) => {
+      const it = bk[cat];
+      if (r.error) return { mo: false, ly_do: r.error };
+      if (!it) return { mo: false, ly_do: cat === 'san_tho' && mien ? 'Anh/chị được miễn sân thô.' : `Khóa học của anh/chị không có ${ten}.` };
+      if (it.status === 'done') return { mo: false, ly_do: cat === 'san_tho' ? `Anh/chị đã học đủ ${row ? sanThoToiDa(row.row) : ''} buổi sân thô.`.replace('  ', ' ') : `Anh/chị đã học đủ ${ten}.` };
+      if (it.status === 'full') return { mo: false, ly_do: `Anh/chị đã chọn đủ buổi ${ten}.` };
+      if (it.status !== 'open') return { mo: false, ly_do: String(it.ly_do || it.note || `Chưa mở đăng ký ${ten}.`) };
+      if (!(await conCho(cat))) return { mo: false, ly_do: `Anh/chị đã có buổi ${ten} trong tuần đang mở đăng ký.` };
+      return { mo: true, ly_do: '' };
+    };
+    const sanTho = await xet('san_tho', 'sân thô'), dat = await xet('duong_truong', 'DAT'), datTu = khoaOf(st.class?.data).datTu;
+    const onl = pr?.items.find((x) => x.row.loai === 'ly_thuyet_online');
+    if (dat.mo && datTu && today < datTu) { dat.mo = false; dat.ly_do = `Khóa của anh/chị bắt đầu chạy DAT từ ngày ${dmy(datTu)}.`; }
+    else if (!dat.mo && onl && !onl.ok && /^Cần hoàn thành học lý thuyết online/.test(dat.ly_do)) dat.ly_do = CAU_CHO_120_GIO;   // chỉ còn chờ nhân viên xác nhận 120 giờ
+    return { daHoc: row ? Math.round(row.value * 100) / 100 : 0, du: !!row && duSanTho(row), toiThieu: row ? sanThoToiThieu(row.row) : 0, toiDa: row ? sanThoToiDa(row.row) : 0, mien, chuyen, sanTho, dat, items: pr?.items ?? [] };
+  }
+
+  /** Trang "Chọn tiếp" (mở từ nút duy nhất trong tin ZBS): hai nút sân thô / DAT, nút không dùng được thì ẩn và nêu lý do. */
+  async chonTiep(token: string) {
+    if (token === DEMO_TOKEN) return demoChonTiep();
+    const u = await this.userOf(token), x = (await this.haiLuaChon(u.entityId, { exp: u.linkExp }))!;
+    return { name: u.name.trim().replace(/\s+/g, ' '), mau: false, da_hoc: x.daHoc, toi_thieu: x.toiThieu, toi_da: x.toiDa, da_chuyen_dat: x.chuyen,
+      san_tho: { ...x.sanTho, nhan: `Chọn lịch sân thô buổi ${Math.floor(x.daHoc + 1e-6) + 1}`, duong_dan: x.sanTho.mo ? `/admin/${LINK_CATS.san_tho.page}?t=${encodeURIComponent(token)}` : '' },
+      dat: { ...x.dat, nhan: x.chuyen ? 'Chọn lịch DAT' : 'Đăng ký học DAT', duong_dan: x.dat.mo ? `/admin/${LINK_CATS.duong_truong.page}?t=${encodeURIComponent(token)}` : '' },
+      zalo_oa: u.hoSoThu ? null : await zaloOaFollowUrl(this.prisma, this.settings, u.entityId) };
+  }
+  /** Link trang "Chọn tiếp" dùng cùng mã với link đăng ký đã tạo. */
+  linkChonTiep(t: string) { const origin = publicOrigin(); return origin && t ? `${origin}/admin/${CHON_TIEP_PAGE}?t=${t}` : ''; }
 
   async linkFor(studentId: number, catIn?: unknown) {
     const cat = catIn === 'ghep_ruoc' ? 'ghep_ruoc' : this.catOf(catIn), meta = cat === 'ghep_ruoc' ? { label: 'ghép rước xe', page: 'dang-ky-ghep-ruoc' } : LINK_CATS[cat], L = meta.label;
@@ -513,6 +559,7 @@ export class SanThoPublicService {
 export class SanThoPublicController {
   constructor(private s: SanThoPublicService) {}
   @Public() @Get(':token') info(@Param('token') t: string, @Query('cat') c: string) { return this.s.info(t, c); }
+  @Public() @Get(':token/chon-tiep') chonTiep(@Param('token') t: string) { return this.s.chonTiep(t); }
   @Public() @Get(':token/calendar') calendar(@Param('token') t: string, @Query('from') from: string, @Query('to') to: string) { return this.s.calendar(t, from, to); }
   @Public() @Get(':token/slots') slots(@Param('token') t: string, @Query('cat') c: string, @Query('date') d: string) { return this.s.slots(t, c, d); }
   @Public() @Get(':token/days') days(@Param('token') t: string, @Query('cat') c: string, @Query('from') f: string, @Query('to') to: string) { return this.s.days(t, c, f, to); }

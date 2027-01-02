@@ -26,7 +26,7 @@ import { TEACHER_STAFF } from '../common/teacher-staff';
 const err = (status: number, message: string, code: string): never => { throw new HttpException({ message, code }, status); };
 const firstOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1 + delta, 1)); return x.toISOString().slice(0, 10); };
 const lastOfMonth = (d: string, delta: number) => { const [y, m] = d.split('-').map(Number); const x = new Date(Date.UTC(y, m + delta, 0)); return x.toISOString().slice(0, 10); };
-const PRACTICE_CATEGORIES = { san_tho: 'Thực hành sân thô (tự chọn, tối đa 3 học viên)', sa_hinh: 'Thực hành sa hình', duong_truong: 'Thực hành đường trường (DAT)', thi_thu: 'Thực hành thi thử' };
+const PRACTICE_CATEGORIES = { san_tho: 'Thực hành sân thô (tối đa 3 học viên)', sa_hinh: 'Thực hành sa hình', duong_truong: 'Thực hành đường trường (DAT)', thi_thu: 'Thực hành thi thử' };
 
 export const sessionRevision = (r: any, parts: { p: number[]; x: number[]; g: number[] }) =>
   createHash('sha256').update(JSON.stringify([r.id, r.classId, r.teacherId, r.vehicleId, dbToDate(r.date), r.startTime, r.endTime, r.type, r.category, r.content, r.location, r.room, Number(r.km), r.studentId, parts.p, parts.x, parts.g, r.destination ?? ''])).digest('hex');
