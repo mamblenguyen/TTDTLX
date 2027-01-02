@@ -227,7 +227,10 @@ export class N8nApiService {
     return { ok: true, hv_id: hvIdOf(st.id), quan_tam_oa: cu ? c!.following : follow, ...(cu ? { bo_qua: true, ly_do: 'Đã có trạng thái mới hơn.' } : {}) };
   }
 
-  /** Chống xử lý trùng: cùng request_id thì trả đúng kết quả lần đầu. */
+  /**
+   * Chống xử lý trùng: cùng request_id thì trả đúng kết quả lần đầu.
+   * `chiNhoThanhCong`: lần trước không thành công (`ok: false` hoặc lỗi 4xx) thì gửi lại được xử lý lại từ đầu; chỉ dùng cho việc không để lại gì khi không thành công.
+   */
   private lastClean = 0;
   /** request_id được nhớ 30 ngày; dọn bản ghi cũ hơn, tối đa mỗi giờ một lần, không chặn yêu cầu đang xử lý. */
   private cleanOld() {
@@ -235,7 +238,7 @@ export class N8nApiService {
     this.lastClean = Date.now();
     void this.prisma.n8nRequest.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } }).catch(() => undefined);
   }
-  async once<T>(requestId: unknown, endpoint: string, run: () => Promise<T>, okStatus = 201): Promise<{ status: number; body: any }> {
+  async once<T>(requestId: unknown, endpoint: string, run: () => Promise<T>, okStatus = 201, chiNhoThanhCong = false): Promise<{ status: number; body: any }> {
     this.cleanOld();
     const rid = String(requestId ?? '').trim();
     if (!/^[\w.:-]{6,100}$/.test(rid)) throw err(400, 'thieu_request_id', 'Cần request_id (6–100 ký tự chữ, số, - _ . :).');
@@ -247,13 +250,15 @@ export class N8nApiService {
     }
     try {
       const body = await run();
-      await this.prisma.n8nRequest.update({ where: { requestId: rid }, data: { status: okStatus, response: body as any } });
+      if (chiNhoThanhCong && (body as any)?.ok === false) await this.prisma.n8nRequest.delete({ where: { requestId: rid } });
+      else await this.prisma.n8nRequest.update({ where: { requestId: rid }, data: { status: okStatus, response: body as any } });
       return { status: okStatus, body };
     } catch (e) {
       if (e instanceof HttpException && e.getStatus() < 500) {
         const r: any = e.getResponse();
         const body = { message: r?.message ?? e.message, ...(typeof r?.code === 'string' ? { code: r.code } : {}), ...(Array.isArray(r?.cac_buoi) ? { cac_buoi: r.cac_buoi } : {}) };
-        await this.prisma.n8nRequest.update({ where: { requestId: rid }, data: { status: e.getStatus(), response: body as any } });
+        if (chiNhoThanhCong) await this.prisma.n8nRequest.delete({ where: { requestId: rid } });
+        else await this.prisma.n8nRequest.update({ where: { requestId: rid }, data: { status: e.getStatus(), response: body as any } });
         return { status: e.getStatus(), body };
       }
       await this.prisma.n8nRequest.delete({ where: { requestId: rid } }).catch(() => undefined); // lỗi hệ thống: cho phép gọi lại

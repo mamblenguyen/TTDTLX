@@ -362,7 +362,7 @@ export class SanThoPublicService {
     const it = (st.items as Record<string, any>)[CAT];
     if (!it) return `Chương trình học của bạn không có ${LINK_CATS[CAT].label}. Cần thay đổi xin liên hệ trung tâm.`;
     if (it.status === 'open') return null;
-    return it.status === 'full' ? `Bạn đã xếp đủ buổi ${LINK_CATS[CAT].label}, không cần đăng ký thêm.` : it.status === 'done' ? `Bạn đã học đủ ${LINK_CATS[CAT].label}.` : String(it.note || `Hiện chưa đăng ký được ${LINK_CATS[CAT].label}.`);
+    return it.status === 'full' ? `Bạn đã xếp đủ buổi ${LINK_CATS[CAT].label}, không cần đăng ký thêm.` : it.status === 'done' ? `Bạn đã học đủ ${LINK_CATS[CAT].label}.` : String(it.ly_do || it.note || `Hiện chưa đăng ký được ${LINK_CATS[CAT].label}.`);
   }
 
   /** Xếp một buổi (ngày + sáng/chiều/tối): thử từng phương án còn trống tới khi được; thử lại một vòng với danh sách mới nếu vừa bị người khác chiếm. */
