@@ -316,10 +316,11 @@ describe('API A + API B: đổi / đặt buổi ngay trong tin nhắn Zalo', () 
     const d = addDays(nowVN().date, 6);
     const st = (await A(`hv_id=${hv(e)}&loai=san_tho&tu_ngay=${d}`).expect(200)).body; expect(st.buoi_trong).toEqual([]); expect(JSON.stringify(st)).toContain('đã chuyển sang học DAT');   // đã có buổi DAT: không chọn thêm sân thô
     const s = (await A(`hv_id=${hv(e)}&loai=dat&tu_ngay=${d}`).expect(200)).body.buoi_trong[0];
-    expect(s.ma_slot).toMatch(/^dat-/);
-    expect((await B({ request_id: rid(), hv_id: hv(e), ma_slot_moi: s.ma_slot }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_duoc_chon' });   // chưa xác minh Zalo
-    const r = (await B({ request_id: rid(), hv_id: hv(e), ma_slot_moi: s.ma_slot, zalo_id: ZE }).expect(200)).body;
-    expect(r).toMatchObject({ ok: true, ket_qua: 'da_dat', buoi_moi: { loai: 'dat', ngay: s.ngay, bat_dau: s.bat_dau }, con_lai_doi: 2 });
+    expect(s.ma_slot).toMatch(/^dat-\d{8}-(sang|chieu|toi)$/);
+    const q = rid(); expect((await B({ request_id: q, hv_id: hv(e), ma_slot_moi: s.ma_slot }).expect(200)).body).toMatchObject({ ok: false, ma_loi: 'khong_duoc_chon' });   // chưa xác minh Zalo
+    const r = (await B({ request_id: q, hv_id: hv(e), ma_slot_moi: s.ma_slot, zalo_id: ZE }).expect(200)).body;
+    expect(r).toMatchObject({ ok: true, ket_qua: 'da_dat', buoi_moi: { loai: 'dat', ngay: s.ngay, bat_dau: s.bat_dau }, con_lai_doi: 2 });   // cùng request_id, lần trước không thành công: xử lý lại
+    expect((await B({ request_id: q, hv_id: hv(e), ma_slot_moi: s.ma_slot, zalo_id: ZE }).expect(200)).body).toEqual(r);   // đã thành công: trả kết quả cũ, không đặt lần 2
   });
 });
 

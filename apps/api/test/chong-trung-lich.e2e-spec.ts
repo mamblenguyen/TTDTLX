@@ -116,7 +116,13 @@ describe('Lịch làm việc chung (chỉ đọc)', () => {
     expect((await anon().post(`/api/san-tho-public/${t}/book-parts`).send({ cat: 'san_tho', parts: [`${d(8)}|sang`] }).expect(201)).body.results[0]).toMatchObject({ ok: false, message: expect.stringContaining('đối chiếu lịch') });
     const tuHuy: any = app.get(N8nTuHuyService); (goc as any).failAt = 0;   // API n8n: câu lý do, không phải lỗi 400
     expect(await tuHuy.buoiTrong({ hv_id: hvIdOf(hv[0]), loai: 'san_tho', tu_ngay: d(8), den_ngay: d(8) })).toMatchObject({ ok: true, duoc_chon: false, buoi_trong: [], ly_do_khong: expect.stringContaining('đối chiếu lịch') });
+    (goc as any).failAt = 0; await goc.ensure(0);   // vẫn lỗi: không báo thêm lần nữa
+    const bao = (title: string) => prisma.notification.groupBy({ by: ['recipientRole'], where: { title }, _count: true, orderBy: { recipientRole: 'asc' } }).then((r) => r.map((x) => [x.recipientRole, x._count]));
+    expect(await bao('Tạm ngưng cho học viên chọn giờ')).toEqual([['admin', 1], ['sap_lich', 1]]); expect(await bao('Học viên đã chọn giờ lại được')).toEqual([]);
     down = false; (goc as any).failAt = 0; expect((await offers(t, 'san_tho', d(8))).length).toBeGreaterThan(0);
+    expect(await bao('Học viên đã chọn giờ lại được')).toEqual([['admin', 1], ['sap_lich', 1]]);
+    down = true; (goc as any).at = 1; (goc as any).failAt = 0; await goc.ensure(0); down = false; (goc as any).failAt = 0; await goc.ensure(0);   // hỏng lần khác trong ngày: báo lại
+    expect(await bao('Tạm ngưng cho học viên chọn giờ')).toEqual([['admin', 2], ['sap_lich', 2]]); expect(await bao('Học viên đã chọn giờ lại được')).toEqual([['admin', 2], ['sap_lich', 2]]);
   });
   it('ngày đọc không ra trên sheet thì không mời ngày đó', async () => {
     const t = await tokenOf(hv[0], 'san_tho'), [tab, r] = at.get(d(9))!, old = grids[tab][r][0];

@@ -92,7 +92,7 @@ export class BookingService {
         const byHours = r.don_vi === 'gio' || (r.don_vi === 'km' && !!r.gio_kem);   // tính theo giờ: số giờ DAT/ban đêm...
         const done = byHours ? (r.don_vi === 'km' ? p.hours : p.value) : p.value, need: number = byHours ? (r.don_vi === 'km' ? r.gio_kem ?? 0 : r.so_luong) : lim, queued = byHours ? plan.hours : plan.sessions;
         const left = Math.max(0, need - done - queued), u = byHours ? 'giờ' : unit;
-        open = { name: r.ten, stats: { need: f1(need), done: f1(done), queued: f1(queued), left: f1(left), unit: u, min: cat === SAN_THO && lim > r.so_luong ? f1(r.so_luong) : '' }, note: `Cần ${f1(need)} ${u}${cat === SAN_THO && lim > r.so_luong ? ` (tối thiểu ${r.so_luong})` : ''} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · còn đăng ký thêm được ${f1(left)} ${u}` }; break;
+        open = { name: r.ten, stats: { need: f1(need), done: f1(done), queued: f1(queued), left: f1(left), unit: u, min: cat === SAN_THO && lim > r.so_luong ? f1(r.so_luong) : '' }, note: `${cat === SAN_THO && lim > r.so_luong ? `Bắt buộc ${f1(r.so_luong)} ${u}, học được tối đa ${f1(need)} ${u}` : `Cần ${f1(need)} ${u}`} · đã học ${f1(done)} · đã xếp ${f1(queued)} (chờ học/chờ duyệt) · còn đăng ký thêm được ${f1(left)} ${u}` }; break;
       }
       if (!has) continue;
       const label = SESSION_CATEGORIES[cat][0];
