@@ -31,7 +31,7 @@ export const LEAVE_REASON = 'NGHỈ (nhập từ Google Sheet LLV)';
 export interface LeaveItem { teacher: string; teacherId: number | null; date: string; from: string; to: string; state: 'moi' | 'da_co' | 'khong_khop'; conflicts: { id: number; time: string; what: string }[] }
 const WINDOW_BACK = 7, WINDOW_AHEAD = 60, KICK_SETTLE_MS = 300;   // chờ ~0,3 giây để thao tác ghi dữ liệu kịp hoàn tất trước khi đọc lại
 export interface SheetStatus { at: string; trigger: string; ok: boolean; written: number; removed: number; conflicts: string[]; error: string; skipped: string; merged?: number; unmerged?: number; marked?: number; /** số ô được ghi / gỡ ghi chú */ noted?: number; leaveAdded?: number; leaveRemoved?: number; busy?: number; pending?: number; dryRun?: boolean; preview?: string[] }
-const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
+export const tabTitle = (m: number, y: number) => String(process.env.SHEETS_TAB_PATTERN || 'LLV T{M}.{YY}').replace('{M}', String(m)).replace('{MM}', String(m).padStart(2, '0')).replace('{YY}', String(y % 100).padStart(2, '0')).replace('{YYYY}', String(y));
 
 /**
  * Đồng bộ lịch SÂN THÔ sang Google Sheet "LLV" (xem common/sheet-plan.ts). Hệ thống là nơi xếp; sheet chỉ nhận dòng của sân thô,
