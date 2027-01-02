@@ -21,6 +21,8 @@ import { CHO_GHEP_RUOC_JOB, GHEP_RUOC_JOB, overdueRideJob, ridesForSessions } fr
 import { GHEP_RUOC_KEY, normalizeGhepRuoc } from '../common/ghep-ruoc';
 import { lessonEndsOf, pickupLine, pickupRideInfos, pickupRuocOut } from '../sessions/pickup-info';
 import { hookUrlError } from '../common/n8n-payload';
+import { LinkKhoaService } from '../common/link-khoa.service';
+import { truongCoLink } from '../common/schools';
 import { BO_QUA_CAN_NGUOI, boQuaText, denLucHoiTreoGio, BO_QUA_LY_DO, HO_SO_MOI_JOB, THONG_BAO_KHOA_JOB, normalizeXacNhanLich, tkLinkData } from '../common/n8n-jobs';
 import { N8nKhoaService } from './n8n-khoa.service';
 import { khoaOf } from '../common/khoa-info';
@@ -96,7 +98,7 @@ export type TuanGate = { ok: boolean; du: Record<string, any>; tuan: boolean; vi
 @Injectable()
 export class N8nApiService {
   private log = new Logger('N8nApi');
-  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService, private testEnv: TestEnvService, private extra: N8nExtraService, private xacNhan: N8nXacNhanService, private khoa: N8nKhoaService, private tinMoi: TinLamMoiService, private hangDoi: ZaloQueueService) {}
+  constructor(private prisma: PrismaService, private theory: TheoryService, private sanTho: SanThoPublicService, private ghepRuoc: GhepRuocPublicService, private progress: ProgressService, private settings: SettingsService, private audit: AuditService, private notify: NotifyService, private attendance: AttendanceService, private jobs: JobsService, private testEnv: TestEnvService, private extra: N8nExtraService, private xacNhan: N8nXacNhanService, private khoa: N8nKhoaService, private tinMoi: TinLamMoiService, private hangDoi: ZaloQueueService, private linkKhoa: LinkKhoaService) {}
 
   /** Mốc đang dùng. Mốc mời sân thô lấy từ cài đặt "tự mở học sân thô sau N ngày" (một nơi duy nhất; 0 = chỉ sau khi xong lý thuyết nên dùng mốc mặc định). */
   async rules(): Promise<N8nRules> {
@@ -330,8 +332,10 @@ export class N8nApiService {
     if (!isDate(ngay)) throw err(400, 'du_lieu_sai', 'ngay phải có dạng YYYY-MM-DD.');
     const cfg = await this.theory.config(), rules = await this.rules(), bat = (k: string) => rules.loaiBat[k] !== false, thu = await this.extra.thuIds();
     // Hồ sơ chưa vào học: chỉ xét mời lý thuyết (T1)
-    const students = await this.prisma.student.findMany({ where: { status: { in: [...ACTIVE_FOR_TRAINING, ...PRE_STUDY] }, ...(tuy.chi ? { id: { in: tuy.chi } } : {}) }, select: { status: true, id: true, createdAt: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, data: true } });
+    const students = await this.prisma.student.findMany({ where: { status: { in: [...ACTIVE_FOR_TRAINING, ...PRE_STUDY] }, ...(tuy.chi ? { id: { in: tuy.chi } } : {}) }, select: { status: true, id: true, createdAt: true, fullName: true, phone: true, cccd: true, licenseClass: true, tuitionTotal: true, feeSchedule: true, onlineHours: true, courseId: true, classId: true, classJoinedAt: true, data: true } });
     const ids = students.map((s) => s.id), lt = await this.theory.lichTom(ids), duoc = await this.testEnv.duocGui(ids, preview);   // duoc: không hạng A, A1; đúng hồ sơ thử / ngày nhập hồ sơ
+    // Trước khi lấy tin chờ: học viên trong khóa có trường mà chưa có tin link học online (đổi trạng thái, chuyển lớp ngoài trang Lớp học…) thì tạo tin; chỉ làm khi n8n lấy việc thật.
+    if (ghi && ngay === today) await this.linkKhoa.doiChieu(students.filter((s) => s.classId && duoc.has(s.id)).map((s) => s.id));
     // n8n đã báo "bỏ qua" (trong boQuaNgay ngày): loại việc đó của học viên được bỏ qua để việc xếp kế tiếp được chọn (không chặn các tin khác).
     const skipMap = new Map<number, Set<string>>();
     for (const j of ids.length ? await this.prisma.n8nJob.findMany({ where: { channel: 'bo_qua', ok: false, studentId: { in: ids }, sentAt: { gte: new Date(Date.now() - rules.boQuaNgay * 86400e3) } }, select: { studentId: true, kind: true } }) : []) skipMap.set(j.studentId, new Set([...(skipMap.get(j.studentId) ?? []), j.kind]));
@@ -348,7 +352,7 @@ export class N8nApiService {
       this.prisma.zaloContact.findMany({ where: { studentId: { in: ids }, following: true }, orderBy: [{ lastInteractAt: 'desc' }, { id: 'desc' }], select: { studentId: true, userId: true } }),
     ]);
     // Hỏi tài khoản treo giờ: chỉ khi đã bật ở CMS và có link (link chung, hoặc link của trường đào tạo); lượt đã gửi thành công của từng học viên để tính chu kỳ.
-    // Link gửi từng học viên: theo trường đào tạo trong hồ sơ; chưa chọn trường thì dùng link chung đang dùng.
+    // Chỉ hỏi học viên đã xếp vào khóa có trường (đã được gửi link); link trong tin là link của trường đó.
     const tk = await this.tkConfig(), tkOnly = tkIds(tk.chiHoSo), schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const tkOn = tk.enabled && bat('hoi_tk_treo_gio') && (!!tkActiveLink(tk) || schools.some((x) => !!x.link));
     const tkSent = new Map<number, Date[]>(); if (tkOn) for (const j of await this.prisma.n8nJob.findMany({ where: { ok: true, kind: TK_JOB, studentId: { in: ids } }, select: { studentId: true, sentAt: true } })) tkSent.set(j.studentId, [...(tkSent.get(j.studentId) ?? []), j.sentAt]);
@@ -402,9 +406,9 @@ export class N8nApiService {
       if (het || (bat('moi_sa_hinh') && dueW(hh, 'moi_sa_hinh'))) { try { linkSh = await this.extra.saHinh(st.id); facts.saHinh = { open: linkSh.open, daHoc: linkSh.daHoc, daXep: linkSh.daXep, can: linkSh.can }; if (facts.saHinh.open) { tuanSh = await this.weekGate(st.id, 'sa_hinh', ngay, rules.maxReminders); if (!tuanSh.ok) facts.saHinh = { ...facts.saHinh, open: false }; if (tuanSh.tuan) facts.moiTuan = { ...facts.moiTuan, moi_sa_hinh: true }; } } catch { /* chưa cấu hình website */ } }
       const tkd = (d.tkTreoGio ?? {}) as { trang_thai?: string; at?: string }, tkState = ['da_co', 'chua_co', 'da_cap'].includes(String(tkd.trang_thai)) ? String(tkd.trang_thai) : '';
       const ans = tkState === 'chua_co' && tkd.at && !Number.isNaN(new Date(tkd.at).getTime()) ? new Date(tkd.at) : null, sentTk = tkSent.get(st.id) ?? [], cyc = ans ? sentTk.filter((x) => x > ans) : sentTk;
-      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: mocHoiTk(facts, classKhoa.get(st.classId ?? 0)?.ltOnline ?? ''), treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
+      const tkFacts = (done: boolean | null): TkFacts => ({ theoryStart: mocHoiTk(facts, classKhoa.get(st.classId ?? 0)?.ltOnline ?? '', dbToDate(st.classJoinedAt) || ''), treoGioDone: done, state: tkState, answerDate: ans ? this.vnDate(ans) : null, cycle: { count: cyc.length, lastOk: cyc.length ? this.vnDate(new Date(Math.max(...cyc.map((x) => x.getTime())))) : null }, total: sentTk.length });
       const tkLink = tkLinkData(tk, schools, classKhoa.get(st.classId ?? 0)?.truongId ?? 0, d);
-      const tkIn = tkOn && !!tkLink.link && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
+      const tkIn = tkOn && !!truongCoLink(schools, classKhoa.get(st.classId ?? 0)?.truongId ?? 0) && (!tkOnly.length || tkOnly.includes(hvIdOf(st.id)));
       const mayAskTk = tkIn && dueTk(tkFacts(false), ngay, rules) > 0;   // chưa biết đã đủ giờ treo chưa: xét tạm "chưa đủ" để biết có đáng tra tiến độ không
       facts.tkChuaCo = tkState === 'chua_co';
       let datLink: Awaited<ReturnType<SanThoPublicService['linkForN8n']>> | null = null, tuanDat: TuanGate | null = null, tuanSt: TuanGate | null = null;

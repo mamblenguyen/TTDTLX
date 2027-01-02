@@ -1,6 +1,7 @@
 /**
  * Trường đào tạo: mỗi trường có một link học online 120 giờ (treo giờ) riêng. Người quản lý chọn trường cho từng học viên
  * (thêm / sửa hồ sơ) hoặc cho cả khóa (Lớp học); mọi tin có link treo giờ dùng treoGioLink: trường của khóa → trường trong hồ sơ → link chung.
+ * Từ 02/01/2027 hệ thống chỉ TỰ gửi link khi học viên đã được xếp vào khóa có chọn trường (link-khoa.service.ts); nút gửi tay vẫn dùng treoGioLink.
  * Tài khoản (số CCCD) và mật khẩu mặc định dùng chung cho mọi trường. Hàm thuần, không đụng CSDL.
  */
 export interface School { id: number; name: string; link: string; note: string }
@@ -51,13 +52,16 @@ export function upsertSchool(list: School[], input: { id: number; name: string; 
 export const schoolIdOf = (data: unknown): number => { const n = Math.trunc(Number((data as any)?.truong_id)); return n > 0 ? n : 0; };
 export const schoolOf = (list: School[], data: unknown): School | null => { const id = schoolIdOf(data); return id ? list.find((s) => s.id === id) ?? null : null; };
 
+/** Trường của khóa nếu đã chọn và có link; null = chưa tự gửi link cho học viên của khóa. */
+export const truongCoLink = (list: School[], khoaTruongId: number): School | null => (khoaTruongId ? list.find((s) => s.id === khoaTruongId && !!s.link) ?? null : null);
+
 /**
  * Link treo giờ gửi cho học viên, theo thứ tự: (1) trường của khóa học viên đang học (`khoaTruongId`, 0 = không có khóa hoặc khóa chưa chọn trường);
  * (2) trường đã chọn trong hồ sơ; (3) link chung đang cấu hình (`fallback`). Trường đã xóa hoặc chưa có link thì xét bước kế tiếp.
  */
 export function treoGioLink(list: School[], khoaTruongId: number, data: unknown, fallback: string): { link: string; school: School | null; theoKhoa: boolean } {
-  const k = khoaTruongId ? list.find((s) => s.id === khoaTruongId) : undefined;
-  if (k?.link) return { link: k.link, school: k, theoKhoa: true };
+  const k = truongCoLink(list, khoaTruongId);
+  if (k) return { link: k.link, school: k, theoKhoa: true };
   const s = schoolOf(list, data);
   return s?.link ? { link: s.link, school: s, theoKhoa: false } : { link: fallback, school: null, theoKhoa: false };
 }

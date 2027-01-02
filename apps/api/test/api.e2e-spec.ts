@@ -1244,7 +1244,7 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     expect(form0.body.candidates[0]).toHaveProperty('cccd');
     const stu = await prisma.student.create({ data: { fullName: 'HV Sắp lịch xếp lớp', licenseClass: 'B', courseId, status: 'Đang học' } });
     const r = await save({ ten_lop: 'Lớp do Sắp lịch tạo', hoc_vien_ids: [stu.id] }, sched);
-    expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học và xếp 1 học viên vào lớp.']);
+    expect([r.status, r.body.message]).toEqual([201, 'Đã thêm lớp học và xếp 1 học viên vào lớp. Khóa chưa chọn trường nên học viên chưa được gửi link học online.']);
     expect((await prisma.student.findUniqueOrThrow({ where: { id: stu.id } })).classId).toBe(r.body.id);
     const keep = await save({ ten_lop: 'Đổi tên', si_so_toi_da: '3' }, sched, r.body.id); expect(keep.status).toBe(201);   // Sắp lịch chỉ sửa danh sách học viên: thông tin lớp giữ nguyên
     const kept = await prisma.class.findUniqueOrThrow({ where: { id: r.body.id } }); expect([kept.name, kept.capacity]).toEqual(['Lớp do Sắp lịch tạo', 25]);
@@ -1268,8 +1268,8 @@ describe('Lớp học theo luồng gốc (class-form)', () => {
     // còn buổi sắp tới xếp riêng → chặn
     const blocked2 = await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [own.id] }); expect(blocked2.status).toBe(400); expect(blocked2.body.message).toMatch(/HV Buổi riêng.*1 buổi sắp tới/);
     // quản trị gỡ A (kèm lưu thông tin lớp), Sắp lịch gỡ B; không cần lý do
-    const r1 = await admin.post(`/api/class-form/${classId}/save`).send(body({ go_hoc_vien_ids: [a.id] })); expect([r1.status, r1.body.message]).toEqual([201, 'Đã cập nhật lớp học và gỡ 1 học viên khỏi lớp.']);
-    const r2 = await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [b2.id] }); expect([r2.status, r2.body.message]).toEqual([201, 'Đã cập nhật danh sách học viên của lớp và gỡ 1 học viên khỏi lớp.']);
+    const r1 = await admin.post(`/api/class-form/${classId}/save`).send(body({ go_hoc_vien_ids: [a.id] })); expect([r1.status, r1.body.message]).toEqual([201, 'Đã cập nhật lớp học và gỡ 1 học viên khỏi lớp. Khóa chưa chọn trường nên học viên chưa được gửi link học online.']);
+    const r2 = await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [b2.id] }); expect([r2.status, r2.body.message]).toEqual([201, 'Đã cập nhật danh sách học viên của lớp và gỡ 1 học viên khỏi lớp. Khóa chưa chọn trường nên học viên chưa được gửi link học online.']);
     for (const s of [a, b2]) { const row = await prisma.student.findUniqueOrThrow({ where: { id: s.id } }); expect([row.classId, row.classJoinedAt]).toEqual([null, null]); expect(JSON.stringify(row.data)).toContain('Gỡ khỏi lớp từ form lớp học'); }
     // gỡ học viên không thuộc lớp → báo lỗi; giáo viên không gỡ được
     expect((await sched.post(`/api/class-form/${classId}/save`).send({ go_hoc_vien_ids: [a.id] })).status).toBe(400);
@@ -2420,7 +2420,7 @@ describe('Tác vụ nền, gửi thông báo ra ngoài, IP nhật ký', () => {
     expect((await notes('installment')).length).toBe(4);
   });
   it('nhắc nợ chỉ vào thứ Hai, mỗi tuần một lần; học viên bảo lưu không nhận', async () => {
-    let monday = addDays(today, 1); while (isoWeekday(monday) !== 1) monday = addDays(monday, 1);
+    let monday = addDays(today, 3); /* đợt đóng hạn sau 3 ngày: thứ Hai phải từ hạn trở đi, nếu không bài này trượt khi chạy cuối tuần */ while (isoWeekday(monday) !== 1) monday = addDays(monday, 1);
     expect(await jobs.debtReminders(addDays(monday, 1))).toBe(0);
     const debt0 = (await notes('debt')).length; expect(await jobs.debtReminders(monday)).toBeGreaterThan(0); expect((await notes('debt')).length).toBe(debt0 + 1);
     expect(await jobs.debtReminders(monday)).toBe(0);

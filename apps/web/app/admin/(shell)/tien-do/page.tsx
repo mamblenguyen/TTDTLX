@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Theo dõi tiến độ học' };
 
 type Bar = { pct: number | null; text: string } | null;
 interface Row { id: number; name: string; code: string; license: string; className: string; overall: number | null; badge: { done: number; need: number } | null; lt: Bar; dat: Bar; profileOk: boolean; ready: boolean; status?: string; tk?: string }
-interface Detail { treoGioBatDau?: string; treoGio?: { trang_thai: string; at: string } | null; tk?: { trang_thai: string; at: string; nguon?: string } | null;
+interface Detail { linkTheoKhoa?: boolean; treoGioBatDau?: string; treoGio?: { trang_thai: string; at: string } | null; tk?: { trang_thai: string; at: string; nguon?: string } | null;
   name: string; info: string; overall: number | null; ready: boolean; reasons: string[]; status?: string; online?: { required: number; hours: number; done: boolean } | null;
   items: { name: string; required: boolean; note?: string; text: string; pct: number | null; status: [string, string] }[];
   done: { date: string; start: string; end: string; label: string; teacher: string; vehicle: string; present: boolean; hours: number; km: number; result: string }[];
@@ -75,7 +75,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Rec
             <p className="my-2 text-sm"><Tag tone={d.online.done ? 'ok' : 'warn'}>{d.online.done ? 'Đã hoàn thành' : 'Chưa hoàn thành'}</Tag> <span className="ml-1.5">{Number(d.online.hours)}/{d.online.required} giờ</span></p>
             <div className="flex flex-wrap gap-2.5">
               {d.online.done ? <ConfirmForm action={onlineDoneAction} fields={{ id, on: 0 }} confirm="Bỏ ghi nhận hoàn thành học online?" label="Bỏ tick hoàn thành" variant="secondary" /> : <ConfirmForm action={onlineDoneAction} fields={{ id, on: 1 }} confirm={`Học viên đã học xong ${d.online.required} giờ online? Hệ thống sẽ ghi nhận hoàn thành.`} label={`Đã học xong ${d.online.required} giờ: tick hoàn thành`} variant="primary" />}
-              <ConfirmForm action={onlineInfoAction} fields={{ id }} label="Gửi link học và tài khoản cho học viên" variant="secondary" />
+              <ConfirmForm action={onlineInfoAction} fields={{ id }} confirm={d.linkTheoKhoa ? undefined : 'Học viên chưa được xếp vào khóa có chọn trường. Khi xếp khóa, hệ thống sẽ tự gửi link của trường. Bạn vẫn muốn gửi link ngay bây giờ?'} label="Gửi link học và tài khoản cho học viên" variant="secondary" />
             </div>
           </Card>
         ) : null}

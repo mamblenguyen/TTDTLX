@@ -1,5 +1,5 @@
 /** Danh sách và biểu mẫu lớp học (GET /api/class-form, /api/class-form/:id). */
-export interface ClassRow { id: number; name: string; license: string; teachers: string; students: number; capacity: number; start: string; status: string; canEdit: boolean }
+export interface ClassRow { id: number; name: string; license: string; teachers: string; students: number; capacity: number; start: string; status: string; /** Trường của khóa. */ truong?: string; /** Lớp đang mở mà chưa có trường kèm link: học viên chưa được gửi link học online. */ thieuTruong?: boolean; canEdit: boolean }
 export interface ClassList { rows: ClassRow[]; total: number; page: number; perPage: number; isAdmin: boolean; canCreate: boolean }
 
 export interface CurriculumRow { ten: string; so_luong: number; toi_da?: number; don_vi: string; gio_kem?: number; bat_buoc?: boolean; ap_dung_tu?: string[] }

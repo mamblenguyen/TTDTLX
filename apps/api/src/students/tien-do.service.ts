@@ -12,13 +12,16 @@ import { flowNum } from '../common/teacher-load';
 import { RESULT_OPTIONS } from '../common/attendance';
 import { eligible, RowSession } from '../common/rules';
 import { categoryOf, categoryLabel } from '../common/rules';
+import { SettingsService } from '../common/settings.service';
+import { SCHOOLS_KEY, normalizeSchools, truongCoLink } from '../common/schools';
+import { truongCuaKhoa } from '../common/khoa-info';
 import { StudentFormService } from './student-form.service';
 
 const bar = (it: any) => (it ? { pct: itemPercent(it), text: itemText(it) } : null);
 
 @Injectable()
 export class TienDoService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private progress: ProgressService, private form: StudentFormService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private progress: ProgressService, private form: StudentFormService, private settings: SettingsService) {}
 
   async list(u: AuthUser) {
     const vis = await this.scope.visibleClassIds(u);
@@ -55,6 +58,7 @@ export class TienDoService {
       overall: overallPercent(items), ready: e.ready, reasons: e.reasons, status: s.status,
       treoGio: ((s as any).data as any)?.treoGio ?? null,   // học viên tự báo qua tin nhắn, chờ xác nhận
       treoGioBatDau: String(((s as any).data as any)?.treoGioBatDau ?? ''),   // ngày bắt đầu học treo giờ (nhân viên ghi theo sheet hồ sơ)
+      linkTheoKhoa: !!truongCoLink(normalizeSchools(await this.settings.get(SCHOOLS_KEY, null)), await truongCuaKhoa(this.prisma, s.classId)),   // đã xếp khóa có trường: hệ thống tự gửi link
       tk: ((s as any).data as any)?.tkTreoGio ?? null,   // tài khoản học treo giờ trên website của Bộ: da_co / chua_co (cần cấp) / da_cap
       online: (() => { const o = items.find((p: any) => p.row.loai === 'ly_thuyet_online'); return o ? { required: Number(o.row.so_luong), hours: Number(o.value), done: !!o.ok } : null; })(),
       items: items.map((p) => ({ name: p.row.ten, required: !!p.row.bat_buoc, note: p.row.ghi_chu ?? '', tracked: p.tracked, text: p.tracked ? itemText(p) : 'Theo dõi ngoài hệ thống', pct: p.tracked ? itemPercent(p) : null, status: itemStatus(p) })),

@@ -200,9 +200,8 @@ describe('4. Đổi lịch lý thuyết: một tin duy nhất', () => {
     await prisma.student.update({ where: { id }, data: { data: { ...d, truong_id: 2 } } });
     await enroll(id, { mode: 'online' });
     const t1 = (await prisma.notification.findFirstOrThrow({ where: { recipientId: id, title: { startsWith: 'Lịch học lý thuyết' } }, orderBy: { id: 'desc' } })).message ?? '';
-    expect(t1).toContain('https://shlxcgdbtaydo.huelms.com'); expect(t1).not.toContain('ttdtvithanh'); expect(t1).toContain('https://zoom.us/j/111');   // link Zoom của 6 buổi giữ nguyên
-    await prisma.class.update({ where: { id: lop.id }, data: { data: { khoa: { truongId: 0 } } } });
-    const cho = JSON.stringify(mine(await jobs(), id, 'thong_bao')); expect(cho).toContain('https://ttdtvithanh.huelms.com'); expect(cho).not.toContain('shlxcgdbtaydo');
+    expect(t1).not.toMatch(/huelms|120 giờ/); expect(t1).toContain('https://zoom.us/j/111');   // link Zoom của 6 buổi giữ nguyên
+    const cho = JSON.stringify(mine(await jobs(), id, 'thong_bao')); expect(cho).not.toContain('huelms');   // chương trình của học viên không có mục học online: không gửi link
   });
   it('chưa có Zalo ID (kênh chỉ OA): không tạo tin xác nhận, học viên nhận đúng một tin thong_bao với lịch mới', async () => {
     const id = await mkHv('Đổi Không Zalo', '0955220031'); await enroll(id, { mode: 'offline' }); await enroll(id, { mode: 'online' });
@@ -227,7 +226,8 @@ describe('4. Đổi lịch lý thuyết: một tin duy nhất', () => {
 
 describe('7. Che số CCCD trong ten_dang_nhap (công tắc)', () => {
   it('mặc định gửi đủ số; bật thì chỉ còn 4 số cuối', async () => {
-    const id = await mkHv('Tên Đăng Nhập', '0955220040', { cccd: '079300009999', curriculumSnapshot: { rows: [row('ly_thuyet_online', 120, 'gio')] } }); await xepLt(id, [-10, 4]);
+    const lop = await prisma.class.create({ data: { name: 'Khóa có trường', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today()), capacity: 30, data: { khoa: { truongId: 1 } } } });
+    const id = await mkHv('Tên Đăng Nhập', '0955220040', { classId: lop.id, cccd: '079300009999', curriculumSnapshot: { rows: [row('ly_thuyet_online', 120, 'gio')] } }); await xepLt(id, [-10, 4]);
     const lay = async () => mine(await jobs(), id, 'hoi_tk_treo_gio')[0]?.du_lieu;
     await setRules({ loaiBat: { hoi_tk_treo_gio: true }, tkTreoGio: { enabled: true, link: 'https://treo-gio.example.vn' } });
     expect(await lay()).toMatchObject({ ten_dang_nhap: '079300009999', tai_khoan: 'số CCCD của bạn (…9999)' });

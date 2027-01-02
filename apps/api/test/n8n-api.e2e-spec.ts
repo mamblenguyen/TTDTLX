@@ -511,9 +511,10 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   let ag: ReturnType<typeof request.agent>;
   const rules = async () => (await ag.get('/api/n8n-rules').expect(200)).body;
   const save = (patch: Record<string, any>, tk?: Record<string, any>) => rules().then((r) => ag.put('/api/n8n-rules').send({ ...r, ...patch, tkTreoGio: { ...r.tkTreoGio, ...(tk ?? {}) } }));
-  let s1 = 0, s2 = 0, s3 = 0;
+  const BXT = 'https://shlxcgdbcantho.huelms.com', TRUONG = { link: BXT, link_khac: '', truong: 'Cần Thơ (BXT)' };   // chỉ hỏi học viên đã xếp vào khóa có trường
+  let s1 = 0, s2 = 0, s3 = 0, k0 = 0;
   const mk = async (name: string, cccd: string, curriculum: any[], startAgo: number | null) => {
-    const st = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', phone: '09' + cccd.slice(-8), cccd, curriculumSnapshot: { rows: curriculum } } });
+    const st = await prisma.student.create({ data: { fullName: name, status: 'Đang học', licenseClass: 'B', classId: k0, phone: '09' + cccd.slice(-8), cccd, curriculumSnapshot: { rows: curriculum } } });
     if (startAgo !== null) await prisma.student.update({ where: { id: st.id }, data: { data: { theory: { mode: 'online', startDate: addDays(today(), -startAgo), endDate: addDays(today(), 30), count: 6 } } } });
     return st.id;
   };
@@ -521,6 +522,7 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   beforeAll(async () => {
     ag = request.agent(app.getHttpServer());
     await ag.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
+    k0 = (await prisma.class.create({ data: { name: 'Khóa Hỏi TK', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today()), capacity: 30, data: { khoa: { truongId: 1 } } } })).id;
     s1 = await mk('HV Treo Giờ Test Một', '079300000001', [row('ly_thuyet_online', 120, 'gio')], 8);
     s2 = await mk('HV Treo Giờ Test Hai', '079300000002', [row('ly_thuyet_online', 120, 'gio')], 8);
     s3 = await mk('HV Không Treo Giờ Test', '079300000003', [row('san_tho', 2, 'buoi')], 8);   // chương trình không có mục treo giờ
@@ -552,15 +554,21 @@ describe('API 1 + API 7: hỏi tài khoản học online treo giờ', () => {
   it('chỉ hồ sơ thử được hỏi; việc có link, tên đăng nhập là CCCD, mật khẩu; bỏ qua hạng không có mục treo giờ', async () => {
     const j = await jobs();
     expect(j.map((v) => v.hv_id)).toEqual([s1.toString(36)]);   // s2 đủ điều kiện nhưng nằm ngoài danh sách thử
-    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', ho_so_thu: false, kenh_gui: 'chi_oa', lan: 1, du_lieu: { link: LINK, link_khac: '', truong: '', ten_dang_nhap: '079300000001', tai_khoan: 'số CCCD của bạn (…0001)', cccd_4_so_cuoi: '…0001', mat_khau: '123456', tra_loi_truoc: '' } });
+    expect(j[0]).toEqual({ ma_viec: `hoi_tk_treo_gio:${s1.toString(36)}:1`, loai: 'hoi_tk_treo_gio', doi_tuong: 'hoc_vien', hv_id: s1.toString(36), ho_ten: 'HV Treo Giờ Test Một', sdt: '0900000001', zalo_id: '', hang: 'B', ho_so_thu: false, kenh_gui: 'chi_oa', lan: 1, du_lieu: { ...TRUONG, ten_dang_nhap: '079300000001', tai_khoan: 'số CCCD của bạn (…0001)', cccd_4_so_cuoi: '…0001', mat_khau: '123456', tra_loi_truoc: '' } });
     // bỏ danh sách thử → mọi học viên đủ điều kiện; học viên không có mục treo giờ vẫn không bị hỏi
     await save({}, { chiHoSo: '' });
     const all = (await jobs()).map((v) => v.hv_id);
     expect(all).toEqual(expect.arrayContaining([s1.toString(36), s2.toString(36)])); expect(all).not.toContain(s3.toString(36));
+    // học viên chưa xếp khóa, hoặc khóa chưa chọn trường: không hỏi; vừa vào khóa hôm nay: đợi đủ số ngày
+    await prisma.student.update({ where: { id: s2 }, data: { classId: null } }); expect(await mineTk(s2)).toHaveLength(0);
+    await prisma.student.update({ where: { id: s2 }, data: { classId: k0, classJoinedAt: dateToDb(today()) } }); expect(await mineTk(s2)).toHaveLength(0);
+    await prisma.student.update({ where: { id: s2 }, data: { classJoinedAt: dateToDb(addDays(today(), -7)) } }); expect(await mineTk(s2)).toHaveLength(1);
+    await prisma.class.update({ where: { id: k0 }, data: { data: {} } }); expect(await jobs()).toHaveLength(0);
+    await prisma.class.update({ where: { id: k0 }, data: { data: { khoa: { truongId: 1 } } } });
     await save({}, { chiHoSo: s1.toString(36) });
   });
 
-it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn lại ở link_khac; đổi lựa chọn thì đổi ngay; kiểm tra nhập sai', async () => {
+  it('hai link chung và chọn link đang dùng: kiểm tra nhập sai; việc hỏi luôn dùng link trường của khóa, không dùng link chung', async () => {
     const A = 'https://shlxcgdbtaydo.huelms.com', B = 'https://shlxcgdbcantho.huelms.com';
     await save({}, { enabled: true, link: LINK, link2: '', dangDung: 1, chiHoSo: s1.toString(36) });
     const bad = async (tk: any, hint: string) => { const r = await save({}, tk); expect(r.status).toBe(400); expect(String(r.body.message)).toContain(hint); };
@@ -571,14 +579,14 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     expect((await rules()).tkTreoGio).toMatchObject({ link: LINK, link2: '', dangDung: 1 });   // lỗi thì không đổi gì
     const r1 = await save({}, { link: A, link2: B, dangDung: 1 });
     expect(r1.status).toBe(200); expect(r1.body.tkTreoGio).toMatchObject({ link: A, link2: B, dangDung: 1 });
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: A, link_khac: B });
+    expect((await jobs())[0].du_lieu).toMatchObject(TRUONG);
     const r2 = await save({}, { dangDung: 2 });
     expect(r2.status).toBe(200); expect(r2.body.tkTreoGio.dangDung).toBe(2);
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: B, link_khac: A });   // đổi lựa chọn có hiệu lực ngay
+    expect((await jobs())[0].du_lieu).toMatchObject(TRUONG);
     await save({}, { link: LINK, link2: '', dangDung: 1 });
   });
 
-  it('trường đào tạo: học viên đã chọn trường nhận link của trường (link_khac rỗng, có tên trường); không xóa được trường đang dùng', async () => {
+  it('trường đào tạo: việc hỏi theo trường của khóa dù hồ sơ chọn trường khác; nút gửi tay theo trường của khóa, rồi hồ sơ, rồi link chung; không xóa được trường đang dùng', async () => {
     const list0 = (await ag.get('/api/schools').expect(200)).body.items;
     expect(list0.map((x: any) => x.name)).toEqual(['Cần Thơ (BXT)', 'Vị Thanh', 'Tây Đô']);   // ba trường có sẵn
     expect((await ag.post('/api/schools/save').send({ id: 0, ten: 'Tay Do', link: 'https://x.huelms.com' })).status).toBe(400);   // trùng tên
@@ -586,7 +594,7 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     const sid = added.body.item.id; expect(added.body.item.link).toBe('https://truongthu.huelms.com');
     const cur = await prisma.student.findUniqueOrThrow({ where: { id: s1 }, select: { data: true } });
     await prisma.student.update({ where: { id: s1 }, data: { data: { ...((cur.data as any) ?? {}), truong_id: sid } } });
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: 'https://truongthu.huelms.com', link_khac: '', truong: 'Trường Thử' });
+    expect((await jobs())[0].du_lieu).toMatchObject(TRUONG);
     expect((await ag.get('/api/schools').expect(200)).body.items.find((x: any) => x.id === sid).students).toBe(1);
     const del = await ag.post('/api/schools/delete').send({ id: sid }); expect(del.status).toBe(400); expect(String(del.body.message)).toContain('còn 1 học viên');
     // khóa đã chọn trường: việc hỏi tài khoản, tin gửi tay và hồ sơ đều theo trường của khóa, dù hồ sơ chọn trường khác
@@ -601,12 +609,13 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     const delK = await ag.post('/api/schools/delete').send({ id: 3 }); expect(delK.status).toBe(400); expect(String(delK.body.message)).toContain('CEK216 Thử');
     // khóa chưa chọn trường: theo hồ sơ; hồ sơ cũng chưa chọn: link chung
     await prisma.class.update({ where: { id: cls.id }, data: { data: { khoa: { truongId: 0 } } } });
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: 'https://truongthu.huelms.com', truong: 'Trường Thử' });
+    expect(await jobs()).toHaveLength(0);
+    expect((await ag.get(`/api/tien-do/${s1}`).expect(200)).body.linkTheoKhoa).toBe(false);
     expect((await ag.get(`/api/students/${s1}/detail`).expect(200)).body.meta).toMatchObject({ truong: 'Trường Thử', truong_theo_khoa: '' });
-    await prisma.student.update({ where: { id: s1 }, data: { data: cur.data as any } });
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: LINK, truong: '' });
-    await prisma.student.update({ where: { id: s1 }, data: { classId: null } }); await prisma.class.delete({ where: { id: cls.id } });
-    expect((await jobs())[0].du_lieu).toMatchObject({ link: LINK, truong: '' });   // chưa chọn trường → link chung
+    await prisma.student.update({ where: { id: s1 }, data: { data: cur.data as any, classId: null } }); await prisma.class.delete({ where: { id: cls.id } });
+    expect(await jobs()).toHaveLength(0);   // không còn khóa: ngừng hỏi
+    await prisma.student.update({ where: { id: s1 }, data: { classId: k0 } });
+    expect((await jobs())[0].du_lieu).toMatchObject(TRUONG);
     await ag.post('/api/schools/delete').send({ id: sid }).expect(201);
     expect((await ag.get('/api/schools').expect(200)).body.items).toHaveLength(3);
   });
@@ -658,7 +667,7 @@ it('hai link và chọn link đang dùng: tin dùng link đang dùng, link còn 
     expect(await mineTk(s1)).toHaveLength(0);                       // mới trả lời: chưa hỏi lại ngay (mặc định 3 ngày)
     await save({ hoiLaiTkDays: 0 });
     const again = await mineTk(s1);
-    expect(again).toHaveLength(1); expect(again[0]).toMatchObject({ ma_viec: `hoi_tk_treo_gio:${hv}:2`, lan: 2, du_lieu: { tra_loi_truoc: 'chua_co', link: LINK } });
+    expect(again).toHaveLength(1); expect(again[0]).toMatchObject({ ma_viec: `hoi_tk_treo_gio:${hv}:2`, lan: 2, du_lieu: { tra_loi_truoc: 'chua_co', link: BXT } });
     await sent(again[0].ma_viec);
     // đã hỏi lại, chưa trả lời: nhắc theo remindEveryDays (3 ngày) chứ không hỏi liên tục
     expect(await mineTk(s1)).toHaveLength(0);
@@ -703,7 +712,7 @@ describe('CMS: nhân viên đánh dấu "đã cấp tài khoản" học treo gi�
   beforeAll(async () => {
     ag = request.agent(app.getHttpServer());
     await ag.post('/api/auth/login').send({ username: 'admin', password: PW }).expect(200);
-    const st = await prisma.student.create({ data: { fullName: 'HV Cấp TK Test', status: 'Đang học', licenseClass: 'B', phone: '0900000099', cccd: '079300000099', curriculumSnapshot: { rows: [{ id: 'lt', ten: 'lt', loai: 'ly_thuyet_online', so_luong: 120, don_vi: 'gio', bat_buoc: true }] }, data: { theory: { mode: 'online', startDate: addDays(today(), -10), endDate: addDays(today(), 30), count: 6 } } } });
+    const st = await prisma.student.create({ data: { fullName: 'HV Cấp TK Test', status: 'Đang học', licenseClass: 'B', classId: (await prisma.class.create({ data: { name: 'Khóa Cấp TK', licenseClass: 'B', status: 'Đang mở', startDate: dateToDb(today()), capacity: 30, data: { khoa: { truongId: 1 } } } })).id, phone: '0900000099', cccd: '079300000099', curriculumSnapshot: { rows: [{ id: 'lt', ten: 'lt', loai: 'ly_thuyet_online', so_luong: 120, don_vi: 'gio', bat_buoc: true }] }, data: { theory: { mode: 'online', startDate: addDays(today(), -10), endDate: addDays(today(), 30), count: 6 } } } });
     id = st.id;
     const r = (await ag.get('/api/n8n-rules').expect(200)).body;
     await ag.put('/api/n8n-rules').send({ ...r, tkTreoGio: { ...r.tkTreoGio, enabled: true, link: 'https://hoc.example.vn/treo-gio', chiHoSo: id.toString(36) } }).expect(200);

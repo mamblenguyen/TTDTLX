@@ -176,11 +176,11 @@ export function StudentForm({ data, action, kiemTrung }: { data: StudentFormData
           <Sel name="khoa_hoc_ui" id="khoa-hoc" label="Hạng đăng ký học" value={courseKey} onChange={onCourse} blank="— Chọn hạng —" options={[...courseList.map((k): [string, string] => [String(k.id), `${k.title} (${k.licenseClass})`]), ...(curLic && !courseList.some((k) => k.licenseClass === curLic) ? [[`lic:${curLic}`, `${curLic} (đang lưu trong hồ sơ)`] as [string, string]] : [])]} />
           <div className="mb-4"><label htmlFor="truong-id" className={lab}>Trường đào tạo</label>
             <select id="truong-id" name="truong_id" defaultValue={String(m('truong_id'))} className={select}>
-              <option value="">— Chưa chọn (gửi link chung) —</option>
+              <option value="">— Chưa chọn —</option>
               {(data.schools ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               {m('truong_id') && !(data.schools ?? []).some((s) => String(s.id) === String(m('truong_id'))) ? <option value={String(m('truong_id'))}>Trường đã xóa (#{String(m('truong_id'))})</option> : null}
             </select>
-            <p className="m-0 mt-1 text-xs text-slate-500">Quyết định link học online 120 giờ (treo giờ) gửi cho học viên. {m('truong_khoa') ? <b>Hiện đang gửi link của {String(m('truong_khoa'))} theo khóa của học viên; muốn đổi thì sửa ở trang Lớp học.</b> : 'Khóa của học viên đã chọn trường thì gửi link theo trường của khóa.'}</p></div>
+            <p className="m-0 mt-1 text-xs text-slate-500">Link học online 120 giờ tự gửi khi học viên được xếp vào khóa có chọn trường. {m('truong_khoa') ? <b>Học viên nhận link của {String(m('truong_khoa'))} theo khóa; muốn đổi thì sửa ở trang Lớp học.</b> : 'Trường chọn ở đây dùng khi nhân viên bấm gửi link bằng tay.'}</p></div>
           <Sel name="ly_thuyet_mode" label="Học lý thuyết (chờ duyệt)" value={String(m('ly_thuyet_mode') || (isNew ? 'online' : ''))} options={[['', '— Chưa chọn —'], ['offline', thLabel('offline')], ['online', thLabel('online')]]} />
           {data.branches.length > 1 ? <Sel name="chi_nhanh" label="Chi nhánh" value={String(Number(m('chi_nhanh')) || data.currentBranch)} options={data.branches.map((b) => [String(b.id), b.name])} /> : null}
           {data.isAdmin ? <Sel name="nguoi_phu_trach" label="Người phụ trách lịch học (Sắp lịch)" value={String(Number(m('nguoi_phu_trach')) || 0)} options={[['0', '— Chưa gán —'], ...data.owners.map((s): [string, string] => [String(s.id), s.fullName])]} /> : null}

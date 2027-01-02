@@ -9,11 +9,13 @@ import { sanitizeText } from '../common/fee-schedule';
 import { withNamedLock } from '../common/lock';
 import { BranchService } from '../common/branch.service';
 import { NotifyService } from '../common/notify.service';
+import { LinkKhoaService } from '../common/link-khoa.service';
+import { cauLink } from '../common/link-khoa';
 import { SettingsService } from '../common/settings.service';
 import { KhoaInfo, coMoc, khoaErrors, khoaKhac, khoaOf, normalizeKhoa } from '../common/khoa-info';
 import { HoSoKhop, gopNhan, khopDong, parseDanhSach } from '../common/khoa-import';
 import { emitKhaiGiang } from '../common/hook-bus';
-import { SCHOOLS_KEY, normalizeSchools } from '../common/schools';
+import { SCHOOLS_KEY, normalizeSchools, truongCoLink } from '../common/schools';
 import { normalizeN8nRules } from '../common/n8n-jobs';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { studentChanges } from '../common/student-rules';
@@ -27,7 +29,7 @@ const PER_PAGE = 20;
 /** Lớp học theo views/lop-hoc.php: danh sách có tìm kiếm + phân trang, form thêm/sửa, lưu có đầy đủ kiểm tra. */
 @Injectable()
 export class ClassFormService {
-  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService, private notify: NotifyService, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private scope: ScopeService, private audit: AuditService, private branches: BranchService, private notify: NotifyService, private settings: SettingsService, private linkKhoa: LinkKhoaService) {}
 
   /** Giáo viên chỉ sửa được lớp mình được phân công. */
   private async teacherCanEdit(u: AuthUser, id: number) {
@@ -46,12 +48,13 @@ export class ClassFormService {
     const page = Math.max(1, parseInt(String(q.paged ?? '1'), 10) || 1);
     const [total, rows] = await Promise.all([this.prisma.class.count({ where }), this.prisma.class.findMany({ where, orderBy: { id: 'desc' }, take: PER_PAGE, skip: (page - 1) * PER_PAGE, include: { teachers: { include: { staff: { select: { fullName: true } } } }, _count: { select: { students: true } } } })]);
     const out = [];
+    const schools = normalizeSchools(await this.settings.get(SCHOOLS_KEY, null));
     const bmap = new Map((await this.branches.all()).map((b) => [b.id, b.name]));
     const defId = await this.branches.defaultId();
     for (const c of rows) {
       const names = (k: string) => c.teachers.filter((t) => t.kind === k).map((t) => t.staff.fullName);
       const extra = await this.defaultNames(c);
-      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', canEdit: isOffice(u) || (await this.teacherCanEdit(u, c.id)) });
+      out.push({ id: c.id, branch: bmap.get(c.branchId || defId) ?? '', name: c.name, license: c.licenseClass ?? '', teachers: teacherNames([...new Set([...extra.lt, ...names('lt')])], [...new Set([...extra.th, ...names('th')])]), students: c._count.students, capacity: c.capacity, start: dbToDate(c.startDate), status: c.status || 'Đang mở', truong: schools.find((x) => x.id === khoaOf(dataOf(c)).truongId)?.name ?? '', thieuTruong: (c.status || 'Đang mở') === 'Đang mở' && !truongCoLink(schools, khoaOf(dataOf(c)).truongId), canEdit: isOffice(u) || (await this.teacherCanEdit(u, c.id)) });
     }
     return { isAdmin: isAdmin(u), canCreate: isOffice(u), total, page, perPage: PER_PAGE, search, rows: out };
   }
@@ -206,9 +209,16 @@ export class ClassFormService {
       await this.audit.log(u, id ? 'update' : 'create', 'lop-hoc', saved.id, name);
       return { id: saved.id, message: (id ? 'Đã cập nhật lớp học' : 'Đã thêm lớp học') + this.studentTail(assigned, removed) };
     });
-    await this.tellRemoved(res.id, gone);
-    return res;
+    return this.sauKhiLuu(res, gone);
   }
+
+  /** Sau khi lưu: báo người bị gỡ, gửi link học online cho học viên trong khóa có trường; thêm câu cho nhân viên biết việc gửi link. */
+  private async sauKhiLuu<T extends { id: number; message: string }>(res: T, gone: { id: number; name: string }[]): Promise<T> {
+    const link = await this.linkTail(res.id, gone.map((g) => g.id));
+    await this.tellRemoved(res.id, gone);
+    return { ...res, message: res.message + link };
+  }
+  private async linkTail(classId: number, them: number[] = []): Promise<string> { return cauLink(await this.linkKhoa.doiChieuKhoa(classId, them)) + (await this.linkKhoa.nhacTruong(classId)); }
 
   /** Thông tin khóa từ form; ô nào form không gửi thì giữ giá trị cũ. Sai thì báo lỗi, không lưu gì. */
   private async khoaTuForm(cu: KhoaInfo, b: Record<string, any>): Promise<KhoaInfo> {
@@ -240,8 +250,7 @@ export class ClassFormService {
       if (assigned || removed || doi) await this.audit.log(u, 'update', 'lop-hoc', cls.id, cls.name + (doi ? ' (sửa thông tin khóa)' : ''));
       return { id: cls.id, message: (doi ? 'Đã cập nhật thông tin khóa' : 'Đã cập nhật danh sách học viên của lớp') + this.studentTail(assigned, removed) };
     });
-    await this.tellRemoved(res.id, gone);
-    return res;
+    return this.sauKhiLuu(res, gone);
   }
 
   /** Báo cho học viên vừa bị gỡ khỏi lớp (sau khi lưu thành công), để họ không bất ngờ khi lịch học biến mất. */
@@ -372,7 +381,7 @@ export class ClassFormService {
       }
     });
     await this.audit.log(u, 'update', 'lop-hoc', id, `Nhập danh sách: xếp ${tongKet.xepMoi} học viên mới, ${tongKet.daTrongLop} đã trong lớp`);
-    return { items, tongKet, applied: true, message: `Đã xếp ${tongKet.xepMoi} học viên vào lớp ${cls.name}${tongKet.khongXep ? `; ${tongKet.khongXep} dòng chưa xếp được (xem chi tiết bên dưới)` : ''}.` };
+    return { items, tongKet, applied: true, message: `Đã xếp ${tongKet.xepMoi} học viên vào lớp ${cls.name}${tongKet.khongXep ? `; ${tongKet.khongXep} dòng chưa xếp được (xem chi tiết bên dưới)` : ''}.` + (await this.linkTail(id)) };
   }
 
   /** Sửa nhãn và cờ ưu tiên của một học viên trong lớp. */

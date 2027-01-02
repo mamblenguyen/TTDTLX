@@ -200,16 +200,19 @@ describe('link trong việc hỏi tài khoản treo giờ (API 1 và gửi thử
 import { treoGioTomTat } from './n8n-jobs';
 describe('mục treo_gio trong tóm tắt học viên', () => {
   const tk = normalizeTkConfig({ enabled: true, link: 'https://shlxcgdbcantho.huelms.com', link2: '', dangDung: 1, matKhau: '123456' }), schools = normalizeSchools(null), lms = { url: 'https://lt.huelms.com', password: '999' };
-  it('đã chọn trường Vị Thanh: tên + link trường; không trả CCCD; trạng thái tài khoản và giờ học', () => {
-    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { truong_id: 2, tkTreoGio: { trang_thai: 'chua_co' } }, lms, coCccd: true, online: { can: 120, da: 35.5 } }))
-      .toEqual({ ap_dung: true, truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', ten_dang_nhap_kieu: 'so_cccd', co_cccd: true, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_co', gio_da_hoc: 35.5, gio_can: 120 });
+  it('đã xếp khóa của trường Vị Thanh: tên + link trường; không trả CCCD; trạng thái tài khoản và giờ học', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 2, data: { truong_id: 3, tkTreoGio: { trang_thai: 'chua_co' } }, lms, coCccd: true, online: { can: 120, da: 35.5 } }))
+      .toEqual({ ap_dung: true, truong: 'Vị Thanh', link_hoc: 'https://ttdtvithanh.huelms.com', cho_xep_khoa: false, ten_dang_nhap_kieu: 'so_cccd', co_cccd: true, mat_khau_mac_dinh: '123456', trang_thai_tk: 'chua_co', gio_da_hoc: 35.5, gio_can: 120 });
   });
-  it('chưa chọn trường: link chung; chưa trả lời; chương trình không có treo giờ thì giờ = null', () => {
-    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: {}, lms, coCccd: false, online: null })).toMatchObject({ ap_dung: false, truong: '', link_hoc: 'https://shlxcgdbcantho.huelms.com', co_cccd: false, trang_thai_tk: 'chua_tra_loi', gio_da_hoc: null, gio_can: null });
+  it('chưa xếp khóa có trường: không có link, cho_xep_khoa = true, vẫn nói tên trường trong hồ sơ', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { truong_id: 2 }, lms, coCccd: true, online: { can: 120, da: 0 } })).toMatchObject({ truong: 'Vị Thanh', link_hoc: '', cho_xep_khoa: true });
   });
-  it('CMS chưa nhập link chung: dùng link ở Cài đặt lý thuyết; trạng thái lạ coi như chưa trả lời; da_cap giữ nguyên', () => {
+  it('chưa trả lời; chương trình không có treo giờ thì giờ = null', () => {
+    expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: {}, lms, coCccd: false, online: null })).toMatchObject({ ap_dung: false, truong: '', link_hoc: '', cho_xep_khoa: false, co_cccd: false, trang_thai_tk: 'chua_tra_loi', gio_da_hoc: null, gio_can: null });
+  });
+  it('trạng thái lạ coi như chưa trả lời; da_cap giữ nguyên', () => {
     const off = normalizeTkConfig({});
-    expect(treoGioTomTat({ tk: off, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'xyz' } }, lms, coCccd: true, online: null })).toMatchObject({ link_hoc: 'https://lt.huelms.com', trang_thai_tk: 'chua_tra_loi', mat_khau_mac_dinh: '123456' });
+    expect(treoGioTomTat({ tk: off, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'xyz' } }, lms, coCccd: true, online: null })).toMatchObject({ link_hoc: '', trang_thai_tk: 'chua_tra_loi', mat_khau_mac_dinh: '123456' });
     expect(treoGioTomTat({ tk, schools, khoaTruongId: 0, data: { tkTreoGio: { trang_thai: 'da_cap' } }, lms, coCccd: true, online: null }).trang_thai_tk).toBe('da_cap');
   });
 });
@@ -234,6 +237,9 @@ import { mocHoiTk } from './n8n-jobs';
 it('mốc hỏi tài khoản treo giờ: lịch riêng trước, rồi ngày của khóa', () => {
   expect(mocHoiTk({ theoryStart: '2026-12-10', hasTheory: true }, '2026-12-01')).toBe('2026-12-10');
   expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '2026-12-01')).toBe('2026-12-01');
+  expect(mocHoiTk({ theoryStart: '2026-12-10', hasTheory: true }, '', '2026-12-20')).toBe('2026-12-20');   // vào khóa sau: tính từ ngày vào khóa
+  expect(mocHoiTk({ theoryStart: '2026-12-10', hasTheory: true }, '', '2026-12-05')).toBe('2026-12-10');
+  expect(mocHoiTk({ theoryStart: null, hasTheory: true }, '', '2026-12-05')).toBeNull();
   expect(mocHoiTk({ theoryStart: null, hasTheory: true }, '2026-12-01')).toBeNull();
   expect(mocHoiTk({ theoryStart: null, hasTheory: false }, '')).toBeNull();
 });

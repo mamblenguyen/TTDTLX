@@ -39,6 +39,8 @@ function cleanLms(raw: any): LmsCfg {
   const url = has('url') ? text(r.url, 300) : DEFAULT_LMS.url;
   return { url: url && !/^https?:\/\//i.test(url) ? 'https://' + url : url, account: has('account') ? text(r.account, 200) : DEFAULT_LMS.account, password: has('password') ? text(r.password, 100) : DEFAULT_LMS.password };
 }
+/** Khóa cài đặt lịch lý thuyết. */
+export const THEORY_KEY = 'theory_schedule';
 /** Các dòng thông tin học online 120 giờ đưa vào tin nhắn cho học viên (rỗng nếu chưa cấu hình link). */
 export function lmsLines(lms: LmsCfg | undefined, cccd?: string | null): string[] {
   if (!lms?.url) return [];
@@ -126,14 +128,14 @@ export interface PlanSession { date: string; start: string; end: string }
 const dmyOf = (d: string) => d.split('-').reverse().join('/');
 export function sessionLine(s: PlanSession): string { return `${WEEKDAY_LABEL[weekdayOf(s.date)]} ${dmyOf(s.date)} lúc ${s.start}`; }
 
-/** Nội dung thông báo / tin Zalo gửi tay kèm link học hoặc địa chỉ. */
+/** Nội dung thông báo / tin Zalo gửi tay kèm link Zoom hoặc địa chỉ. Link học online 120 giờ gửi riêng khi xếp khóa, không kèm ở đây. */
 /** `numbers`: số thứ tự thật của từng buổi (khi chỉ liệt kê các buổi còn lại); `conLai`: ghi "còn N buổi" thay vì "N buổi, mỗi tuần một buổi". */
-export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = '', lms?: LmsCfg, cccd?: string | null, opts: { numbers?: number[]; conLai?: boolean } = {}): { title: string; message: string } {
+export function theoryMessage(mode: TheoryMode, sessions: PlanSession[], m: TheoryModeCfg, confirmUrl = '', opts: { numbers?: number[]; conLai?: boolean } = {}): { title: string; message: string } {
   const where = mode === 'online'
     ? (m.joinUrl ? `Link học: ${m.joinUrl}${m.passcode ? ` (mật khẩu: ${m.passcode})` : ''}` : 'Link học online sẽ được gửi sau.')
     : (m.place ? `Địa điểm: ${m.place}` : 'Địa điểm học sẽ được thông báo sau.');
   const lines = sessions.map((s, i) => `Buổi ${opts.numbers?.[i] ?? i + 1}: ${sessionLine(s)}`);
-  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [opts.conLai ? `Còn ${sessions.length} buổi lý thuyết:` : `${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.'), ...lmsLines(lms, cccd)].join('\n') };
+  return { title: `Lịch học lý thuyết (${MODE_LABEL[mode].toLowerCase()})`, message: [opts.conLai ? `Còn ${sessions.length} buổi lý thuyết:` : `${sessions.length} buổi lý thuyết, mỗi tuần một buổi:`, ...lines, where, (confirmUrl ? `Bấm vào link này để xác nhận bạn sẽ tham gia (không cần đăng nhập): ${confirmUrl}` : 'Vào ứng dụng bấm "Xác nhận tham gia" để báo bạn sẽ đến học.')].join('\n') };
 }
 
 /* ---------- Link xác nhận tham gia không cần đăng nhập (gửi qua Zalo / tin nhắn) ---------- */

@@ -34,7 +34,7 @@ export const chiQuanTriO = (ma: string): boolean => !!O[ma]?.quanTri;
 export const nhanO = (ma: string): string => O[ma]?.nhan ?? ma;
 export const donViO = (ma: string): string => O[ma]?.don_vi ?? '';
 
-/** Trung tâm chốt 31/12/2026: không gửi tin khai giảng riêng; link học online đi theo các tin sẵn có. Bên gửi tin chưa có luồng cho loại này. */
+/** Trung tâm chốt 31/12/2026: không gửi tin khai giảng riêng; link học online gửi riêng khi xếp học viên vào khóa có trường (link-khoa.service.ts). Bên gửi tin chưa có luồng cho loại này. */
 export const KHAI_GIANG_KHONG_DUNG = 'Trung tâm không dùng tin này, hãy để tắt. Bên gửi tin Zalo chưa có luồng cho tin này: nếu bật, tin không gửi được và có thể làm các tin khác của học viên trong lớp bị chờ.';
 
 export interface NguCanh { rules: N8nRules; /** Mốc mời sân thô đang lưu ở Lịch lý thuyết. */ sanThoSau: number; soBuoiLt: number; hangLt: string[]; nhacTruoc: number; tuan: { san_tho: WeekCfg; dat: WeekCfg; sa_hinh: WeekCfg }; datCanXongSanTho: boolean; lich: ScheduleConfig; hoiTk: boolean }
@@ -84,7 +84,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
     ] },
     { ten: 'Mời học và hỏi tiến độ', tin: [
       t('hoi_treo_gio', 'Hỏi đã học đủ 120 giờ online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết cuối ${r.treoGioSauXongLyThuyetNgay} ngày, chưa xác nhận đủ 120 giờ và học viên chưa trả lời.`, nhacLai(r)], ['treoGioSauXongLyThuyetNgay']),
-      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết đầu ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chưa có lịch lý thuyết riêng thì tính từ ngày "Học lý thuyết online từ" của khóa.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
+      t('hoi_tk_treo_gio', 'Hỏi đã có tài khoản học online chưa', MOI_SANG, [daDang, `Sau buổi lý thuyết đầu ${r.hoiTkTreoGioDays} ngày, chưa đủ 120 giờ.`, 'Chỉ hỏi học viên đã xếp vào khóa có chọn trường, sớm nhất ' + r.hoiTkTreoGioDays + ' ngày sau khi vào khóa.', 'Chưa có lịch lý thuyết riêng thì tính từ ngày "Học lý thuyết online từ" của khóa.'], [], { bat: r.loaiBat.hoi_tk_treo_gio !== false && c.hoiTk, ghi_chu: c.hoiTk ? undefined : 'Muốn bật cần nhập link học online ở Cài đặt → Xếp lịch và tích hợp.' }),
       t('moi_san_tho', 'Mời đăng ký sân thô', MOI_SANG, [daDang, saBuoiLt ? 'Đã học xong lý thuyết.' : `Sau buổi lý thuyết đầu ${c.sanThoSau} ngày.`, 'Còn thiếu buổi sân thô.', ...moiCau(c.tuan.san_tho, r, 'sân thô')], ['sanThoAfterTheoryDays']),
       t('moi_sa_hinh', 'Mời đăng ký sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu buổi sa hình.', ...moiCau(c.tuan.sa_hinh, r, 'sa hình')]),
       t('moi_cam_ung', 'Mời học cảm ứng sa hình', MOI_SANG, [daDang, 'Đã học xong sân thô (hoặc không học sân thô), còn thiếu giờ cảm ứng.', nhacLai(r)]),
@@ -96,7 +96,7 @@ export function nhomTin(c: NguCanh): NhomTin[] {
       t('ghep_ruoc', 'Báo xe rước', NGAY, ['Nhân viên xếp, sửa hoặc hủy chuyến rước của học viên.']),
     ] },
     { ten: 'Học phí và giấy tờ', tin: [
-      t('thong_bao', 'Nhắc học phí và thông báo khác', MOI_SANG, [daDang, `Nhắc hạn đóng từng đợt: ${i.enabled ? mocDong : 'đang tắt'}. Nhắc nợ: ${b.enabled ? `${TEN_THU[b.weekday]} hằng tuần` : 'đang tắt'}.`, `Chỉ gửi tin tạo trong ${r.noticeMaxAgeHours} giờ gần nhất.`, 'Học viên đã nhận được qua ứng dụng thì không gửi thêm qua Zalo.'], ['noticeMaxAgeHours'], { kenh: kenh('thong_bao_khac') }),
+      t('thong_bao', 'Nhắc học phí, link học online và thông báo khác', MOI_SANG, [daDang, 'Link học online 120 giờ kèm tài khoản: gửi một lần khi học viên được xếp vào khóa đã chọn trường. Khóa chưa chọn trường thì chưa gửi.', `Nhắc hạn đóng từng đợt: ${i.enabled ? mocDong : 'đang tắt'}. Nhắc nợ: ${b.enabled ? `${TEN_THU[b.weekday]} hằng tuần` : 'đang tắt'}.`, `Chỉ gửi tin tạo trong ${r.noticeMaxAgeHours} giờ gần nhất.`, 'Học viên đã nhận được qua ứng dụng thì không gửi thêm qua Zalo.'], ['noticeMaxAgeHours'], { kenh: kenh('thong_bao_khac') }),
       t('kham_suc_khoe_het_han', 'Nhắc giấy khám sức khỏe', MOI_SANG, [daDang, `Giấy khám đã hết hạn hoặc còn không quá ${r.docWarnDays} ngày.`, nhacLai(r)], ['docWarnDays']),
     ] },
     { ten: 'Thi và nhận bằng', tin: [
