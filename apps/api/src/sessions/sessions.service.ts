@@ -41,7 +41,7 @@ export class SessionsService {
   async sanThoGroups(db: Db, where: { from: string; to: string; teacherId?: number; vehicleId?: number; start?: string; end?: string }, category: string = SAN_THO) {
     const rows = await db.session.findMany({ where: { type: 'Thực hành', category, date: { gte: dateToDb(where.from), lte: dateToDb(where.to) }, attendance: { none: {} },
       ...(where.teacherId ? { teacherId: where.teacherId } : {}), ...(where.vehicleId ? { vehicleId: where.vehicleId } : {}), ...(where.start ? { startTime: where.start } : {}), ...(where.end ? { endTime: where.end } : {}) },
-      orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true } }, class: { select: { licenseClass: true } } } });
+      orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: { participants: true, teacher: { select: { fullName: true } }, vehicle: { select: { plateNumber: true, name: true } }, class: { select: { licenseClass: true } } } });
     return rows.map((r: any) => ({ ...r, members: [...new Set<number>([...(r.studentId ? [r.studentId] : []), ...r.participants.filter((p: any) => p.kind === 'participant').map((p: any) => p.studentId)])] }));
   }
 

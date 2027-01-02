@@ -1,6 +1,7 @@
 /** Đơn trực tuyến + Duyệt đơn (port của views/yeu-cau.php, views/thanh-toan.php, biz_booking_create/review, reschedule.php — đổi buổi cùng bài học giữa các lớp). */
 import { DAT_CAT, ganDiemDen } from '../common/diem-den';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -187,7 +188,7 @@ export class RequestsService {
     if (admin) {
       sessions = (await this.prisma.session.findMany({ where: { date: { gte: dateToDb(nowVN().date) } }, orderBy: [{ date: 'asc' }, { startTime: 'asc' }], include: INC })).map((s) => ({ id: s.id, label: `${s.class?.name ?? ''} · ${dbToDate(s.date)} ${s.startTime}–${s.endTime} · ${s.type} · ${s.teacher?.fullName ?? ''}` }));
       teachers = (await this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF] }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } })).map((t) => ({ id: t.id, name: t.fullName }));
-      vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true } })).map((v) => ({ id: v.id, name: v.plateNumber }));
+      vehicles = (await this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true, name: true } })).map((v) => ({ id: v.id, name: xeLabel(v) }));
     }
     return { admin, token: await this.token(u), exchanges, manual, preview, sessions, teachers, vehicles, types: SESSION_TYPES, today: nowVN().date };
   }

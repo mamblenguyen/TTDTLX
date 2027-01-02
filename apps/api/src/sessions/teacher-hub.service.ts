@@ -1,6 +1,7 @@
 /** Lịch rảnh / đối soát giờ dạy (port của business-screen.php mục giao-vien-nghiep-vu + biz_slot_weekly, schedule_propose/review, slot_review). */
 import { DAT_CAT, ganDiemDen } from '../common/diem-den';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Post } from '@nestjs/common';
+import { xeLabel } from '../common/xe-label';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../common/audit.service';
@@ -56,7 +57,7 @@ export class TeacherHubService {
       this.prisma.teacherSlot.findMany({ where: mine, orderBy: { id: 'desc' }, take: 200, include: { teacher: { select: { fullName: true } } } }),
       this.prisma.businessOperation.findMany({ where: { kind: 'schedule', ...(admin ? {} : { requestedBy: u.entityId }) }, orderBy: { id: 'desc' }, take: 100 }),
       this.prisma.staff.findMany({ where: { AND: [TEACHER_STAFF], ...(admin ? {} : { id: u.entityId }) }, orderBy: { fullName: 'asc' }, select: { id: true, fullName: true } }),
-      this.prisma.class.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true } }),
+      this.prisma.class.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), this.prisma.vehicle.findMany({ orderBy: { plateNumber: 'asc' }, select: { id: true, plateNumber: true, name: true } }),
       this.prisma.payroll.findMany({ where: admin ? {} : { teacherId: u.entityId }, orderBy: { id: 'desc' }, take: 200 }), admin ? this.prisma.staff.findMany({ select: { id: true, fullName: true, data: true } }) : Promise.resolve([] as any[]),
     ]);
     const names = new Map((await this.prisma.staff.findMany({ select: { id: true, fullName: true } })).map((s) => [s.id, s.fullName]));
@@ -64,7 +65,7 @@ export class TeacherHubService {
     const counts = { pending: 0, available: 0, unavailable: 0 }; for (const s of upcoming) { if (s.status === 'pending') counts.pending++; else if (s.status === 'approved') (counts as any)[s.slotType]++; }
     const cards = upcoming.filter((s) => s.status === 'approved').sort((a, b) => dbToDate(a.dateFrom).localeCompare(dbToDate(b.dateFrom)) || a.timeFrom.localeCompare(b.timeFrom)).slice(0, 24).map((s) => ({ teacher: s.teacher.fullName, type: s.slotType, from: dbToDate(s.dateFrom), to: dbToDate(s.dateTo), weekdays: s.weekdays ?? '', time: `${s.timeFrom}–${s.timeTo}`, reason: s.reason ?? '' }));
     const profiles = staff.filter((s) => (s.data as any)?.public_profile?.published).map((s) => ({ id: s.id, name: (s.data as any).public_profile.display_name }));
-    return { token: await this.token(u), admin, scheduler: isScheduler(u), today, counts, cards, teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), classes: classes.map((c) => ({ id: c.id, name: c.name })), vehicles: vehicles.map((v) => ({ id: v.id, name: v.plateNumber })),
+    return { token: await this.token(u), admin, scheduler: isScheduler(u), today, counts, cards, teachers: teachers.map((t) => ({ id: t.id, name: t.fullName })), classes: classes.map((c) => ({ id: c.id, name: c.name })), vehicles: vehicles.map((v) => ({ id: v.id, name: xeLabel(v) })),
       scheduleRows: ops.map((o) => { const v = (o.payload as any) ?? {}; return [o.id, names.get(o.entityId) ?? '', v.date ?? '', v.startTime ?? '', v.endTime ?? '', o.status, v.session_id || '—']; }),
       slotRows: slots.map((r) => [r.id, r.teacher.fullName, r.slotType, `${dbToDate(r.dateFrom)} → ${dbToDate(r.dateTo)}`, `${r.timeFrom}–${r.timeTo}`, r.status, r.reason ?? '']),
       payrollRows: payroll.map((r) => [r.id, names.get(r.teacherId) ?? '', `${dbToDate(r.dateFrom)} → ${dbToDate(r.dateTo)}`, Number(r.hours), Math.round(Number(r.amount)).toLocaleString('en-US'), r.status, r.obligationId]), profiles };
