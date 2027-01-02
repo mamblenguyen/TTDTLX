@@ -17,6 +17,8 @@ import { AuthUser, isOffice, isStudent } from '../auth/access';
 import { INACTIVE_STATUSES } from '../common/constants';
 import { addDays, dateToDb, dbToDate, nowVN, toMinutes } from '../common/time';
 import { availabilityErrors } from '../common/rules';
+import { sheetBusySlots } from '../common/sheet-busy';
+import { CAU_CHUA_DOI_CHIEU, freshGoc, gocRows } from '../common/sheet-goc';
 import { practiceNeeds } from '../common/practice';
 import { DAT_KM_PER_HOUR } from '../common/practice-plan';
 import {
@@ -60,7 +62,7 @@ export interface ReqLike { id: number; studentId: number; province: string; kind
 export interface Candidate {
   sessionId: number; date: string; sameDay: boolean; daysBefore: number; start: string; end: string; newEnd: string; extra: number;
   pickupAt: string; arriveAt: string; dropAt: string; learnAt: string; learnEnd: string; oneWay: number; teacherName: string; plate: string; students: string[]; pickups: number;
-  sameProvince: boolean; noVehicle: boolean; mode: 'a' | 'b' | null; destination: string; night: boolean; nightFit: boolean; kmShort: boolean; ok: boolean; reasons: string[]; warnings: string[];
+  sameProvince: boolean; noVehicle: boolean; mode: 'a' | 'b' | null; destination: string; night: boolean; nightFit: boolean; kmShort: boolean; ok: boolean; reasons: string[]; warnings: string[]; /** Thầy hoặc xe có lịch khác trên Google Sheet trong khung đã kéo dài. */ sheetBan: boolean;
 }
 
 @Injectable()
@@ -381,7 +383,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
     const dayCache = c.day, slotCache = c.slot, needs = c.needs, items: Candidate[] = [];
     const routeKm = this.routeKm(r.province);
     for (const d of dats) {
-      const reasons: string[] = [], warnings: string[] = [];
+      const reasons: string[] = [], warnings: string[] = []; let sheetBan = false;
       const others = (d.pickups as any[]).filter((p) => p.id !== r.id);
       const effDest = String(d.destination ?? '').trim() || String(others[0]?.student?.province ?? '').trim();
       const mode: Candidate['mode'] = !effDest ? 'b' : sameProvince(effDest, r.province) ? 'a' : null;
@@ -407,6 +409,9 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         const sk = `${d.teacherId}|${dDate}`;
         if (!slotCache.has(sk)) slotCache.set(sk, await this.sessions.slotsOf(this.prisma, d.teacherId, dDate));
         reasons.push(...availabilityErrors(slotCache.get(sk)!, dDate, d.startTime, newEnd));
+        // Lịch trên Google Sheet: nhân viên chỉ được nhắc; học viên tự chọn qua link thì không được ghép (xem assign onlyA)
+        sheetBan = availabilityErrors(sheetBusySlots(d.teacherId, dDate), dDate, d.startTime, newEnd).length > 0 || gocRows(dDate).some((x) => x.vehicleId === d.vehicleId && overlaps(s, e, toMinutes(x.start), toMinutes(x.end)));
+        if (sheetBan) warnings.push('Thầy hoặc xe có lịch khác trên Google Sheet trong khung giờ này.');
       }
       const drivers = this.driversOf(d);
       let kmShort = false, nightFit = false;
@@ -419,7 +424,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         pickupAt: sim?.gioDon ?? '', arriveAt: sim?.gioVe ?? '', dropAt: sim?.gioTra ?? '', learnAt: sameDay && r.chieu === 'di' ? r.learnStart ?? '' : '', learnEnd: r.learnEnd ?? '', oneWay: oneWayMinutes(r.province),
         teacherName: d.teacher?.fullName ?? '', plate: d.vehicle?.plateNumber ?? '', students: [...new Set([d.student?.fullName, ...d.participants.map((p: any) => p.student?.fullName)].filter(Boolean))] as string[], pickups: others.length,
         sameProvince: others.some((x) => sameProvince(x.student?.province, r.province)), noVehicle, mode, destination: String(d.destination ?? '').trim(), night, nightFit: night && nightFit, kmShort: mode === 'b' && kmShort && drivers.length > 0,
-        ok: uniq.length === 0, reasons: uniq, warnings,
+        ok: uniq.length === 0, reasons: uniq, warnings, sheetBan,
       });
     }
     const modeRank = (m: Candidate['mode']) => (m === 'a' ? 0 : m === 'b' ? 1 : 2);
@@ -493,6 +498,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
     if (like.chieu === 've' && like.kind === 'thi') throw new BadRequestException('Chặng về chưa áp dụng cho buổi thi.');
     const address = String(b?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || req.address || req.student.address || '';
     if (!address) throw new BadRequestException(`Cần nhập ${like.chieu === 've' ? 'điểm trả' : 'điểm đón'} (địa chỉ) của học viên để báo cho thầy.`);
+    if (!(await freshGoc(20_000)) && opts.onlyA) throw new BadRequestException(CAU_CHUA_DOI_CHIEU);
     const before = await this.prisma.session.findUnique({ where: { id: dsId } });
     const out = await this.sessions.withLock(async (tx) => {
       const cand = (await this.evaluate(like, { extra: explicit })).find((c) => c.sessionId === dsId);
@@ -500,6 +506,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
         ? 'Chặng về chỉ ghép được vào buổi DAT đúng ngày học (hoặc hôm sau nếu học viên chọn về hôm sau), đã có thầy và xe, chưa điểm danh và chưa bắt đầu.'
         : `Chỉ ghép được vào buổi DAT có sẵn từ hôm nay đến ngày học của học viên (tối đa ${PICKUP_LOOKBACK_DAYS} ngày trước), đã có thầy và xe, chưa điểm danh và chưa bắt đầu.`);
       if (!cand.ok) throw new BadRequestException(cand.reasons.join(' '));
+      if (opts.onlyA && cand.sheetBan) throw new BadRequestException('Buổi này đã hết chỗ. Bạn chọn buổi khác nhé.');
       if (opts.onlyA && cand.mode !== 'a') throw new BadRequestException('Buổi DAT chưa chốt tuyến: cần nhân viên đặt tuyến.');
       const ds = await tx.session.findUnique({ where: { id: dsId } });
       const setRoute = cand.mode === 'b' && !String(ds.destination ?? '').trim();
@@ -540,7 +547,7 @@ export class PickupService implements OnApplicationBootstrap, OnApplicationShutd
       if (!address) { pending++; continue; }
       try {
         // nhân viên bấm (ghép tự động / chạy tự động): buổi đã đúng tuyến, hoặc tuyến mở khi học viên DAT còn đủ km (đặt tuyến luôn)
-        const pick = (await this.candidates(u, r.id, extra)).items.find((c) => c.ok && (c.mode === 'a' || (c.mode === 'b' && !c.kmShort)));
+        const pick = (await this.candidates(u, r.id, extra)).items.find((c) => c.ok && !c.sheetBan && (c.mode === 'a' || (c.mode === 'b' && !c.kmShort)));
         if (!pick) { pending++; continue; }
         const out: any = await this.assign(u, r.id, { datSessionId: pick.sessionId, extraMinutes: pick.extra, address }, { quiet: true });
         assigned++; dsIds.add(out.dsId);

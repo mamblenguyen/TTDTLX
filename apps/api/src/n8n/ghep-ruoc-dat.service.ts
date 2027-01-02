@@ -136,6 +136,7 @@ export class GhepRuocDatService {
       }
       const block = isOwn ? '' : await this.sanTho.weekBlock(st.id, DAT, d);
       if (block && !o.staff) continue;
+      if (!isOwn && !o.staff && !(await this.sanTho.vaoDuocBuoiDat(st.id, s))) continue;   // thầy nghỉ, xe hết hạn, trùng lịch…: lúc đặt sẽ bị từ chối nên không mời
       /* Chỉ ghép cùng tỉnh: điểm đón phải cùng tỉnh với điểm đến của buổi (trống = tỉnh mặc định). Trang nhân viên vẫn hiện buổi khác tỉnh, kèm cảnh báo. */
       const dest = tinhOf(s.destination, cfg), same = pts.filter((x) => tinhOf(x.p.province, cfg) === dest);
       if (!same.length && !o.staff) continue;

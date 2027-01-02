@@ -12,6 +12,7 @@ import { sanThoConfigAction } from './actions';
 import { ProfileSheetCard } from '@/components/schedule/ProfileSheetCard';
 import { SoSanhSheetCard } from '@/components/schedule/SoSanhSheetCard';
 import { SheetSyncCard } from '@/components/schedule/SheetSyncCard';
+import { SheetGocCard } from '@/components/schedule/SheetGocCard';
 import { N8nHookCard } from '@/components/schedule/N8nHookCard';
 import { N8nRulesCard } from '@/components/schedule/N8nRulesCard';
 import { N8nTestEnvNote } from '@/components/schedule/N8nTestEnvNote';
@@ -122,7 +123,7 @@ export default async function SanThoSettingsPage({ searchParams }: { searchParam
         </Card>
       ) : null}
       {tab === 'google' ? <SheetSyncCard part="connect" /> : null}
-      {tab === 'llv' ? <SheetSyncCard /> : null}
+      {tab === 'llv' ? <><SheetGocCard /><SheetSyncCard /></> : null}
       {tab === 'ho-so' ? <ProfileSheetCard /> : null}
       {tab === 'ho-so' ? <SoSanhSheetCard /> : null}
       {tab === 'n8n-ket-noi' ? <><N8nHookCard /><N8nTestEnvNote /></> : null}

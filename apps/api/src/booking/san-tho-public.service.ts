@@ -19,6 +19,7 @@ import { CAU_CHO_120_GIO, daChuyenDat, duSanTho, mienSanTho, sanThoToiDa, sanTho
 import { khoaOf } from '../common/khoa-info';
 import { emitRegistration } from '../common/hook-bus';
 import { BookingService, SETTINGS } from './booking.service';
+import { CAU_CHUA_DOI_CHIEU, freshGoc } from '../common/sheet-goc';
 import { DEMO_TOKEN, demoBook, demoBookMany, demoBookParts, demoCalendar, demoChonTiep, demoDays, demoInfo, demoSlots } from './link-demo';
 
 /** Link công khai: đăng ký sân thô, sa hình (cảm ứng), DAT; ghép rước xe ở ghep-ruoc-public.service.ts. */
@@ -272,6 +273,7 @@ export class SanThoPublicService {
     const CAT = this.catOf(catIn);
     if (token === DEMO_TOKEN) return demoDays(CAT, from, to);
     const u = await this.userOf(token), today = nowVN().date, win = await this.windowOf(CAT, today, { exp: u.linkExp, doi: !!(await this.doiTuOf(u.entityId, CAT)) }), until = win.until;
+    if (!(await freshGoc(60_000))) throw new BadRequestException(CAU_CHUA_DOI_CHIEU);   // không đối chiếu được lịch thầy/xe: nói rõ, không báo nhầm là hết giờ
     const start = isDate(from) && from >= win.from ? from : win.from;
     const dates: string[] = [];
     const cap = isDate(to ?? '') && to! >= start ? MAX_DAYS_RANGE : DAYS_PER_PAGE, last = isDate(to ?? '') && to! >= start ? (to! < until ? to! : until) : until;
@@ -345,6 +347,7 @@ export class SanThoPublicService {
   private async explainEmpty(u: AuthUser, date: string, part: string, CAT: string) {
     const b = SAN_THO_BLOCKS.find((x) => x.key === part), raw = await this.rawSlots(u, date, CAT), row = raw.rows.find((x: any) => x.start === b?.start);
     const name = `Buổi ${PART_LABEL[part]} ngày ${dmy(date)}`;
+    if (raw.message === CAU_CHUA_DOI_CHIEU) throw new BadRequestException(CAU_CHUA_DOI_CHIEU);
     if (/chưa có giáo viên hoặc xe/i.test(raw.message)) throw new BadRequestException(`Hiện chưa có giáo viên hoặc xe phù hợp với hạng của bạn để xếp ${LINK_CATS[CAT].label}. Vui lòng liên hệ trung tâm.`);
     if (/ngày tới/.test(raw.message) && !row) throw new BadRequestException(`${name} nằm ngoài thời gian đăng ký (chỉ đăng ký được trong ${SETTINGS.linkHorizonDays} ngày tới).`);
     if (!row) throw new BadRequestException(`${name} đã qua hoặc quá sát giờ (cần đăng ký trước ít nhất 2 giờ, và trong ${SETTINGS.linkHorizonDays} ngày tới).`);
@@ -432,6 +435,10 @@ export class SanThoPublicService {
     }
     await this.audit.log(u, 'create', 'dang-ky-lich', studentId, `Ghép rước DAT: vào buổi ${dmy(date)} ${s.startTime}–${s.endTime}`).catch(() => undefined);
   }
+  /** Buổi DAT có sẵn này học viên vào được thật không (đúng bước kiểm tra lúc đặt). */
+  async vaoDuocBuoiDat(studentId: number, s: { teacherId: number | null; vehicleId: number | null; date: Date; startTime: string; endTime: string }): Promise<boolean> {
+    return !!s.teacherId && !!s.vehicleId && (await freshGoc(60_000)) && this.booking.datDuoc(studentId, { teacher: s.teacherId, vehicle: s.vehicleId, date: dbToDate(s.date), start: s.startTime, end: s.endTime }, 'duong_truong');
+  }
   async n8nIneligible(studentId: number, cat: string, opts: { excludeSessionId?: number; allowCat?: string } = {}): Promise<string> {
     return (await this.ineligibleReason(studentId, this.catOf(cat), opts)) ?? '';
   }
@@ -443,6 +450,7 @@ export class SanThoPublicService {
   async n8nFreeBlocks(studentId: number, catIn: string, from: string, to: string, khung: string, excludeSessionId = 0, doiTu = '') {
     const CAT = this.catOf(catIn), u = await this.studentUser(studentId), win = await this.windowOf(CAT, nowVN().date, { doi: !!excludeSessionId }), out: any[] = [], tuanDu: string[] = [];
     const lo = from > win.from ? from : win.from, hi = to < win.until ? to : win.until, week = win.week;
+    if (!(await freshGoc(60_000))) throw new BadRequestException(CAU_CHUA_DOI_CHIEU);
     const pend = await this.pendingList(u, CAT);
     for (let d = lo; d <= hi; d = addDays(d, 1)) {
       // Tuần đã đủ (trừ khi đổi sang ngày khác CÙNG tuần với buổi cũ); mỗi ngày tối đa 1 buổi

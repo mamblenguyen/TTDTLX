@@ -3,6 +3,7 @@ import { DAT_CAT, ganDiemDen, ruocCfg } from '../common/diem-den';
 import { tinhOf } from '../common/ghep-ruoc';
 import { Body, Controller, Get, HttpException, Injectable, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CAU_CHUA_DOI_CHIEU, freshGoc } from '../common/sheet-goc';
 import { Public } from '../auth/decorators';
 import { AuthUser } from '../auth/access';
 import { AuditService } from '../common/audit.service';
@@ -237,6 +238,7 @@ export class N8nTuHuyService {
     }
     const why = await this.sanTho.n8nIneligible(st.id, cat, { excludeSessionId: exclude, allowCat: exclude ? cat : undefined });
     if (why) return no(why);
+    if (!(await freshGoc(60_000))) return no(CAU_CHUA_DOI_CHIEU);   // không đối chiếu được lịch thầy/xe: trả câu lý do như các trường hợp khác, không phải lỗi 400
     const r = await this.sanTho.n8nFreeBlocks(st.id, cat, tu, den, khung, exclude, doiTu);
     const dc = r.window.week ? { tuan_tu: r.window.from, tuan_den: r.window.until, so_buoi_toi_da_tuan: r.window.week.soBuoi } : {};
     const buoi = r.items.map((x: any) => ({ ma_slot: `${SLOT_PREFIX[cat]}-${x.ngay.replace(/-/g, '')}-${x.khung}`, ngay: x.ngay, khung: x.khung, bat_dau: x.bat_dau, ket_thuc: x.ket_thuc, giao_vien: x.giao_vien, xe: x.xe, con_cho: x.phuong_an, ghep_nhom: x.ghep_nhom, ...(x.diem_den ? { diem_den: x.diem_den, lech_diem_den: x.lech_diem_den } : {}) }));
